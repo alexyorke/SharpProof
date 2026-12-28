@@ -22,17 +22,17 @@ internal static class CorpusSnapshotFormat
         return string.Join("\n", Header.Concat(lines)) + "\n";
     }
 
-    internal static ImmutableArray<string> ReadDataLines(string path)
+    internal static async Task<ImmutableArray<string>> ReadDataLinesAsync(string path, CancellationToken cancellationToken)
     {
         System.ArgumentNullException.ThrowIfNull(path);
-        return ParseDocument(File.ReadAllBytes(path)).DataLines;
+        return ParseDocument(await File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false)).DataLines;
     }
 
-    internal static ImmutableArray<CorpusObservation> ReadObservations(
-        string path)
+    internal static async Task<ImmutableArray<CorpusObservation>> ReadObservationsAsync(
+        string path, CancellationToken cancellationToken)
     {
         System.ArgumentNullException.ThrowIfNull(path);
-        return ParseDocument(File.ReadAllBytes(path)).Observations;
+        return ParseDocument(await File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false)).Observations;
     }
 
     internal static ImmutableArray<string> Parse(byte[] bytes)

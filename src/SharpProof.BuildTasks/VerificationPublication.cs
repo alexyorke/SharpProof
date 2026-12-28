@@ -115,7 +115,7 @@ internal sealed class VerificationPublication
         }
         request = request with { CompilerManifest = request.CompilerManifest with { Path = manifestPaths.Stable } };
         response = response with { RequestHash = WorkerProtocolJson.ComputeRequestHash(request) };
-        using var lease = await PublicationLease.AcquireAsync(_paths.Values.Select(path => path.Stable), cancellationToken).ConfigureAwait(false);
+        await using var lease = await PublicationLease.AcquireAsync(_paths.Values.Select(path => path.Stable), cancellationToken).ConfigureAwait(false);
         await PublicationFile.CopyAsync(manifestPaths.Prepared, manifestPaths.Stable, cancellationToken).ConfigureAwait(false);
         await PublicationFile.WriteUtf8Async(requestPaths.Stable, WorkerProtocolJson.SerializeRequest(request), cancellationToken).ConfigureAwait(false);
         if (sarifPaths.Prepared != null)

@@ -55,8 +55,6 @@ internal static class CompilerArtifactInputHash
             .Add(request.Budgets.MethodWallTimeMilliseconds)
             .Add("budget.project_wall_ms")
             .Add(request.Budgets.ProjectWallTimeMilliseconds)
-            .Add("budget.max_parallelism")
-            .Add(request.Budgets.MaxParallelism)
             .Add("budget.expression_depth")
             .Add(request.Budgets.MaximumExpressionDepth);
         return hash.Add("compiler_manifest").Add(artifactDigest).Finish();

@@ -107,7 +107,7 @@ internal static class OpenSourceCorpusImporter
                 ["config", "--get", "remote.origin.url"],
                 cancellationToken)
             .ConfigureAwait(false);
-        var configuration = LoadSources(repositoryRoot);
+        var configuration = await LoadSourcesAsync(repositoryRoot, cancellationToken).ConfigureAwait(false);
         var source = configuration.Sources.FirstOrDefault(candidate => string.Equals(
                 NormalizeRepositoryUrl(remote),
                 candidate.Repository,
@@ -153,7 +153,7 @@ internal static class OpenSourceCorpusImporter
                 source,
                 cancellationToken)
             .ConfigureAwait(false);
-        var existing = LoadExisting(corpusDirectory);
+        var existing = await LoadExistingAsync(corpusDirectory, cancellationToken).ConfigureAwait(false);
         var manifestSource = new OpenSourceCorpusSource(
             source.Id,
             source.Repository,
@@ -219,7 +219,7 @@ internal static class OpenSourceCorpusImporter
         return new OpenSourceCorpusImportPlan(document, updates.ToImmutable());
     }
 
-    internal static OpenSourceCorpusSourcesDocument LoadSources(string repositoryRoot)
+    internal static async Task<OpenSourceCorpusSourcesDocument> LoadSourcesAsync(string repositoryRoot, CancellationToken cancellationToken = default)
     {
         System.ArgumentNullException.ThrowIfNull(repositoryRoot);
         var path = OpenSourceCorpusCatalog.GetSourcesConfigPath(repositoryRoot);
@@ -230,7 +230,7 @@ internal static class OpenSourceCorpusImporter
         }
 
         var document = JsonSerializer.Deserialize<OpenSourceCorpusSourcesDocument>(
-                File.ReadAllText(path),
+                await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false),
                 ConfigJsonOptions) ??
             throw new InvalidDataException("The OSS corpus source configuration is empty.");
         ValidateSources(document);
@@ -377,7 +377,7 @@ internal static class OpenSourceCorpusImporter
         return content;
     }
 
-    private static OpenSourceCorpusDocument? LoadExisting(string corpusDirectory)
+    private static async Task<OpenSourceCorpusDocument?> LoadExistingAsync(string corpusDirectory, CancellationToken cancellationToken)
     {
         System.ArgumentNullException.ThrowIfNull(corpusDirectory);
         var manifestPath = Path.Combine(corpusDirectory, "oss-methods.json");
@@ -387,7 +387,7 @@ internal static class OpenSourceCorpusImporter
         }
 
         var existing = JsonSerializer.Deserialize<OpenSourceCorpusDocument>(
-            File.ReadAllText(manifestPath),
+            await File.ReadAllTextAsync(manifestPath, cancellationToken).ConfigureAwait(false),
             JsonOptions) ?? throw new InvalidDataException(
             "The existing OSS corpus manifest is empty.");
         _ = CorpusInputParsers.ReadExistingSupport(existing);

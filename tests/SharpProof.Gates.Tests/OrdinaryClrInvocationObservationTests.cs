@@ -49,7 +49,7 @@ public sealed class OrdinaryClrInvocationObservationTests
             var method = owner.GetMethod("Target", BindingFlags.Public | BindingFlags.Static)!;
             var counter = owner.GetField("Counter", BindingFlags.Public | BindingFlags.Static)!;
             Assert.That(counter.GetValue(null), Is.Zero);
-            var observed = NativeExceptionWitnessOracle.ObserveInvocationException(method, [fail]);
+            var observed = await NativeExceptionWitnessOracle.ObserveInvocationExceptionAsync(method, [fail]);
             Assert.That(counter.GetValue(null), Is.EqualTo(1));
             if (fail)
             {
@@ -85,7 +85,7 @@ public sealed class OrdinaryClrInvocationObservationTests
         typeof(OperationCanceledException)
     )]
     [TestCase("System.Threading.Tasks.ValueTask", "return;", null)]
-    public void AsyncInvocationObservesTheReturnedTasksFault(string returnType, string body, Type? expected)
+    public async Task AsyncInvocationObservesTheReturnedTasksFault(string returnType, string body, Type? expected)
     {
         ArgumentNullException.ThrowIfNull(returnType);
         ArgumentNullException.ThrowIfNull(body);
@@ -111,9 +111,9 @@ public sealed class OrdinaryClrInvocationObservationTests
                 .LoadFromStream(image)
                 .GetType("AsyncProbe", throwOnError: true)!
                 .GetMethod("Target", BindingFlags.Public | BindingFlags.Static)!;
-            var observed = NativeExceptionWitnessOracle.ObserveInvocationException(method, [true]);
+            var observed = await NativeExceptionWitnessOracle.ObserveInvocationExceptionAsync(method, [true]);
             Assert.That(observed?.GetType(), Is.EqualTo(expected));
-            Assert.That(NativeExceptionWitnessOracle.ObserveInvocationException(method, [false]), Is.Null);
+            Assert.That(await NativeExceptionWitnessOracle.ObserveInvocationExceptionAsync(method, [false]), Is.Null);
         }
         finally
         {

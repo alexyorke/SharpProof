@@ -72,7 +72,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
 
     internal sealed class ConsumerProject : IDisposable
     {
-        private static readonly Lazy<ProjectTemplate> s_projectTemplate = new(CreateProjectTemplate);
+        private static readonly Lazy<Task<ProjectTemplate>> s_projectTemplate = new(CreateProjectTemplateAsync);
         private static TempDirectory? s_sharedCompilerPayload;
         private readonly TempDirectory _temporary;
         private readonly string _root;
@@ -233,6 +233,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
                     librarySource,
                     TestContext.CurrentContext.CancellationToken
                 );
+                var template = await s_projectTemplate.Value;
                 await File.WriteAllTextAsync(
                     Path.Combine(library, "Library.csproj"),
                     $"""
@@ -244,7 +245,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
                       </PropertyGroup>
                       <ItemGroup>
                         <Reference Include="SharpProof.Attributes">
-                          <HintPath>{s_projectTemplate.Value.AttributesAssemblyPath}</HintPath>
+                          <HintPath>{template.AttributesAssemblyPath}</HintPath>
                         </Reference>
                       </ItemGroup>
                     </Project>
@@ -288,9 +289,10 @@ public sealed partial class WorkerMsBuildIntegrationTests
                 ImmutableArray<(string Name, string Value)> properties = libraryFrameworks.Contains(';', StringComparison.Ordinal)
                     ? [("SharpProofVerify", "true"), ("TargetFrameworks", libraryFrameworks)]
                     : [("SharpProofVerify", "true"), ("TargetFramework", libraryFrameworks)];
+                var template = await s_projectTemplate.Value;
                 await File.WriteAllTextAsync(
                     Path.Combine(library, "Library.csproj"),
-                    CreateProjectXml(properties),
+                    CreateProjectXml(template, properties),
                     TestContext.CurrentContext.CancellationToken
                 );
                 return project;
@@ -365,12 +367,12 @@ public sealed partial class WorkerMsBuildIntegrationTests
             try
             {
                 var root = temporary.FullName;
-                var template = s_projectTemplate.Value;
+                var template = await s_projectTemplate.Value;
                 File.Copy(Path.Combine(template.Repository, "global.json"), Path.Combine(root, "global.json"));
                 await File.WriteAllTextAsync(Path.Combine(root, "Subject.cs"), source, TestContext.CurrentContext.CancellationToken);
                 await File.WriteAllTextAsync(
                     Path.Combine(root, "Consumer.csproj"),
-                    CreateProjectXml(properties, items),
+                    CreateProjectXml(template, properties, items),
                     TestContext.CurrentContext.CancellationToken
                 );
                 return new ConsumerProject(temporary);
@@ -586,13 +588,12 @@ public sealed partial class WorkerMsBuildIntegrationTests
             _temporary.Dispose();
         }
 
-        private static string CreateProjectXml(ImmutableArray<(string Name, string Value)> properties, string items = "")
+        private static string CreateProjectXml(ProjectTemplate template, ImmutableArray<(string Name, string Value)> properties, string items = "")
         {
             if (properties.IsDefault)
             {
                 throw new System.ArgumentException("Array must be initialized.", nameof(properties));
             }
-            var template = s_projectTemplate.Value;
             var configuredProperties = string.Join(
                 Environment.NewLine,
                 properties.Select(static property =>
@@ -675,12 +676,12 @@ public sealed partial class WorkerMsBuildIntegrationTests
             s_sharedCompilerPayload = null;
         }
 
-        private static string CreateSharedCompilerPayload(string repository, string configuration)
+        private static async Task<string> CreateSharedCompilerPayloadAsync(string repository, string configuration)
         {
             ArgumentException.ThrowIfNullOrEmpty(repository);
             ArgumentException.ThrowIfNullOrEmpty(configuration);
             var packageDirectory = Path.Combine(repository, "src", "SharpProof.Verifier");
-            var manifest = XDocument.Load(Path.Combine(packageDirectory, "SharpProof.Verifier.nuspec"));
+            var manifest = XDocument.Parse(await File.ReadAllTextAsync(Path.Combine(packageDirectory, "SharpProof.Verifier.nuspec")));
             var payload = TempDirectory.CreateOwned(
                 "SharpProof.Compiler.Payload.Test",
                 string.Empty,
@@ -727,7 +728,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
             }
         }
 
-        private static ProjectTemplate CreateProjectTemplate()
+        private static async Task<ProjectTemplate> CreateProjectTemplateAsync()
         {
             static string EscapePath(ImmutableArray<string> parts)
             {
@@ -739,7 +740,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
             }
 
             var repository = TestRepository.FindRoot();
-            var nativeZ3Path = EscapePath([ContainerContract.ResolveZ3LibraryRequired()]);
+            var nativeZ3Path = EscapePath([await ContainerContract.ResolveZ3LibraryRequiredAsync()]);
             var attributes = EscapePath([ProductBuildOutputs.AttributesAssemblyPath()]);
             var props = EscapePath([repository, "src/SharpProof.Package", "build", "SharpProof.props"]);
             var verifierProps = EscapePath([repository, "src/SharpProof.Verifier", "build", "SharpProof.Verifier.props"]);
@@ -778,7 +779,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
                 "net10.0",
                 "SharpProof.BuildTasks.dll",
             ]);
-            var sharedDirectory = CreateSharedCompilerPayload(repository, testConfiguration);
+            var sharedDirectory = await CreateSharedCompilerPayloadAsync(repository, testConfiguration);
             return new ProjectTemplate(
                 repository,
                 nativeZ3Path,

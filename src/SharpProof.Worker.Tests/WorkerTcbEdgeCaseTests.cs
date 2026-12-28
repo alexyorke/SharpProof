@@ -826,18 +826,18 @@ internal sealed class WorkerTcbEdgeCaseTests
 
         internal UnknownNormalCompletionBackend()
         {
-            ContainerNativeLibrary.InstallZ3ResolverRequired(typeof(Microsoft.Z3.Context).Assembly);
             _backend = new NativeCallableBackend(new IrSmtBackendOptions(WorkerBudgets.DefaultQueryRlimit));
         }
 
-        public Task<BackendCheckResult> CheckAsync(VerificationQuery query, CancellationToken cancellationToken)
+        public async Task<BackendCheckResult> CheckAsync(VerificationQuery query, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            await ContainerNativeLibrary.InstallZ3ResolverRequiredAsync(typeof(Microsoft.Z3.Context).Assembly, cancellationToken).ConfigureAwait(false);
             CallCount++;
             return CallCount switch
             {
-                1 => _backend.CheckAsync(query, cancellationToken),
-                2 => Task.FromResult(BackendCheckResult.Unknown(BackendFailureReason.InfrastructureFailure)),
+                1 => await _backend.CheckAsync(query, cancellationToken).ConfigureAwait(false),
+                2 => BackendCheckResult.Unknown(BackendFailureReason.InfrastructureFailure),
                 _ => throw new AssertionException("A postcondition query followed unknown normal completion."),
             };
         }

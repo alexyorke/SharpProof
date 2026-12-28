@@ -34,14 +34,14 @@ internal sealed record ResourceBoundFuzzCoverage(int Cases, int ProvenCases, int
         TightCases > 0 && NativeBounds > 0 && Executions > 0 && ExceptionalExecutions > 0;
 }
 
-internal sealed record ResourceBoundFuzzSummary(int SchemaVersion, int Cases, int Seed, int MaximumParallelism,
+internal sealed record ResourceBoundFuzzSummary(int SchemaVersion, int Cases, int Seed,
     ResourceBoundFuzzCoverage Coverage, bool CoverageSatisfied, ImmutableArray<FuzzFailure> Failures)
 {
     internal const int CurrentSchema = 1;
     public ResourceBoundFuzzCoverage Coverage { get; init; } = Coverage ?? throw new System.ArgumentNullException(nameof(Coverage));
     public ImmutableArray<FuzzFailure> Failures { get; init; } = Failures.IsDefault ? throw new System.ArgumentException("Array must be initialized.", nameof(Failures)) : Failures;
     public bool Passed => SchemaVersion == CurrentSchema && Cases > 0 && Coverage.Cases == Cases && Coverage.HasValidCounts &&
-        MaximumParallelism == 1 && CoverageSatisfied &&
+        CoverageSatisfied &&
         Coverage.ViolatingCases == 0 && Failures.IsEmpty;
 }
 
@@ -131,7 +131,7 @@ internal static class ResourceBoundRuntimeOracle
         }
         var coverage = new ResourceBoundFuzzCoverage(cases, total.Proven, cases - total.Proven, total.Violating, total.Tight, total.NativeBounds,
             total.Executions, total.Exceptional, total.Skipped, total.ShapeMask, total.ProvenShapeMask);
-        return new(ResourceBoundFuzzSummary.CurrentSchema, cases, seed, 1, coverage,
+        return new(ResourceBoundFuzzSummary.CurrentSchema, cases, seed, coverage,
             cases < FuzzOptions.DefaultCases || coverage.HasExpandedCategories, total.Failures.ToImmutable());
     }
 

@@ -265,7 +265,7 @@ public sealed class NativeTotalCandidateCoreTests
 
         var candidate = BooleanCandidate(true, 2);
         var budgets = new WorkerBudgets();
-        ContainerNativeLibrary.InstallZ3ResolverRequired(typeof(Microsoft.Z3.Context).Assembly);
+        await ContainerNativeLibrary.InstallZ3ResolverRequiredAsync(typeof(Microsoft.Z3.Context).Assembly, TestContext.CurrentContext.CancellationToken);
         using var session = new CallableSolverSession(candidate.Factory, new IrSmtBackendOptions(budgets.QueryRlimit));
         var resource = new MethodResourceBudget(() => session.ConsumedResourceCount, budgets.QueryRlimit, budgets.MethodRlimit);
         using var cancellation = new CancellationTokenSource();
@@ -364,7 +364,7 @@ public sealed class NativeTotalCandidateCoreTests
                 + "Contract.Ensures(Contract.Result<int>() >= 0); return x; } }"
         );
         var budgets = new WorkerBudgets();
-        ContainerNativeLibrary.InstallZ3ResolverRequired(typeof(Microsoft.Z3.Context).Assembly);
+        await ContainerNativeLibrary.InstallZ3ResolverRequiredAsync(typeof(Microsoft.Z3.Context).Assembly, TestContext.CurrentContext.CancellationToken);
         using var session = new CallableSolverSession(preparation.Total!.Program.Factory, new IrSmtBackendOptions(budgets.QueryRlimit));
         var resource = new MethodResourceBudget(() => session.ConsumedResourceCount, budgets.QueryRlimit, budgets.MethodRlimit);
         using var cancellation = new CancellationTokenSource();
@@ -480,7 +480,7 @@ public sealed class NativeTotalCandidateCoreTests
     {
         ArgumentNullException.ThrowIfNull(candidate);
         var budgets = new WorkerBudgets();
-        ContainerNativeLibrary.InstallZ3ResolverRequired(typeof(Microsoft.Z3.Context).Assembly);
+        await ContainerNativeLibrary.InstallZ3ResolverRequiredAsync(typeof(Microsoft.Z3.Context).Assembly, TestContext.CurrentContext.CancellationToken);
         using var session = new CallableSolverSession(candidate.Factory, new IrSmtBackendOptions(budgets.QueryRlimit));
         var resource = new MethodResourceBudget(() => session.ConsumedResourceCount, budgets.QueryRlimit, budgets.MethodRlimit);
         var checkBuilder = ImmutableArray.CreateBuilder<TotalCandidateCheck>();

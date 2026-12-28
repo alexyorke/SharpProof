@@ -74,7 +74,7 @@ public sealed class WorkerBinaryIdentityTests
     public async Task WorkerIdentityIncludesThePinnedNativeLibraryDigest()
     {
         var worker = typeof(SharpProofWorker).Assembly.Location;
-        var pinnedZ3 = ContainerContract.GetZ3LibrarySha256Required();
+        var pinnedZ3 = await ContainerContract.GetZ3LibrarySha256RequiredAsync(TestContext.CurrentContext.CancellationToken);
         var withoutZ3 = await WorkerBinaryIdentity.ComputeSha256Async(worker);
         var withZ3 = await WorkerBinaryIdentity.ComputeSha256Async(worker, pinnedZ3);
 

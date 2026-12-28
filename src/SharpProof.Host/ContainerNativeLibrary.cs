@@ -6,44 +6,40 @@ namespace SharpProof.Host;
 internal static class ContainerNativeLibrary
 {
     private const string Z3ImportName = "libz3";
-    private static readonly object Gate = new();
     private static Assembly? s_z3Assembly;
     private static IntPtr s_z3Handle;
 
-    public static void InstallZ3ResolverRequired(Assembly z3Assembly)
+    public static async Task InstallZ3ResolverRequiredAsync(Assembly z3Assembly, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(z3Assembly);
-        lock (Gate)
+        if (s_z3Handle != IntPtr.Zero)
         {
-            if (s_z3Handle != IntPtr.Zero)
+            if (!ReferenceEquals(s_z3Assembly, z3Assembly))
             {
-                if (!ReferenceEquals(s_z3Assembly, z3Assembly))
-                {
-                    throw new InvalidOperationException(
-                        "The verified Z3 resolver is already bound to another assembly.");
-                }
-                return;
+                throw new InvalidOperationException(
+                    "The verified Z3 resolver is already bound to another assembly.");
             }
+            return;
+        }
 
-            var handle = ContainerContract.LoadZ3LibraryRequired();
-            var resolverInstalled = false;
-            try
+        var handle = await ContainerContract.LoadZ3LibraryRequiredAsync(cancellationToken).ConfigureAwait(false);
+        var resolverInstalled = false;
+        try
+        {
+            s_z3Assembly = z3Assembly;
+            Volatile.Write(ref s_z3Handle, handle);
+            NativeLibrary.SetDllImportResolver(
+                z3Assembly,
+                ResolveZ3Import);
+            resolverInstalled = true;
+        }
+        finally
+        {
+            if (!resolverInstalled)
             {
-                s_z3Assembly = z3Assembly;
-                Volatile.Write(ref s_z3Handle, handle);
-                NativeLibrary.SetDllImportResolver(
-                    z3Assembly,
-                    ResolveZ3Import);
-                resolverInstalled = true;
-            }
-            finally
-            {
-                if (!resolverInstalled)
-                {
-                    Volatile.Write(ref s_z3Handle, IntPtr.Zero);
-                    s_z3Assembly = null;
-                    NativeLibrary.Free(handle);
-                }
+                Volatile.Write(ref s_z3Handle, IntPtr.Zero);
+                s_z3Assembly = null;
+                NativeLibrary.Free(handle);
             }
         }
     }

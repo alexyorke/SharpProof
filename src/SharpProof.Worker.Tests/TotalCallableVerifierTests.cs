@@ -103,7 +103,6 @@ public sealed class TotalCallableVerifierTests
         internal TrackingBackend(IrFactory factory, uint queryRlimit)
         {
             ArgumentNullException.ThrowIfNull(factory);
-            ContainerNativeLibrary.InstallZ3ResolverRequired(typeof(Microsoft.Z3.Context).Assembly);
             _session = new(factory, new IrSmtBackendOptions(queryRlimit));
         }
 
@@ -111,10 +110,11 @@ public sealed class TotalCallableVerifierTests
         internal bool Disposed { get; private set; }
         internal long ConsumedResourceCount => _session.ConsumedResourceCount;
 
-        public Task<BackendCheckResult> CheckAsync(VerificationQuery query, CancellationToken cancellationToken)
+        public async Task<BackendCheckResult> CheckAsync(VerificationQuery query, CancellationToken cancellationToken)
         {
+            await ContainerNativeLibrary.InstallZ3ResolverRequiredAsync(typeof(Microsoft.Z3.Context).Assembly, cancellationToken).ConfigureAwait(false);
             QueryCount++;
-            return _session.CheckAsync(query, cancellationToken);
+            return await _session.CheckAsync(query, cancellationToken).ConfigureAwait(false);
         }
 
         public void Dispose()

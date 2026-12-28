@@ -2,7 +2,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using NUnit.Framework;
 
-namespace SharpProof.Frontend.Tests;
+namespace SharpProof.Frontend.Test;
 
 // The checker may refuse a valid pattern but must never accept one the
 // runtime's parser rejects, so every accepted pattern of an exhaustive and a

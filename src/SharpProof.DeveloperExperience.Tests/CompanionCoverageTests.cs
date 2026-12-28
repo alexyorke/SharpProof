@@ -12,7 +12,7 @@ using SharpProof.Analyzer;
 using SharpProof.Attributes;
 using SharpProof.CodeFixes;
 
-namespace SharpProof.DeveloperExperience.Tests;
+namespace SharpProof.DeveloperExperience.Test;
 
 [TestFixture]
 public sealed class CompanionCoverageTests

@@ -19,12 +19,12 @@ public sealed class LinuxHostContractTests
     [TestCase(Architecture.Arm64, "linux-musl-arm64", "linux-musl-arm64")]
     [TestCase(Architecture.X64, "alpine.3.21-x64", "linux-musl-x64")]
     [TestCase(Architecture.Arm64, "alpine.3.21-arm64", "linux-musl-arm64")]
-    public void SupportedNativeHostsUseEmbeddedPins(Architecture architecture, string rid, string expectedPlatform)
+    public async Task SupportedNativeHostsUseEmbeddedPins(Architecture architecture, string rid, string expectedPlatform)
     {
         ArgumentNullException.ThrowIfNull(rid);
         ArgumentNullException.ThrowIfNull(expectedPlatform);
 
-        var contract = new LinuxHostContract(true, architecture, architecture, runtimeIdentifier: rid).ValidateRequired();
+        var contract = await new LinuxHostContract(true, architecture, architecture, runtimeIdentifier: rid).ValidateRequiredAsync(TestContext.CurrentContext.CancellationToken);
 
         Assert.That(contract.Platform, Is.EqualTo(expectedPlatform));
         Assert.That(contract.Z3LibraryBytes, Is.GreaterThan(0));
@@ -37,25 +37,34 @@ public sealed class LinuxHostContractTests
     [TestCase(true, Architecture.X86, Architecture.X86, "linux-x86")]
     [TestCase(true, Architecture.X64, Architecture.X64, "linux-musl-arm64")]
     [TestCase(true, Architecture.Arm64, Architecture.Arm64, "linux-bionic-arm64")]
-    public void UnsupportedHostsFailBeforePayloadLoading(bool linux, Architecture host, Architecture process, string rid)
+    public async Task UnsupportedHostsFailBeforePayloadLoading(bool linux, Architecture host, Architecture process, string rid)
     {
         ArgumentNullException.ThrowIfNull(rid);
 
         var contract = new LinuxHostContract(linux, host, process, runtimeIdentifier: rid);
 
-        Assert.Throws<PlatformNotSupportedException>(() => contract.ValidateRequired());
+        await Assert.ThatAsync(
+            async () => await contract.ValidateRequiredAsync(TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<PlatformNotSupportedException>()
+        );
     }
 
     [Test]
-    public void MissingAndMalformedCatalogsCannotAdmitAHost()
+    public async Task MissingAndMalformedCatalogsCannotAdmitAHost()
     {
         var missing = new LinuxHostContract(openToolchain: static () => null);
 
-        Assert.Throws<InvalidDataException>(() => missing.ValidateRequired());
+        await Assert.ThatAsync(
+            async () => await missing.ValidateRequiredAsync(TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<InvalidDataException>()
+        );
 
         var malformed = new LinuxHostContract(openToolchain: static () => new MemoryStream(Encoding.UTF8.GetBytes("{")));
 
-        Assert.Catch<JsonException>(() => malformed.ValidateRequired());
+        await Assert.ThatAsync(
+            async () => await malformed.ValidateRequiredAsync(TestContext.CurrentContext.CancellationToken),
+            Throws.InstanceOf<JsonException>()
+        );
     }
 
     [TestCase("libraryBytes", "0")]
@@ -73,20 +82,26 @@ public sealed class LinuxHostContractTests
         catalog["z3"]![property] = JsonNode.Parse(jsonValue);
         payload.Catalog = catalog.ToJsonString();
 
-        Assert.Throws<InvalidDataException>(() => payload.Contract.ValidateRequired());
+        await Assert.ThatAsync(
+            async () => await payload.Contract.ValidateRequiredAsync(TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<InvalidDataException>()
+        );
     }
 
     [TestCase("")]
     [TestCase("relative/tools/net10/SharpProof.Host.dll")]
     [TestCase("/other/net10/SharpProof.Host.dll")]
     [TestCase("/tools/net9/SharpProof.Host.dll")]
-    public void PayloadResolutionRequiresTheExactPackageClosure(string location)
+    public async Task PayloadResolutionRequiresTheExactPackageClosure(string location)
     {
         ArgumentNullException.ThrowIfNull(location);
 
         var contract = new LinuxHostContract(assemblyLocation: location);
 
-        Assert.Throws<InvalidDataException>(() => contract.ResolveZ3LibraryRequired());
+        await Assert.ThatAsync(
+            async () => await contract.ResolveZ3LibraryRequiredAsync(TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<InvalidDataException>()
+        );
     }
 
     [TestCase(Architecture.X64, false)]
@@ -97,8 +112,8 @@ public sealed class LinuxHostContractTests
     {
         using var payload = await Payload.CreateAsync(architecture, musl: musl);
 
-        Assert.That(payload.Contract.ResolveZ3LibraryRequired(), Is.EqualTo(payload.NativePath));
-        Assert.That(payload.Contract.GetZ3LibrarySha256Required(), Is.EqualTo(payload.NativeDigest));
+        Assert.That(await payload.Contract.ResolveZ3LibraryRequiredAsync(TestContext.CurrentContext.CancellationToken), Is.EqualTo(payload.NativePath));
+        Assert.That(await payload.Contract.GetZ3LibrarySha256RequiredAsync(TestContext.CurrentContext.CancellationToken), Is.EqualTo(payload.NativeDigest));
     }
 
     [TestCase(false)]
@@ -108,8 +123,10 @@ public sealed class LinuxHostContractTests
         using var payload = await Payload.CreateAsync();
         File.Delete(managed ? payload.ManagedPath : payload.NativePath);
 
-        var error = Assert.Throws<InvalidDataException>(() => payload.Contract.ResolveZ3LibraryRequired());
-        Assert.That(error!.Message, Does.Contain("payload is missing"));
+        await Assert.ThatAsync(
+            async () => await payload.Contract.ResolveZ3LibraryRequiredAsync(TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<InvalidDataException>().With.Message.Contains("payload is missing")
+        );
     }
 
     [Test]
@@ -118,7 +135,10 @@ public sealed class LinuxHostContractTests
         using var payload = await Payload.CreateAsync();
         Directory.Delete(Path.GetDirectoryName(payload.NativePath)!, recursive: true);
 
-        Assert.Throws<InvalidDataException>(() => payload.Contract.ResolveZ3LibraryRequired());
+        await Assert.ThatAsync(
+            async () => await payload.Contract.ResolveZ3LibraryRequiredAsync(TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<InvalidDataException>()
+        );
     }
 
     [TestCase(false, false)]
@@ -140,8 +160,10 @@ public sealed class LinuxHostContractTests
         }
         await File.WriteAllBytesAsync(path, bytes, TestContext.CurrentContext.CancellationToken);
 
-        var error = Assert.Throws<InvalidDataException>(() => payload.Contract.LoadZ3LibraryRequired());
-        Assert.That(error!.Message, Does.Contain("pinned digest"));
+        await Assert.ThatAsync(
+            async () => await payload.Contract.LoadZ3LibraryRequiredAsync(TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<InvalidDataException>().With.Message.Contains("pinned digest")
+        );
     }
 
     [Test]
@@ -149,7 +171,7 @@ public sealed class LinuxHostContractTests
     {
         using var payload = await Payload.CreateAsync(
             nativeBytes: (
-                await File.ReadAllBytesAsync(ContainerContract.ResolveZ3LibraryRequired(), TestContext.CurrentContext.CancellationToken)
+                await File.ReadAllBytesAsync(await ContainerContract.ResolveZ3LibraryRequiredAsync(TestContext.CurrentContext.CancellationToken), TestContext.CurrentContext.CancellationToken)
             ).ToImmutableArray(),
             loadVerified: static stream =>
             {
@@ -160,7 +182,7 @@ public sealed class LinuxHostContractTests
                 return ContainerContract.LoadVerifiedZ3Library(stream, isWindows: false);
             }
         );
-        var handle = payload.Contract.LoadZ3LibraryRequired();
+        var handle = await payload.Contract.LoadZ3LibraryRequiredAsync(TestContext.CurrentContext.CancellationToken);
         try
         {
             Assert.That(NativeLibrary.TryGetExport(handle, "Z3_get_version", out _), Is.True);
@@ -176,10 +198,10 @@ public sealed class LinuxHostContractTests
     {
         using var payload = await Payload.CreateAsync(
             nativeBytes: (
-                await File.ReadAllBytesAsync(ContainerContract.ResolveZ3LibraryRequired(), TestContext.CurrentContext.CancellationToken)
+                await File.ReadAllBytesAsync(await ContainerContract.ResolveZ3LibraryRequiredAsync(TestContext.CurrentContext.CancellationToken), TestContext.CurrentContext.CancellationToken)
             ).ToImmutableArray()
         );
-        var handle = payload.Contract.LoadZ3LibraryRequired();
+        var handle = await payload.Contract.LoadZ3LibraryRequiredAsync(TestContext.CurrentContext.CancellationToken);
         try
         {
             Assert.That(NativeLibrary.TryGetExport(handle, "Z3_get_version", out _), Is.True);
@@ -191,7 +213,7 @@ public sealed class LinuxHostContractTests
     }
 
     [Test]
-    public void NativeRoutingIgnoresContainerPayloadOverridesButRetainsCanonicalMarkerValidation()
+    public async Task NativeRoutingIgnoresContainerPayloadOverridesButRetainsCanonicalMarkerValidation()
     {
         var container = Environment.GetEnvironmentVariable("SHARPPROOF_CONTAINER");
         var nativeRoot = Environment.GetEnvironmentVariable("SHARPPROOF_NATIVE_ROOT");
@@ -199,12 +221,21 @@ public sealed class LinuxHostContractTests
         {
             Environment.SetEnvironmentVariable("SHARPPROOF_CONTAINER", null);
             Environment.SetEnvironmentVariable("SHARPPROOF_NATIVE_ROOT", "/untrusted/native");
-            Assert.That(ContainerContract.ValidateRequired().Platform, Is.EqualTo("linux-x64"));
-            Assert.That(LinuxHostContract.Current.ValidateRequired().Platform, Is.EqualTo("linux-x64"));
+            Assert.That((await ContainerContract.ValidateRequiredAsync(TestContext.CurrentContext.CancellationToken)).Platform, Is.EqualTo("linux-x64"));
+            Assert.That((await LinuxHostContract.Current.ValidateRequiredAsync(TestContext.CurrentContext.CancellationToken)).Platform, Is.EqualTo("linux-x64"));
             // The test host is not installed under a package tools/net10 closure.
-            Assert.Throws<InvalidDataException>(() => ContainerContract.ResolveZ3LibraryRequired());
-            Assert.Throws<InvalidDataException>(() => ContainerContract.GetZ3LibrarySha256Required());
-            Assert.Throws<InvalidDataException>(() => ContainerContract.LoadZ3LibraryRequired());
+            await Assert.ThatAsync(
+                async () => await ContainerContract.ResolveZ3LibraryRequiredAsync(TestContext.CurrentContext.CancellationToken),
+                Throws.TypeOf<InvalidDataException>()
+            );
+            await Assert.ThatAsync(
+                async () => await ContainerContract.GetZ3LibrarySha256RequiredAsync(TestContext.CurrentContext.CancellationToken),
+                Throws.TypeOf<InvalidDataException>()
+            );
+            await Assert.ThatAsync(
+                async () => await ContainerContract.LoadZ3LibraryRequiredAsync(TestContext.CurrentContext.CancellationToken),
+                Throws.TypeOf<InvalidDataException>()
+            );
         }
         finally
         {

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using System.Globalization;
 using System.Text;
@@ -129,7 +130,7 @@ public sealed class NightlyRefutationRegressionTests
         optionsBuilder["build_property.SharpProofVerifyPolicy"] = "advisory";
         optionsBuilder["build_property.SharpProofAssumptionPolicy"] = "allow";
         var options = optionsBuilder.ToImmutable();
-        var exceptions = ImmutableArray.CreateBuilder<string>();
+        var exceptions = new ConcurrentQueue<string>();
         var analyzerOptions = new AnalyzerOptions([], new OptionsProvider(options));
         var withAnalyzers = compilation.WithAnalyzers(
             [new SharpProofAnalyzer(), new FinalCompilationCollectorAnalyzer()],
@@ -139,17 +140,14 @@ public sealed class NightlyRefutationRegressionTests
                 {
                     ArgumentNullException.ThrowIfNull(exception);
                     ArgumentNullException.ThrowIfNull(analyzer);
-                    lock (exceptions)
-                    {
-                        exceptions.Add(analyzer.GetType().Name + ": " + exception);
-                    }
+                    exceptions.Enqueue(analyzer.GetType().Name + ": " + exception);
                 },
                 concurrentAnalysis: false,
                 logAnalyzerExecutionTime: false
             )
         );
         var diagnostics = await withAnalyzers.GetAnalyzerDiagnosticsAsync();
-        Assert.That(exceptions.ToImmutable(), Is.Empty);
+        Assert.That(exceptions, Is.Empty);
         Assert.That(diagnostics.Where(d => d.Id is "AD0001" or "SP0049" or "SP0025"), Is.Empty);
         Assert.That(File.Exists(manifestPath), Is.True);
         var artifact = CompilerManifestArtifactJson.Deserialize(

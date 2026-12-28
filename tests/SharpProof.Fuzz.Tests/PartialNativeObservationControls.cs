@@ -90,7 +90,7 @@ public sealed class PartialNativeObservationControls
         Assert.That(interpreter.Evaluate(unsupported.Term, scenario).Status, Is.EqualTo(IrEvaluationStatus.Unsupported));
 
         var expected = targetClr ? PartialTermSemanticOutcome.DefinedTrue : PartialTermSemanticOutcome.DefinedFalse;
-        using var session = FuzzSmtSession.Create(factory);
+        await using var session = await FuzzSmtSession.CreateAsync(factory, TestContext.CurrentContext.CancellationToken);
         var kernel = new ProofKernel(session);
         var positive = await kernel.VerifyAsync(Query(target.Term, 0), cancellationToken: TestContext.CurrentContext.CancellationToken);
         var negative = await kernel.VerifyAsync(Query(control.Term, 1), cancellationToken: TestContext.CurrentContext.CancellationToken);

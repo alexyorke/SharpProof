@@ -19,7 +19,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     [Test]
     public async Task DotNetMsBuildReplacesPreviousPublication()
     {
-        RequireContainerWorker();
+        await RequireContainerWorkerAsync();
         using var project = await ConsumerProject.CreateConfiguredAsync(IdentitySource, [("TargetFramework", "netstandard2.0")]);
         var publication = Directory.CreateDirectory(Path.Combine(project.Root, "publication"));
         var request = Path.Combine(publication.FullName, "request.json");
@@ -53,7 +53,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     [Test]
     public async Task LauncherRepairsMalformedWorkerResultInProcess()
     {
-        RequireContainerWorker();
+        await RequireContainerWorkerAsync();
         using var project = await ConsumerProject.CreateAsync(IdentitySource);
         var baseline = await BuildOkAsync(project.BuildAsync(verify: true, []));
         var requestPath = project.VerifyOutputPath("net8.0", "in-process-malformed-request.json");
@@ -93,7 +93,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     [Test]
     public async Task LauncherFailsClosedOnAnUnclassifiedException()
     {
-        RequireContainerWorker();
+        await RequireContainerWorkerAsync();
         using var project = await ConsumerProject.CreateAsync(IdentitySource);
         var baseline = await BuildOkAsync(project.BuildAsync(verify: true, []));
         var requestPath = project.VerifyOutputPath("net8.0", "in-process-unclassified-request.json");
@@ -138,7 +138,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     [Test]
     public async Task LauncherPropagatesWorkerCancellation()
     {
-        RequireContainerWorker();
+        await RequireContainerWorkerAsync();
         using var project = await ConsumerProject.CreateAsync(IdentitySource);
         var baseline = await BuildOkAsync(project.BuildAsync(verify: true, []));
         var requestPath = project.VerifyOutputPath("net8.0", "in-process-canceled-request.json");
@@ -176,9 +176,9 @@ public sealed partial class WorkerMsBuildIntegrationTests
     [SupportedOSPlatform("linux")]
     public async Task InvocationRunRootIsCleanedOnPrelaunchAndLaunchFailure()
     {
-        RequireContainerWorker();
+        await RequireContainerWorkerAsync();
         using var project = await ConsumerProject.CreateAsync(IdentitySource);
-        var nativeZ3Path = ContainerContract.ResolveZ3LibraryRequired();
+        var nativeZ3Path = await ContainerContract.ResolveZ3LibraryRequiredAsync(TestContext.CurrentContext.CancellationToken);
         var baseline = await BuildOkAsync(project.BuildAsync(verify: false, [("_SharpProofPackageNativeZ3Path", nativeZ3Path)]));
 
         var prelaunchId = Guid.NewGuid().ToString("N");
@@ -219,9 +219,9 @@ public sealed partial class WorkerMsBuildIntegrationTests
     [SupportedOSPlatform("linux")]
     public async Task NoncanonicalInvocationIdCannotEscapeRunsRoot()
     {
-        RequireContainerWorker();
+        await RequireContainerWorkerAsync();
         using var project = await ConsumerProject.CreateAsync(IdentitySource);
-        var nativeZ3Path = ContainerContract.ResolveZ3LibraryRequired();
+        var nativeZ3Path = await ContainerContract.ResolveZ3LibraryRequiredAsync(TestContext.CurrentContext.CancellationToken);
         var baseline = await BuildOkAsync(project.BuildAsync(verify: false, [("_SharpProofPackageNativeZ3Path", nativeZ3Path)]));
 
         var sentinelDirectory = Path.Combine(project.Root, "invocation-escape-" + Guid.NewGuid().ToString("N"));
@@ -267,9 +267,9 @@ public sealed partial class WorkerMsBuildIntegrationTests
     [SupportedOSPlatform("linux")]
     public async Task InvocationCleanupFailurePreservesDiagnosticAndRecovers()
     {
-        RequireContainerWorker();
+        await RequireContainerWorkerAsync();
         using var project = await ConsumerProject.CreateAsync(IdentitySource);
-        var nativeZ3Path = ContainerContract.ResolveZ3LibraryRequired();
+        var nativeZ3Path = await ContainerContract.ResolveZ3LibraryRequiredAsync(TestContext.CurrentContext.CancellationToken);
         var baseline = await BuildOkAsync(project.BuildAsync(verify: false, [("_SharpProofPackageNativeZ3Path", nativeZ3Path)]));
 
         var invocationId = Guid.NewGuid().ToString("N");
@@ -309,9 +309,9 @@ public sealed partial class WorkerMsBuildIntegrationTests
     [SupportedOSPlatform("linux")]
     public async Task InvocationRunRootsAreCleanedAfterRepeatedSuccessfulBuilds()
     {
-        RequireContainerWorker();
+        await RequireContainerWorkerAsync();
         using var project = await ConsumerProject.CreateAsync(IdentitySource);
-        var nativeZ3Path = ContainerContract.ResolveZ3LibraryRequired();
+        var nativeZ3Path = await ContainerContract.ResolveZ3LibraryRequiredAsync(TestContext.CurrentContext.CancellationToken);
 
         var first = await project.BuildAsync(verify: true, [("_SharpProofPackageNativeZ3Path", nativeZ3Path)]);
         var second = await project.BuildAsync(verify: true, [("_SharpProofPackageNativeZ3Path", nativeZ3Path)]);
@@ -328,7 +328,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     [SupportedOSPlatform("linux")]
     public async Task CompilerFailuresDoNotAccumulateInvocationRunRoots()
     {
-        RequireContainerWorker();
+        await RequireContainerWorkerAsync();
         using var project = await ConsumerProject.CreateAsync(
             "public static class Subject { public static int Broken() { int unused; return 0; } }"
         );
@@ -350,7 +350,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     [SupportedOSPlatform("linux")]
     public async Task PublicationFailureLeavesStableResultAbsent()
     {
-        RequireContainerWorker();
+        await RequireContainerWorkerAsync();
         using var project = await ConsumerProject.CreateAsync(IdentitySource);
         var sarifPath = project.VerifyOutputPath("net8.0", "publication-failure.sarif");
         var failedManifestPath = project.CompilerManifestPath + ".failed";
@@ -406,7 +406,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     {
         ArgumentNullException.ThrowIfNull(scenario);
 
-        RequireContainerWorker();
+        await RequireContainerWorkerAsync();
         using var project = await ConsumerProject.CreateAsync(IdentitySource);
         _ = await BuildOkAsync(project.BuildAsync(verify: true, []));
         var stableMembers = ImmutableArray.Create(project.RequestPath, project.ResultPath, project.CompilerManifestPath);
@@ -507,7 +507,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
         bool completed;
         if (scenario == "canceled")
         {
-            using var held = await PublicationLease.AcquireAsync(stableMembers, TestContext.CurrentContext.CancellationToken);
+            await using var held = await PublicationLease.AcquireAsync(stableMembers, TestContext.CurrentContext.CancellationToken);
             var executing = task.ExecuteAsync();
             try
             {
@@ -586,7 +586,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     [Test]
     public async Task AliasedPublicationPathsAreRejectedWithoutChangingStableOutputs()
     {
-        RequireContainerWorker();
+        await RequireContainerWorkerAsync();
         using var project = await ConsumerProject.CreateAsync(IdentitySource);
         var baseline = await BuildOkAsync(project.BuildAsync(verify: true, []));
         var request = await File.ReadAllTextAsync(project.RequestPath);
@@ -635,7 +635,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     [Test]
     public async Task WorkerRuntimeCompanionAliasIsRejectedBeforeInvalidationDeletesIt()
     {
-        RequireContainerWorker();
+        await RequireContainerWorkerAsync();
         using var project = await ConsumerProject.CreateAsync(IdentitySource);
         var collisionWorker = project.CollisionWorkerPath;
         var collisionCompanion = await StageCollisionWorkerAsync(project);
@@ -670,7 +670,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     [TestCase(true)]
     public async Task SymlinkedWorkerCompanionIsRejectedBeforeInvalidationDeletesIt(bool workerLeafAlias)
     {
-        RequireContainerWorker();
+        await RequireContainerWorkerAsync();
         using var project = await ConsumerProject.CreateAsync(IdentitySource);
         var collisionWorker = project.CollisionWorkerPath;
         var collisionCompanion = await StageCollisionWorkerAsync(project);
@@ -725,7 +725,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     [Test]
     public async Task WorkerCacheDirectoryAliasIsRejectedBeforeInvalidationDeletesIt()
     {
-        RequireContainerWorker();
+        await RequireContainerWorkerAsync();
         using var project = await ConsumerProject.CreateAsync(IdentitySource);
         var baseline = await BuildOkAsync(project.BuildAsync(verify: true, []));
 

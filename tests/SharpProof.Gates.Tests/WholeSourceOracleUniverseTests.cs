@@ -15,9 +15,9 @@ namespace SharpProof.Gates.Test;
 public sealed class WholeSourceOracleUniverseTests
 {
     [Test]
-    public void WholeSourceCoversEverySelectedMethodOfThatSourceOnly()
+    public async Task WholeSourceCoversEverySelectedMethodOfThatSourceOnly()
     {
-        var document = OpenSourceCorpusCatalog.Load(RepositoryLayout.FindRoot());
+        var document = await OpenSourceCorpusCatalog.LoadAsync(RepositoryLayout.FindRoot(), TestContext.CurrentContext.CancellationToken);
         var selected = document
             .Methods.Where(static method => method.SourceId == "nodatime")
             .Select(static method => method.DeclarationSha256)
@@ -34,9 +34,9 @@ public sealed class WholeSourceOracleUniverseTests
     }
 
     [Test]
-    public void UnknownSourceIsRejected()
+    public async Task UnknownSourceIsRejected()
     {
-        var document = OpenSourceCorpusCatalog.Load(RepositoryLayout.FindRoot());
+        var document = await OpenSourceCorpusCatalog.LoadAsync(RepositoryLayout.FindRoot(), TestContext.CurrentContext.CancellationToken);
 
         Assert.Throws<ArgumentException>(
             () => NativeEffectOracleGate.ExpandToWholeSource(document, "missing", TestContext.CurrentContext.CancellationToken)
@@ -170,7 +170,6 @@ public sealed class WholeSourceOracleUniverseTests
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(budgets.MaxParallelism, Is.EqualTo(1));
             Assert.That(budgets.MethodWallTimeMilliseconds, Is.EqualTo(CorpusExecutionDefaults.DefaultMethodWallTimeMilliseconds));
             Assert.That(budgets.QueryRlimit, Is.EqualTo(WorkerBudgets.DefaultQueryRlimit));
             Assert.That(budgets.MethodRlimit, Is.EqualTo(WorkerBudgets.DefaultMethodRlimit));

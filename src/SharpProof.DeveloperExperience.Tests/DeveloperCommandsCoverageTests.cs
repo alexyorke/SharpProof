@@ -9,7 +9,7 @@ using NUnit.Framework;
 using SharpProof.Tool;
 using SharpProof.Worker.Protocol;
 
-namespace SharpProof.DeveloperExperience.Tests;
+namespace SharpProof.DeveloperExperience.Test;
 
 [TestFixture]
 internal sealed class DeveloperCommandsCoverageTests
@@ -192,7 +192,6 @@ internal sealed class DeveloperCommandsCoverageTests
     [TestCase("method-resource")]
     [TestCase("method-time")]
     [TestCase("project-time")]
-    [TestCase("parallelism")]
     [TestCase("expression-depth")]
     public async Task DifferentResourceBudgetsRemainComparableAndAreDisclosed(string budget)
     {
@@ -214,9 +213,6 @@ internal sealed class DeveloperCommandsCoverageTests
                 break;
             case "project-time":
                 budgets.ProjectWallTimeMilliseconds++;
-                break;
-            case "parallelism":
-                budgets.MaxParallelism++;
                 break;
             case "expression-depth":
                 budgets.MaximumExpressionDepth++;
@@ -426,7 +422,7 @@ internal sealed class DeveloperCommandsCoverageTests
                 project.Descendants("ProjectReference").Single().Attribute("Include")!.Value,
                 Is.EqualTo(Path.GetRelativePath(export.OutputPath, export.ProjectPath).Replace(Path.DirectorySeparatorChar, '/'))
             );
-            var compilation = NUnitExportCoverageTests.CompileReplay(export, CSharpSyntaxTree.ParseText(generated));
+            var compilation = await NUnitExportCoverageTests.CompileReplayAsync(export, CSharpSyntaxTree.ParseText(generated));
             Assert.That(
                 compilation
                     .GetDiagnostics()

@@ -7,7 +7,6 @@ namespace SharpProof.BuildTasks;
 public abstract class CancelableBuildTask : Microsoft.Build.Utilities.Task,
     ICancelableTask
 {
-    private readonly object _gate = new();
     private Action? _cancelExecution;
     private bool _canceled;
 
@@ -15,26 +14,20 @@ public abstract class CancelableBuildTask : Microsoft.Build.Utilities.Task,
     {
         using var cancellation = new CancellationTokenSource();
         Action cancel = cancellation.Cancel;
-        lock (_gate)
+        if (_canceled)
         {
-            if (_canceled)
-            {
-                return false;
-            }
-            _cancelExecution = cancel;
+            return false;
         }
+        _cancelExecution = cancel;
         try
         {
             return ExecuteCore(cancellation.Token);
         }
         finally
         {
-            lock (_gate)
+            if (ReferenceEquals(_cancelExecution, cancel))
             {
-                if (ReferenceEquals(_cancelExecution, cancel))
-                {
-                    _cancelExecution = null;
-                }
+                _cancelExecution = null;
             }
         }
     }
@@ -43,13 +36,8 @@ public abstract class CancelableBuildTask : Microsoft.Build.Utilities.Task,
 
     public void Cancel()
     {
-        lock (_gate)
-        {
-            _canceled = true;
-            // Invoke while Execute still owns the linked source. Copying the
-            // delegate and invoking after releasing the lock races disposal.
-            _cancelExecution?.Invoke();
-        }
+        _canceled = true;
+        _cancelExecution?.Invoke();
     }
 
     protected static ImmutableArray<string> Present(ImmutableArray<string?> paths)

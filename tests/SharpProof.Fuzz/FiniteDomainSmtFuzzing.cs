@@ -299,7 +299,7 @@ internal static class FiniteDomainSmtDifferentialOracle
                 factory.Unary(IrUnaryOperator.Not, formula),
                 ProofDiagnosticKind.InternalConsistency,
                 new SourceLocationId(0)));
-        using var session = FuzzSmtSession.Create(factory);
+        await using var session = await FuzzSmtSession.CreateAsync(factory, cancellationToken).ConfigureAwait(false);
         var kernel = new ProofKernel(session);
         var outcome = await kernel
             .VerifyAsync(query, cancellationToken)
@@ -356,7 +356,7 @@ internal static class FiniteDomainSmtDifferentialOracle
         // Each partition substitutes its literals into the formula: asserting
         // only `v == literal` beside it leaves Z3 to bit-blast the same
         // symbolic division circuit, which can exhaust the limit again.
-        using var session = FuzzSmtSession.Create(factory);
+        await using var session = await FuzzSmtSession.CreateAsync(factory, cancellationToken).ConfigureAwait(false);
         var kernel = new ProofKernel(session);
         for (var assignment = 0; assignment < assignmentCount; assignment++)
         {

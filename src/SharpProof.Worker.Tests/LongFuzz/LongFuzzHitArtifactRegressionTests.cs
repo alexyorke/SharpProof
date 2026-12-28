@@ -15,13 +15,13 @@ public sealed class LongFuzzHitArtifactRegressionTests
         try
         {
             Environment.SetEnvironmentVariable(LongFuzzSession.OutputVariable, output.FullName);
-            var session = new LongFuzzSession("contract-matrix", 0, 1);
+            var session = await LongFuzzSession.CreateAsync("contract-matrix", 0, 1);
             const string firstSource = "public static class First { public static int Target() => 1; }";
             const string secondSource = "public static class Second { public static int Target() => 2; }";
-            session.RecordHit(
+            await session.RecordHitAsync(
                 new LongFuzzHit("HarnessException", LongFuzzHit.Error, 56, "spec-max", "", "", "", "first failure", firstSource)
             );
-            session.RecordHit(
+            await session.RecordHitAsync(
                 new LongFuzzHit("HarnessException", LongFuzzHit.Error, 56, "spec-abs", "", "", "", "second failure", secondSource)
             );
 
@@ -61,15 +61,15 @@ public sealed class LongFuzzHitArtifactRegressionTests
         try
         {
             Environment.SetEnvironmentVariable(LongFuzzSession.OutputVariable, output.FullName);
-            var firstRun = new LongFuzzSession("contract-matrix", 0, 1);
-            firstRun.RecordHit(
+            var firstRun = await LongFuzzSession.CreateAsync("contract-matrix", 0, 1);
+            await firstRun.RecordHitAsync(
                 new LongFuzzHit("HarnessException", LongFuzzHit.Error, 56, "first", "", "", "", "", "public class FirstRun {}")
             );
-            var secondRun = new LongFuzzSession("contract-matrix", 0, 1);
-            secondRun.RecordHit(
+            var secondRun = await LongFuzzSession.CreateAsync("contract-matrix", 0, 1);
+            await secondRun.RecordHitAsync(
                 new LongFuzzHit("HarnessException", LongFuzzHit.Error, 56, "second", "", "", "", "", "public class SecondRun {}")
             );
-            secondRun.RecordHit(
+            await secondRun.RecordHitAsync(
                 new LongFuzzHit("FalseProven", LongFuzzHit.Error, 56, "third", "", "", "", "", "public class DifferentKind {}")
             );
 
@@ -112,13 +112,13 @@ public sealed class LongFuzzHitArtifactRegressionTests
         try
         {
             Environment.SetEnvironmentVariable(LongFuzzSession.OutputVariable, output.FullName);
-            var session = new LongFuzzSession("contract-matrix", 0, 1);
-            session.RecordHit(
+            var session = await LongFuzzSession.CreateAsync("contract-matrix", 0, 1);
+            await session.RecordHitAsync(
                 new LongFuzzHit("RefutedNotObserved", LongFuzzHit.Warning, 1, "claim", "", "", "", "", "public class Warned {}")
             );
             for (var seed = 1; seed <= 4; seed++)
             {
-                session.RecordHit(
+                await session.RecordHitAsync(
                     new LongFuzzHit("FalseProven", LongFuzzHit.Error, seed, "claim", "", "", "", "", "public class Failed" + seed + " {}")
                 );
             }

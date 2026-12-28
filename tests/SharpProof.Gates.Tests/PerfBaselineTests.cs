@@ -9,11 +9,11 @@ namespace SharpProof.Gates.Test;
 public sealed class PerfBaselineTests
 {
     [Test]
-    public void MissingReferenceNeverFails()
+    public async Task MissingReferenceNeverFails()
     {
         using var temporary = new TempDirectory("SharpProof-perf-missing-");
 
-        var (verdict, failed) = PerfBaseline.Compare(temporary.FullName, Report(100));
+        var (verdict, failed) = await PerfBaseline.CompareAsync(temporary.FullName, Report(100), TestContext.CurrentContext.CancellationToken);
 
         using (Assert.EnterMultipleScope())
         {
@@ -37,7 +37,7 @@ public sealed class PerfBaselineTests
             TestContext.CurrentContext.CancellationToken
         );
 
-        var (verdict, failed) = PerfBaseline.Compare(temporary.FullName, Report(total));
+        var (verdict, failed) = await PerfBaseline.CompareAsync(temporary.FullName, Report(total), TestContext.CurrentContext.CancellationToken);
 
         using (Assert.EnterMultipleScope())
         {

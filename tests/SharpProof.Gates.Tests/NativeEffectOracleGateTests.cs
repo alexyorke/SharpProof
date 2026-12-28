@@ -106,13 +106,14 @@ internal sealed class NativeEffectOracleGateTests
         var root = RepositoryLayout.FindRoot();
         var report = await NativeEffectOracleGate.RunAsync(root, cancellationToken: TestContext.CurrentContext.CancellationToken);
 
-        Assert.That(report.UniverseMethodCount, Is.EqualTo(OpenSourceCorpusCatalog.Load(root).Methods.Length));
+        var loaded = await OpenSourceCorpusCatalog.LoadAsync(root, TestContext.CurrentContext.CancellationToken);
+        Assert.That(report.UniverseMethodCount, Is.EqualTo(loaded.Methods.Length));
         Assert.That(report.CheckedMethodCount, Is.EqualTo(report.UniverseMethodCount));
         Assert.That(report.Exhaustive, Is.True);
         Assert.That(report.UniverseSha256, Is.EqualTo(ReviewedUniverseSha256));
         Assert.That(
             report.Rows.Select(row => row.MethodId),
-            Is.EquivalentTo(OpenSourceCorpusCatalog.Load(root).Methods.Select(method => method.Id))
+            Is.EquivalentTo(loaded.Methods.Select(method => method.Id))
         );
         Assert.That(report.RuntimeContradictions, Is.Zero);
         Assert.That(report.Passed, Is.True);
@@ -296,13 +297,14 @@ internal sealed class NativeEffectOracleGateTests
             cancellationToken: TestContext.CurrentContext.CancellationToken
         );
 
+        var loaded = await OpenSourceCorpusCatalog.LoadAsync(root, TestContext.CurrentContext.CancellationToken);
         Assert.That(report.ContractKind, Is.EqualTo("ZeroAllocations"));
-        Assert.That(report.CheckedMethodCount, Is.EqualTo(OpenSourceCorpusCatalog.Load(root).Methods.Length));
+        Assert.That(report.CheckedMethodCount, Is.EqualTo(loaded.Methods.Length));
         Assert.That(report.Exhaustive, Is.True);
         Assert.That(report.UniverseSha256, Is.EqualTo(ReviewedUniverseSha256));
         Assert.That(
             report.Rows.Select(row => row.MethodId),
-            Is.EquivalentTo(OpenSourceCorpusCatalog.Load(root).Methods.Select(method => method.Id))
+            Is.EquivalentTo(loaded.Methods.Select(method => method.Id))
         );
         Assert.That(report.Passed, Is.True);
 
@@ -459,7 +461,7 @@ internal sealed class NativeEffectOracleGateTests
             out var preparations,
             cancellationToken: TestContext.CurrentContext.CancellationToken
         );
-        ContainerNativeLibrary.InstallZ3ResolverRequired(typeof(Microsoft.Z3.Context).Assembly);
+        await ContainerNativeLibrary.InstallZ3ResolverRequiredAsync(typeof(Microsoft.Z3.Context).Assembly, TestContext.CurrentContext.CancellationToken);
         var preparation = preparations.Single();
         var evidence = await NativeEffectSiteVerifier.VerifyAsync(
             preparation,
@@ -535,11 +537,12 @@ internal sealed class NativeEffectOracleGateTests
             cancellationToken: TestContext.CurrentContext.CancellationToken
         );
 
-        Assert.That(report.CheckedMethodCount, Is.EqualTo(OpenSourceCorpusCatalog.Load(root).Methods.Length));
+        var loaded = await OpenSourceCorpusCatalog.LoadAsync(root, TestContext.CurrentContext.CancellationToken);
+        Assert.That(report.CheckedMethodCount, Is.EqualTo(loaded.Methods.Length));
         Assert.That(report.Exhaustive, Is.True);
         Assert.That(
             report.Rows.Select(row => row.MethodId),
-            Is.EquivalentTo(OpenSourceCorpusCatalog.Load(root).Methods.Select(method => method.Id))
+            Is.EquivalentTo(loaded.Methods.Select(method => method.Id))
         );
         Assert.That(report.UniverseSha256, Is.EqualTo(ReviewedUniverseSha256));
         Assert.That(report.Passed, Is.True);

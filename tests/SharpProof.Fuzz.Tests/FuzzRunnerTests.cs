@@ -160,7 +160,6 @@ public sealed class FuzzRunnerTests
             SchemaVersion: 7,
             Cases: 1,
             Seed: 7,
-            MaximumParallelism: 1,
             Agreements: 1,
             Abstentions: 0,
             FrontendAgreements: 1,
@@ -177,17 +176,14 @@ public sealed class FuzzRunnerTests
         Assert.That((summary with { Abstentions = 1 }).Passed, Is.False);
     }
 
-    [TestCase(0, 1)]
-    [TestCase(1, 0)]
-    [TestCase(1, 5)]
-    public void InvalidSummaryOptionsDoNotPass(int cases, int maximumParallelism)
+    [TestCase(0)]
+    public void InvalidSummaryOptionsDoNotPass(int cases)
     {
         var coverage = new FrontendFuzzCoverage(1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0);
         var valid = new FuzzSummary(
             SchemaVersion: 7,
             Cases: 1,
             Seed: 7,
-            MaximumParallelism: 1,
             Agreements: 1,
             Abstentions: 0,
             FrontendAgreements: 1,
@@ -205,7 +201,6 @@ public sealed class FuzzRunnerTests
         var invalid = valid with
         {
             Cases = cases,
-            MaximumParallelism = maximumParallelism,
             Agreements = cases,
             FrontendAgreements = cases,
             SmtAgreements = cases,
@@ -226,7 +221,6 @@ public sealed class FuzzRunnerTests
             SchemaVersion: 7,
             Cases: FuzzOptions.DefaultCases,
             Seed: 7,
-            MaximumParallelism: 1,
             Agreements: FuzzOptions.DefaultCases,
             Abstentions: 0,
             FrontendAgreements: FuzzOptions.DefaultCases,

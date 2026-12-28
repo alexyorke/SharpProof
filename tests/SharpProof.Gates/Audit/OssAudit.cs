@@ -96,13 +96,13 @@ internal static class OssAudit
         File.Delete(Path.Combine(reportRoot, "comparison.md"));
         var oneFramework = Environment.GetEnvironmentVariable(OneFrameworkVariable) == "1";
         var repositories = new List<RepositorySummary>(selected.Length);
-        using (var methods = new StreamWriter(Path.Combine(reportRoot, "methods.jsonl.tmp"), false, Utf8))
-        using (var others = new StreamWriter(Path.Combine(reportRoot, "non-methods.jsonl.tmp"), false, Utf8))
+        await using (var methods = new StreamWriter(Path.Combine(reportRoot, "methods.jsonl.tmp"), false, Utf8))
+        await using (var others = new StreamWriter(Path.Combine(reportRoot, "non-methods.jsonl.tmp"), false, Utf8))
         {
             foreach (var id in selected)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                var summary = AuditRepository(id, Path.Combine(auditRoot, id), oneFramework, methods, others, log, cancellationToken);
+                var summary = await AuditRepositoryAsync(id, Path.Combine(auditRoot, id), oneFramework, methods, others, log, cancellationToken).ConfigureAwait(false);
                 repositories.Add(summary);
                 log.Info($"{id}: {summary.Methods} methods in {summary.Projects} projects, {summary.Exact} exact, " +
                     $"{summary.Methods - summary.Exact} not exact, {summary.CompileErrors} compile errors.");
@@ -124,15 +124,15 @@ internal static class OssAudit
             ? repositories.SelectMany(static repo => repo.ProjectNames.Select(name => (repo.Id, name))).ToHashSet()
             : null;
         return Directory.Exists(baselineRoot)
-            ? CompareWithBaseline(baselineRoot, reportRoot, selected, audited, log)
+            ? await CompareWithBaselineAsync(baselineRoot, reportRoot, selected, audited, log, cancellationToken).ConfigureAwait(false)
             : 0;
     }
 
     // Writes comparison.md and fails the run when an entry the baseline lowers
     // exactly no longer does.
-    private static int CompareWithBaseline(
+    private static async Task<int> CompareWithBaselineAsync(
         string baselineRoot, string reportRoot, IReadOnlyCollection<string> repositories, IReadOnlySet<(string, string)>? projects,
-        RepositoryLogger log)
+        RepositoryLogger log, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(baselineRoot);
         ArgumentNullException.ThrowIfNull(reportRoot);
@@ -151,14 +151,15 @@ internal static class OssAudit
                 continue;
             }
 
-            var result = AuditComparison.Compare(
-                File.ReadLines(baseline), File.ReadLines(Path.Combine(reportRoot, file)), selected, projects);
+            var baselineLines = await File.ReadAllLinesAsync(baseline, cancellationToken).ConfigureAwait(false);
+            var reportLines = await File.ReadAllLinesAsync(Path.Combine(reportRoot, file), cancellationToken).ConfigureAwait(false);
+            var result = AuditComparison.Compare(baselineLines, reportLines, selected, projects);
             lost += result.Lost;
             _ = text.Append(AuditComparison.RenderMarkdown(title, result));
             log.Info($"{title}: {result.Gained} newly exact, {result.Lost} no longer exact, {result.Added} added, {result.Removed} removed.");
         }
 
-        File.WriteAllText(Path.Combine(reportRoot, "comparison.md"), text.ToString(), Utf8);
+        await File.WriteAllTextAsync(Path.Combine(reportRoot, "comparison.md"), text.ToString(), Utf8, cancellationToken).ConfigureAwait(false);
         return lost == 0 ? 0 : 1;
     }
 
@@ -174,17 +175,22 @@ internal static class OssAudit
         }
     }
 
-    private static RepositorySummary AuditRepository(
+    private static async Task<RepositorySummary> AuditRepositoryAsync(
         string id, string auditDirectory, bool oneFramework, StreamWriter methods, StreamWriter others,
         RepositoryLogger log, CancellationToken cancellationToken)
     {
-        var builds = ReadBuildStatus(Path.Combine(auditDirectory, "build-status.txt"));
+        var builds = await ReadBuildStatusAsync(Path.Combine(auditDirectory, "build-status.txt"), cancellationToken).ConfigureAwait(false);
         var projects = new List<ProjectSummary>();
         var references = new Dictionary<string, MetadataReference>(StringComparer.Ordinal);
         var skipped = 0;
         var unaudited = new List<string>();
-        var dumps = Directory.GetFiles(Path.Combine(auditDirectory, "projects"), "*.txt")
-            .Order(StringComparer.Ordinal).Select(ReadDump).ToList();
+        var dumpPaths = Directory.GetFiles(Path.Combine(auditDirectory, "projects"), "*.txt")
+            .Order(StringComparer.Ordinal).ToList();
+        var dumps = new List<ProjectDump>(dumpPaths.Count);
+        foreach (var dumpPath in dumpPaths)
+        {
+            dumps.Add(await ReadDumpAsync(dumpPath, cancellationToken).ConfigureAwait(false));
+        }
         if (oneFramework)
         {
             dumps = [.. OnePerProject(dumps)];
@@ -225,7 +231,7 @@ internal static class OssAudit
                 continue;
             }
 
-            var summary = AuditProject(id, dump, auditDirectory, references, methods, others, cancellationToken);
+            var summary = await AuditProjectAsync(id, dump, auditDirectory, references, methods, others, cancellationToken).ConfigureAwait(false);
             projects.Add(summary);
             log.Info($"  {id} / {summary.Name}: {summary.Methods} methods, {summary.Exact} exact.");
         }
@@ -283,7 +289,7 @@ internal static class OssAudit
         return (family, Version.TryParse(dotted, out var version) ? version : new Version(0, 0));
     }
 
-    private static ProjectSummary AuditProject(
+    private static async Task<ProjectSummary> AuditProjectAsync(
         string id,
         ProjectDump dump,
         string auditDirectory,
@@ -299,7 +305,7 @@ internal static class OssAudit
         ArgumentNullException.ThrowIfNull(methods);
         ArgumentNullException.ThrowIfNull(others);
         var loadClock = Stopwatch.StartNew();
-        var (compilation, missingReferences, missingInputs) = BuildCompilation(auditDirectory, dump, references);
+        var (compilation, missingReferences, missingInputs) = await BuildCompilationAsync(auditDirectory, dump, references, cancellationToken).ConfigureAwait(false);
         var loadMs = loadClock.Elapsed.TotalMilliseconds;
         var diagnosticsClock = Stopwatch.StartNew();
         var errors = compilation.GetDiagnostics(cancellationToken)
@@ -342,7 +348,7 @@ internal static class OssAudit
             foreach (var (record, elapsedMs) in file.Others)
             {
                 classifyMs += elapsedMs;
-                others.WriteLine(JsonSerializer.Serialize(record));
+                await others.WriteLineAsync(JsonSerializer.Serialize(record).AsMemory(), cancellationToken).ConfigureAwait(false);
                 if (record.Exact)
                 {
                     nonMethodExact[record.Kind!] = nonMethodExact.GetValueOrDefault(record.Kind!) + 1;
@@ -380,7 +386,7 @@ internal static class OssAudit
                     soleBlockers[record.Labels[0]] = soleBlockers.GetValueOrDefault(record.Labels[0]) + 1;
                 }
 
-                methods.WriteLine(JsonSerializer.Serialize(record));
+                await methods.WriteLineAsync(JsonSerializer.Serialize(record).AsMemory(), cancellationToken).ConfigureAwait(false);
             }
         }
 
@@ -629,10 +635,11 @@ internal static class OssAudit
         }
     }
 
-    internal static (CSharpCompilation Compilation, int MissingReferences, int MissingInputs) BuildCompilation(
+    internal static async Task<(CSharpCompilation Compilation, int MissingReferences, int MissingInputs)> BuildCompilationAsync(
         string auditDirectory,
         ProjectDump dump,
-        IDictionary<string, MetadataReference> references)
+        IDictionary<string, MetadataReference> references,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(auditDirectory);
         ArgumentNullException.ThrowIfNull(dump);
@@ -650,7 +657,7 @@ internal static class OssAudit
         {
             var path = dump.Compile[index];
             var file = HashedPath(auditDirectory, "files", path);
-            if (TryParseSourceFile(file, path, parseOptions) is { } tree)
+            if (await TryParseSourceFileAsync(file, path, parseOptions, cancellationToken).ConfigureAwait(false) is { } tree)
             {
                 treeBuilder.Add(tree);
             }
@@ -721,7 +728,7 @@ internal static class OssAudit
                 continue;
             }
 
-            configs.Add(AnalyzerConfig.Parse(File.ReadAllText(file), path));
+            configs.Add(AnalyzerConfig.Parse(await File.ReadAllTextAsync(file, cancellationToken).ConfigureAwait(false), path));
         }
 
         if (configs.Count > 0)
@@ -754,12 +761,12 @@ internal static class OssAudit
         return (CSharpCompilation.Create(dump.AssemblyName, treeBuilder.ToImmutable(), metadata.ToImmutable(), options), missing, missingInputs);
     }
 
-    private static SyntaxTree? TryParseSourceFile(string file, string logicalPath, CSharpParseOptions parseOptions)
+    private static async Task<SyntaxTree?> TryParseSourceFileAsync(string file, string logicalPath, CSharpParseOptions parseOptions, CancellationToken cancellationToken)
     {
         try
         {
-            using var stream = File.OpenRead(file);
-            var text = SourceText.From(stream, Utf8, canBeEmbedded: false);
+            var bytes = await File.ReadAllBytesAsync(file, cancellationToken).ConfigureAwait(false);
+            var text = SourceText.From(bytes, bytes.Length, Utf8, canBeEmbedded: false);
             return CSharpSyntaxTree.ParseText(text, parseOptions, path: logicalPath);
         }
         catch (FileNotFoundException)
@@ -899,7 +906,7 @@ internal static class OssAudit
         return path.StartsWith(prefix, StringComparison.Ordinal) ? path[prefix.Length..] : path;
     }
 
-    internal static ProjectDump ReadDump(string path)
+    internal static async Task<ProjectDump> ReadDumpAsync(string path, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(path);
         var dump = new ProjectDump { LanguageVersion = "default" };
@@ -917,7 +924,7 @@ internal static class OssAudit
         var referenceAliases = new List<ImmutableArray<string>>();
         var hasReferenceAliases = false;
         string? listKey = null;
-        foreach (var line in File.ReadLines(path))
+        foreach (var line in await File.ReadAllLinesAsync(path, cancellationToken).ConfigureAwait(false))
         {
             var separator = line.IndexOf('=', StringComparison.Ordinal);
             if (separator < 0)
@@ -1100,7 +1107,7 @@ internal static class OssAudit
             ? OutputKind.NetModule : OutputKind.DynamicallyLinkedLibrary;
     }
 
-    private static ImmutableArray<BuildStatus> ReadBuildStatus(string path)
+    private static async Task<ImmutableArray<BuildStatus>> ReadBuildStatusAsync(string path, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(path);
         if (!File.Exists(path))
@@ -1108,7 +1115,8 @@ internal static class OssAudit
             return [];
         }
 
-        return [.. File.ReadLines(path).Select(static line => line.Split('\t'))
+        var lines = await File.ReadAllLinesAsync(path, cancellationToken).ConfigureAwait(false);
+        return [.. lines.Select(static line => line.Split('\t'))
             .Where(static parts => parts.Length == 2)
             .Select(static parts => new BuildStatus
             {

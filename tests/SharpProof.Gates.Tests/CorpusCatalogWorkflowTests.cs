@@ -41,7 +41,9 @@ public sealed class CorpusCatalogWorkflowTests
         var contents = manifest.ToJsonString();
         await File.WriteAllTextAsync(path, contents, TestContext.CurrentContext.CancellationToken);
 
-        var error = Assert.Throws<InvalidDataException>(() => OpenSourceCorpusCatalog.Load(temporary.FullName));
+        var error = Assert.ThrowsAsync<InvalidDataException>(
+            async () => await OpenSourceCorpusCatalog.LoadAsync(temporary.FullName, TestContext.CurrentContext.CancellationToken)
+        );
 
         Assert.That(error!.Message, Is.EqualTo(expectedMessage));
         Assert.That(await File.ReadAllTextAsync(path, TestContext.CurrentContext.CancellationToken), Is.EqualTo(contents));
@@ -53,7 +55,9 @@ public sealed class CorpusCatalogWorkflowTests
         using var temporary = new TempDirectory("SharpProof-missing-catalog-");
         var path = Path.Combine(OpenSourceCorpusCatalog.GetCorpusDirectory(temporary.FullName), "oss-methods.json");
 
-        var error = Assert.Throws<InvalidDataException>(() => OpenSourceCorpusCatalog.Load(temporary.FullName));
+        var error = Assert.ThrowsAsync<InvalidDataException>(
+            async () => await OpenSourceCorpusCatalog.LoadAsync(temporary.FullName, TestContext.CurrentContext.CancellationToken)
+        );
 
         Assert.That(error!.Message, Is.EqualTo($"The checked-in OSS corpus manifest is missing: {path}"));
         Assert.That(File.Exists(path), Is.False);
@@ -89,7 +93,9 @@ public sealed class CorpusCatalogWorkflowTests
         var contents = manifest.ToJsonString();
         await File.WriteAllTextAsync(path, contents, TestContext.CurrentContext.CancellationToken);
 
-        var error = Assert.Throws<InvalidDataException>(() => OpenSourceCorpusCatalog.Load(temporary.FullName));
+        var error = Assert.ThrowsAsync<InvalidDataException>(
+            async () => await OpenSourceCorpusCatalog.LoadAsync(temporary.FullName, TestContext.CurrentContext.CancellationToken)
+        );
 
         Assert.That(error!.Message, Is.EqualTo($"OSS corpus method {originalId} duplicates another declaration."));
         Assert.That(await File.ReadAllTextAsync(path, TestContext.CurrentContext.CancellationToken), Is.EqualTo(contents));
@@ -100,7 +106,7 @@ public sealed class CorpusCatalogWorkflowTests
     {
         using var temporary = new TempDirectory("SharpProof-catalog-source-diversity-");
         var repositoryRoot = RepositoryLayout.FindRoot();
-        var document = OpenSourceCorpusCatalog.Load(repositoryRoot);
+        var document = await OpenSourceCorpusCatalog.LoadAsync(repositoryRoot, TestContext.CurrentContext.CancellationToken);
         var candidates = document
             .Files.SelectMany(file =>
             {
@@ -180,7 +186,9 @@ public sealed class CorpusCatalogWorkflowTests
         var contents = manifest.ToJsonString();
         await File.WriteAllTextAsync(path, contents, TestContext.CurrentContext.CancellationToken);
 
-        var error = Assert.Throws<InvalidDataException>(() => OpenSourceCorpusCatalog.Load(temporary.FullName));
+        var error = Assert.ThrowsAsync<InvalidDataException>(
+            async () => await OpenSourceCorpusCatalog.LoadAsync(temporary.FullName, TestContext.CurrentContext.CancellationToken)
+        );
 
         Assert.That(error!.Message, Is.EqualTo("The OSS corpus spans only 24 source files; 25 are required to prevent one-file padding."));
         Assert.That(await File.ReadAllTextAsync(path, TestContext.CurrentContext.CancellationToken), Is.EqualTo(contents));

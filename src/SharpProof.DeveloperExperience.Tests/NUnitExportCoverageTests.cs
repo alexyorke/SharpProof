@@ -13,7 +13,7 @@ using SharpProof.CompilerArtifact;
 using SharpProof.Tool;
 using SharpProof.Worker.Protocol;
 
-namespace SharpProof.DeveloperExperience.Tests;
+namespace SharpProof.DeveloperExperience.Test;
 
 [TestFixture]
 public sealed class NUnitExportCoverageTests
@@ -263,7 +263,7 @@ public sealed class NUnitExportCoverageTests
             Assert.That(Directory.GetDirectories(fixture.Root, ".sharpproof-export-*"), Is.Empty);
         }
 
-        var compilation = CompileReplay(fixture, CSharpSyntaxTree.ParseText(source));
+        var compilation = await CompileReplayAsync(fixture, CSharpSyntaxTree.ParseText(source));
         AssertNoCompilerErrors(compilation);
     }
 
@@ -345,7 +345,7 @@ public sealed class NUnitExportCoverageTests
         await fixture.ExportAsync(token);
         var source = await File.ReadAllTextAsync(Path.Combine(fixture.OutputPath, "Regression.cs"), token);
         var tree = CSharpSyntaxTree.ParseText(source);
-        var consumer = CompileReplay(fixture, tree);
+        var consumer = await CompileReplayAsync(fixture, tree);
         AssertNoCompilerErrors(consumer);
         var model = consumer.GetSemanticModel(tree);
         var locals = (await tree.GetRootAsync(token)).DescendantNodes().OfType<VariableDeclarationSyntax>();
@@ -367,14 +367,15 @@ public sealed class NUnitExportCoverageTests
         var token = TestContext.CurrentContext.CancellationToken;
         await fixture.ExportAsync(token);
         var generated = await File.ReadAllTextAsync(Path.Combine(fixture.OutputPath, "Regression.cs"), token);
-        AssertNoCompilerErrors(CompileReplay(fixture, CSharpSyntaxTree.ParseText(generated)));
+        AssertNoCompilerErrors(await CompileReplayAsync(fixture, CSharpSyntaxTree.ParseText(generated)));
     }
 
-    internal static CSharpCompilation CompileReplay(ExportFixture fixture, SyntaxTree tree)
+    internal static async Task<CSharpCompilation> CompileReplayAsync(ExportFixture fixture, SyntaxTree tree)
     {
         ArgumentNullException.ThrowIfNull(fixture);
         ArgumentNullException.ThrowIfNull(tree);
-        var project = XDocument.Load(Path.Combine(fixture.OutputPath, "SharpProof.Regression.csproj"));
+        var projectText = await File.ReadAllTextAsync(Path.Combine(fixture.OutputPath, "SharpProof.Regression.csproj"), TestContext.CurrentContext.CancellationToken);
+        var project = XDocument.Parse(projectText);
         var alias = project.Descendants("ProjectReference").Single().Attribute("Aliases")!.Value;
         var reference = fixture.Compilation.ToMetadataReference(aliases: [alias]);
         return CSharpCompilation.Create(
@@ -401,7 +402,7 @@ public sealed class NUnitExportCoverageTests
         await fixture.ExportAsync(token);
         var source = await File.ReadAllTextAsync(Path.Combine(fixture.OutputPath, "Regression.cs"), token);
         var tree = CSharpSyntaxTree.ParseText(source);
-        var compilation = CompileReplay(fixture, tree);
+        var compilation = await CompileReplayAsync(fixture, tree);
         AssertNoCompilerErrors(compilation);
         var model = compilation.GetSemanticModel(tree);
         var call = (await tree.GetRootAsync(token))
@@ -442,7 +443,7 @@ public sealed class NUnitExportCoverageTests
             generated,
             Does.Contain("bool _argument0 = true;").And.Contain("SharpProofConsumer::@event.@class.@struct.@switch(_argument0)")
         );
-        AssertNoCompilerErrors(CompileReplay(fixture, CSharpSyntaxTree.ParseText(generated)));
+        AssertNoCompilerErrors(await CompileReplayAsync(fixture, CSharpSyntaxTree.ParseText(generated)));
     }
 
     [Test]
@@ -458,7 +459,7 @@ public sealed class NUnitExportCoverageTests
         );
 
         Assert.That(generated, Does.Contain("SharpProofConsumer::@Api.@Run()").And.Not.Contain("_argument"));
-        AssertNoCompilerErrors(CompileReplay(fixture, CSharpSyntaxTree.ParseText(generated)));
+        AssertNoCompilerErrors(await CompileReplayAsync(fixture, CSharpSyntaxTree.ParseText(generated)));
     }
 
     [Test]

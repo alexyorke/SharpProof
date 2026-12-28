@@ -77,7 +77,7 @@ public sealed class OssAuditFrameworkFacadeTests
             Compile = [input],
             References = [reference],
         };
-        var result = OssAudit.BuildCompilation(directory.FullName, dump, new Dictionary<string, MetadataReference>(StringComparer.Ordinal));
+        var result = await OssAudit.BuildCompilationAsync(directory.FullName, dump, new Dictionary<string, MetadataReference>(StringComparer.Ordinal), TestContext.CurrentContext.CancellationToken);
 
         Assert.That(result.MissingReferences, Is.Zero);
         Assert.That(result.MissingInputs, Is.Zero);
@@ -142,7 +142,7 @@ public sealed class OssAuditFrameworkFacadeTests
             Compile = [input],
             References = [reference],
         };
-        var result = OssAudit.BuildCompilation(directory.FullName, dump, new Dictionary<string, MetadataReference>(StringComparer.Ordinal));
+        var result = await OssAudit.BuildCompilationAsync(directory.FullName, dump, new Dictionary<string, MetadataReference>(StringComparer.Ordinal), TestContext.CurrentContext.CancellationToken);
 
         Assert.That(result.MissingReferences, Is.Zero);
         Assert.That(result.MissingInputs, Is.Zero);
@@ -186,7 +186,7 @@ public sealed class OssAuditFrameworkFacadeTests
             Compile = [input],
             References = [framework, dependency],
         };
-        var result = OssAudit.BuildCompilation(directory.FullName, dump, new Dictionary<string, MetadataReference>(StringComparer.Ordinal));
+        var result = await OssAudit.BuildCompilationAsync(directory.FullName, dump, new Dictionary<string, MetadataReference>(StringComparer.Ordinal), TestContext.CurrentContext.CancellationToken);
 
         var strict = result.Compilation.WithOptions(
             result.Compilation.Options.WithAssemblyIdentityComparer(AssemblyIdentityComparer.Default)
@@ -287,7 +287,7 @@ public sealed class OssAuditFrameworkFacadeTests
             TargetFramework = framework,
             References = [reference],
         };
-        var result = OssAudit.BuildCompilation(directory.FullName, dump, new Dictionary<string, MetadataReference>(StringComparer.Ordinal));
+        var result = await OssAudit.BuildCompilationAsync(directory.FullName, dump, new Dictionary<string, MetadataReference>(StringComparer.Ordinal), TestContext.CurrentContext.CancellationToken);
 
         Assert.That(result.MissingReferences, Is.Zero);
         Assert.That(
@@ -329,7 +329,7 @@ public sealed class OssAuditFrameworkFacadeTests
             Compile = [input],
             References = [reference],
         };
-        var result = OssAudit.BuildCompilation(directory.FullName, dump, new Dictionary<string, MetadataReference>(StringComparer.Ordinal));
+        var result = await OssAudit.BuildCompilationAsync(directory.FullName, dump, new Dictionary<string, MetadataReference>(StringComparer.Ordinal), TestContext.CurrentContext.CancellationToken);
 
         Assert.That(
             result.Compilation.References.Single(item => item.Properties.Aliases.Any(IsAuditFacadeAlias)).Properties.Aliases.Single(),

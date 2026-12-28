@@ -94,8 +94,8 @@ public sealed class CompositionalLongFuzzTests
     [Test]
     public async Task GeneratedCompositionsAgreeWithClr()
     {
-        var session = new LongFuzzSession(Harness, harnessIndex: 4, harnessCount: 6);
-        foreach (var seed in session.Seeds())
+        var session = await LongFuzzSession.CreateAsync(Harness, harnessIndex: 4, harnessCount: 6);
+        await foreach (var seed in session.SeedsAsync())
         {
             var unsignedSeed = unchecked((uint)seed);
             var slot = s_cycle[(int)(unsignedSeed % (uint)s_cycle.Length)];
@@ -117,12 +117,12 @@ public sealed class CompositionalLongFuzzTests
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
-                session.RecordHit(
+                await session.RecordHitAsync(
                     new LongFuzzHit("HarnessException", LongFuzzHit.Error, seed, pair, "", "", "", exception.ToString(), generatedSource)
                 );
             }
         }
-        var summary = session.Finish();
+        var summary = await session.FinishAsync();
 
         Assert.That(session.Cases, Is.Not.Zero, "The campaign must run at least one case: " + summary);
     }
@@ -246,11 +246,11 @@ public sealed class CompositionalLongFuzzTests
         var probe = RunClr(probeSource, inputs);
         if (probe.Error is not null)
         {
-            session.RecordHit(new LongFuzzHit("GeneratorOrClrError", LongFuzzHit.Error, seed, pair, "", "", "", probe.Error, probeSource));
+            await session.RecordHitAsync(new LongFuzzHit("GeneratorOrClrError", LongFuzzHit.Error, seed, pair, "", "", "", probe.Error, probeSource));
             return;
         }
         session.Count("compiled:" + pair);
-        if (recover && !CheckRecovery(session, seed, pair, plainBody, inputs, probe.Runs, probeSource))
+        if (recover && !await CheckRecoveryAsync(session, seed, pair, plainBody, inputs, probe.Runs, probeSource))
         {
             return;
         }
@@ -262,7 +262,7 @@ public sealed class CompositionalLongFuzzTests
         var runtime = RunClr(source, inputs);
         if (runtime.Error is not null)
         {
-            session.RecordHit(new LongFuzzHit("RuntimeOracleError", LongFuzzHit.Error, seed, pair, "", "", "", runtime.Error, source));
+            await session.RecordHitAsync(new LongFuzzHit("RuntimeOracleError", LongFuzzHit.Error, seed, pair, "", "", "", runtime.Error, source));
             return;
         }
         if (!probe.Runs.SequenceEqual(runtime.Runs))
@@ -271,7 +271,7 @@ public sealed class CompositionalLongFuzzTests
             var detail = mismatch.First is null
                 ? "The CLR run count changed after adding the claim."
                 : "Before: " + Format(mismatch.First) + "; after: " + Format(mismatch.Second);
-            session.RecordHit(
+            await session.RecordHitAsync(
                 new LongFuzzHit(
                     "OracleMismatch",
                     LongFuzzHit.Error,
@@ -297,7 +297,7 @@ public sealed class CompositionalLongFuzzTests
         var errors = compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error).ToImmutableArray();
         if (errors.Length != 0)
         {
-            session.RecordHit(
+            await session.RecordHitAsync(
                 new LongFuzzHit(
                     "GeneratorCompileError",
                     LongFuzzHit.Error,
@@ -329,7 +329,7 @@ public sealed class CompositionalLongFuzzTests
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         if (response.Errors.Length != 0 || !WorkerProtocolJson.Validate(response).IsValid)
         {
-            session.RecordHit(
+            await session.RecordHitAsync(
                 new LongFuzzHit(
                     "WorkerErrors",
                     LongFuzzHit.Error,
@@ -355,7 +355,7 @@ public sealed class CompositionalLongFuzzTests
             .ToImmutableArray();
         if (claims.Length != 1)
         {
-            session.RecordHit(
+            await session.RecordHitAsync(
                 new LongFuzzHit(
                     "ClaimSelectionError",
                     LongFuzzHit.Error,
@@ -384,7 +384,7 @@ public sealed class CompositionalLongFuzzTests
         }
         if (result.Outcome == WorkerClaimOutcome.Proven && witness is not null)
         {
-            session.RecordHit(
+            await session.RecordHitAsync(
                 new LongFuzzHit(
                     "FalseProven",
                     LongFuzzHit.Error,
@@ -400,7 +400,7 @@ public sealed class CompositionalLongFuzzTests
         }
         else if (result.Outcome == WorkerClaimOutcome.Refuted && witness is null)
         {
-            session.RecordHit(
+            await session.RecordHitAsync(
                 new LongFuzzHit(
                     "RefutedNotObserved",
                     LongFuzzHit.Warning,
@@ -416,7 +416,7 @@ public sealed class CompositionalLongFuzzTests
         }
     }
 
-    private static bool CheckRecovery(
+    private static async Task<bool> CheckRecoveryAsync(
         LongFuzzSession session,
         int seed,
         string pair,
@@ -437,14 +437,14 @@ public sealed class CompositionalLongFuzzTests
         var plain = RunClr(Source("", plainBody), inputs);
         if (plain.Error is not null)
         {
-            session.RecordHit(
+            await session.RecordHitAsync(
                 new LongFuzzHit("RecoveryBaselineError", LongFuzzHit.Error, seed, pair, "", "", "", plain.Error, recoveredSource)
             );
             return false;
         }
         if (plain.Runs.Length != recovered.Length)
         {
-            session.RecordHit(
+            await session.RecordHitAsync(
                 new LongFuzzHit(
                     "RecoveryOracleMismatch",
                     LongFuzzHit.Error,
@@ -468,7 +468,7 @@ public sealed class CompositionalLongFuzzTests
             {
                 if (before != after)
                 {
-                    session.RecordHit(
+                    await session.RecordHitAsync(
                         new LongFuzzHit(
                             "RecoveryOracleMismatch",
                             LongFuzzHit.Error,
@@ -489,7 +489,7 @@ public sealed class CompositionalLongFuzzTests
             {
                 if (after.Exception is not null || after.Value != 5 || after.State != 5 || after.Writes != before.Writes + 1)
                 {
-                    session.RecordHit(
+                    await session.RecordHitAsync(
                         new LongFuzzHit(
                             "RecoveryOracleMismatch",
                             LongFuzzHit.Error,

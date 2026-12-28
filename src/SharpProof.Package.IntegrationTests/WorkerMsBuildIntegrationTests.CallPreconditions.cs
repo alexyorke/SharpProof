@@ -32,7 +32,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
         ArgumentNullException.ThrowIfNull(caller);
         ArgumentNullException.ThrowIfNull(expected);
 
-        RequireContainerWorker();
+        await RequireContainerWorkerAsync();
         using var project = await ConsumerProject.CreateAsync(CallPreconditionSource(caller));
         var build = await project.BuildAsync(verify: null, [("SharpProofProfile", "strict")]);
         var response = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(project.ResultPath))!;
@@ -48,7 +48,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     [Test]
     public async Task StrictBuildPassesWhenTheCallerSatisfiesItsCallee()
     {
-        RequireContainerWorker();
+        await RequireContainerWorkerAsync();
         using var project = await ConsumerProject.CreateAsync(
             CallPreconditionSource(
                 """
@@ -71,7 +71,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     [Test]
     public async Task StrictBuildChecksClosedAttributesOfAReferencedProject()
     {
-        RequireContainerWorker();
+        await RequireContainerWorkerAsync();
         using var project = await ConsumerProject.CreateWithLibraryAsync(
             """
             public static class Consumer {
@@ -153,7 +153,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     [Test]
     public async Task StrictBuildChecksExportedRequiresOfAReferencedProject()
     {
-        RequireContainerWorker();
+        await RequireContainerWorkerAsync();
         using var project = await ConsumerProject.CreateWithVerifiedLibraryAsync(ExportingConsumerSource, ExportingLibrarySource);
         var build = await project.BuildAsync(verify: null, []);
         var response = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(project.ResultPath))!;
@@ -192,7 +192,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     [Test]
     public async Task StaleOrForgedExportLeavesCallsUnchecked()
     {
-        RequireContainerWorker();
+        await RequireContainerWorkerAsync();
         using var project = await ConsumerProject.CreateWithVerifiedLibraryAsync(ExportingConsumerSource, ExportingLibrarySource);
         _ = await project.BuildAsync(verify: null, []);
         var exportPath = project.LibraryContractsExportPath("net8.0");
@@ -259,7 +259,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     [Test]
     public async Task MultiTargetLibraryExportsPerFramework()
     {
-        RequireContainerWorker();
+        await RequireContainerWorkerAsync();
         using var project = await ConsumerProject.CreateWithVerifiedLibraryAsync(
             ExportingConsumerSource,
             ExportingLibrarySource,
@@ -301,7 +301,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     [Test]
     public async Task RefutationAndHardBoundaryFailuresFailClosed()
     {
-        RequireContainerWorker();
+        await RequireContainerWorkerAsync();
         using var refuted = await ConsumerProject.CreateAsync(
             """
             using SharpProof.Attributes;
@@ -420,10 +420,10 @@ public sealed partial class WorkerMsBuildIntegrationTests
         );
     }
 
-    private static void RequireContainerWorker()
+    private static async Task RequireContainerWorkerAsync()
     {
         TestRepository.RequireCanonicalContainer();
-        _ = ContainerContract.ValidateRequired();
+        _ = await ContainerContract.ValidateRequiredAsync(TestContext.CurrentContext.CancellationToken);
     }
 
     private static IEnumerable<string?> CompilerVisibleProperties(XDocument document)

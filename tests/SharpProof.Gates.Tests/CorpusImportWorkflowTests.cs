@@ -110,7 +110,7 @@ public sealed class CorpusImportWorkflowTests
         await GitAsync(upstream.FullName, ["init", "--quiet"]);
         await GitAsync(upstream.FullName, ["config", "user.name", "SharpProof Test"]);
         await GitAsync(upstream.FullName, ["config", "user.email", "test@example.invalid"]);
-        var pinned = OpenSourceCorpusCatalog.Load(RepositoryLayout.FindRoot());
+        var pinned = await OpenSourceCorpusCatalog.LoadAsync(RepositoryLayout.FindRoot(), TestContext.CurrentContext.CancellationToken);
         var pinnedSource = pinned.Sources[0];
         var license = await File.ReadAllTextAsync(
             Path.Combine(RepositoryLayout.FindRoot(), "tests/SharpProof.Gates", "Corpus", pinnedSource.LicenseFile)
@@ -253,7 +253,7 @@ public sealed class CorpusImportWorkflowTests
                 Assert.That(plan.Updates, Has.Length.EqualTo(2));
             }
             await CorpusFileTransaction.WriteAllAsync(corpusDirectory, plan!.Updates, TestContext.CurrentContext.CancellationToken);
-            var imported = OpenSourceCorpusCatalog.Load(target.FullName);
+            var imported = await OpenSourceCorpusCatalog.LoadAsync(target.FullName, TestContext.CurrentContext.CancellationToken);
             Assert.That(imported.Methods, Is.EqualTo(plan.Document.Methods));
             Assert.That(imported.Files, Is.EqualTo(plan.Document.Files));
             Assert.That(await File.ReadAllTextAsync(Path.Combine(corpusDirectory, pinnedSource.LicenseFile)), Is.EqualTo(license));

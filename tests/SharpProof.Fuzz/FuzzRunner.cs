@@ -94,7 +94,6 @@ internal sealed record FuzzSummary(
     int SchemaVersion,
     int Cases,
     int Seed,
-    int MaximumParallelism,
     int Agreements,
     int Abstentions,
     int FrontendAgreements,
@@ -109,7 +108,6 @@ internal sealed record FuzzSummary(
     public int SchemaVersion { get; init; } = SchemaVersion;
     public int Cases { get; init; } = Cases;
     public int Seed { get; init; } = Seed;
-    public int MaximumParallelism { get; init; } = MaximumParallelism;
     public int Agreements { get; init; } = Agreements;
     public int Abstentions { get; init; } = Abstentions;
     public int FrontendAgreements { get; init; } = FrontendAgreements;
@@ -124,7 +122,6 @@ internal sealed record FuzzSummary(
     public bool Passed =>
         SchemaVersion == 7 &&
         Cases > 0 &&
-        MaximumParallelism == 1 &&
         !Failures.IsDefault &&
         Failures.IsEmpty &&
         FrontendCoverage != null &&
@@ -289,7 +286,6 @@ internal static class FuzzRunner
             SchemaVersion: 7,
             options.Cases,
             options.Seed,
-            MaximumParallelism: 1,
             agreements,
             abstentions,
             frontendAgreements,

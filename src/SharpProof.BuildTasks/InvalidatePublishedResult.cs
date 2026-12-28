@@ -144,7 +144,7 @@ public sealed class InvalidatePublishedResult : CancelableBuildTask
             return false;
         }
 
-        using var lease = await PublicationLease.AcquireAsync(publicationPaths, cancellationToken).ConfigureAwait(false);
+        await using var lease = await PublicationLease.AcquireAsync(publicationPaths, cancellationToken).ConfigureAwait(false);
         foreach (var path in outputPaths)
         {
             cancellationToken.ThrowIfCancellationRequested();

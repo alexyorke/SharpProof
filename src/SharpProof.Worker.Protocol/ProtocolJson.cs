@@ -553,7 +553,6 @@ internal static partial class WorkerProtocolJson
             actual.MethodRlimit == expected.MethodRlimit &&
             actual.MethodWallTimeMilliseconds == expected.MethodWallTimeMilliseconds &&
             actual.ProjectWallTimeMilliseconds == expected.ProjectWallTimeMilliseconds &&
-            actual.MaxParallelism == expected.MaxParallelism &&
             actual.MaximumExpressionDepth == expected.MaximumExpressionDepth;
     }
     private static void ValidateExpectedManifest(

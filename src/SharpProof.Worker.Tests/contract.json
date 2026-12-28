@@ -9,7 +9,6 @@
     "maximumCompilerReferenceModules": 4096,
     "relationalSummarySchemaVersion": 2,
     "specificationPackSchemaVersion": 1,
-    "maximumParallelism": 4,
     "maximumExpressionDepth": 64,
     "queryRlimit": 3000000,
     "methodRlimit": 20000000,

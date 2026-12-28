@@ -59,9 +59,10 @@ internal sealed class WorkerCacheIdentity(
 
     private static async Task<WorkerCacheIdentity> CreateCurrentAsync()
     {
+        var z3Sha256 = await ContainerContract.GetZ3LibrarySha256RequiredAsync().ConfigureAwait(false);
         var digest = await WorkerBinaryIdentity.ComputeSha256Async(
             typeof(SharpProofWorker).Assembly.Location,
-            ContainerContract.GetZ3LibrarySha256Required()).ConfigureAwait(false);
+            z3Sha256).ConfigureAwait(false);
         return new WorkerCacheIdentity(CurrentToolIdentity, ReadToolVersion(), digest,
             ApiSpecTable.DefaultTableIdentity, ApiSpecTable.DefaultTableVersion, ApiSpecTable.Default.ContentSha256);
     }

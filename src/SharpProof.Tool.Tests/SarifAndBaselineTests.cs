@@ -5,7 +5,7 @@ using NUnit.Framework;
 using SharpProof.Tool;
 using SharpProof.Worker.Protocol;
 
-namespace SharpProof.Tool.Tests;
+namespace SharpProof.Tool.Test;
 
 [TestFixture]
 public sealed class SarifAndBaselineTests

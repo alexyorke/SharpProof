@@ -6,10 +6,9 @@ namespace SharpProof.Worker;
 internal sealed class SharpProofWorker : IDisposable
 {
     private readonly ISmtBackend? _backend;
-    private readonly Func<ISmtBackend>? _backendFactory;
+    private readonly Func<CancellationToken, Task<ISmtBackend>>? _backendFactory;
     private readonly uint? _configuredQueryRlimit;
     private readonly Func<long>? _readConsumedResourceCount;
-    private readonly SemaphoreSlim? _injectedBackendRunGate;
     private bool _disposed;
     // An injected backend cannot be renewed after interruption.  Once a run
     // has timed out or been cancelled, fail closed rather than handing the
@@ -25,17 +24,16 @@ internal sealed class SharpProofWorker : IDisposable
         ArgumentNullException.ThrowIfNull(backend);
         _backend = backend;
         _readConsumedResourceCount = readConsumedResourceCount;
-        _injectedBackendRunGate = new SemaphoreSlim(1, 1);
     }
     internal SharpProofWorker(Func<ISmtBackend> backendFactory)
     {
         ArgumentNullException.ThrowIfNull(backendFactory);
-        _backendFactory = backendFactory;
+        _backendFactory = _ => Task.FromResult(backendFactory());
     }
-    private SharpProofWorker(Func<ISmtBackend> backendFactory, uint configuredQueryRlimit)
-        : this(backendFactory)
+    private SharpProofWorker(Func<CancellationToken, Task<ISmtBackend>> backendFactory, uint configuredQueryRlimit)
     {
         System.ArgumentNullException.ThrowIfNull(backendFactory);
+        _backendFactory = backendFactory;
         _configuredQueryRlimit = configuredQueryRlimit;
     }
     public static SharpProofWorker Create(WorkerBudgets budgets)
@@ -43,10 +41,10 @@ internal sealed class SharpProofWorker : IDisposable
         budgets = budgets ?? throw new ArgumentNullException(nameof(budgets));
         var queryRlimit = budgets.QueryRlimit;
         return new SharpProofWorker(
-            () =>
+            async cancellationToken =>
             {
-                ContainerNativeLibrary.InstallZ3ResolverRequired(
-                    typeof(Microsoft.Z3.Context).Assembly);
+                await ContainerNativeLibrary.InstallZ3ResolverRequiredAsync(
+                    typeof(Microsoft.Z3.Context).Assembly, cancellationToken).ConfigureAwait(false);
                 return new NativeCallableBackend(
                     new IrSmtBackendOptions(queryRlimit));
             }, queryRlimit);
@@ -157,7 +155,7 @@ internal sealed class SharpProofWorker : IDisposable
         }
         WorkerInputSnapshot snapshot;
         ISmtBackend? backend = null;
-        var ownsInjectedBackendRunGate = false;
+        var enteredInjectedBackendRun = false;
         var authoritativeResponseCompleted = false;
         try
         {
@@ -263,17 +261,17 @@ internal sealed class SharpProofWorker : IDisposable
                     cacheStatus = WorkerCacheStatus.Unavailable;
                 }
             }
-            if (_injectedBackendRunGate != null)
+            if (_backend != null)
             {
-                await _injectedBackendRunGate.WaitAsync(projectBoundary.Token).ConfigureAwait(false);
-                ownsInjectedBackendRunGate = true;
+                enteredInjectedBackendRun = true;
             }
             ThrowIfProjectInterrupted();
             var orderedTargets = targets.OrderBy(
                 static target => target.Entry.CallableId, StringComparer.Ordinal).ToImmutableArray();
             if (orderedTargets.Any(CanVerifyTarget))
             {
-                var failure = AcquireBackend(ref backend, out var error);
+                var (failure, acquired, error) = await AcquireBackendAsync(backend, projectBoundary.Token).ConfigureAwait(false);
+                backend = acquired;
                 if (failure != WorkerRunFailureReason.None)
                 {
                     var unavailable = failure == WorkerRunFailureReason.BackendUnavailable;
@@ -332,7 +330,9 @@ internal sealed class SharpProofWorker : IDisposable
                     }
                     else
                     {
-                        stopped = AcquireBackend(ref backend, out _) switch
+                        var (renewalFailure, renewed, _) = await AcquireBackendAsync(backend, projectBoundary.Token).ConfigureAwait(false);
+                        backend = renewed;
+                        stopped = renewalFailure switch
                         {
                             WorkerRunFailureReason.None => null,
                             WorkerRunFailureReason.BackendUnavailable => WorkerClaimReason.BackendUnavailable,
@@ -379,17 +379,13 @@ internal sealed class SharpProofWorker : IDisposable
         catch (OperationCanceledException) { return Interrupted(snapshot); }
         finally
         {
-            if (ownsInjectedBackendRunGate && !authoritativeResponseCompleted && projectBoundary.IsCancellationRequested)
+            if (enteredInjectedBackendRun && !authoritativeResponseCompleted && projectBoundary.IsCancellationRequested)
             {
                 _injectedBackendPoisoned = true;
             }
             if (_backend == null)
             {
                 DisposeBackend(backend);
-            }
-            if (ownsInjectedBackendRunGate)
-            {
-                _injectedBackendRunGate!.Release();
             }
         }
     }
@@ -485,41 +481,51 @@ internal sealed class SharpProofWorker : IDisposable
 #endif
     }
 
-    private WorkerRunFailureReason AcquireBackend(ref ISmtBackend? backend, out string? error)
+    private async Task<(WorkerRunFailureReason Failure, ISmtBackend? Backend, string? Error)> AcquireBackendAsync(
+        ISmtBackend? backend, CancellationToken cancellationToken)
     {
-        error = null;
         if (_backend != null)
         {
             if (_injectedBackendPoisoned)
             {
-                error = "The injected SMT backend was interrupted and cannot be reused.";
-                return WorkerRunFailureReason.InfrastructureFailure;
+                return (WorkerRunFailureReason.InfrastructureFailure, backend, "The injected SMT backend was interrupted and cannot be reused.");
             }
-            backend = _backend;
-            return WorkerRunFailureReason.None;
+            return (WorkerRunFailureReason.None, _backend, null);
         }
 
         try
         {
-            var next = _backendFactory?.Invoke() ??
+            var next = _backendFactory is not null
+                ? await _backendFactory(cancellationToken).ConfigureAwait(false)
+                : throw new InvalidOperationException("The backend factory returned null.");
+            if (next is null)
+            {
                 throw new InvalidOperationException("The backend factory returned null.");
+            }
             if (ReferenceEquals(next, backend))
             {
-                error = "The backend factory returned the interrupted backend.";
-                return WorkerRunFailureReason.BackendUnavailable;
+                return (WorkerRunFailureReason.BackendUnavailable, backend, "The backend factory returned the interrupted backend.");
             }
             var previous = backend;
             backend = next;
-            (previous as IDisposable)?.Dispose();
-            return WorkerRunFailureReason.None;
+            if (previous is IAsyncDisposable asyncDisposable)
+            {
+                await asyncDisposable.DisposeAsync().ConfigureAwait(false);
+            }
+            else
+            {
+                (previous as IDisposable)?.Dispose();
+            }
+            return (WorkerRunFailureReason.None, backend, null);
         }
         catch (Exception exception) when (exception is not OutOfMemoryException and
             not OperationCanceledException and not AggregateException)
         {
-            error = WorkerHost.SingleLineMessage(exception);
-            return WorkerHost.IsBackendUnavailable(exception)
+            var error = WorkerHost.SingleLineMessage(exception);
+            var failure = WorkerHost.IsBackendUnavailable(exception)
                 ? WorkerRunFailureReason.BackendUnavailable
                 : WorkerRunFailureReason.InfrastructureFailure;
+            return (failure, backend, error);
         }
     }
 

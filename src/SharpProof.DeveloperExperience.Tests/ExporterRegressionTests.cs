@@ -5,7 +5,7 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 using NUnit.Framework;
 using SharpProof.Tool;
 
-namespace SharpProof.DeveloperExperience.Tests;
+namespace SharpProof.DeveloperExperience.Test;
 
 [TestFixture]
 public sealed class ExporterRegressionTests

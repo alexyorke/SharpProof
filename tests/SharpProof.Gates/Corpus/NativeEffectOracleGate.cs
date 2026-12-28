@@ -52,7 +52,7 @@ internal static class NativeEffectOracleGate
     {
         var wall = Stopwatch.StartNew();
         ArgumentNullException.ThrowIfNull(root);
-        var document = OpenSourceCorpusCatalog.Load(root);
+        var document = await OpenSourceCorpusCatalog.LoadAsync(root, cancellationToken).ConfigureAwait(false);
         if (wholeSource != null)
         { document = ExpandToWholeSource(document, wholeSource, cancellationToken); }
         if (maximumMethods < 0 || maximumMethods > document.Methods.Length)
@@ -292,7 +292,7 @@ internal static class NativeEffectOracleGate
             ? EffectSummaryFixpoint.ComputeValidated(source, cancellationToken)
             : ImmutableSortedDictionary<string, SourceEffectSummary>.Empty;
         var owned = preparations.ToImmutableDictionary(preparation => preparation.Entry.CallableId, StringComparer.Ordinal);
-        ContainerNativeLibrary.InstallZ3ResolverRequired(typeof(Microsoft.Z3.Context).Assembly);
+        await ContainerNativeLibrary.InstallZ3ResolverRequiredAsync(typeof(Microsoft.Z3.Context).Assembly, cancellationToken).ConfigureAwait(false);
         var orderedIds = methodIds.OrderBy(static id => id, StringComparer.Ordinal).ToImmutableArray();
         using var oracle = new NativeExceptionWitnessOracle(compilation);
         using var allocationOracle = new NativeAllocationWitnessOracle(compilation);
@@ -332,7 +332,7 @@ internal static class NativeEffectOracleGate
                 ? NativeStaticWriteWitnessOracle.Check(compilation, target.Method, preparation.Total ?? throw new InvalidDataException("A native effect verdict has no total body to replay."), evidence, cancellationToken) : null;
             var runtime = writeObservation?.RuntimeOracle ?? (summary && evidence.LockWitness != null ? "LockOracleNotRun"
                 : capabilities ? "CapabilityOracleNotRun" : purity ? "PurityOracleNotRun" : checkAllocation ? allocationObservation?.RuntimeOracle ?? "NotRun" : outcome == WorkerClaimOutcome.Refuted
-                ? oracle.Check(target.Method, preparation.Total ?? throw new InvalidDataException("A native effect verdict has no total body to replay."), evidence.EntryModel, evidence.ExceptionWitness!, cancellationToken)
+                ? await oracle.CheckAsync(target.Method, preparation.Total ?? throw new InvalidDataException("A native effect verdict has no total body to replay."), evidence.EntryModel, evidence.ExceptionWitness!, cancellationToken).ConfigureAwait(false)
                 : "NotRun");
             rows.Add(new(id, preparation.Entry.CallableId, outcome, evidence.Reason,
                 preparation.Total != null, preparation.Total?.IsBodyAbstraction == true,

@@ -82,7 +82,7 @@ public sealed class CorpusSnapshotWorkflowTests
         }
 
         Assert.That(await File.ReadAllBytesAsync(snapshotPath), Is.EqualTo(before));
-        Assert.That(CorpusSnapshotFormat.ReadDataLines(snapshotPath), Has.Length.EqualTo(762));
+        Assert.That(await CorpusSnapshotFormat.ReadDataLinesAsync(snapshotPath, TestContext.CurrentContext.CancellationToken), Has.Length.EqualTo(762));
         Assert.That(File.Exists(Path.Combine(corpusDirectory, OpenSourceReasonTable.FileName)), Is.False);
         Assert.That(File.Exists(Path.Combine(temporary.FullName, "artifacts", "corpus", OpenSourceReasonTable.FileName)), Is.True);
         Assert.That(Directory.EnumerateFiles(corpusDirectory, ".sharpproof-corpus-*", SearchOption.AllDirectories), Is.Empty);
@@ -94,7 +94,7 @@ public sealed class CorpusSnapshotWorkflowTests
         using var temporary = new TempDirectory("SharpProof-snapshot-drift-");
         var corpusDirectory = CopyCorpus(temporary.FullName);
         var snapshotPath = Path.Combine(corpusDirectory, "expected.canonical.snapshot");
-        var rows = CorpusSnapshotFormat.ReadDataLines(snapshotPath).ToBuilder();
+        var rows = (await CorpusSnapshotFormat.ReadDataLinesAsync(snapshotPath, TestContext.CurrentContext.CancellationToken)).ToBuilder();
         var changedRow = rows.Single(static row => row.StartsWith("E01.baseline|", StringComparison.Ordinal));
         var fields = ImmutableArray.CreateBuilder<string>();
         fields.AddRange(changedRow.Split('|'));

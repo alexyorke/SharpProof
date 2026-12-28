@@ -19,7 +19,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     [Test]
     public async Task VerifierLaunchPreservesPercentCharactersInPaths()
     {
-        RequireContainerWorker();
+        await RequireContainerWorkerAsync();
         using var project = await ConsumerProject.CreateWithPercentPathAsync(IdentitySource, [("TargetFrameworks", "netstandard2.0")]);
         var requestPath = project.VerifyOutputPath("netstandard2.0", "request.json");
         var resultPath = project.VerifyOutputPath("netstandard2.0", "result.json");
@@ -39,7 +39,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     [Test]
     public async Task LongLocalPublicationPathsWorkInTheContainer()
     {
-        RequireContainerWorker();
+        await RequireContainerWorkerAsync();
         using var project = await ConsumerProject.CreateConfiguredAsync(IdentitySource, [("TargetFrameworks", "netstandard2.0")]);
         var segment = new string('l', 48);
         var publicationDirectory = Path.Combine(project.Root, segment + "1", segment + "2", segment + "3", segment + "4", segment + "5");
@@ -81,7 +81,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     [Test]
     public async Task LongProjectDirectoryWorksInTheContainer()
     {
-        RequireContainerWorker();
+        await RequireContainerWorkerAsync();
         using var project = await ConsumerProject.CreateWithLongPathAsync(IdentitySource);
 
         Assert.That(project.Root.Length, Is.GreaterThan(239));
@@ -100,7 +100,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     [Test]
     public async Task PublicationStagesAFullSetBeforeCommittingLongSarifBasename()
     {
-        RequireContainerWorker();
+        await RequireContainerWorkerAsync();
         using var project = await ConsumerProject.CreateConfiguredAsync(IdentitySource, [("TargetFrameworks", "netstandard2.0")]);
         var publicationDirectory = Directory.CreateDirectory(Path.Combine(project.Root, "long-basename-publication"));
         var configuredRequestPath = Path.Combine(publicationDirectory.FullName, "request.json");
@@ -152,7 +152,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     [Test]
     public async Task VerificationPublishesCompilerManifestPerTargetFramework()
     {
-        RequireContainerWorker();
+        await RequireContainerWorkerAsync();
         using var project = await ConsumerProject.CreateAsync(IdentitySource);
 
         var build = await BuildOkAsync(project.BuildAsync(verify: true, []));
@@ -182,7 +182,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     [Test]
     public async Task NetStandardLibraryWithUnusedUsingUnderWarningsAsErrorsVerifies()
     {
-        RequireContainerWorker();
+        await RequireContainerWorkerAsync();
         using var project = await ConsumerProject.CreateConfiguredAsync(
             """
             using System.Text;
@@ -227,7 +227,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     [Test]
     public async Task WhitespaceCacheDirectoryUsesFrameworkScopedDefault()
     {
-        RequireContainerWorker();
+        await RequireContainerWorkerAsync();
         using var project = await ConsumerProject.CreateAsync(IdentitySource);
         var build = await BuildOkAsync(project.BuildAsync(verify: true, [("SharpProofVerifyCacheDirectory", " ")]));
 
@@ -239,7 +239,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     [Test]
     public async Task MultiTargetVerificationPublishesOneBoundTriplePerFramework()
     {
-        RequireContainerWorker();
+        await RequireContainerWorkerAsync();
         using var project = await ConsumerProject.CreateConfiguredAsync(IdentitySource, [("TargetFrameworks", "net8.0;net9.0")]);
 
         var build = await BuildOkAsync(project.BuildAsync(verify: true, []));
@@ -265,7 +265,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     [Test]
     public async Task MultiTargetConfiguredPublicationTripleIsFrameworkScoped()
     {
-        RequireContainerWorker();
+        await RequireContainerWorkerAsync();
         using var project = await ConsumerProject.CreateConfiguredAsync(
             IdentitySource,
             [
@@ -297,7 +297,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     [Test]
     public async Task MultiTargetConfiguredSarifIsFrameworkScoped()
     {
-        RequireContainerWorker();
+        await RequireContainerWorkerAsync();
         using var project = await ConsumerProject.CreateConfiguredAsync(
             IdentitySource,
             [("TargetFrameworks", "net8.0;net9.0"), ("SharpProofVerifySarifFile", "evidence/result.sarif")]
@@ -317,7 +317,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     [Test]
     public async Task ThreeTargetAbsoluteSarifSurvivesInitialIncrementalAndCleanBuilds()
     {
-        RequireContainerWorker();
+        await RequireContainerWorkerAsync();
         using var project = await ConsumerProject.CreateConfiguredAsync(
             IdentitySource,
             [("TargetFrameworks", "net9.0;net8.0;netstandard2.0")]
@@ -362,7 +362,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     [Test]
     public async Task MissingCompilerManifestFailsBeforeWorkerLaunch()
     {
-        RequireContainerWorker();
+        await RequireContainerWorkerAsync();
         using var project = await ConsumerProject.CreateAsync(IdentitySource);
         var baseline = await BuildOkAsync(project.BuildAsync(verify: false, []));
 
@@ -381,7 +381,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     [Test]
     public async Task PrepublicationFailuresInvalidatePriorStableResult()
     {
-        RequireContainerWorker();
+        await RequireContainerWorkerAsync();
         using var project = await ConsumerProject.CreateAsync(IdentitySource);
         var sarifPath = project.VerifyOutputPath("net8.0", "stale-result.sarif");
         var baseline = await BuildOkAsync(project.BuildAsync(verify: true, [("SharpProofVerifySarifFile", sarifPath)]));
@@ -427,7 +427,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     [Test]
     public async Task PublicationRejectsCompilerOwnedOutputsBeforeMutation()
     {
-        RequireContainerWorker();
+        await RequireContainerWorkerAsync();
         ImmutableArray<(string PublicationProperty, string OutputKind)> collisions =
         [
             ("SharpProofVerifyResultFile", "target"),
@@ -475,7 +475,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     {
         ArgumentNullException.ThrowIfNull(outputKind);
 
-        RequireContainerWorker();
+        await RequireContainerWorkerAsync();
         using var project = await ConsumerProject.CreateConfiguredAsync(
             ExecutableIdentitySource,
             [("OutputType", "Exe"), ("UseAppHost", "true")]

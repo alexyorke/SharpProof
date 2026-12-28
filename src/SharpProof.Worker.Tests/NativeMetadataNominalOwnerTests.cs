@@ -118,7 +118,7 @@ public sealed class NativeMetadataNominalOwnerTests
         Assert.That(subject.RootMethod.Invoke(null, [concrete]), Is.SameAs(concrete));
         Assert.That(observations.Single(), Is.EqualTo(!isNull));
         Assert.That(JsonSerializer.Serialize(new ClaimManifestBuilder(subject.Compilation).Build().Manifest), Is.EqualTo(originalManifest));
-        ContainerNativeLibrary.InstallZ3ResolverRequired(typeof(Microsoft.Z3.Context).Assembly);
+        await ContainerNativeLibrary.InstallZ3ResolverRequiredAsync(typeof(Microsoft.Z3.Context).Assembly, TestContext.CurrentContext.CancellationToken);
         var candidate = PassiveCallableArtifactAdapter.EnrollShadow(decoded);
 
         Assert.That(
@@ -221,7 +221,7 @@ public sealed class NativeMetadataNominalOwnerTests
             Assert.That(observations, Is.EqualTo(aliases ? 1 : 0));
             Assert.That(subject.RootMethod.Invoke(null, [token, other]), Is.EqualTo(aliases ? 7 : 0));
         }
-        ContainerNativeLibrary.InstallZ3ResolverRequired(typeof(Microsoft.Z3.Context).Assembly);
+        await ContainerNativeLibrary.InstallZ3ResolverRequiredAsync(typeof(Microsoft.Z3.Context).Assembly, TestContext.CurrentContext.CancellationToken);
 
         Assert.That(
             PassiveCallableVcBuilder.TryBuild(

@@ -19,7 +19,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     [Test]
     public async Task StrictProfileEnablesRequireProvenAndRejectsAssumptionsByDefault()
     {
-        RequireContainerWorker();
+        await RequireContainerWorkerAsync();
         using var project = await ConsumerProject.CreateAsync(IdentitySource);
         await File.WriteAllTextAsync(
             Path.Combine(project.Root, ".globalconfig"),
@@ -50,7 +50,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     {
         ArgumentNullException.ThrowIfNull(scope);
 
-        RequireContainerWorker();
+        await RequireContainerWorkerAsync();
         const string template = """
             using SharpProof.Attributes;
             ASSEMBLY_SUPPRESSION
@@ -148,7 +148,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     [TestCase(true)]
     public async Task MinimalContractProvesUnderStrictWorkerVerification(bool checkOverflowUnderflow)
     {
-        RequireContainerWorker();
+        await RequireContainerWorkerAsync();
         using var project = await ConsumerProject.CreateConfiguredAsync(
             """
             using SharpProof.Attributes;
@@ -186,7 +186,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     [Test]
     public async Task UncheckedIntIncrementOverflowProducesReplayedRefutation()
     {
-        RequireContainerWorker();
+        await RequireContainerWorkerAsync();
         using var project = await ConsumerProject.CreateConfiguredAsync(
             """
             using SharpProof.Attributes;
@@ -224,7 +224,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     [Test]
     public async Task ProjectBodyConfigurationRejectsRetiredMode()
     {
-        RequireContainerWorker();
+        await RequireContainerWorkerAsync();
         using var strict = await ConsumerProject.CreateConfiguredAsync(
             IdentitySource,
             [("SharpProofProfile", "strict"), ("SharpProofFeatures", "contracts")]
@@ -252,7 +252,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     [Test]
     public async Task UnknownClaimSeverityFollowsVerificationPolicy()
     {
-        RequireContainerWorker();
+        await RequireContainerWorkerAsync();
         using var project = await ConsumerProject.CreateAsync(
             """
             using SharpProof.Attributes;
@@ -302,7 +302,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     [Test]
     public async Task TopLevelClaimWithTrailingCommentReachesTheWorker()
     {
-        RequireContainerWorker();
+        await RequireContainerWorkerAsync();
         const string source = "using SharpProof.Attributes;\n" + "Contract.Ensures(true);\n" + "return;\n" + "// trailing comment\n";
         using var project = await ConsumerProject.CreateConfiguredAsync(source, [("OutputType", "Exe")]);
 
@@ -338,7 +338,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     [Test]
     public async Task VerificationPoliciesIgnoreSurroundingWhitespace()
     {
-        RequireContainerWorker();
+        await RequireContainerWorkerAsync();
         using var project = await ConsumerProject.CreateAsync(IdentitySource);
 
         var build = await BuildOkAsync(

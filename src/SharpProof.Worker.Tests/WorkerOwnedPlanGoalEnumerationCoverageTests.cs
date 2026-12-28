@@ -73,7 +73,7 @@ internal sealed partial class WorkerTests
         );
         Assert.That(plan!.CallableId, Is.EqualTo(preparation.Entry.CallableId));
         Assert.That(plan.EnsuresCount, Is.EqualTo(actualGoals.Length));
-        ContainerNativeLibrary.InstallZ3ResolverRequired(typeof(Microsoft.Z3.Context).Assembly);
+        await ContainerNativeLibrary.InstallZ3ResolverRequiredAsync(typeof(Microsoft.Z3.Context).Assembly, TestContext.CurrentContext.CancellationToken);
         using var solver = new PassiveCallableSolver(plan);
         var checkedIdBuilder = ImmutableArray.CreateBuilder<string>();
         for (var ordinal = 0; ordinal < plan.EnsuresCount; ordinal++)

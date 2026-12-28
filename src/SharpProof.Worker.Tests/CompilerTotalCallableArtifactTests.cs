@@ -619,7 +619,7 @@ public sealed class CompilerTotalCallableArtifactTests
     [Test]
     public async Task ShadowDecoderDetachesOwnedGraphFromMutablePayload()
     {
-        SharpProof.Host.ContainerNativeLibrary.InstallZ3ResolverRequired(typeof(Microsoft.Z3.Context).Assembly);
+        await SharpProof.Host.ContainerNativeLibrary.InstallZ3ResolverRequiredAsync(typeof(Microsoft.Z3.Context).Assembly, TestContext.CurrentContext.CancellationToken);
         var (ownerId, dto) = await CreateShadowBodyArtifactAsync();
         var decoded = CompilerTotalCallableArtifactCodec.DecodeShadowBody(ownerId, dto, TestContext.CurrentContext.CancellationToken);
         var candidate = PassiveCallableArtifactAdapter.EnrollShadow(decoded);

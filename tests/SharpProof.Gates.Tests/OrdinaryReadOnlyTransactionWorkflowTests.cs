@@ -49,7 +49,7 @@ public sealed class OrdinaryReadOnlyTransactionWorkflowTests
             File.SetUnixFileMode(temporary.FullName, originalMode);
         }
 
-        CorpusFileTransaction.Recover(temporary.FullName);
+        await CorpusFileTransaction.RecoverAsync(temporary.FullName, TestContext.CurrentContext.CancellationToken);
 
         Assert.That(File.Exists(first), Is.False);
         Assert.That(File.Exists(second), Is.False);

@@ -15,7 +15,7 @@ public sealed class NativeEffectOracleSelectionTests
     public async Task ExplicitLimitPreservesPinnedMethodSelection(int maximumMethods, bool exhaustive)
     {
         var root = RepositoryLayout.FindRoot();
-        var document = OpenSourceCorpusCatalog.Load(root);
+        var document = await OpenSourceCorpusCatalog.LoadAsync(root, TestContext.CurrentContext.CancellationToken);
         var report = await NativeEffectOracleGate.RunAsync(
             root,
             maximumMethods: maximumMethods,
@@ -61,7 +61,7 @@ public sealed class NativeEffectOracleSelectionTests
     {
         ArgumentNullException.ThrowIfNull(methodId);
         var root = RepositoryLayout.FindRoot();
-        var document = OpenSourceCorpusCatalog.Load(root);
+        var document = await OpenSourceCorpusCatalog.LoadAsync(root, TestContext.CurrentContext.CancellationToken);
         document = document with { Methods = [.. document.Methods.Where(method => method.Id == methodId)] };
         Assert.That(document.Methods, Has.Length.EqualTo(1));
         var compilation = OpenSourceCorpusRunner.PrepareExceptionProbe(

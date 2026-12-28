@@ -50,11 +50,13 @@ internal static class OssContractGate
         Converters = { new JsonStringEnumConverter() }
     };
 
-    internal static OssContractsDocument Load(string repositoryRoot)
+    internal static async Task<OssContractsDocument> LoadAsync(string repositoryRoot, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(repositoryRoot);
         var path = Path.Combine(OpenSourceCorpusCatalog.GetCorpusDirectory(repositoryRoot), "oss-contracts.json");
-        var document = JsonSerializer.Deserialize<OssContractsDocument>(File.ReadAllText(path), JsonOptions)
+        var document = JsonSerializer.Deserialize<OssContractsDocument>(
+                await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false),
+                JsonOptions)
             ?? throw new InvalidDataException("The OSS contracts file is empty.");
         if (document.SchemaVersion != SchemaVersion || document.Contracts.IsDefaultOrEmpty)
         { throw new InvalidDataException("The OSS contracts file has an unsupported schema or no contracts."); }
@@ -76,8 +78,8 @@ internal static class OssContractGate
     internal static async Task<OssContractGateResult> RunAsync(string repositoryRoot, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(repositoryRoot);
-        var corpus = OpenSourceCorpusCatalog.Load(repositoryRoot);
-        var contracts = Load(repositoryRoot).Contracts;
+        var corpus = await OpenSourceCorpusCatalog.LoadAsync(repositoryRoot, cancellationToken).ConfigureAwait(false);
+        var contracts = (await LoadAsync(repositoryRoot, cancellationToken).ConfigureAwait(false)).Contracts;
         var methods = corpus.Methods.ToImmutableDictionary(static method => method.Id, StringComparer.Ordinal);
         var unknownIds = contracts.Where(contract => !methods.ContainsKey(contract.MethodId)).Select(static contract => contract.MethodId).ToImmutableArray();
         if (!unknownIds.IsEmpty)

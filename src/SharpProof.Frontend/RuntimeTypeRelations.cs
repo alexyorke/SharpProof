@@ -66,16 +66,13 @@ internal static class RuntimeTypeRelations
         factory = RepositoryParameterGuard.NotNull(factory, nameof(factory));
         symbol = RepositoryParameterGuard.NotNull(symbol, nameof(symbol));
         var state = GetOrCreateState(factory);
-        lock (state)
-        {
-            state.Compilation ??= compilation;
-            factory.RegisterRuntimeType(runtime);
-            if (state.Runtimes.ContainsKey(runtime))
-            { return; }
-            state.Runtimes.Add(runtime, (symbol, box));
-            foreach (var pair in state.Tested)
-            { Register(factory, state, runtime, (symbol, box), pair.Key, pair.Value); }
-        }
+        state.Compilation ??= compilation;
+        factory.RegisterRuntimeType(runtime);
+        if (state.Runtimes.ContainsKey(runtime))
+        { return; }
+        state.Runtimes.Add(runtime, (symbol, box));
+        foreach (var pair in state.Tested)
+        { Register(factory, state, runtime, (symbol, box), pair.Key, pair.Value); }
     }
 
     internal static void RegisterTested(IrFactory factory, Compilation? compilation, IrTypeId tested, ITypeSymbol symbol, TestKind kind)
@@ -83,15 +80,12 @@ internal static class RuntimeTypeRelations
         factory = RepositoryParameterGuard.NotNull(factory, nameof(factory));
         symbol = RepositoryParameterGuard.NotNull(symbol, nameof(symbol));
         var state = GetOrCreateState(factory);
-        lock (state)
-        {
-            state.Compilation ??= compilation;
-            if (state.Tested.ContainsKey(tested))
-            { return; }
-            state.Tested.Add(tested, (symbol, kind));
-            foreach (var pair in state.Runtimes)
-            { Register(factory, state, pair.Key, pair.Value, tested, (symbol, kind)); }
-        }
+        state.Compilation ??= compilation;
+        if (state.Tested.ContainsKey(tested))
+        { return; }
+        state.Tested.Add(tested, (symbol, kind));
+        foreach (var pair in state.Runtimes)
+        { Register(factory, state, pair.Key, pair.Value, tested, (symbol, kind)); }
     }
 
     private static void Register(IrFactory factory, State state, IrTypeId runtime, (ITypeSymbol Symbol, bool Box) source,

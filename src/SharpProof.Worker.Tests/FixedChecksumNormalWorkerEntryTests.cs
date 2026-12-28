@@ -605,7 +605,6 @@ public sealed class FixedChecksumNormalWorkerEntryTests
             Assert.That(budgets.MaximumExpressionDepth, Is.EqualTo(64));
             Assert.That(budgets.MethodWallTimeMilliseconds, Is.EqualTo(10_000));
             Assert.That(budgets.ProjectWallTimeMilliseconds, Is.EqualTo(300_000));
-            Assert.That(budgets.MaxParallelism, Is.EqualTo(1));
             using var project = await WorkerTests.TestProject.CreateAsync(Source);
             Assert.That(
                 await File.ReadAllTextAsync(project.SourcePaths.Single(), TestContext.CurrentContext.CancellationToken),

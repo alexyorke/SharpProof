@@ -23,7 +23,7 @@ public sealed class NativeSynchronizationProjectionTests
     {
         ArgumentNullException.ThrowIfNull(shape);
 
-        Install();
+        await InstallAsync();
         var factory = new IrFactory();
         var builder = new IrProgramBuilder(factory);
         var entry = builder.CreateBlock("entry");
@@ -77,7 +77,7 @@ public sealed class NativeSynchronizationProjectionTests
     [TestCase(true)]
     public async Task OwnedSourceHelper(bool loop)
     {
-        Install();
+        await InstallAsync();
         var fixture = await LoadSynchronizationFixtureAsync(
             loop ? "synchronization-projection-helper-loop" : "synchronization-projection-helper"
         );
@@ -137,7 +137,7 @@ public sealed class NativeSynchronizationProjectionTests
     {
         ArgumentNullException.ThrowIfNull(mutation);
 
-        Install();
+        await InstallAsync();
         var fixture = await LoadSynchronizationFixtureAsync("synchronization-projection-baseline");
         var source =
             mutation == "other-category"
@@ -210,7 +210,7 @@ public sealed class NativeSynchronizationProjectionTests
     [Test]
     public async Task ExpressionDepthPreflightRejectsDeepRequires()
     {
-        Install();
+        await InstallAsync();
         var factory = new IrFactory();
         var type = factory.GetOrCreateIntegerType(32, true);
         var input = factory.CreateVariable("entry:0", type);
@@ -269,9 +269,9 @@ public sealed class NativeSynchronizationProjectionTests
         return preparations.Single();
     }
 
-    private static void Install()
+    private static Task InstallAsync()
     {
-        SharpProof.Host.ContainerNativeLibrary.InstallZ3ResolverRequired(typeof(Microsoft.Z3.Context).Assembly);
+        return SharpProof.Host.ContainerNativeLibrary.InstallZ3ResolverRequiredAsync(typeof(Microsoft.Z3.Context).Assembly, TestContext.CurrentContext.CancellationToken);
     }
 
     private static void Check(PassiveCallableCheckResult result, string expected)

@@ -1884,7 +1884,6 @@ internal sealed class ProtocolJsonTests
     [TestCase(nameof(WorkerBudgets.MethodRlimit))]
     [TestCase(nameof(WorkerBudgets.MethodWallTimeMilliseconds))]
     [TestCase(nameof(WorkerBudgets.ProjectWallTimeMilliseconds))]
-    [TestCase(nameof(WorkerBudgets.MaxParallelism))]
     [TestCase(nameof(WorkerBudgets.MaximumExpressionDepth))]
     public void RequestValidationBindsEverySummaryBudget(string propertyName)
     {

@@ -40,7 +40,7 @@ public sealed class OssAuditDumpReaderTests
             TestContext.CurrentContext.CancellationToken
         );
 
-        Assert.That(OssAudit.ReadDump(path).Nullable, Is.EqualTo(expected));
+        Assert.That((await OssAudit.ReadDumpAsync(path, TestContext.CurrentContext.CancellationToken)).Nullable, Is.EqualTo(expected));
     }
 
     [Test]
@@ -65,7 +65,7 @@ public sealed class OssAuditDumpReaderTests
         );
 
         var cache = new Dictionary<string, MetadataReference>(StringComparer.Ordinal);
-        var compilation = OssAudit.BuildCompilation(directory.FullName, OssAudit.ReadDump(path), cache).Compilation;
+        var compilation = (await OssAudit.BuildCompilationAsync(directory.FullName, await OssAudit.ReadDumpAsync(path, TestContext.CurrentContext.CancellationToken), cache, TestContext.CurrentContext.CancellationToken)).Compilation;
         var diagnostics = compilation.GetDiagnostics(TestContext.CurrentContext.CancellationToken);
 
         Assert.That(
@@ -101,7 +101,7 @@ public sealed class OssAuditDumpReaderTests
             TestContext.CurrentContext.CancellationToken
         );
 
-        var dump = OssAudit.ReadDump(path);
+        var dump = await OssAudit.ReadDumpAsync(path, TestContext.CurrentContext.CancellationToken);
 
         using (Assert.EnterMultipleScope())
         {
@@ -135,7 +135,7 @@ public sealed class OssAuditDumpReaderTests
             TestContext.CurrentContext.CancellationToken
         );
 
-        var dump = OssAudit.ReadDump(path);
+        var dump = await OssAudit.ReadDumpAsync(path, TestContext.CurrentContext.CancellationToken);
 
         using (Assert.EnterMultipleScope())
         {
@@ -164,7 +164,7 @@ public sealed class OssAuditDumpReaderTests
             TestContext.CurrentContext.CancellationToken
         );
 
-        Assert.Throws<InvalidDataException>(() => OssAudit.ReadDump(path));
+        Assert.ThrowsAsync<InvalidDataException>(async () => await OssAudit.ReadDumpAsync(path, TestContext.CurrentContext.CancellationToken));
     }
 
     [Test]
@@ -178,7 +178,7 @@ public sealed class OssAuditDumpReaderTests
             TestContext.CurrentContext.CancellationToken
         );
 
-        var dump = OssAudit.ReadDump(path);
+        var dump = await OssAudit.ReadDumpAsync(path, TestContext.CurrentContext.CancellationToken);
 
         Assert.That(dump.References, Has.Count.EqualTo(2));
         Assert.That(dump.ReferenceAliases[0], Is.EqualTo(ImmutableArray.Create("first", "global")));
@@ -194,7 +194,7 @@ public sealed class OssAuditDumpReaderTests
         var path = Path.Combine(directory.FullName, "project.txt");
         await File.WriteAllTextAsync(path, text, TestContext.CurrentContext.CancellationToken);
 
-        Assert.Throws<InvalidDataException>(() => OssAudit.ReadDump(path));
+        Assert.ThrowsAsync<InvalidDataException>(async () => await OssAudit.ReadDumpAsync(path, TestContext.CurrentContext.CancellationToken));
     }
 
     [Test]
@@ -239,7 +239,7 @@ public sealed class OssAuditDumpReaderTests
             ],
         };
         var cache = new Dictionary<string, MetadataReference>(StringComparer.Ordinal);
-        var aliased = OssAudit.BuildCompilation(directory.FullName, dump, cache);
+        var aliased = await OssAudit.BuildCompilationAsync(directory.FullName, dump, cache, TestContext.CurrentContext.CancellationToken);
 
         Assert.That(aliased.MissingReferences, Is.Zero);
         Assert.That(aliased.MissingInputs, Is.Zero);
@@ -249,7 +249,7 @@ public sealed class OssAuditDumpReaderTests
         // aliased reference was first in the shared path cache.
         await WriteHashedAsync("files", sourcePath, Encoding.UTF8.GetBytes("public class Client { public AliasFixture.Widget Value; }"));
         dump.ReferenceAliases = [];
-        var global = OssAudit.BuildCompilation(directory.FullName, dump, cache);
+        var global = await OssAudit.BuildCompilationAsync(directory.FullName, dump, cache, TestContext.CurrentContext.CancellationToken);
 
         Assert.That(global.Compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
 
@@ -285,7 +285,7 @@ public sealed class OssAuditDumpReaderTests
             References = [corePath],
         };
         var cache = new Dictionary<string, MetadataReference>(StringComparer.Ordinal);
-        var built = OssAudit.BuildCompilation(directory.FullName, dump, cache);
+        var built = await OssAudit.BuildCompilationAsync(directory.FullName, dump, cache, TestContext.CurrentContext.CancellationToken);
 
         Assert.That(built.MissingReferences, Is.Zero);
         Assert.That(
@@ -332,7 +332,7 @@ public sealed class OssAuditDumpReaderTests
         var cache = new Dictionary<string, MetadataReference>(StringComparer.Ordinal);
         var token = TestContext.CurrentContext.CancellationToken;
 
-        var unconfigured = OssAudit.BuildCompilation(directory.FullName, dump, cache).Compilation;
+        var unconfigured = (await OssAudit.BuildCompilationAsync(directory.FullName, dump, cache, token)).Compilation;
 
         Assert.That(
             unconfigured
@@ -343,7 +343,7 @@ public sealed class OssAuditDumpReaderTests
         );
 
         dump.AnalyzerConfigs = [configPath];
-        var configured = OssAudit.BuildCompilation(directory.FullName, dump, cache);
+        var configured = await OssAudit.BuildCompilationAsync(directory.FullName, dump, cache, token);
 
         Assert.That(configured.MissingInputs, Is.Zero);
 

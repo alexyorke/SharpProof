@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Globalization;
@@ -532,13 +533,13 @@ public sealed class BuildTaskTests
     {
         using var directory = new TempDirectory("sharpproof-publication-cancel-");
         var path = Path.Combine(directory.FullName, "result.json");
-        using var held = await PublicationLease.AcquireAsync([path], TestContext.CurrentContext.CancellationToken);
+        await using var held = await PublicationLease.AcquireAsync([path], TestContext.CurrentContext.CancellationToken);
         using var cancellation = new CancellationTokenSource();
         var waiting = PublicationLease.AcquireAsync([path], cancellation.Token);
         await cancellation.CancelAsync();
         Func<System.Threading.Tasks.Task> canceled = async () =>
         {
-            using var acquired = await waiting;
+            await using var acquired = await waiting;
         };
 
         await Assert.ThatAsync(canceled, Throws.InstanceOf<OperationCanceledException>());
@@ -551,12 +552,12 @@ public sealed class BuildTaskTests
     {
         using var directory = new TempDirectory("sharpproof-publication-sync-");
         var path = Path.Combine(directory.FullName, "result.json");
-        using (await PublicationLease.AcquireAsync([path], TestContext.CurrentContext.CancellationToken))
+        await using (await PublicationLease.AcquireAsync([path], TestContext.CurrentContext.CancellationToken))
         {
             await PublicationFile.WriteUtf8Async(path, "published", TestContext.CurrentContext.CancellationToken);
             Assert.That(await File.ReadAllTextAsync(path, TestContext.CurrentContext.CancellationToken), Is.EqualTo("published"));
         }
-        using var nextOwner = await PublicationLease.AcquireAsync([path], TestContext.CurrentContext.CancellationToken);
+        await using var nextOwner = await PublicationLease.AcquireAsync([path], TestContext.CurrentContext.CancellationToken);
 
         Assert.That(await File.ReadAllTextAsync(path, TestContext.CurrentContext.CancellationToken), Is.EqualTo("published"));
     }
@@ -983,23 +984,23 @@ public sealed class BuildTaskTests
             );
             var processId = int.Parse(await File.ReadAllTextAsync(marker), CultureInfo.InvariantCulture);
             Assert.That(processId, Is.GreaterThan(0));
-            Assert.That(IsProcessRunning(processId), Is.True);
+            Assert.That(await IsProcessRunningAsync(processId), Is.True);
             Assert.That(execution.IsCompleted, Is.False);
             // Observe the actual child deadline independently of bounded publication cleanup. The
             // child's deadline runs from its launch, which under load can trail this task's start by
             // several seconds, so the window is anchored at the moment its PID is published.
             var childDeadline = elapsed.Elapsed + TimeSpan.FromMilliseconds(expectedTimeout + 10_000);
-            while (IsProcessRunning(processId) && elapsed.Elapsed < childDeadline && !execution.IsCompleted)
+            while (await IsProcessRunningAsync(processId) && elapsed.Elapsed < childDeadline && !execution.IsCompleted)
             {
                 await System.Threading.Tasks.Task.Delay(10);
             }
             // The task can return before the kernel has finished ending the child it killed.
             var settled = elapsed.Elapsed + TimeSpan.FromSeconds(5);
-            while (IsProcessRunning(processId) && elapsed.Elapsed < settled)
+            while (await IsProcessRunningAsync(processId) && elapsed.Elapsed < settled)
             {
                 await System.Threading.Tasks.Task.Delay(10);
             }
-            Assert.That(IsProcessRunning(processId), Is.False, "The ready verifier child must stop by its process deadline.");
+            Assert.That(await IsProcessRunningAsync(processId), Is.False, "The ready verifier child must stop by its process deadline.");
             Assert.That(
                 await execution.WaitAsync(TimeSpan.FromMilliseconds(WorkerLauncherDefaults.ResultPublicationTimeoutMilliseconds + 5_000)),
                 Is.True
@@ -1010,7 +1011,7 @@ public sealed class BuildTaskTests
                 Assert.That(task.ExitCode, Is.EqualTo(LinuxProcessControlConstants.TimeoutExitCode));
                 Assert.That(task.HasStructuredError, Is.False);
                 Assert.That(engine.Errors, Is.Empty);
-                Assert.That(IsProcessRunning(processId), Is.False);
+                Assert.That(await IsProcessRunningAsync(processId), Is.False);
                 foreach (var path in stable)
                 {
                     Assert.That(await File.ReadAllTextAsync(path), Is.EqualTo("preserved publication"));
@@ -1028,7 +1029,7 @@ public sealed class BuildTaskTests
                             elapsedMilliseconds = elapsed.ElapsedMilliseconds,
                             task.ExitCode,
                             task.HasStructuredError,
-                            childRunningAfterTimeout = IsProcessRunning(processId),
+                            childRunningAfterTimeout = await IsProcessRunningAsync(processId),
                         }
                     )
             );
@@ -1087,7 +1088,7 @@ public sealed class BuildTaskTests
             {
                 Assert.That(task.ExitCode, Is.EqualTo(-1));
                 Assert.That(task.HasStructuredError, Is.False);
-                Assert.That(IsProcessRunning(processId), Is.False);
+                Assert.That(await IsProcessRunningAsync(processId), Is.False);
             }
             if (heldPartialPublication)
             {
@@ -1105,7 +1106,7 @@ public sealed class BuildTaskTests
                         + "\nstructured-error: "
                         + task.HasStructuredError
                         + "\nprocess-running-after-cancel: "
-                        + IsProcessRunning(processId)
+                        + await IsProcessRunningAsync(processId)
                 );
             }
         }
@@ -1328,7 +1329,7 @@ public sealed class BuildTaskTests
         }
         finally
         {
-            if (descendantId.HasValue && IsProcessRunning(descendantId.Value))
+            if (descendantId.HasValue && await IsProcessRunningAsync(descendantId.Value))
             {
                 Process.GetProcessById(descendantId.Value).Kill(entireProcessTree: true);
             }
@@ -1571,7 +1572,7 @@ public sealed class BuildTaskTests
         {
             await File.WriteAllTextAsync(path, "preserved publication");
         }
-        using var owner = await PublicationLease.AcquireAsync([manifest], TestContext.CurrentContext.CancellationToken);
+        await using var owner = await PublicationLease.AcquireAsync([manifest], TestContext.CurrentContext.CancellationToken);
         var engine = new RecordingBuildEngine();
         var task = new ResetPublishedVerification
         {
@@ -1603,7 +1604,7 @@ public sealed class BuildTaskTests
             {
                 Assert.That(await File.ReadAllTextAsync(path), Is.EqualTo("preserved publication"));
             }
-            using var released = await PublicationLease.AcquireAsync([request, result], TestContext.CurrentContext.CancellationToken);
+            await using var released = await PublicationLease.AcquireAsync([request, result], TestContext.CurrentContext.CancellationToken);
         }
         finally
         {
@@ -1772,7 +1773,7 @@ public sealed class BuildTaskTests
             return 0;
             """
         );
-        using var owner = await PublicationLease.AcquireAsync([stable[2]], TestContext.CurrentContext.CancellationToken);
+        await using var owner = await PublicationLease.AcquireAsync([stable[2]], TestContext.CurrentContext.CancellationToken);
         var engine = new RecordingBuildEngine();
         using var task = CreateVerifier(directory, helper, buildEngine: engine);
         task.Arguments =
@@ -1836,7 +1837,7 @@ public sealed class BuildTaskTests
             {
                 Assert.That(await File.ReadAllTextAsync(path), Is.EqualTo("preserved publication"));
             }
-            using var released = await PublicationLease.AcquireAsync(
+            await using var released = await PublicationLease.AcquireAsync(
                 [stable[0], stable[1], stable[3]],
                 TestContext.CurrentContext.CancellationToken
             );
@@ -1946,7 +1947,7 @@ public sealed class BuildTaskTests
                     await File.ReadAllTextAsync(marker, TestContext.CurrentContext.CancellationToken),
                     CultureInfo.InvariantCulture
                 );
-                if (IsProcessRunning(descendantId))
+                if (await IsProcessRunningAsync(descendantId))
                 {
                     using var descendant = Process.GetProcessById(descendantId);
                     descendant.Kill(entireProcessTree: true);
@@ -2266,13 +2267,13 @@ public sealed class BuildTaskTests
         return assemblyPath;
     }
 
-    private static bool IsProcessRunning(int processId)
+    private static async System.Threading.Tasks.Task<bool> IsProcessRunningAsync(int processId)
     {
         try
         {
             if (OperatingSystem.IsLinux())
             {
-                var stat = File.ReadAllText($"/proc/{processId.ToString(CultureInfo.InvariantCulture)}/stat");
+                var stat = await File.ReadAllTextAsync($"/proc/{processId.ToString(CultureInfo.InvariantCulture)}/stat");
                 var commandEnd = stat.LastIndexOf(')');
                 return commandEnd < 0 || commandEnd + 2 >= stat.Length || stat[commandEnd + 2] != 'Z';
             }
@@ -2323,43 +2324,15 @@ public sealed class BuildTaskTests
 
     internal sealed class RecordingBuildEngine : IBuildEngine
     {
-        private readonly object _eventGate = new();
-        private readonly ImmutableArray<BuildErrorEventArgs>.Builder _errors = ImmutableArray.CreateBuilder<BuildErrorEventArgs>();
-        private readonly ImmutableArray<BuildWarningEventArgs>.Builder _warnings = ImmutableArray.CreateBuilder<BuildWarningEventArgs>();
-        private readonly ImmutableArray<BuildMessageEventArgs>.Builder _messages = ImmutableArray.CreateBuilder<BuildMessageEventArgs>();
+        private readonly ConcurrentQueue<BuildErrorEventArgs> _errors = new();
+        private readonly ConcurrentQueue<BuildWarningEventArgs> _warnings = new();
+        private readonly ConcurrentQueue<BuildMessageEventArgs> _messages = new();
 
-        public ImmutableArray<BuildErrorEventArgs> Errors
-        {
-            get
-            {
-                lock (_eventGate)
-                {
-                    return _errors.ToImmutable();
-                }
-            }
-        }
+        public ImmutableArray<BuildErrorEventArgs> Errors => ImmutableArray.CreateRange(_errors);
 
-        public ImmutableArray<BuildWarningEventArgs> Warnings
-        {
-            get
-            {
-                lock (_eventGate)
-                {
-                    return _warnings.ToImmutable();
-                }
-            }
-        }
+        public ImmutableArray<BuildWarningEventArgs> Warnings => ImmutableArray.CreateRange(_warnings);
 
-        public ImmutableArray<BuildMessageEventArgs> Messages
-        {
-            get
-            {
-                lock (_eventGate)
-                {
-                    return _messages.ToImmutable();
-                }
-            }
-        }
+        public ImmutableArray<BuildMessageEventArgs> Messages => ImmutableArray.CreateRange(_messages);
         internal Action<BuildMessageEventArgs>? MessageObserver { get; init; }
         internal System.Threading.Tasks.TaskCompletionSource WorkerReported { get; } =
             new(System.Threading.Tasks.TaskCreationOptions.RunContinuationsAsynchronously);
@@ -2375,28 +2348,19 @@ public sealed class BuildTaskTests
         public void LogErrorEvent(BuildErrorEventArgs e)
         {
             ArgumentNullException.ThrowIfNull(e);
-            lock (_eventGate)
-            {
-                _errors.Add(e);
-            }
+            _errors.Enqueue(e);
         }
 
         public void LogWarningEvent(BuildWarningEventArgs e)
         {
             ArgumentNullException.ThrowIfNull(e);
-            lock (_eventGate)
-            {
-                _warnings.Add(e);
-            }
+            _warnings.Enqueue(e);
         }
 
         public void LogMessageEvent(BuildMessageEventArgs e)
         {
             ArgumentNullException.ThrowIfNull(e);
-            lock (_eventGate)
-            {
-                _messages.Add(e);
-            }
+            _messages.Enqueue(e);
             MessageObserver?.Invoke(e);
             if (e.Message?.Contains("SharpProof summary", StringComparison.Ordinal) == true)
             {

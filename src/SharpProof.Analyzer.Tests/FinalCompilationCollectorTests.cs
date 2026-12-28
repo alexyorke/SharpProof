@@ -1315,16 +1315,13 @@ public sealed class FinalCompilationCollectorTests
         using var workspace = new CollectorWorkspace();
         var compilation = CreateCompilation(
                 """
-                #pragma warning disable CS0168
                 using SharpProof.Attributes;
                 internal static class Fixture {
                     [DoesNotThrow]
                     internal static int Method() {
-                        int unused;
                         return 1;
                     }
                 }
-                #pragma warning restore CS0168
                 """
             )
             .WithOptions(CreateCompilation().Options.WithGeneralDiagnosticOption(ReportDiagnostic.Error));

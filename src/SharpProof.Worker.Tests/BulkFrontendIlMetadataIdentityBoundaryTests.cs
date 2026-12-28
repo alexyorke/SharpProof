@@ -285,7 +285,7 @@ public sealed class BulkFrontendIlMetadataIdentityBoundaryTests
                 TestContext.CurrentContext.CancellationToken,
                 references
             );
-            ContainerNativeLibrary.InstallZ3ResolverRequired(typeof(Microsoft.Z3.Context).Assembly);
+            await ContainerNativeLibrary.InstallZ3ResolverRequiredAsync(typeof(Microsoft.Z3.Context).Assembly, TestContext.CurrentContext.CancellationToken);
             var candidate = PassiveCallableArtifactAdapter.EnrollShadow(decodedShadow);
             Assert.That(
                 PassiveCallableVcBuilder.TryBuild(

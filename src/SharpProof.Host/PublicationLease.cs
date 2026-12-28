@@ -8,7 +8,7 @@ namespace SharpProof.Host;
 // Cooperative writers lock each stable directory entry in a common order.
 // Sidecars stay in place: deleting a lock file could split cooperating owners
 // between the old inode and a newly created one.
-internal sealed class PublicationLease : IDisposable
+internal sealed class PublicationLease : IAsyncDisposable
 {
     internal const int TimeoutMilliseconds = 30000;
     private ImmutableList<FileStream> _members = [];
@@ -53,7 +53,7 @@ internal sealed class PublicationLease : IDisposable
         catch
         {
             lease._members = memberBuilder.ToImmutable();
-            lease.Dispose();
+            await lease.DisposeAsync().ConfigureAwait(false);
             throw;
         }
     }
@@ -208,11 +208,11 @@ internal sealed class PublicationLease : IDisposable
             (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0;
     }
 
-    public void Dispose()
+    public async ValueTask DisposeAsync()
     {
         foreach (var member in _members)
         {
-            member.Dispose();
+            await member.DisposeAsync().ConfigureAwait(false);
         }
         _members = [];
     }

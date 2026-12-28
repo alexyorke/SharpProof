@@ -30,8 +30,7 @@ internal sealed class LongFuzzSession
     internal const string OutputVariable = "SHARPPROOF_LONGFUZZ_OUTPUT";
     private const int StatsInterval = 50;
 
-    private static readonly object s_sync = new();
-    private static DateTime? s_runDeadline;
+    private static long s_runDeadlineTicks;
 
     private readonly ImmutableDictionary<string, int>.Builder _counts = ImmutableDictionary.CreateBuilder<string, int>(
         StringComparer.Ordinal
@@ -47,7 +46,7 @@ internal sealed class LongFuzzSession
 
     // A harness shares the remaining run budget with the harnesses that are
     // ordered after it, so a selection of the remaining harnesses ends on time.
-    internal LongFuzzSession(string harness, int harnessIndex, int harnessCount)
+    private LongFuzzSession(string harness, int harnessIndex, int harnessCount)
     {
         if (harnessIndex < 0)
         {
@@ -65,25 +64,28 @@ internal sealed class LongFuzzSession
         Output = ResolveOutput();
         Directory.CreateDirectory(Path.Combine(Output, "hits"));
         var now = DateTime.UtcNow;
-        DateTime runDeadline;
-        lock (s_sync)
-        {
-            s_runDeadline ??= now + TimeSpan.FromMinutes(ReadDouble(MinutesVariable, 5));
-            runDeadline = s_runDeadline.Value;
-        }
+        var candidateTicks = (now + TimeSpan.FromMinutes(ReadDouble(MinutesVariable, 5))).Ticks;
+        var existingTicks = Interlocked.CompareExchange(ref s_runDeadlineTicks, candidateTicks, 0);
+        var runDeadline = new DateTime(existingTicks == 0 ? candidateTicks : existingTicks, DateTimeKind.Utc);
         var remaining = runDeadline > now ? runDeadline - now : TimeSpan.Zero;
         _deadline = now + (remaining / Math.Max(1, harnessCount - harnessIndex));
         _lastSeed = SeedStart - 1;
-        Progress(
+    }
+
+    internal static async Task<LongFuzzSession> CreateAsync(string harness, int harnessIndex, int harnessCount)
+    {
+        var session = new LongFuzzSession(harness, harnessIndex, harnessCount);
+        await session.ProgressAsync(
             "LongFuzz "
                 + harness
                 + ": seeds from "
-                + SeedStart
+                + session.SeedStart
                 + " until "
-                + _deadline.ToString("u", CultureInfo.InvariantCulture)
+                + session._deadline.ToString("u", CultureInfo.InvariantCulture)
                 + ", output "
-                + Output
+                + session.Output
         );
+        return session;
     }
 
     internal string Harness { get; }
@@ -94,13 +96,13 @@ internal sealed class LongFuzzSession
     internal int Hits => _hitKinds.Values.Sum();
     internal ImmutableDictionary<string, int> Counts => _counts.ToImmutable();
 
-    internal IEnumerable<int> Seeds()
+    internal async IAsyncEnumerable<int> SeedsAsync()
     {
         for (var seed = SeedStart; seed < SeedEnd && DateTime.UtcNow < _deadline; seed++)
         {
             if (_cases > 0 && _cases % StatsInterval == 0)
             {
-                WriteStats();
+                await WriteStatsAsync();
             }
             _lastSeed = seed;
             _cases++;
@@ -120,7 +122,7 @@ internal sealed class LongFuzzSession
         _counts[key] = _counts.GetValueOrDefault(key) + increment;
     }
 
-    internal void RecordHit(LongFuzzHit hit)
+    internal async Task RecordHitAsync(LongFuzzHit hit)
     {
         ArgumentNullException.ThrowIfNull(hit);
         _hitKinds[hit.Kind] = _hitKinds.GetValueOrDefault(hit.Kind) + 1;
@@ -135,50 +137,47 @@ internal sealed class LongFuzzSession
             header.Append("// ").AppendLine(line.TrimEnd('\r'));
         }
         string sourceFile;
-        lock (s_sync)
+        var suffix = 0;
+        while (true)
         {
-            var suffix = 0;
-            while (true)
+            var name = stem + (suffix == 0 ? "" : "-" + suffix.ToString(CultureInfo.InvariantCulture)) + ".cs";
+            var sourcePath = Path.Combine(Output, "hits", name);
+            FileStream file;
+            try
             {
-                var name = stem + (suffix == 0 ? "" : "-" + suffix.ToString(CultureInfo.InvariantCulture)) + ".cs";
-                var sourcePath = Path.Combine(Output, "hits", name);
-                FileStream file;
-                try
-                {
-                    file = new FileStream(sourcePath, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-                }
-                catch (IOException) when (File.Exists(sourcePath))
-                {
-                    suffix++;
-                    continue;
-                }
-                using (file)
-                using (var writer = new StreamWriter(file, new UTF8Encoding(false)))
-                {
-                    writer.Write(header.ToString());
-                    writer.Write(hit.Source);
-                    writer.Write('\n');
-                }
-                sourceFile = "hits/" + name;
-                break;
+                file = new FileStream(sourcePath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, useAsync: true);
             }
-            var record = new LongFuzzHitRecord(
-                Harness,
-                hit.Kind,
-                hit.Severity,
-                hit.Seed,
-                hit.Claim,
-                hit.WorkerOutcome,
-                hit.WorkerReason,
-                hit.Runtime,
-                hit.Details,
-                sourceFile,
-                hit.Source,
-                DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture)
-            );
-            File.AppendAllText(Path.Combine(Output, "hits.jsonl"), JsonSerializer.Serialize(record) + "\n");
+            catch (IOException) when (File.Exists(sourcePath))
+            {
+                suffix++;
+                continue;
+            }
+            await using (file)
+            await using (var writer = new StreamWriter(file, new UTF8Encoding(false)))
+            {
+                await writer.WriteAsync(header.ToString());
+                await writer.WriteAsync(hit.Source);
+                await writer.WriteAsync('\n');
+            }
+            sourceFile = "hits/" + name;
+            break;
         }
-        Progress(
+        var record = new LongFuzzHitRecord(
+            Harness,
+            hit.Kind,
+            hit.Severity,
+            hit.Seed,
+            hit.Claim,
+            hit.WorkerOutcome,
+            hit.WorkerReason,
+            hit.Runtime,
+            hit.Details,
+            sourceFile,
+            hit.Source,
+            DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture)
+        );
+        await File.AppendAllTextAsync(Path.Combine(Output, "hits.jsonl"), JsonSerializer.Serialize(record) + "\n");
+        await ProgressAsync(
             "::"
                 + hit.Severity
                 + "::"
@@ -207,11 +206,11 @@ internal sealed class LongFuzzSession
         // harness and kind is enough there; every hit keeps its own file.
         if (hit.Severity == "error" && _hitKinds[hit.Kind] <= SourcesLoggedPerKind)
         {
-            Progress("::group::" + Escape("Source of " + sourceFile) + "\n" + header + hit.Source.TrimEnd() + "\n::endgroup::");
+            await ProgressAsync("::group::" + Escape("Source of " + sourceFile) + "\n" + header + hit.Source.TrimEnd() + "\n::endgroup::");
         }
     }
 
-    internal void WriteStats()
+    private async Task WriteStatsAsync()
     {
         var stats = new LongFuzzStats(
             Harness,
@@ -223,15 +222,12 @@ internal sealed class LongFuzzSession
             _hitKinds.ToImmutableSortedDictionary(StringComparer.Ordinal),
             _counts.ToImmutableSortedDictionary(StringComparer.Ordinal)
         );
-        lock (s_sync)
-        {
-            File.WriteAllText(Path.Combine(Output, "stats-" + Harness + ".json"), JsonSerializer.Serialize(stats) + "\n");
-        }
+        await File.WriteAllTextAsync(Path.Combine(Output, "stats-" + Harness + ".json"), JsonSerializer.Serialize(stats) + "\n");
     }
 
-    internal string Finish()
+    internal async Task<string> FinishAsync()
     {
-        WriteStats();
+        await WriteStatsAsync();
         var summary =
             "LongFuzz "
             + Harness
@@ -248,20 +244,17 @@ internal sealed class LongFuzzSession
             + ") in "
             + _elapsed.Elapsed.TotalMinutes.ToString("F1", CultureInfo.InvariantCulture)
             + " min";
-        Progress(summary);
+        await ProgressAsync(summary);
         return summary;
     }
 
     // vstest does not stream test-host output at its default verbosity, so
     // every progress line is also appended to events.log for `tail -F`.
-    internal void Progress(string line)
+    private async Task ProgressAsync(string line)
     {
         ArgumentNullException.ThrowIfNull(line);
-        TestContext.Progress.WriteLine(line);
-        lock (s_sync)
-        {
-            File.AppendAllText(Path.Combine(Output, "events.log"), line + "\n");
-        }
+        await TestContext.Progress.WriteLineAsync(line);
+        await File.AppendAllTextAsync(Path.Combine(Output, "events.log"), line + "\n");
     }
 
     private static string OneLine(string text)

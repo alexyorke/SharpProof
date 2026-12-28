@@ -95,7 +95,7 @@ public sealed class CorpusPolicyWorkflowTests
             File.Copy(file, target);
         }
         var snapshotPath = Path.Combine(destination, "expected.canonical.snapshot");
-        var rows = CorpusSnapshotFormat.ReadDataLines(snapshotPath).ToBuilder();
+        var rows = (await CorpusSnapshotFormat.ReadDataLinesAsync(snapshotPath, TestContext.CurrentContext.CancellationToken)).ToBuilder();
         var repeatedRow = rows.Single(static row => row.StartsWith("E01.baseline|", StringComparison.Ordinal));
         rows.Add(repeatedRow);
         var contents = CorpusSnapshotFormat.Render(rows.ToImmutable().OrderBy(static row => row, StringComparer.Ordinal));

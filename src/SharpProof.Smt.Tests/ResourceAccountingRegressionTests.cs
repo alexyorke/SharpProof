@@ -15,7 +15,7 @@ public sealed class ResourceAccountingRegressionTests
     public async Task CancellationAfterNativeCompletionStillPublishesItsResourceCharge()
     {
         using var cancellation = new CancellationTokenSource();
-        using var runner = new SmtNativeRunner(static () => new Microsoft.Z3.Context(), retireAfterFailure: true);
+        await using var runner = new SmtNativeRunner(static () => new Microsoft.Z3.Context(), retireAfterFailure: true);
         long published = 0;
         long nativeCost = 0;
         var check = runner.CheckAsync(
@@ -59,7 +59,7 @@ public sealed class ResourceAccountingRegressionTests
     [Test]
     public async Task NativeBudgetExhaustionRetainsCompletedWorkAndTheNextCheckGetsItsOwnBudget()
     {
-        using var runner = new SmtNativeRunner(static () => new Microsoft.Z3.Context(), retireAfterFailure: true);
+        await using var runner = new SmtNativeRunner(static () => new Microsoft.Z3.Context(), retireAfterFailure: true);
         using var solver = runner.Context.MkSolver();
         using var predicate = runner.Context.MkBoolConst("native-budget");
         solver.Assert(predicate);

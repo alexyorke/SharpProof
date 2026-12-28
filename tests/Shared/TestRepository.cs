@@ -16,11 +16,12 @@ internal static class TestRepository
             ?? throw new DirectoryNotFoundException("Could not locate the SharpProof repository root.");
     }
 
-    internal static JsonDocument ReadSchema(string projectDirectory, string schemaFileName)
+    internal static async Task<JsonDocument> ReadSchemaAsync(string projectDirectory, string schemaFileName, CancellationToken cancellationToken = default)
     {
         System.ArgumentNullException.ThrowIfNull(projectDirectory);
         System.ArgumentNullException.ThrowIfNull(schemaFileName);
-        return JsonDocument.Parse(File.ReadAllText(Path.Combine(FindRoot(), projectDirectory, schemaFileName)));
+        var content = await File.ReadAllTextAsync(Path.Combine(FindRoot(), projectDirectory, schemaFileName), cancellationToken).ConfigureAwait(false);
+        return JsonDocument.Parse(content);
     }
 
     internal static void RequireCanonicalContainer()

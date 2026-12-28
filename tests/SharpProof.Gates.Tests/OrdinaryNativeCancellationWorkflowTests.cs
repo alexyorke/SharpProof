@@ -59,7 +59,7 @@ public sealed class OrdinaryNativeCancellationWorkflowTests
         };
 
         Assert.That(WorkerProtocolJson.Validate(request).IsValid, Is.True);
-        ContainerNativeLibrary.InstallZ3ResolverRequired(typeof(Microsoft.Z3.Context).Assembly);
+        await ContainerNativeLibrary.InstallZ3ResolverRequiredAsync(typeof(Microsoft.Z3.Context).Assembly, TestContext.CurrentContext.CancellationToken);
         using var worker = SharpProofWorker.Create(request.Budgets);
         using var cancellation = new CancellationTokenSource();
         if (cancel)

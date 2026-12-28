@@ -13,9 +13,9 @@ namespace SharpProof.Gates.Test;
 public sealed class CorpusGateTests
 {
     [Test]
-    public void ResourceCallbackCorrectionRetainsPinnedGreatestCommonDivisorSource()
+    public async Task ResourceCallbackCorrectionRetainsPinnedGreatestCommonDivisorSource()
     {
-        var document = OpenSourceCorpusCatalog.Load(RepositoryLayout.FindRoot());
+        var document = await OpenSourceCorpusCatalog.LoadAsync(RepositoryLayout.FindRoot(), TestContext.CurrentContext.CancellationToken);
         var method = document.Methods.Single(static item => item.Id == "OSS0015");
         var file = document.Files.Single(item => item.Path == method.Path);
 
@@ -197,7 +197,7 @@ public sealed class CorpusGateTests
     [Test]
     public async Task NativeShadowCallersQualifyEveryContractCorpusVariantWithOriginalReplay()
     {
-        SharpProof.Host.ContainerNativeLibrary.InstallZ3ResolverRequired(typeof(Microsoft.Z3.Context).Assembly);
+        await SharpProof.Host.ContainerNativeLibrary.InstallZ3ResolverRequiredAsync(typeof(Microsoft.Z3.Context).Assembly, TestContext.CurrentContext.CancellationToken);
         var root = RepositoryLayout.FindRoot();
         var snapshotPath = Path.Combine(root, "tests/SharpProof.Gates", "Corpus", "expected.canonical.snapshot");
         var snapshotBefore = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(await File.ReadAllBytesAsync(snapshotPath)));
@@ -334,7 +334,7 @@ public sealed class CorpusGateTests
     public async Task OssImporterRejectsLicensesWithAppendedRestrictions()
     {
         var repositoryRoot = RepositoryLayout.FindRoot();
-        var configuration = OpenSourceCorpusImporter.LoadSources(repositoryRoot);
+        var configuration = await OpenSourceCorpusImporter.LoadSourcesAsync(repositoryRoot, TestContext.CurrentContext.CancellationToken);
         foreach (var source in configuration.Sources.Where(static source => !source.CensusOnly))
         {
             foreach (var reviewed in source.Notices.Prepend(source.License))
@@ -461,7 +461,7 @@ public sealed class CorpusGateTests
         ArgumentNullException.ThrowIfNull(message);
 
         var repository = RepositoryLayout.FindRoot();
-        var document = OpenSourceCorpusCatalog.Load(repository);
+        var document = await OpenSourceCorpusCatalog.LoadAsync(repository, TestContext.CurrentContext.CancellationToken);
         using var temporary = new TempDirectory("SharpProof.Gates.Test-catalog-");
         var corpus = Path.Combine(temporary.FullName, "tests/SharpProof.Gates", "Corpus");
         Directory.CreateDirectory(corpus);
@@ -479,7 +479,7 @@ public sealed class CorpusGateTests
         await File.WriteAllTextAsync(manifestPath, JsonSerializer.Serialize(document), TestContext.CurrentContext.CancellationToken);
 
         Assert.That(
-            JsonSerializer.Serialize(OpenSourceCorpusCatalog.Load(temporary.FullName)),
+            JsonSerializer.Serialize(await OpenSourceCorpusCatalog.LoadAsync(temporary.FullName, TestContext.CurrentContext.CancellationToken)),
             Is.EqualTo(JsonSerializer.Serialize(document))
         );
 
@@ -519,7 +519,9 @@ public sealed class CorpusGateTests
         await File.WriteAllTextAsync(manifestPath, JsonSerializer.Serialize(document), TestContext.CurrentContext.CancellationToken);
 
         Assert.That(
-            Assert.Throws<InvalidDataException>(() => OpenSourceCorpusCatalog.Load(temporary.FullName))!.Message,
+            Assert.ThrowsAsync<InvalidDataException>(
+                async () => await OpenSourceCorpusCatalog.LoadAsync(temporary.FullName, TestContext.CurrentContext.CancellationToken)
+            )!.Message,
             Does.Contain(message)
         );
     }
@@ -714,7 +716,7 @@ public sealed class CorpusGateTests
                 }
             )
         );
-        CorpusFileTransaction.Recover(root);
+        await CorpusFileTransaction.RecoverAsync(root, TestContext.CurrentContext.CancellationToken);
 
         using (Assert.EnterMultipleScope())
         {
@@ -805,11 +807,11 @@ public sealed class CorpusGateTests
         await File.WriteAllTextAsync(marker, json, TestContext.CurrentContext.CancellationToken);
         if (corruption == "missing-existed")
         {
-            Assert.Throws<JsonException>(() => CorpusFileTransaction.Recover(root));
+            Assert.ThrowsAsync<JsonException>(async () => await CorpusFileTransaction.RecoverAsync(root, TestContext.CurrentContext.CancellationToken));
         }
         else
         {
-            Assert.Throws<InvalidDataException>(() => CorpusFileTransaction.Recover(root));
+            Assert.ThrowsAsync<InvalidDataException>(async () => await CorpusFileTransaction.RecoverAsync(root, TestContext.CurrentContext.CancellationToken));
         }
 
         using (Assert.EnterMultipleScope())
@@ -1024,9 +1026,9 @@ public sealed class CorpusGateTests
     }
 
     [Test]
-    public void GeneratorHasDocumentedMetamorphicCoverage()
+    public async Task GeneratorHasDocumentedMetamorphicCoverage()
     {
-        var cases = CorpusCatalog.CreateCases();
+        var cases = await CorpusCatalog.CreateCasesAsync(TestContext.CurrentContext.CancellationToken);
         var synthetic = cases.Where(static item => item.Origin == CorpusOrigin.SyntheticMetamorphic).ToImmutableArray();
         var openSource = cases.Where(static item => item.Origin == CorpusOrigin.OpenSource).ToImmutableArray();
 
@@ -1049,11 +1051,11 @@ public sealed class CorpusGateTests
     }
 
     [Test]
-    public void OpenSourceManifestHasPinnedLicensedProvenance()
+    public async Task OpenSourceManifestHasPinnedLicensedProvenance()
     {
         var root = RepositoryLayout.FindRoot();
-        var document = OpenSourceCorpusCatalog.Load(root);
-        var configuration = OpenSourceCorpusImporter.LoadSources(root);
+        var document = await OpenSourceCorpusCatalog.LoadAsync(root, TestContext.CurrentContext.CancellationToken);
+        var configuration = await OpenSourceCorpusImporter.LoadSourcesAsync(root, TestContext.CurrentContext.CancellationToken);
         var gateSources = configuration.Sources.Where(static source => !source.CensusOnly).ToImmutableArray();
 
         using (Assert.EnterMultipleScope())
@@ -1115,7 +1117,7 @@ public sealed class CorpusGateTests
 
         Assert.That(result.Failures, Is.Empty, string.Join(Environment.NewLine, result.Failures));
 
-        var document = OpenSourceCorpusCatalog.Load(root);
+        var document = await OpenSourceCorpusCatalog.LoadAsync(root, TestContext.CurrentContext.CancellationToken);
         var syntheticCases = CorpusCatalog.CreateSyntheticCases();
         var supportedOpenSource = document.Methods.Count(static method => method.Support == CorpusSupport.Supported);
 
@@ -1459,7 +1461,7 @@ public sealed class IndependentPinnedRequiresCensusTests
 
         Assert.That(contractIds, Is.EquivalentTo(pinnedContractIds));
 
-        var document = OpenSourceCorpusCatalog.Load(root);
+        var document = await OpenSourceCorpusCatalog.LoadAsync(root, TestContext.CurrentContext.CancellationToken);
 
         Assert.That(document.Methods, Has.Length.EqualTo(500));
 

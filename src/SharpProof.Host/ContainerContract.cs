@@ -29,11 +29,11 @@ internal static class ContainerContract
     private const string EmbeddedToolchainName =
         "SharpProof.Host.toolchain.json";
 
-    public static ContainerContractInfo ValidateRequired()
+    public static Task<ContainerContractInfo> ValidateRequiredAsync(CancellationToken cancellationToken = default)
     {
-        return SelectHost(OperatingSystem.IsMacOS(), MacOsHostContract.Current.ValidateRequired,
-            () => ValidateHostRequired(OperatingSystem.IsWindows(), OperatingSystem.IsLinux(), OperatingSystem.IsFreeBSD(),
-                RuntimeInformation.OSArchitecture, RuntimeInformation.ProcessArchitecture))();
+        return SelectHost(OperatingSystem.IsMacOS(), () => MacOsHostContract.Current.ValidateRequiredAsync(cancellationToken),
+            () => ValidateHostRequiredAsync(OperatingSystem.IsWindows(), OperatingSystem.IsLinux(), OperatingSystem.IsFreeBSD(),
+                RuntimeInformation.OSArchitecture, RuntimeInformation.ProcessArchitecture, cancellationToken))();
     }
 
     internal static Func<T> SelectHost<T>(bool isMacOs, Func<T> macOs, Func<T> container)
@@ -43,14 +43,14 @@ internal static class ContainerContract
         return isMacOs ? macOs : container;
     }
 
-    internal static ContainerContractInfo ValidateHostRequired(
-        bool isWindows, bool isLinux, Architecture osArchitecture, Architecture processArchitecture)
+    internal static Task<ContainerContractInfo> ValidateHostRequiredAsync(
+        bool isWindows, bool isLinux, Architecture osArchitecture, Architecture processArchitecture, CancellationToken cancellationToken = default)
     {
-        return ValidateHostRequired(isWindows, isLinux, isFreeBsd: false, osArchitecture, processArchitecture);
+        return ValidateHostRequiredAsync(isWindows, isLinux, isFreeBsd: false, osArchitecture, processArchitecture, cancellationToken);
     }
 
-    internal static ContainerContractInfo ValidateHostRequired(
-        bool isWindows, bool isLinux, bool isFreeBsd, Architecture osArchitecture, Architecture processArchitecture)
+    internal static Task<ContainerContractInfo> ValidateHostRequiredAsync(
+        bool isWindows, bool isLinux, bool isFreeBsd, Architecture osArchitecture, Architecture processArchitecture, CancellationToken cancellationToken = default)
     {
         if (isWindows)
         {
@@ -62,23 +62,23 @@ internal static class ContainerContract
                 throw new PlatformNotSupportedException(
                     "SharpProof native Windows verification requires matching x64, ARM64, or x86 host and process architecture (or x86 on x64).");
             }
-            return ValidateWindowsRequired(processArchitecture);
+            return ValidateWindowsRequiredAsync(processArchitecture, cancellationToken);
         }
         if (isFreeBsd)
         {
-            return new FreeBsdHostContract(isFreeBsd, osArchitecture, processArchitecture).ValidateRequired();
+            return new FreeBsdHostContract(isFreeBsd, osArchitecture, processArchitecture).ValidateRequiredAsync(cancellationToken);
         }
         if (isLinux && IsNativeLinuxHost())
         {
-            return new LinuxHostContract(isLinux, osArchitecture, processArchitecture).ValidateRequired();
+            return new LinuxHostContract(isLinux, osArchitecture, processArchitecture).ValidateRequiredAsync(cancellationToken);
         }
         RequireCanonicalPlatform(isLinux, processArchitecture);
-        return ValidateCanonicalContainerRequired();
+        return ValidateCanonicalContainerRequiredAsync(cancellationToken);
     }
 
     // Repository/container callers retain an explicit strict boundary, independent
     // of consumer native-host selection. A marker never substitutes for the JSON pins.
-    internal static ContainerContractInfo ValidateCanonicalContainerRequired()
+    internal static async Task<ContainerContractInfo> ValidateCanonicalContainerRequiredAsync(CancellationToken cancellationToken = default)
     {
         RequireCanonicalPlatform(OperatingSystem.IsLinux(), RuntimeInformation.ProcessArchitecture);
         if (!string.Equals(
@@ -103,8 +103,8 @@ internal static class ContainerContract
                 "The SharpProof container contract marker is missing.");
         }
 
-        using var expectedDocument = ReadEmbeddedToolchain();
-        using var actualDocument = ReadBoundedJson(contractPath);
+        using var expectedDocument = await ReadEmbeddedToolchainAsync(cancellationToken).ConfigureAwait(false);
+        using var actualDocument = await ReadBoundedJsonAsync(contractPath, cancellationToken).ConfigureAwait(false);
         var expected = expectedDocument.RootElement;
         var actual = actualDocument.RootElement;
         if (actual.ValueKind != JsonValueKind.Object)
@@ -182,7 +182,7 @@ internal static class ContainerContract
             verifierPackageId);
     }
 
-    internal static ContainerContractInfo ValidateWindowsRequired(Architecture architecture)
+    internal static async Task<ContainerContractInfo> ValidateWindowsRequiredAsync(Architecture architecture, CancellationToken cancellationToken = default)
     {
         var (rid, propertyName) = architecture switch
         {
@@ -191,7 +191,7 @@ internal static class ContainerContract
             Architecture.X86 => ("win-x86", "windowsX86"),
             _ => throw new PlatformNotSupportedException("SharpProof native Windows verification requires an x64, ARM64, or x86 process.")
         };
-        using var document = ReadEmbeddedToolchain();
+        using var document = await ReadEmbeddedToolchainAsync(cancellationToken).ConfigureAwait(false);
         var toolchain = document.RootElement;
         var z3 = toolchain.GetProperty("z3");
         var windows = z3.GetProperty(propertyName);
@@ -219,57 +219,57 @@ internal static class ContainerContract
         }
     }
 
-    public static string ResolveZ3LibraryRequired()
+    public static Task<string> ResolveZ3LibraryRequiredAsync(CancellationToken cancellationToken = default)
     {
         if (IsNativeLinuxHost())
         {
-            return LinuxHostContract.Current.ResolveZ3LibraryRequired();
+            return LinuxHostContract.Current.ResolveZ3LibraryRequiredAsync(cancellationToken);
         }
-        return SelectHost(OperatingSystem.IsMacOS(), MacOsHostContract.Current.ResolveZ3LibraryRequired,
-            SelectHost(OperatingSystem.IsFreeBSD(), FreeBsdHostContract.Current.ResolveZ3LibraryRequired,
-                ResolveContainerZ3LibraryRequired))();
+        return SelectHost(OperatingSystem.IsMacOS(), () => MacOsHostContract.Current.ResolveZ3LibraryRequiredAsync(cancellationToken),
+            SelectHost(OperatingSystem.IsFreeBSD(), () => FreeBsdHostContract.Current.ResolveZ3LibraryRequiredAsync(cancellationToken),
+                () => ResolveContainerZ3LibraryRequiredAsync(cancellationToken)))();
     }
 
-    private static string ResolveContainerZ3LibraryRequired()
+    private static async Task<string> ResolveContainerZ3LibraryRequiredAsync(CancellationToken cancellationToken)
     {
-        var contract = ValidateRequired();
-        using var stream = OpenZ3LibraryRequired(contract);
+        var contract = await ValidateRequiredAsync(cancellationToken).ConfigureAwait(false);
+        await using var stream = await OpenZ3LibraryRequiredAsync(contract, cancellationToken).ConfigureAwait(false);
         return stream.Name;
     }
 
-    internal static string GetZ3LibrarySha256Required()
+    internal static Task<string> GetZ3LibrarySha256RequiredAsync(CancellationToken cancellationToken = default)
     {
         if (IsNativeLinuxHost())
         {
-            return LinuxHostContract.Current.GetZ3LibrarySha256Required();
+            return LinuxHostContract.Current.GetZ3LibrarySha256RequiredAsync(cancellationToken);
         }
-        return SelectHost(OperatingSystem.IsMacOS(), MacOsHostContract.Current.GetZ3LibrarySha256Required,
-            SelectHost(OperatingSystem.IsFreeBSD(), FreeBsdHostContract.Current.GetZ3LibrarySha256Required,
-                GetContainerZ3LibrarySha256Required))();
+        return SelectHost(OperatingSystem.IsMacOS(), () => MacOsHostContract.Current.GetZ3LibrarySha256RequiredAsync(cancellationToken),
+            SelectHost(OperatingSystem.IsFreeBSD(), () => FreeBsdHostContract.Current.GetZ3LibrarySha256RequiredAsync(cancellationToken),
+                () => GetContainerZ3LibrarySha256RequiredAsync(cancellationToken)))();
     }
 
-    private static string GetContainerZ3LibrarySha256Required()
+    private static async Task<string> GetContainerZ3LibrarySha256RequiredAsync(CancellationToken cancellationToken)
     {
-        var contract = ValidateRequired();
-        using var stream = OpenZ3LibraryRequired(contract);
+        var contract = await ValidateRequiredAsync(cancellationToken).ConfigureAwait(false);
+        await using var stream = await OpenZ3LibraryRequiredAsync(contract, cancellationToken).ConfigureAwait(false);
         return contract.Z3LibrarySha256;
     }
 
-    internal static IntPtr LoadZ3LibraryRequired()
+    internal static Task<IntPtr> LoadZ3LibraryRequiredAsync(CancellationToken cancellationToken = default)
     {
         if (IsNativeLinuxHost())
         {
-            return LinuxHostContract.Current.LoadZ3LibraryRequired();
+            return LinuxHostContract.Current.LoadZ3LibraryRequiredAsync(cancellationToken);
         }
-        return SelectHost(OperatingSystem.IsMacOS(), MacOsHostContract.Current.LoadZ3LibraryRequired,
-            SelectHost(OperatingSystem.IsFreeBSD(), FreeBsdHostContract.Current.LoadZ3LibraryRequired,
-                LoadContainerZ3LibraryRequired))();
+        return SelectHost(OperatingSystem.IsMacOS(), () => MacOsHostContract.Current.LoadZ3LibraryRequiredAsync(cancellationToken),
+            SelectHost(OperatingSystem.IsFreeBSD(), () => FreeBsdHostContract.Current.LoadZ3LibraryRequiredAsync(cancellationToken),
+                () => LoadContainerZ3LibraryRequiredAsync(cancellationToken)))();
     }
 
-    private static IntPtr LoadContainerZ3LibraryRequired()
+    private static async Task<IntPtr> LoadContainerZ3LibraryRequiredAsync(CancellationToken cancellationToken)
     {
-        var contract = ValidateRequired();
-        using var stream = OpenZ3LibraryRequired(contract);
+        var contract = await ValidateRequiredAsync(cancellationToken).ConfigureAwait(false);
+        await using var stream = await OpenZ3LibraryRequiredAsync(contract, cancellationToken).ConfigureAwait(false);
         return LoadVerifiedZ3Library(stream, OperatingSystem.IsWindows());
     }
 
@@ -310,8 +310,9 @@ internal static class ContainerContract
         }
     }
 
-    private static FileStream OpenZ3LibraryRequired(
-        ContainerContractInfo contract)
+    private static Task<FileStream> OpenZ3LibraryRequiredAsync(
+        ContainerContractInfo contract,
+        CancellationToken cancellationToken)
     {
         var nativeRoot = Environment.GetEnvironmentVariable(
             HostEnvironmentVariables.NativeRoot);
@@ -321,12 +322,13 @@ internal static class ContainerContract
         }
         var library = ResolveZ3LibraryPath(contract, OperatingSystem.IsWindows(),
             typeof(ContainerContract).Assembly.Location, nativeRoot);
-        return NativePayloadCache.OpenVerifiedNativeLibrary(
+        return NativePayloadCache.OpenVerifiedNativeLibraryAsync(
             library,
             contract.Z3LibraryBytes,
             contract.Z3LibrarySha256,
             missingMessage: "The SharpProof Z3 native payload is missing or has the wrong size.",
-            digestMismatchMessage: "The SharpProof Z3 native payload has the wrong SHA-256 digest.");
+            digestMismatchMessage: "The SharpProof Z3 native payload has the wrong SHA-256 digest.",
+            cancellationToken: cancellationToken);
     }
 
     internal static string ResolveZ3LibraryPath(
@@ -363,22 +365,19 @@ internal static class ContainerContract
         return value;
     }
 
-    private static JsonDocument ReadEmbeddedToolchain()
+    private static async Task<JsonDocument> ReadEmbeddedToolchainAsync(CancellationToken cancellationToken)
     {
-        var stream = typeof(ContainerContract).Assembly.GetManifestResourceStream(
+        await using var stream = typeof(ContainerContract).Assembly.GetManifestResourceStream(
             EmbeddedToolchainName) ?? throw new InvalidDataException(
             "The SharpProof host assembly has no embedded toolchain contract.");
-        using (stream)
+        return await JsonDocument.ParseAsync(stream, new JsonDocumentOptions
         {
-            return JsonDocument.Parse(stream, new JsonDocumentOptions
-            {
-                CommentHandling = JsonCommentHandling.Disallow,
-                AllowTrailingCommas = false
-            });
-        }
+            CommentHandling = JsonCommentHandling.Disallow,
+            AllowTrailingCommas = false
+        }, cancellationToken).ConfigureAwait(false);
     }
 
-    private static JsonDocument ReadBoundedJson(string path)
+    private static async Task<JsonDocument> ReadBoundedJsonAsync(string path, CancellationToken cancellationToken)
     {
         // Reject empty special files before open so a FIFO cannot block while
         // waiting for a writer. The opened stream is bounded again below
@@ -392,23 +391,23 @@ internal static class ContainerContract
                 "The SharpProof container contract has an invalid size.");
         }
 
-        using var stream = new FileStream(
+        await using var stream = new FileStream(
             path,
             FileMode.Open,
             FileAccess.Read,
             FileShare.Read,
             bufferSize: 4096,
-            options: FileOptions.SequentialScan);
-        return ReadBoundedJson(stream);
+            options: FileOptions.SequentialScan | FileOptions.Asynchronous);
+        return await ReadBoundedJsonAsync(stream, cancellationToken).ConfigureAwait(false);
     }
 
-    private static JsonDocument ReadBoundedJson(Stream stream)
+    private static async Task<JsonDocument> ReadBoundedJsonAsync(Stream stream, CancellationToken cancellationToken)
     {
         var bytes = new byte[MaximumContractBytes + 1];
         var length = 0;
         while (length < bytes.Length)
         {
-            var read = stream.Read(bytes, length, bytes.Length - length);
+            var read = await stream.ReadAsync(bytes.AsMemory(length, bytes.Length - length), cancellationToken).ConfigureAwait(false);
             if (read == 0)
             {
                 break;

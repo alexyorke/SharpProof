@@ -599,7 +599,7 @@ internal sealed class CompilerCallableLowererTests
     private static async Task<CallableVerificationResult> VerifyCoverageAsync(CompilerCallablePreparation preparation)
     {
         ArgumentNullException.ThrowIfNull(preparation);
-        ContainerNativeLibrary.InstallZ3ResolverRequired(typeof(Microsoft.Z3.Context).Assembly);
+        await ContainerNativeLibrary.InstallZ3ResolverRequiredAsync(typeof(Microsoft.Z3.Context).Assembly, TestContext.CurrentContext.CancellationToken);
         using var backend = new NativeCallableBackend(new IrSmtBackendOptions(WorkerBudgets.DefaultQueryRlimit));
         using var projectBoundary = new CancellationTokenSource();
         var verification = await CallableVerificationPolicy.VerifyNativeTargetAsync(

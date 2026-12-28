@@ -33,6 +33,7 @@ internal static class PublicationFile
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 await write(output).ConfigureAwait(false);
+                await output.FlushAsync(cancellationToken).ConfigureAwait(false);
                 output.Flush(flushToDisk: true);
             }
             cancellationToken.ThrowIfCancellationRequested();

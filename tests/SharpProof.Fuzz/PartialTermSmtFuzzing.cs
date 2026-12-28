@@ -172,7 +172,7 @@ internal static class PartialTermSmtDifferentialOracle
             .OrderBy(static variable => variable.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(variable)) : (variable.Value))
             .ToImmutableArray();
         var interpreter = new IrInterpreter(factory);
-        using var session = FuzzSmtSession.Create(factory);
+        await using var session = await FuzzSmtSession.CreateAsync(factory, cancellationToken).ConfigureAwait(false);
         var kernel = new ProofKernel(session);
         var definedTrue = 0;
         var definedFalse = 0;

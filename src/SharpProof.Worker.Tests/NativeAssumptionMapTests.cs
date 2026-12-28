@@ -60,7 +60,7 @@ public sealed class NativeAssumptionMapTests
             Goal.CreateInternalConsistency(factory),
             [.. entry.Parameters.Select(parameter => parameter.Entry)]
         );
-        ContainerNativeLibrary.InstallZ3ResolverRequired(typeof(Microsoft.Z3.Context).Assembly);
+        await ContainerNativeLibrary.InstallZ3ResolverRequiredAsync(typeof(Microsoft.Z3.Context).Assembly, TestContext.CurrentContext.CancellationToken);
         using var session = new CallableSolverSession(factory, new IrSmtBackendOptions(project.Request.Budgets.QueryRlimit));
         var outcome = await new ProofKernel(session).VerifyAsync(query, cancellationToken: TestContext.CurrentContext.CancellationToken);
 

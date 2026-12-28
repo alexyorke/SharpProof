@@ -404,14 +404,14 @@ internal sealed class LauncherWorkflowTests
     [Test]
     public async Task WorkerHostRejectsInvalidRequestWithoutClaims()
     {
-        var request = new WorkerVerifyRequest { Budgets = new WorkerBudgets { MaxParallelism = 0 } };
+        var request = new WorkerVerifyRequest { Budgets = new WorkerBudgets { QueryRlimit = 0 } };
         var response = await WorkerHost.VerifyAsync(request, TestContext.CurrentContext.CancellationToken);
 
         using (Assert.EnterMultipleScope())
         {
             Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Failed));
             Assert.That(response.FailureReason, Is.EqualTo(WorkerRunFailureReason.InvalidRequest));
-            Assert.That(response.Errors.Select(static item => item.Code), Does.Contain("budgets.parallelism"));
+            Assert.That(response.Errors.Select(static item => item.Code), Does.Contain("budgets.rlimit"));
             Assert.That(response.Manifest.Claims, Is.Empty);
             Assert.That(response.ClaimResults, Is.Empty);
         }

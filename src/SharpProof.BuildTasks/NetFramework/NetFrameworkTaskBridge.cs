@@ -273,7 +273,6 @@ internal static class NetFrameworkTaskHost
 
 public sealed class RunVerifier : Microsoft.Build.Utilities.Task, ICancelableTask
 {
-    private readonly object _gate = new();
     private Process? _active;
 
     [Required]
@@ -313,15 +312,9 @@ public sealed class RunVerifier : Microsoft.Build.Utilities.Task, ICancelableTas
         };
         var ok = NetFrameworkTaskHost.ExecuteOutOfProcess(this, nameof(RunVerifier), props, items, out var outputs, p =>
         {
-            lock (_gate)
-            {
-                _active = p;
-            }
+            _active = p;
         });
-        lock (_gate)
-        {
-            _active = null;
-        }
+        _active = null;
         if (outputs.TryGetValue(nameof(ExitCode), out var code) && int.TryParse(code, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed))
         {
             ExitCode = parsed;
@@ -333,15 +326,12 @@ public sealed class RunVerifier : Microsoft.Build.Utilities.Task, ICancelableTas
 
     public void Cancel()
     {
-        lock (_gate)
+        try
         {
-            try
-            {
-                _active?.Kill();
-            }
-            catch (InvalidOperationException)
-            {
-            }
+            _active?.Kill();
+        }
+        catch (InvalidOperationException)
+        {
         }
     }
 }

@@ -74,7 +74,7 @@ public sealed class NativeStandaloneEntrySessionTests
     {
         var preparation = Prepare(Source(false));
         var budgets = new WorkerBudgets();
-        ContainerNativeLibrary.InstallZ3ResolverRequired(typeof(Microsoft.Z3.Context).Assembly);
+        await ContainerNativeLibrary.InstallZ3ResolverRequiredAsync(typeof(Microsoft.Z3.Context).Assembly, TestContext.CurrentContext.CancellationToken);
         using var session = new CallableSolverSession(preparation.TotalEntry!.Factory, new IrSmtBackendOptions(budgets.QueryRlimit));
         var resource = new MethodResourceBudget(() => session.ConsumedResourceCount, budgets.QueryRlimit, budgets.MethodRlimit);
 
@@ -97,7 +97,7 @@ public sealed class NativeStandaloneEntrySessionTests
     {
         var preparation = Prepare(Source(false));
         var budgets = new WorkerBudgets();
-        ContainerNativeLibrary.InstallZ3ResolverRequired(typeof(Microsoft.Z3.Context).Assembly);
+        await ContainerNativeLibrary.InstallZ3ResolverRequiredAsync(typeof(Microsoft.Z3.Context).Assembly, TestContext.CurrentContext.CancellationToken);
         using var session = new CallableSolverSession(preparation.TotalEntry!.Factory, new IrSmtBackendOptions(budgets.QueryRlimit));
         var resource = new MethodResourceBudget(() => session.ConsumedResourceCount, budgets.QueryRlimit, budgets.MethodRlimit);
         var result = await TotalCallableVerifier.VerifyEntryAsync(

@@ -134,6 +134,7 @@ internal static class AtomicFile
         {
             await stream.WriteAsync(content.ToArray(), 0, content.Length, cancellationToken)
                 .ConfigureAwait(false);
+            await stream.FlushAsync(cancellationToken).ConfigureAwait(false);
             stream.Flush(true);
         }
 

@@ -331,7 +331,7 @@ public sealed class TypedMetadataReferenceTests
     {
         ArgumentNullException.ThrowIfNull(type);
 
-        ContainerNativeLibrary.InstallZ3ResolverRequired(typeof(Microsoft.Z3.Context).Assembly);
+        await ContainerNativeLibrary.InstallZ3ResolverRequiredAsync(typeof(Microsoft.Z3.Context).Assembly, TestContext.CurrentContext.CancellationToken);
         var comparison = equal ? "==" : "!=";
         using var subject = await MetadataTestSubject.CreateAsync(
             $"public static class Library {{ public static bool Target({type} value) {{ return Again(value) {comparison} null; }} private static {type} Again({type} value) {{ return value; }} }}",
@@ -387,7 +387,7 @@ public sealed class TypedMetadataReferenceTests
     [Test]
     public async Task StringIdentityComparisonDistinguishesEqualContentAndPreservesNativeReplay()
     {
-        ContainerNativeLibrary.InstallZ3ResolverRequired(typeof(Microsoft.Z3.Context).Assembly);
+        await ContainerNativeLibrary.InstallZ3ResolverRequiredAsync(typeof(Microsoft.Z3.Context).Assembly, TestContext.CurrentContext.CancellationToken);
         using var subject = await MetadataTestSubject.CreateAsync(
             "public static class Library { public static bool Target(string first, string second) { return (object)first == (object)second; } }",
             "using SharpProof.Attributes; public static class Subject { public static bool Target(string first, string second) { Contract.Ensures(true); return Library.Target(first, second); } }"

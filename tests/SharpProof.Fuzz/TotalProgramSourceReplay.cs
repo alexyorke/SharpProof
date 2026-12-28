@@ -39,7 +39,6 @@ internal sealed class TotalProgramSourceReplay
 
     internal TotalProgramSourceReplay(int seed)
     {
-        ContainerNativeLibrary.InstallZ3ResolverRequired(typeof(Microsoft.Z3.Context).Assembly);
         this.seed = seed;
     }
 
@@ -73,6 +72,7 @@ internal sealed class TotalProgramSourceReplay
     {
         if (cases.IsDefault)
         { throw new ArgumentNullException(nameof(cases)); }
+        await ContainerNativeLibrary.InstallZ3ResolverRequiredAsync(typeof(Microsoft.Z3.Context).Assembly, cancellationToken).ConfigureAwait(false);
         var count = cases.Length;
         var members = cases.Select(item => item.Member).ToImmutableArray();
         var inputs = cases.Select(item => item.Arguments).ToImmutableArray();

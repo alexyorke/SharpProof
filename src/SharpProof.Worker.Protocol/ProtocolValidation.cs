@@ -258,7 +258,6 @@ internal static class WorkerProtocolMetadata
         new("rlimit_order", static value => value.QueryRlimit <= value.MethodRlimit),
         new("method_wall", static value => value.MethodWallTimeMilliseconds > 0),
         new("project_wall", static value => value.ProjectWallTimeMilliseconds > 0),
-        new("parallelism", static value => value.MaxParallelism is >= 1 and <= WorkerBudgets.MaximumParallelism),
         new("expression_depth", static value => value.MaximumExpressionDepth is >= 1 and <= WorkerBudgets.MaximumAllowedExpressionDepth),
         new("wall_order", static value => value.MethodWallTimeMilliseconds <= value.ProjectWallTimeMilliseconds),
     ];

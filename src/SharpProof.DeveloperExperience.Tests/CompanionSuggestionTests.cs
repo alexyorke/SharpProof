@@ -18,7 +18,7 @@ using SharpProof.CodeFixes;
 using CompanionSuggestionAnalyzer = EditorSuggestionsAssembly::SharpProof.EditorSuggestions.CompanionSuggestionAnalyzer;
 using SuggestionInputValidation = EditorSuggestionsAssembly::SharpProof.Internal.CodeFixInputValidation;
 
-namespace SharpProof.DeveloperExperience.Tests;
+namespace SharpProof.DeveloperExperience.Test;
 
 [TestFixture]
 public sealed class CompanionSuggestionTests

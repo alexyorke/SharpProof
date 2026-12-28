@@ -1,7 +1,7 @@
 using NUnit.Framework;
 using SharpProof.Tool;
 
-namespace SharpProof.Tool.Tests;
+namespace SharpProof.Tool.Test;
 
 [TestFixture]
 public sealed class VerifyCommandTests

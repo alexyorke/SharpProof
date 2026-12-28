@@ -35,7 +35,7 @@ internal static class PerfBaseline
     internal static async Task<PerfBaselineReport> MeasureAsync(string repositoryRoot, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(repositoryRoot);
-        var document = OpenSourceCorpusCatalog.Load(repositoryRoot);
+        var document = await OpenSourceCorpusCatalog.LoadAsync(repositoryRoot, cancellationToken).ConfigureAwait(false);
         var costs = ImmutableArray.CreateBuilder<WorkerCallableCost>();
         var projectElapsed = 0L;
         // Each corpus source compiles as its own assembly; verify them in a fixed order.
@@ -64,7 +64,7 @@ internal static class PerfBaseline
 
     // Compares total solver work with the reviewed reference. Returns the
     // verdict line and whether it is a failure that the reference enforces.
-    internal static (string Verdict, bool Failed) Compare(string repositoryRoot, PerfBaselineReport report)
+    internal static async Task<(string Verdict, bool Failed)> CompareAsync(string repositoryRoot, PerfBaselineReport report, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(repositoryRoot);
         ArgumentNullException.ThrowIfNull(report);
@@ -73,7 +73,7 @@ internal static class PerfBaseline
         {
             return ("No reference at " + ReferencePath + "; nothing to compare.", false);
         }
-        var reference = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
+        var reference = JsonNode.Parse(await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false))!.AsObject();
         var expected = reference["totalRlimit"]!.GetValue<long>();
         var allowed = reference["maximumIncreasePercent"]!.GetValue<int>();
         var enforced = reference["enforced"]!.GetValue<bool>();

@@ -589,23 +589,11 @@ public sealed class CallableSolverSessionTests
             Is.EqualTo(BackendCheckStatus.Satisfiable)
         );
 
-        var freshRunner = GetRunner(fresh);
-        var queryGate = (SemaphoreSlim)
-            typeof(SmtNativeRunner).GetField("_queryGate", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(freshRunner)!;
-        await queryGate.WaitAsync();
-        var queued = fresh.CheckAsync(Query(factory, [], factory.Boolean(false)), TestContext.CurrentContext.CancellationToken);
-        var disposal = fresh.DisposeAsync();
-        try
-        {
-            Assert.That(disposal.IsCompleted, Is.False, "The queued check still owns the native context.");
-        }
-        finally
-        {
-            queryGate.Release();
-        }
-
-        Assert.That((await queued.WaitAsync(TimeSpan.FromSeconds(5))).FailureReason, Is.EqualTo(BackendFailureReason.Unavailable));
-        await disposal.WaitAsync(TimeSpan.FromSeconds(5));
+        await fresh.DisposeAsync();
+        Assert.That(
+            (await fresh.CheckAsync(Query(factory, [], factory.Boolean(false)), TestContext.CurrentContext.CancellationToken)).FailureReason,
+            Is.EqualTo(BackendFailureReason.Unavailable)
+        );
     }
 
     [Test]

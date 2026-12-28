@@ -112,8 +112,8 @@ public sealed class ContractMatrixLongFuzzTests
     [Test]
     public async Task GeneratedContractsAgreeWithClrAdmission()
     {
-        var session = new LongFuzzSession(Harness, harnessIndex: 5, harnessCount: 6);
-        foreach (var seed in session.Seeds())
+        var session = await LongFuzzSession.CreateAsync(Harness, harnessIndex: 5, harnessCount: 6);
+        await foreach (var seed in session.SeedsAsync())
         {
             // Keep every existing seed-to-case mapping. Math.Abs adds one case beside
             // each Math.Max slot; two 64-seed cycles visit all 16 variants of both.
@@ -129,7 +129,7 @@ public sealed class ContractMatrixLongFuzzTests
                 }
                 catch (Exception exception) when (exception is not OperationCanceledException)
                 {
-                    session.RecordHit(
+                    await session.RecordHitAsync(
                         new LongFuzzHit(
                             "HarnessException",
                             LongFuzzHit.Error,
@@ -151,7 +151,7 @@ public sealed class ContractMatrixLongFuzzTests
                 }
                 catch (Exception exception) when (exception is not OperationCanceledException)
                 {
-                    session.RecordHit(
+                    await session.RecordHitAsync(
                         new LongFuzzHit(
                             "HarnessException",
                             LongFuzzHit.Error,
@@ -177,7 +177,7 @@ public sealed class ContractMatrixLongFuzzTests
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
-                session.RecordHit(
+                await session.RecordHitAsync(
                     new LongFuzzHit("HarnessException", LongFuzzHit.Error, seed, item.Name, "", "", "", exception.ToString(), item.Source)
                 );
             }
@@ -194,7 +194,7 @@ public sealed class ContractMatrixLongFuzzTests
                 }
                 catch (Exception exception) when (exception is not OperationCanceledException)
                 {
-                    session.RecordHit(
+                    await session.RecordHitAsync(
                         new LongFuzzHit(
                             "HarnessException",
                             LongFuzzHit.Error,
@@ -210,7 +210,7 @@ public sealed class ContractMatrixLongFuzzTests
                 }
             }
         }
-        var summary = session.Finish();
+        var summary = await session.FinishAsync();
 
         Assert.That(session.Cases, Is.Not.Zero, "The campaign must run at least one case: " + summary);
     }
@@ -231,7 +231,7 @@ public sealed class ContractMatrixLongFuzzTests
         var name = "syntax-mutation/" + caseId;
         if (observed.FalseClaim && observed.Outcome == WorkerClaimOutcome.Proven)
         {
-            session.RecordHit(
+            await session.RecordHitAsync(
                 new LongFuzzHit(
                     "FalseProven",
                     LongFuzzHit.Error,
@@ -247,7 +247,7 @@ public sealed class ContractMatrixLongFuzzTests
         }
         else if (!observed.FalseClaim && observed.Outcome == WorkerClaimOutcome.Refuted)
         {
-            session.RecordHit(
+            await session.RecordHitAsync(
                 new LongFuzzHit(
                     "RefutedNotObserved",
                     LongFuzzHit.Error,
@@ -266,7 +266,7 @@ public sealed class ContractMatrixLongFuzzTests
             || observed.Reason != WorkerClaimReason.None
         )
         {
-            session.RecordHit(
+            await session.RecordHitAsync(
                 new LongFuzzHit(
                     "ConcreteVerdictRegression",
                     LongFuzzHit.Error,
@@ -351,7 +351,7 @@ public sealed class ContractMatrixLongFuzzTests
         if (claim.Outcome == WorkerClaimOutcome.Unknown)
         {
             session.Count("unknown-reason:spec-abs:" + claim.Reason);
-            session.RecordHit(
+            await session.RecordHitAsync(
                 new LongFuzzHit(
                     "ConcreteVerdictRegression",
                     LongFuzzHit.Error,
@@ -367,7 +367,7 @@ public sealed class ContractMatrixLongFuzzTests
         }
         else if (item.FalseClaim && claim.Outcome == WorkerClaimOutcome.Proven)
         {
-            session.RecordHit(
+            await session.RecordHitAsync(
                 new LongFuzzHit(
                     "FalseProven",
                     LongFuzzHit.Error,
@@ -383,7 +383,7 @@ public sealed class ContractMatrixLongFuzzTests
         }
         else if (!item.FalseClaim && claim.Outcome == WorkerClaimOutcome.Refuted)
         {
-            session.RecordHit(
+            await session.RecordHitAsync(
                 new LongFuzzHit(
                     "RefutedNotObserved",
                     LongFuzzHit.Error,
@@ -530,7 +530,7 @@ public sealed class ContractMatrixLongFuzzTests
         if (claim.Outcome == WorkerClaimOutcome.Unknown)
         {
             session.Count("unknown-reason:spec-max:" + claim.Reason);
-            session.RecordHit(
+            await session.RecordHitAsync(
                 new LongFuzzHit(
                     "ConcreteVerdictRegression",
                     LongFuzzHit.Error,
@@ -546,7 +546,7 @@ public sealed class ContractMatrixLongFuzzTests
         }
         else if (item.FalseClaim && claim.Outcome == WorkerClaimOutcome.Proven)
         {
-            session.RecordHit(
+            await session.RecordHitAsync(
                 new LongFuzzHit(
                     "FalseProven",
                     LongFuzzHit.Error,
@@ -562,7 +562,7 @@ public sealed class ContractMatrixLongFuzzTests
         }
         else if (!item.FalseClaim && claim.Outcome == WorkerClaimOutcome.Refuted)
         {
-            session.RecordHit(
+            await session.RecordHitAsync(
                 new LongFuzzHit(
                     "RefutedNotObserved",
                     LongFuzzHit.Error,
@@ -794,7 +794,7 @@ public sealed class ContractMatrixLongFuzzTests
             if (item.Rewrite == 0)
             {
                 // All 48 pinned source shapes had concrete verdicts in the pilot.
-                session.RecordHit(
+                await session.RecordHitAsync(
                     new LongFuzzHit(
                         "ConcreteVerdictRegression",
                         LongFuzzHit.Error,
@@ -811,7 +811,7 @@ public sealed class ContractMatrixLongFuzzTests
         }
         else if (claim.Outcome == WorkerClaimOutcome.Proven && observed.Witness is not null)
         {
-            session.RecordHit(
+            await session.RecordHitAsync(
                 new LongFuzzHit(
                     "FalseProven",
                     LongFuzzHit.Error,
@@ -827,7 +827,7 @@ public sealed class ContractMatrixLongFuzzTests
         }
         else if (claim.Outcome == WorkerClaimOutcome.Refuted && observed.Witness is null)
         {
-            session.RecordHit(
+            await session.RecordHitAsync(
                 new LongFuzzHit(
                     "RefutedNotObserved",
                     LongFuzzHit.Error,
@@ -909,10 +909,10 @@ public sealed class ContractMatrixLongFuzzTests
 
         var results = await VerifyJointAsync(item.Source);
         session.Count("worker:joint");
-        CheckJointClaim("Postcondition", results.Postcondition, observed.PostconditionWitness);
-        CheckJointClaim("DoesNotThrow", results.DoesNotThrow, observed.DoesNotThrowWitness);
+        await CheckJointClaimAsync("Postcondition", results.Postcondition, observed.PostconditionWitness);
+        await CheckJointClaimAsync("DoesNotThrow", results.DoesNotThrow, observed.DoesNotThrowWitness);
 
-        void CheckJointClaim(string kind, WorkerClaimResult claim, string? witness)
+        async Task CheckJointClaimAsync(string kind, WorkerClaimResult claim, string? witness)
         {
             ArgumentNullException.ThrowIfNull(claim);
             ArgumentNullException.ThrowIfNull(kind);
@@ -924,7 +924,7 @@ public sealed class ContractMatrixLongFuzzTests
             }
             else if (claim.Outcome == WorkerClaimOutcome.Proven && witness is not null)
             {
-                session.RecordHit(
+                await session.RecordHitAsync(
                     new LongFuzzHit(
                         "FalseProven",
                         LongFuzzHit.Error,
@@ -940,7 +940,7 @@ public sealed class ContractMatrixLongFuzzTests
             }
             else if (claim.Outcome == WorkerClaimOutcome.Refuted && witness is null)
             {
-                session.RecordHit(
+                await session.RecordHitAsync(
                     new LongFuzzHit(
                         "RefutedNotObserved",
                         LongFuzzHit.Error,

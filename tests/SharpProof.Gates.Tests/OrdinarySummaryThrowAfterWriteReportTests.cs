@@ -62,7 +62,7 @@ public sealed class OrdinarySummaryThrowAfterWriteReportTests
                 )
             )
         );
-        ContainerNativeLibrary.InstallZ3ResolverRequired(typeof(Microsoft.Z3.Context).Assembly);
+        await ContainerNativeLibrary.InstallZ3ResolverRequiredAsync(typeof(Microsoft.Z3.Context).Assembly, TestContext.CurrentContext.CancellationToken);
         var evidence = await NativeEffectSiteVerifier.VerifyEffectContractAsync(
             preparations.Single(),
             new WorkerBudgets(),

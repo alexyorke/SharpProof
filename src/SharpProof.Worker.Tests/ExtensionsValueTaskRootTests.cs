@@ -99,7 +99,7 @@ public sealed class ExtensionsValueTaskRootTests
                 ?
                 [
                     .. TestMetadataReferences.WithSharpProof,
-                    ExtensionsValueTaskStub.CreateFile("System.Threading.Tasks.Extensions", directory.FullName),
+                    await ExtensionsValueTaskStub.CreateFileAsync("System.Threading.Tasks.Extensions", directory.FullName, TestContext.CurrentContext.CancellationToken),
                 ]
                 : TestMetadataReferences.WithSharpProof,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable)

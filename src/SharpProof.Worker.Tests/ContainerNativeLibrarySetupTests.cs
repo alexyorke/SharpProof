@@ -10,19 +10,20 @@ namespace SharpProof.Worker.Test;
 public sealed class ContainerNativeLibrarySetupTests
 {
     [Test]
-    public void VerifiedZ3ResolverInstallationIsIdempotent()
+    public async Task VerifiedZ3ResolverInstallationIsIdempotent()
     {
-        ContainerNativeLibrary.InstallZ3ResolverRequired(typeof(Microsoft.Z3.Context).Assembly);
-        ContainerNativeLibrary.InstallZ3ResolverRequired(typeof(Microsoft.Z3.Context).Assembly);
+        await ContainerNativeLibrary.InstallZ3ResolverRequiredAsync(typeof(Microsoft.Z3.Context).Assembly, TestContext.CurrentContext.CancellationToken);
+        await ContainerNativeLibrary.InstallZ3ResolverRequiredAsync(typeof(Microsoft.Z3.Context).Assembly, TestContext.CurrentContext.CancellationToken);
 
-        Assert.Throws<InvalidOperationException>(
-            () => ContainerNativeLibrary.InstallZ3ResolverRequired(typeof(ContainerContract).Assembly)
+        await Assert.ThatAsync(
+            async () => await ContainerNativeLibrary.InstallZ3ResolverRequiredAsync(typeof(ContainerContract).Assembly, TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<InvalidOperationException>()
         );
     }
 
     [Test]
     [Platform("Linux")]
-    public void ExistingResolverCannotBeReplacedAndLoadedHandleIsReleased()
+    public async Task ExistingResolverCannotBeReplacedAndLoadedHandleIsReleased()
     {
         var context = new AssemblyLoadContext("z3-resolver-collision", isCollectible: true);
         try
@@ -31,10 +32,12 @@ public sealed class ContainerNativeLibrarySetupTests
             var z3 = context.LoadFromAssemblyPath(typeof(Microsoft.Z3.Context).Assembly.Location);
             NativeLibrary.SetDllImportResolver(z3, (_, _, _) => IntPtr.Zero);
             var nativeLibrary = host.GetType("SharpProof.Host.ContainerNativeLibrary")!;
-            var install = nativeLibrary.GetMethod("InstallZ3ResolverRequired")!;
+            var install = nativeLibrary.GetMethod("InstallZ3ResolverRequiredAsync")!;
 
-            var failure = Assert.Throws<TargetInvocationException>(() => install.Invoke(null, [z3]));
-            Assert.That(failure!.InnerException, Is.TypeOf<InvalidOperationException>());
+            await Assert.ThatAsync(
+                async () => await (Task)install.Invoke(null, [z3, TestContext.CurrentContext.CancellationToken])!,
+                Throws.TypeOf<InvalidOperationException>()
+            );
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(

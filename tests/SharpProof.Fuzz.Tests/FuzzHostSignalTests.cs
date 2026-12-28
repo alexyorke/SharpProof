@@ -71,7 +71,6 @@ public sealed class FuzzHostSignalTests : IDisposable
             Assert.That(summary!.Passed, Is.True);
             Assert.That(summary.Cases, Is.EqualTo(24));
             Assert.That(summary.Seed, Is.EqualTo(12345));
-            Assert.That(summary.MaximumParallelism, Is.EqualTo(1));
             Assert.That(summary.Agreements, Is.EqualTo(24));
             Assert.That(summary.FrontendAgreements, Is.EqualTo(24));
             Assert.That(summary.SmtAgreements, Is.EqualTo(24));

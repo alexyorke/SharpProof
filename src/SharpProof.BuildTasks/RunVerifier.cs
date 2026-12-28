@@ -24,7 +24,6 @@ public sealed class RunVerifier : Microsoft.Build.Utilities.Task,
     private const int StructuredSemanticFailureExitCode = 6;
     private const int InvalidInputExitCode = 2;
     private const int PublicationFailureExitCode = 3;
-    private readonly object _gate = new();
     private readonly CancellationTokenSource _cancellation = new();
     // Execute owns the process; this action borrows it only for cancellation.
     private Action? _cancelProcess;
@@ -70,7 +69,7 @@ public sealed class RunVerifier : Microsoft.Build.Utilities.Task,
         using var process = new Process();
         try
         {
-            ContainerContract.ValidateRequired();
+            await ContainerContract.ValidateRequiredAsync(_cancellation.Token).ConfigureAwait(false);
             var timeout = ComputeProcessTimeout(
                 ProjectWallTimeMilliseconds,
                 TerminationGraceMilliseconds);
@@ -124,19 +123,16 @@ public sealed class RunVerifier : Microsoft.Build.Utilities.Task,
             // The readers have their own source so a drain timeout can stop
             // them before the process and its streams are disposed.
             using var readers = CancellationTokenSource.CreateLinkedTokenSource(_cancellation.Token);
-            lock (_gate)
+            if (_cancellation.IsCancellationRequested)
             {
-                if (_cancellation.IsCancellationRequested)
-                {
-                    ExitCode = -1;
-                    return true;
-                }
-                // The supported Linux direct-exec path starts or throws.
-                _ = process.Start();
-                _cancelProcess = () => Kill(process);
-                standardOutput = ReadBoundedAsync(process.StandardOutput, readers.Token);
-                standardError = ReadBoundedAsync(process.StandardError, readers.Token);
+                ExitCode = -1;
+                return true;
             }
+            // The supported Linux direct-exec path starts or throws.
+            _ = process.Start();
+            _cancelProcess = () => Kill(process);
+            standardOutput = ReadBoundedAsync(process.StandardOutput, readers.Token);
+            standardError = ReadBoundedAsync(process.StandardError, readers.Token);
 
             var exited = await WaitForExitAsync(process, timeout, _cancellation.Token).ConfigureAwait(false);
             if (!exited)
@@ -223,10 +219,7 @@ public sealed class RunVerifier : Microsoft.Build.Utilities.Task,
         }
         finally
         {
-            lock (_gate)
-            {
-                _cancelProcess = null;
-            }
+            _cancelProcess = null;
         }
 
         // Exits 5 and 6 are completed semantic failures. A diagnostic seen
@@ -240,13 +233,8 @@ public sealed class RunVerifier : Microsoft.Build.Utilities.Task,
 
     public void Cancel()
     {
-        Action? cancelProcess;
-        lock (_gate)
-        {
-            _cancellation.Cancel();
-            cancelProcess = _cancelProcess;
-        }
-        cancelProcess?.Invoke();
+        _cancellation.Cancel();
+        _cancelProcess?.Invoke();
     }
 
     internal static int ComputeProcessTimeout(

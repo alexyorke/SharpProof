@@ -34,19 +34,19 @@ public sealed class ContainerContractTests
     [TestCase(Architecture.X64, "win-x64", "windows")]
     [TestCase(Architecture.Arm64, "win-arm64", "windowsArm64")]
     [TestCase(Architecture.X86, "win-x86", "windowsX86")]
-    public void WindowsContractUsesEmbeddedPinnedDllIdentity(Architecture architecture, string rid, string pinProperty)
+    public async Task WindowsContractUsesEmbeddedPinnedDllIdentity(Architecture architecture, string rid, string pinProperty)
     {
         ArgumentNullException.ThrowIfNull(rid);
         ArgumentNullException.ThrowIfNull(pinProperty);
 
-        using var stream = typeof(ContainerContract).Assembly.GetManifestResourceStream("SharpProof.Host.toolchain.json");
+        await using var stream = typeof(ContainerContract).Assembly.GetManifestResourceStream("SharpProof.Host.toolchain.json");
 
         Assert.That(stream, Is.Not.Null);
 
-        using var catalog = JsonDocument.Parse(stream!);
+        using var catalog = await JsonDocument.ParseAsync(stream!, cancellationToken: TestContext.CurrentContext.CancellationToken);
         var z3 = catalog.RootElement.GetProperty("z3");
         var pin = z3.GetProperty(pinProperty);
-        var contract = ContainerContract.ValidateWindowsRequired(architecture);
+        var contract = await ContainerContract.ValidateWindowsRequiredAsync(architecture, TestContext.CurrentContext.CancellationToken);
 
         using (Assert.EnterMultipleScope())
         {
@@ -57,52 +57,52 @@ public sealed class ContainerContractTests
             Assert.That(contract.Z3LibrarySha256, Does.Match("^[0-9a-f]{64}$"));
             Assert.That(contract.Z3LibrarySha256, Is.EqualTo(pin.GetProperty("librarySha256").GetString()));
         }
-        Assert.Throws<PlatformNotSupportedException>(() => ContainerContract.ValidateWindowsRequired(Architecture.Arm));
+        await Assert.ThatAsync(
+            async () => await ContainerContract.ValidateWindowsRequiredAsync(Architecture.Arm, TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<PlatformNotSupportedException>()
+        );
     }
 
     [Test]
-    public void HostValidationSupportsWindowsX86Wow64AndFreeBsd()
+    public async Task HostValidationSupportsWindowsX86Wow64AndFreeBsd()
     {
         Assert.That(
-            ContainerContract.ValidateHostRequired(true, false, Architecture.X64, Architecture.X86).Platform,
+            (await ContainerContract.ValidateHostRequiredAsync(true, false, Architecture.X64, Architecture.X86, TestContext.CurrentContext.CancellationToken)).Platform,
             Is.EqualTo("win-x86")
         );
         Assert.That(
-            ContainerContract.ValidateHostRequired(true, false, Architecture.X86, Architecture.X86).Platform,
+            (await ContainerContract.ValidateHostRequiredAsync(true, false, Architecture.X86, Architecture.X86, TestContext.CurrentContext.CancellationToken)).Platform,
             Is.EqualTo("win-x86")
         );
         Assert.That(
-            ContainerContract.ValidateHostRequired(false, false, true, Architecture.X64, Architecture.X64).Platform,
+            (await ContainerContract.ValidateHostRequiredAsync(false, false, true, Architecture.X64, Architecture.X64, TestContext.CurrentContext.CancellationToken)).Platform,
             Is.EqualTo("freebsd-x64")
         );
         Assert.That(
-            ContainerContract.ValidateHostRequired(false, false, true, Architecture.Arm64, Architecture.Arm64).Platform,
+            (await ContainerContract.ValidateHostRequiredAsync(false, false, true, Architecture.Arm64, Architecture.Arm64, TestContext.CurrentContext.CancellationToken)).Platform,
             Is.EqualTo("freebsd-arm64")
         );
     }
 
     [Test]
-    public void OpenedContractStreamEnforcesTheActualByteLimit()
+    public async Task OpenedContractStreamEnforcesTheActualByteLimit()
     {
         var parseOpenedStream = typeof(ContainerContract).GetMethod(
-            "ReadBoundedJson",
+            "ReadBoundedJsonAsync",
             BindingFlags.NonPublic | BindingFlags.Static,
             binder: null,
-            [typeof(Stream)],
+            [typeof(Stream), typeof(CancellationToken)],
             modifiers: null
         );
 
         Assert.That(parseOpenedStream, Is.Not.Null, "The size bound must be applied to the opened file descriptor.");
 
-        using var stream = new MemoryStream(Encoding.UTF8.GetBytes(new string(' ', 16 * 1024) + "{}"));
+        await using var stream = new MemoryStream(Encoding.UTF8.GetBytes(new string(' ', 16 * 1024) + "{}"));
 
-        var exception = Assert.Throws<TargetInvocationException>(() => _ = parseOpenedStream!.Invoke(null, [stream]));
-
-        using (Assert.EnterMultipleScope())
-        {
-            Assert.That(exception!.InnerException, Is.TypeOf<InvalidDataException>());
-            Assert.That(exception.InnerException!.Message, Does.Contain("invalid size"));
-        }
+        await Assert.ThatAsync(
+            async () => await (Task<JsonDocument>)parseOpenedStream!.Invoke(null, [stream, TestContext.CurrentContext.CancellationToken])!,
+            Throws.TypeOf<InvalidDataException>().With.Message.Contains("invalid size")
+        );
     }
 
     [Test]
@@ -151,17 +151,26 @@ public sealed class ContainerContractTests
         try
         {
             Environment.SetEnvironmentVariable("SHARPPROOF_CONTAINER", "0");
-            Assert.That(ContainerContract.ValidateRequired().Platform, Is.EqualTo("linux-x64"));
-            Assert.Throws<PlatformNotSupportedException>(() => ContainerContract.ValidateCanonicalContainerRequired());
+            Assert.That((await ContainerContract.ValidateRequiredAsync(TestContext.CurrentContext.CancellationToken)).Platform, Is.EqualTo("linux-x64"));
+            await Assert.ThatAsync(
+                async () => await ContainerContract.ValidateCanonicalContainerRequiredAsync(TestContext.CurrentContext.CancellationToken),
+                Throws.TypeOf<PlatformNotSupportedException>()
+            );
 
             Environment.SetEnvironmentVariable("SHARPPROOF_CONTAINER", "1");
             Environment.SetEnvironmentVariable("SHARPPROOF_CONTAINER_CONTRACT", Path.Combine(root, "missing.json"));
-            Assert.Throws<InvalidDataException>(() => ContainerContract.ValidateRequired());
+            await Assert.ThatAsync(
+                async () => await ContainerContract.ValidateRequiredAsync(TestContext.CurrentContext.CancellationToken),
+                Throws.TypeOf<InvalidDataException>()
+            );
 
             var candidate = Path.Combine(root, "contract.json");
             await File.WriteAllTextAsync(candidate, string.Empty, TestContext.CurrentContext.CancellationToken);
             Environment.SetEnvironmentVariable("SHARPPROOF_CONTAINER_CONTRACT", candidate);
-            Assert.Throws<InvalidDataException>(() => ContainerContract.ValidateRequired());
+            await Assert.ThatAsync(
+                async () => await ContainerContract.ValidateRequiredAsync(TestContext.CurrentContext.CancellationToken),
+                Throws.TypeOf<InvalidDataException>()
+            );
 
             var mutations = ImmutableArray.Create<Action<JsonObject>>(
                 contract =>
@@ -230,7 +239,10 @@ public sealed class ContainerContractTests
                 var contract = JsonNode.Parse(canonicalJson)!.AsObject();
                 mutate(contract);
                 await File.WriteAllTextAsync(candidate, contract.ToJsonString(), TestContext.CurrentContext.CancellationToken);
-                Assert.Throws<InvalidDataException>(() => ContainerContract.ValidateRequired());
+                await Assert.ThatAsync(
+                    async () => await ContainerContract.ValidateRequiredAsync(TestContext.CurrentContext.CancellationToken),
+                    Throws.TypeOf<InvalidDataException>()
+                );
             }
 
             await File.WriteAllTextAsync(
@@ -238,10 +250,13 @@ public sealed class ContainerContractTests
                 canonicalJson.TrimEnd('}', '\n', '\r') + ",\"unexpected\":true}",
                 TestContext.CurrentContext.CancellationToken
             );
-            Assert.Throws<InvalidDataException>(() => ContainerContract.ValidateRequired());
+            await Assert.ThatAsync(
+                async () => await ContainerContract.ValidateRequiredAsync(TestContext.CurrentContext.CancellationToken),
+                Throws.TypeOf<InvalidDataException>()
+            );
 
             Environment.SetEnvironmentVariable("SHARPPROOF_CONTAINER_CONTRACT", null);
-            Assert.That(ContainerContract.ValidateRequired(), Is.Not.Null);
+            Assert.That(await ContainerContract.ValidateRequiredAsync(TestContext.CurrentContext.CancellationToken), Is.Not.Null);
         }
         finally
         {
@@ -260,30 +275,43 @@ public sealed class ContainerContractTests
         try
         {
             Environment.SetEnvironmentVariable("SHARPPROOF_NATIVE_ROOT", null);
-            var canonicalLibrary = ContainerContract.ResolveZ3LibraryRequired();
+            var canonicalLibrary = await ContainerContract.ResolveZ3LibraryRequiredAsync(TestContext.CurrentContext.CancellationToken);
             Assert.That(File.Exists(canonicalLibrary), Is.True);
 
             Environment.SetEnvironmentVariable("SHARPPROOF_NATIVE_ROOT", root);
-            Assert.Throws<InvalidDataException>(() => ContainerContract.ResolveZ3LibraryRequired());
+            await Assert.ThatAsync(
+                async () => await ContainerContract.ResolveZ3LibraryRequiredAsync(TestContext.CurrentContext.CancellationToken),
+                Throws.TypeOf<InvalidDataException>()
+            );
 
-            var contract = ContainerContract.ValidateRequired();
+            var contract = await ContainerContract.ValidateRequiredAsync(TestContext.CurrentContext.CancellationToken);
             Assert.That(contract.ContractVersion, Is.Positive);
             var library = Path.Combine(root, "z3", contract.Z3Version, "linux-x64", "libz3.so");
             Directory.CreateDirectory(Path.GetDirectoryName(library)!);
-            var missingFile = Assert.Throws<InvalidDataException>(() => ContainerContract.ResolveZ3LibraryRequired());
-            Assert.That(missingFile!.InnerException, Is.TypeOf<FileNotFoundException>());
+            await Assert.ThatAsync(
+                async () => await ContainerContract.ResolveZ3LibraryRequiredAsync(TestContext.CurrentContext.CancellationToken),
+                Throws.TypeOf<InvalidDataException>().With.InnerException.TypeOf<FileNotFoundException>()
+            );
             await File.WriteAllTextAsync(library, string.Empty, TestContext.CurrentContext.CancellationToken);
-            Assert.Throws<InvalidDataException>(() => ContainerContract.ResolveZ3LibraryRequired());
+            await Assert.ThatAsync(
+                async () => await ContainerContract.ResolveZ3LibraryRequiredAsync(TestContext.CurrentContext.CancellationToken),
+                Throws.TypeOf<InvalidDataException>()
+            );
 
             File.Copy(canonicalLibrary, library, overwrite: true);
-            using (var stream = new FileStream(library, FileMode.Open, FileAccess.ReadWrite, FileShare.Read))
+            await using (var stream = new FileStream(library, FileMode.Open, FileAccess.ReadWrite, FileShare.Read, 4096, FileOptions.Asynchronous))
             {
-                var original = stream.ReadByte();
+                var buffer = new byte[1];
+                await stream.ReadExactlyAsync(buffer, TestContext.CurrentContext.CancellationToken);
                 stream.Position = 0;
-                stream.WriteByte((byte)(original ^ 0xff));
+                buffer[0] ^= 0xff;
+                await stream.WriteAsync(buffer, TestContext.CurrentContext.CancellationToken);
             }
             Assert.That(new FileInfo(library).Length, Is.EqualTo(contract.Z3LibraryBytes));
-            Assert.Throws<InvalidDataException>(() => ContainerContract.ResolveZ3LibraryRequired());
+            await Assert.ThatAsync(
+                async () => await ContainerContract.ResolveZ3LibraryRequiredAsync(TestContext.CurrentContext.CancellationToken),
+                Throws.TypeOf<InvalidDataException>()
+            );
         }
         finally
         {
@@ -306,8 +334,10 @@ public sealed class ContainerContractTests
             Environment.SetEnvironmentVariable("SHARPPROOF_CONTAINER", "1");
             Environment.SetEnvironmentVariable("SHARPPROOF_CONTAINER_CONTRACT", candidate);
 
-            var exception = Assert.Throws<InvalidDataException>(() => ContainerContract.ValidateRequired());
-            Assert.That(exception!.Message, Does.StartWith("The SharpProof container contract"));
+            await Assert.ThatAsync(
+                async () => await ContainerContract.ValidateRequiredAsync(TestContext.CurrentContext.CancellationToken),
+                Throws.TypeOf<InvalidDataException>().With.Message.StartsWith("The SharpProof container contract")
+            );
         }
         finally
         {

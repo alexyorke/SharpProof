@@ -12,7 +12,7 @@ internal static class NativePayloadCache
     internal const string CompressedExtension = ".br";
     private const int BufferSize = 81920;
 
-    internal static FileStream OpenVerifiedNativeLibrary(
+    internal static async Task<FileStream> OpenVerifiedNativeLibraryAsync(
         string uncompressedPath,
         long expectedBytes,
         string expectedSha256,
@@ -21,7 +21,8 @@ internal static class NativePayloadCache
         Func<string, string?>? readEnvironmentVariable = null,
         Func<string>? getTempPath = null,
         bool? isWindows = null,
-        Action<string, string>? moveFile = null)
+        Action<string, string>? moveFile = null,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(uncompressedPath);
         ArgumentNullException.ThrowIfNull(expectedSha256);
@@ -34,7 +35,7 @@ internal static class NativePayloadCache
 
         if (File.Exists(uncompressedPath))
         {
-            return OpenVerifiedFile(uncompressedPath, expectedBytes, expectedSha256, missingMessage, digestMismatchMessage);
+            return await OpenVerifiedFileAsync(uncompressedPath, expectedBytes, expectedSha256, missingMessage, digestMismatchMessage, cancellationToken).ConfigureAwait(false);
         }
 
         var compressedPath = uncompressedPath + CompressedExtension;
@@ -58,7 +59,7 @@ internal static class NativePayloadCache
         {
             var targetDirectory = Path.Combine(root, expectedSha256);
             var cachedPath = Path.Combine(targetDirectory, fileName);
-            var cached = TryOpenVerified(cachedPath, expectedBytes, expectedSha256);
+            var cached = await TryOpenVerifiedAsync(cachedPath, expectedBytes, expectedSha256, cancellationToken).ConfigureAwait(false);
             if (cached is not null)
             {
                 return cached;
@@ -66,7 +67,7 @@ internal static class NativePayloadCache
 
             try
             {
-                return ExtractAndOpenVerified(
+                return await ExtractAndOpenVerifiedAsync(
                     compressedPath,
                     targetDirectory,
                     cachedPath,
@@ -74,7 +75,8 @@ internal static class NativePayloadCache
                     expectedSha256,
                     digestMismatchMessage,
                     windows,
-                    mover);
+                    mover,
+                    cancellationToken).ConfigureAwait(false);
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException && exception is not InvalidDataException)
             {
@@ -161,7 +163,7 @@ internal static class NativePayloadCache
         return true;
     }
 
-    private static FileStream ExtractAndOpenVerified(
+    private static async Task<FileStream> ExtractAndOpenVerifiedAsync(
         string compressedPath,
         string targetDirectory,
         string cachedPath,
@@ -169,13 +171,14 @@ internal static class NativePayloadCache
         string expectedSha256,
         string digestMismatchMessage,
         bool isWindows,
-        Action<string, string> moveFile)
+        Action<string, string> moveFile,
+        CancellationToken cancellationToken)
     {
         Directory.CreateDirectory(targetDirectory);
         var temporaryPath = Path.Combine(targetDirectory, ".sharpproof-extract-" + Guid.NewGuid().ToString("N") + ".tmp");
         try
         {
-            DecompressAndVerify(compressedPath, temporaryPath, expectedBytes, expectedSha256, digestMismatchMessage);
+            await DecompressAndVerifyAsync(compressedPath, temporaryPath, expectedBytes, expectedSha256, digestMismatchMessage, cancellationToken).ConfigureAwait(false);
 #if NET7_0_OR_GREATER
             if (!isWindows && !OperatingSystem.IsWindows())
             {
@@ -191,7 +194,7 @@ internal static class NativePayloadCache
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
                 // Another parallel build may have won the race and opened the cached binary read-only.
-                var existing = TryOpenVerified(cachedPath, expectedBytes, expectedSha256);
+                var existing = await TryOpenVerifiedAsync(cachedPath, expectedBytes, expectedSha256, cancellationToken).ConfigureAwait(false);
                 if (existing is not null)
                 {
                     return existing;
@@ -199,7 +202,7 @@ internal static class NativePayloadCache
                 throw;
             }
 
-            return OpenVerifiedFile(cachedPath, expectedBytes, expectedSha256, digestMismatchMessage, digestMismatchMessage);
+            return await OpenVerifiedFileAsync(cachedPath, expectedBytes, expectedSha256, digestMismatchMessage, digestMismatchMessage, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -210,41 +213,43 @@ internal static class NativePayloadCache
         }
     }
 
-    private static void DecompressAndVerify(
+    private static async Task DecompressAndVerifyAsync(
         string compressedPath,
         string temporaryPath,
         long expectedBytes,
         string expectedSha256,
-        string digestMismatchMessage)
+        string digestMismatchMessage,
+        CancellationToken cancellationToken)
     {
-        using var compressed = new FileStream(
+        await using var compressed = new FileStream(
             compressedPath,
             FileMode.Open,
             FileAccess.Read,
             FileShare.Read,
             bufferSize: BufferSize,
-            options: FileOptions.SequentialScan);
-        using var brotli = new BrotliStream(compressed, CompressionMode.Decompress);
-        using var output = new FileStream(
+            options: FileOptions.SequentialScan | FileOptions.Asynchronous);
+        await using var brotli = new BrotliStream(compressed, CompressionMode.Decompress);
+        await using var output = new FileStream(
             temporaryPath,
             FileMode.CreateNew,
             FileAccess.Write,
             FileShare.None,
-            bufferSize: BufferSize);
+            bufferSize: BufferSize,
+            options: FileOptions.Asynchronous);
         using var hasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         var buffer = new byte[BufferSize];
         var totalBytes = 0L;
         try
         {
             int read;
-            while ((read = brotli.Read(buffer, 0, buffer.Length)) != 0)
+            while ((read = await brotli.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) != 0)
             {
                 totalBytes += read;
                 if (totalBytes > expectedBytes)
                 {
                     throw new InvalidDataException(digestMismatchMessage);
                 }
-                output.Write(buffer, 0, read);
+                await output.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
                 hasher.AppendData(buffer, 0, read);
             }
         }
@@ -257,10 +262,29 @@ internal static class NativePayloadCache
         {
             throw new InvalidDataException(digestMismatchMessage);
         }
+        await output.FlushAsync(cancellationToken).ConfigureAwait(false);
         output.Flush(flushToDisk: true);
     }
 
-    private static FileStream? TryOpenVerified(string path, long expectedBytes, string expectedSha256)
+    internal static async Task<string> ComputeSha256HexAsync(Stream stream, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(stream);
+#if NET7_0_OR_GREATER
+        var hash = await SHA256.HashDataAsync(stream, cancellationToken).ConfigureAwait(false);
+        return Convert.ToHexString(hash);
+#else
+        using var hasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        var buffer = new byte[BufferSize];
+        int read;
+        while ((read = await stream.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) != 0)
+        {
+            hasher.AppendData(buffer, 0, read);
+        }
+        return Convert.ToHexString(hasher.GetHashAndReset());
+#endif
+    }
+
+    private static async Task<FileStream?> TryOpenVerifiedAsync(string path, long expectedBytes, string expectedSha256, CancellationToken cancellationToken)
     {
         if (!File.Exists(path))
         {
@@ -275,13 +299,13 @@ internal static class NativePayloadCache
                 FileAccess.Read,
                 FileShare.Read,
                 bufferSize: BufferSize,
-                options: FileOptions.SequentialScan);
+                options: FileOptions.SequentialScan | FileOptions.Asynchronous);
             if (stream.Length != expectedBytes)
             {
                 return null;
             }
-            using var sha = SHA256.Create();
-            if (!string.Equals(Convert.ToHexString(sha.ComputeHash(stream)), expectedSha256, StringComparison.OrdinalIgnoreCase))
+            var digest = await ComputeSha256HexAsync(stream, cancellationToken).ConfigureAwait(false);
+            if (!string.Equals(digest, expectedSha256, StringComparison.OrdinalIgnoreCase))
             {
                 return null;
             }
@@ -296,16 +320,20 @@ internal static class NativePayloadCache
         }
         finally
         {
-            stream?.Dispose();
+            if (stream is not null)
+            {
+                await stream.DisposeAsync().ConfigureAwait(false);
+            }
         }
     }
 
-    internal static FileStream OpenVerifiedFile(
+    internal static async Task<FileStream> OpenVerifiedFileAsync(
         string path,
         long expectedBytes,
         string expectedSha256,
         string missingMessage,
-        string digestMismatchMessage)
+        string digestMismatchMessage,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(path);
         ArgumentNullException.ThrowIfNull(expectedSha256);
@@ -320,14 +348,14 @@ internal static class NativePayloadCache
                 FileAccess.Read,
                 FileShare.Read,
                 bufferSize: 4096,
-                options: FileOptions.SequentialScan);
+                options: FileOptions.SequentialScan | FileOptions.Asynchronous);
             if (stream.Length != expectedBytes)
             {
                 throw new InvalidDataException(digestMismatchMessage);
             }
-            using var sha = SHA256.Create();
+            var digest = await ComputeSha256HexAsync(stream, cancellationToken).ConfigureAwait(false);
             if (!string.Equals(
-                    Convert.ToHexString(sha.ComputeHash(stream)),
+                    digest,
                     expectedSha256,
                     StringComparison.OrdinalIgnoreCase))
             {
@@ -344,7 +372,10 @@ internal static class NativePayloadCache
         }
         finally
         {
-            stream?.Dispose();
+            if (stream is not null)
+            {
+                await stream.DisposeAsync().ConfigureAwait(false);
+            }
         }
     }
 

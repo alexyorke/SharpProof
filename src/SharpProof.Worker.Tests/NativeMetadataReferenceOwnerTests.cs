@@ -91,7 +91,7 @@ public sealed class NativeMetadataReferenceOwnerTests
         {
             Assert.That(observed.Single(), Is.EqualTo(!isNull));
         }
-        ContainerNativeLibrary.InstallZ3ResolverRequired(typeof(Microsoft.Z3.Context).Assembly);
+        await ContainerNativeLibrary.InstallZ3ResolverRequiredAsync(typeof(Microsoft.Z3.Context).Assembly, TestContext.CurrentContext.CancellationToken);
         var candidate = PassiveCallableArtifactAdapter.EnrollShadow(body);
 
         Assert.That(

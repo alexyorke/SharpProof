@@ -173,7 +173,7 @@ internal static class DeveloperCommands
                     var currentBudgets = current.Request.Budgets;
                     if (baselineBudgets.QueryRlimit != currentBudgets.QueryRlimit || baselineBudgets.MethodRlimit != currentBudgets.MethodRlimit ||
                         baselineBudgets.MethodWallTimeMilliseconds != currentBudgets.MethodWallTimeMilliseconds || baselineBudgets.ProjectWallTimeMilliseconds != currentBudgets.ProjectWallTimeMilliseconds ||
-                        baselineBudgets.MaxParallelism != currentBudgets.MaxParallelism || baselineBudgets.MaximumExpressionDepth != currentBudgets.MaximumExpressionDepth)
+                        baselineBudgets.MaximumExpressionDepth != currentBudgets.MaximumExpressionDepth)
                     {
                         notes.Add(ToolResources.GetString(nameof(ToolResources.Note_CompareBudgetsDiffer)));
                     }

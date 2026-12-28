@@ -73,7 +73,6 @@ internal sealed class LauncherArgumentTests
             Assert.That(request.Budgets.MethodRlimit, Is.EqualTo(WorkerBudgets.DefaultMethodRlimit));
             Assert.That(request.Budgets.MethodWallTimeMilliseconds, Is.EqualTo(WorkerBudgets.DefaultMethodWallTimeMilliseconds));
             Assert.That(request.Budgets.ProjectWallTimeMilliseconds, Is.EqualTo(WorkerBudgets.DefaultProjectWallTimeMilliseconds));
-            Assert.That(request.Budgets.MaxParallelism, Is.EqualTo(WorkerBudgets.DefaultParallelism));
             Assert.That(request.Budgets.MaximumExpressionDepth, Is.EqualTo(WorkerBudgets.DefaultMaximumExpressionDepth));
             Assert.That(request.Cache.Enabled, Is.True);
             Assert.That(request.Cache.Directory, Is.Null);
@@ -95,8 +94,6 @@ internal sealed class LauncherArgumentTests
             "103",
             "--project-wall-ms",
             "104",
-            "--max-parallelism",
-            "2",
             "--max-expression-depth",
             "105",
             "--cache-enabled",
@@ -117,7 +114,6 @@ internal sealed class LauncherArgumentTests
             Assert.That(request.Budgets.MethodRlimit, Is.EqualTo(102));
             Assert.That(request.Budgets.MethodWallTimeMilliseconds, Is.EqualTo(103));
             Assert.That(request.Budgets.ProjectWallTimeMilliseconds, Is.EqualTo(104));
-            Assert.That(request.Budgets.MaxParallelism, Is.EqualTo(2));
             Assert.That(request.Budgets.MaximumExpressionDepth, Is.EqualTo(105));
             Assert.That(request.Cache.Enabled, Is.False);
             Assert.That(request.Cache.Directory, Is.EqualTo("relative-cache"));
@@ -221,7 +217,7 @@ internal sealed class LauncherArgumentTests
 
         Assert.That(LauncherArguments.TryParse(arguments, out var parsed), Is.True);
 
-        Assert.That((Action)parsed.ValidatePreflight, Throws.TypeOf<ArgumentOutOfRangeException>());
+        Assert.ThrowsAsync<ArgumentOutOfRangeException>(async () => await parsed.ValidatePreflightAsync(TestContext.CurrentContext.CancellationToken));
     }
 
     [Test]

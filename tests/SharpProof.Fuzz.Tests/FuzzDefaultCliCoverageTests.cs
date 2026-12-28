@@ -54,7 +54,6 @@ public sealed class FuzzDefaultCliCoverageTests
         Assert.That(summary, Is.Not.Null);
         Assert.That(summary!.Cases, Is.EqualTo(FuzzOptions.DefaultCases));
         Assert.That(summary.Seed, Is.EqualTo(FuzzOptions.DefaultSeed));
-        Assert.That(summary.MaximumParallelism, Is.EqualTo(1));
         Assert.That(summary.Agreements, Is.EqualTo(FuzzOptions.DefaultCases));
         Assert.That(summary.FrontendAgreements, Is.EqualTo(FuzzOptions.DefaultCases));
         Assert.That(summary.SmtAgreements, Is.EqualTo(FuzzOptions.DefaultCases));

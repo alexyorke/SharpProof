@@ -652,7 +652,7 @@ public sealed class GoldenWorkerTests
     {
         ArgumentNullException.ThrowIfNull(source);
         using var project = await ShadowTestProject.CreateAsync(source);
-        ContainerNativeLibrary.InstallZ3ResolverRequired(typeof(Microsoft.Z3.Context).Assembly);
+        await ContainerNativeLibrary.InstallZ3ResolverRequiredAsync(typeof(Microsoft.Z3.Context).Assembly, TestContext.CurrentContext.CancellationToken);
         using var backend = new NativeCallableBackend(new IrSmtBackendOptions(project.Request.Budgets.QueryRlimit));
         using var worker = new SharpProofWorker(backend);
         using var cancellation = new CancellationTokenSource();
@@ -698,7 +698,7 @@ public sealed class GoldenWorkerTests
     private static async Task<string> TypedIlCallRequiresAsync(string source)
     {
         ArgumentNullException.ThrowIfNull(source);
-        ContainerNativeLibrary.InstallZ3ResolverRequired(typeof(Microsoft.Z3.Context).Assembly);
+        await ContainerNativeLibrary.InstallZ3ResolverRequiredAsync(typeof(Microsoft.Z3.Context).Assembly, TestContext.CurrentContext.CancellationToken);
         const string boundaryMarker = "// golden-library:";
         var boundary = source.IndexOf(boundaryMarker, StringComparison.Ordinal);
         Assert.That(boundary, Is.GreaterThan(0));
@@ -1543,7 +1543,7 @@ public sealed class GoldenWorkerTests
             }
             finally
             {
-                held.Dispose();
+                await held.DisposeAsync();
             }
             var timeoutExit = await publishing;
             Assert.That(waited, Is.True, "Publication must retain its own bounded reserve after the analysis budget expires.");
@@ -1794,7 +1794,7 @@ public sealed class GoldenWorkerTests
             }
             finally
             {
-                held.Dispose();
+                await held.DisposeAsync();
             }
             var firstExit = await first;
             var secondExit = await Publish("second", null);
@@ -2158,7 +2158,7 @@ public sealed class GoldenWorkerTests
     private static async Task<string> NativeCancellationAsync()
     {
         using var cancellation = new CancellationTokenSource();
-        using var runner = new SmtNativeRunner(static () => new Microsoft.Z3.Context(), retireAfterFailure: true);
+        await using var runner = new SmtNativeRunner(static () => new Microsoft.Z3.Context(), retireAfterFailure: true);
         long published = 0;
         long nativeCost = 0;
         var canceled = false;
@@ -2200,7 +2200,7 @@ public sealed class GoldenWorkerTests
 
     private static async Task<string> NativeResourceAsync()
     {
-        using var runner = new SmtNativeRunner(static () => new Microsoft.Z3.Context(), retireAfterFailure: true);
+        await using var runner = new SmtNativeRunner(static () => new Microsoft.Z3.Context(), retireAfterFailure: true);
         using var solver = runner.Context.MkSolver();
         using var predicate = runner.Context.MkBoolConst("native-budget");
         solver.Assert(predicate);
@@ -2228,7 +2228,7 @@ public sealed class GoldenWorkerTests
 
     private static async Task<string> NativeInfrastructureAsync()
     {
-        using var runner = new SmtNativeRunner(static () => new Microsoft.Z3.Context(), retireAfterFailure: true);
+        await using var runner = new SmtNativeRunner(static () => new Microsoft.Z3.Context(), retireAfterFailure: true);
         using var solver = runner.Context.MkSolver();
         var failure = await runner.CheckAsync(
             () =>

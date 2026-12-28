@@ -117,7 +117,7 @@ public sealed class PartialDiscardSourceUnsupportedControls
             Assert.That(evaluated.Value!.Kind, Is.EqualTo(IrValueKind.Boolean));
             Assert.That(evaluated.Value.Boolean, Is.EqualTo(reference));
         }
-        using var session = FuzzSmtSession.Create(factory);
+        await using var session = await FuzzSmtSession.CreateAsync(factory, TestContext.CurrentContext.CancellationToken);
         var query = new VerificationQuery(
             factory,
             [],

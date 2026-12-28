@@ -28,9 +28,9 @@ internal sealed class OssContractGateTests
     }
 
     [Test]
-    public void EachContractNamesACompanionOrSharesOne()
+    public async Task EachContractNamesACompanionOrSharesOne()
     {
-        var contracts = OssContractGate.Load(RepositoryLayout.FindRoot()).Contracts;
+        var contracts = (await OssContractGate.LoadAsync(RepositoryLayout.FindRoot(), TestContext.CurrentContext.CancellationToken)).Contracts;
 
         Assert.That(contracts.All(static contract => (contract.Companion is null) != (contract.SharedWith is null)), Is.True);
         Assert.That(contracts.Select(static contract => contract.MethodId).Distinct().Count(), Is.EqualTo(contracts.Length));

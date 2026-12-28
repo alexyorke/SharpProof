@@ -38,28 +38,34 @@ public sealed class MacOsHostContractTests
     }
 
     [Test]
-    public void CurrentHostCannotUseMacVerificationOnLinux()
+    public async Task CurrentHostCannotUseMacVerificationOnLinux()
     {
-        Assert.Throws<PlatformNotSupportedException>(() => MacOsHostContract.Current.ValidateRequired());
+        await Assert.ThatAsync(
+            async () => await MacOsHostContract.Current.ValidateRequiredAsync(TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<PlatformNotSupportedException>()
+        );
     }
 
     [TestCase(false, Architecture.X64, Architecture.X64)]
     [TestCase(true, Architecture.Arm64, Architecture.X64)]
     [TestCase(true, Architecture.X86, Architecture.X86)]
-    public void UnsupportedOrTranslatedHostsAreRejected(bool isMacOs, Architecture host, Architecture process)
+    public async Task UnsupportedOrTranslatedHostsAreRejected(bool isMacOs, Architecture host, Architecture process)
     {
         var contract = new MacOsHostContract(isMacOs, host, process);
 
-        Assert.Throws<PlatformNotSupportedException>(() => contract.ValidateRequired());
+        await Assert.ThatAsync(
+            async () => await contract.ValidateRequiredAsync(TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<PlatformNotSupportedException>()
+        );
     }
 
     [TestCase(Architecture.Arm64, "osx-arm64")]
     [TestCase(Architecture.X64, "osx-x64")]
-    public void SupportedHostsUseTheEmbeddedArchitecturePin(Architecture architecture, string rid)
+    public async Task SupportedHostsUseTheEmbeddedArchitecturePin(Architecture architecture, string rid)
     {
         ArgumentNullException.ThrowIfNull(rid);
 
-        var contract = new MacOsHostContract(true, architecture, architecture).ValidateRequired();
+        var contract = await new MacOsHostContract(true, architecture, architecture).ValidateRequiredAsync(TestContext.CurrentContext.CancellationToken);
 
         Assert.That(contract.Platform, Is.EqualTo(rid));
         Assert.That(contract.Z3Version, Is.EqualTo("4.12.2"));
@@ -69,17 +75,23 @@ public sealed class MacOsHostContractTests
     }
 
     [Test]
-    public void MissingOrMalformedToolchainCannotEstablishAContract()
+    public async Task MissingOrMalformedToolchainCannotEstablishAContract()
     {
         var missing = new MacOsHostContract(true, Architecture.X64, Architecture.X64, openToolchain: () => null);
 
-        Assert.Throws<InvalidDataException>(() => missing.ValidateRequired());
+        await Assert.ThatAsync(
+            async () => await missing.ValidateRequiredAsync(TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<InvalidDataException>()
+        );
 
         var malformed = new MacOsHostContract(true, Architecture.X64, Architecture.X64, openToolchain: () =>
             new MemoryStream(Encoding.UTF8.GetBytes("{"))
         );
 
-        Assert.Catch<JsonException>(() => malformed.ValidateRequired());
+        await Assert.ThatAsync(
+            async () => await malformed.ValidateRequiredAsync(TestContext.CurrentContext.CancellationToken),
+            Throws.InstanceOf<JsonException>()
+        );
     }
 
     [TestCase(Architecture.Arm64)]
@@ -88,20 +100,23 @@ public sealed class MacOsHostContractTests
     {
         using var payload = await Payload.CreateAsync(architecture);
 
-        Assert.That(payload.Contract.ResolveZ3LibraryRequired(), Is.EqualTo(payload.NativePath));
-        Assert.That(payload.Contract.GetZ3LibrarySha256Required(), Is.EqualTo(payload.NativeDigest));
+        Assert.That(await payload.Contract.ResolveZ3LibraryRequiredAsync(TestContext.CurrentContext.CancellationToken), Is.EqualTo(payload.NativePath));
+        Assert.That(await payload.Contract.GetZ3LibrarySha256RequiredAsync(TestContext.CurrentContext.CancellationToken), Is.EqualTo(payload.NativeDigest));
     }
 
     [TestCase("")]
     [TestCase("other/net10/SharpProof.Host.dll")]
     [TestCase("tools/net8/SharpProof.Host.dll")]
-    public void HostMustResideInsideThePackageToolsClosure(string assemblyLocation)
+    public async Task HostMustResideInsideThePackageToolsClosure(string assemblyLocation)
     {
         ArgumentNullException.ThrowIfNull(assemblyLocation);
 
         var contract = new MacOsHostContract(true, Architecture.X64, Architecture.X64, assemblyLocation: assemblyLocation);
 
-        Assert.Throws<InvalidDataException>(() => contract.ResolveZ3LibraryRequired());
+        await Assert.ThatAsync(
+            async () => await contract.ResolveZ3LibraryRequiredAsync(TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<InvalidDataException>()
+        );
     }
 
     [TestCase(false)]
@@ -111,8 +126,10 @@ public sealed class MacOsHostContractTests
         using var payload = await Payload.CreateAsync();
         File.Delete(managed ? payload.ManagedPath : payload.NativePath);
 
-        var exception = Assert.Throws<InvalidDataException>(() => payload.Contract.ResolveZ3LibraryRequired());
-        Assert.That(exception!.Message, Does.Contain("payload is missing"));
+        await Assert.ThatAsync(
+            async () => await payload.Contract.ResolveZ3LibraryRequiredAsync(TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<InvalidDataException>().With.Message.Contains("payload is missing")
+        );
     }
 
     [Test]
@@ -121,7 +138,10 @@ public sealed class MacOsHostContractTests
         using var payload = await Payload.CreateAsync();
         Directory.Delete(Path.GetDirectoryName(payload.NativePath)!, recursive: true);
 
-        Assert.Throws<InvalidDataException>(() => payload.Contract.ResolveZ3LibraryRequired());
+        await Assert.ThatAsync(
+            async () => await payload.Contract.ResolveZ3LibraryRequiredAsync(TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<InvalidDataException>()
+        );
     }
 
     [TestCase(false, false)]
@@ -143,8 +163,10 @@ public sealed class MacOsHostContractTests
             await File.WriteAllBytesAsync(path, bytes, TestContext.CurrentContext.CancellationToken);
         }
 
-        var exception = Assert.Throws<InvalidDataException>(() => payload.Contract.ResolveZ3LibraryRequired());
-        Assert.That(exception!.Message, Does.Contain("pinned digest"));
+        await Assert.ThatAsync(
+            async () => await payload.Contract.ResolveZ3LibraryRequiredAsync(TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<InvalidDataException>().With.Message.Contains("pinned digest")
+        );
     }
 
     [Test]
@@ -154,10 +176,10 @@ public sealed class MacOsHostContractTests
         // Native macOS consumers separately exercise the pinned Mach-O libraries.
         using var payload = await Payload.CreateAsync(
             nativeBytes: (
-                await File.ReadAllBytesAsync(ContainerContract.ResolveZ3LibraryRequired(), TestContext.CurrentContext.CancellationToken)
+                await File.ReadAllBytesAsync(await ContainerContract.ResolveZ3LibraryRequiredAsync(TestContext.CurrentContext.CancellationToken), TestContext.CurrentContext.CancellationToken)
             ).ToImmutableArray()
         );
-        var handle = payload.Contract.LoadZ3LibraryRequired();
+        var handle = await payload.Contract.LoadZ3LibraryRequiredAsync(TestContext.CurrentContext.CancellationToken);
         try
         {
             Assert.That(NativeLibrary.TryGetExport(handle, "Z3_get_version", out _), Is.True);
@@ -185,7 +207,7 @@ public sealed class MacOsHostContractTests
         });
         nativePath = payload.NativePath;
 
-        Assert.That(payload.Contract.LoadZ3LibraryRequired(), Is.EqualTo(new IntPtr(1)));
+        Assert.That(await payload.Contract.LoadZ3LibraryRequiredAsync(TestContext.CurrentContext.CancellationToken), Is.EqualTo(new IntPtr(1)));
         Assert.That(await File.ReadAllTextAsync(nativePath, TestContext.CurrentContext.CancellationToken), Is.EqualTo("replacement"));
         Assert.That(File.Exists(loadedPath), Is.False, "The loaded snapshot must not remain writable by pathname.");
     }

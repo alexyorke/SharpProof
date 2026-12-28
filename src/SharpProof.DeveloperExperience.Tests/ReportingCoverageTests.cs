@@ -6,7 +6,7 @@ using SharpProof.Tool;
 using SharpProof.Worker.Protocol;
 using ReportingInputValidation = ToolAssembly::SharpProof.Internal.InputValidation;
 
-namespace SharpProof.DeveloperExperience.Tests;
+namespace SharpProof.DeveloperExperience.Test;
 
 [TestFixture]
 internal sealed class ReportingCoverageTests

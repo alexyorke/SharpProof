@@ -177,7 +177,7 @@ internal static class CorpusGate
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(repositoryRoot);
-        var openSourceDocument = OpenSourceCorpusCatalog.Load(repositoryRoot);
+        var openSourceDocument = await OpenSourceCorpusCatalog.LoadAsync(repositoryRoot, cancellationToken).ConfigureAwait(false);
         var cases = CorpusCatalog.CreateCases(openSourceDocument);
         var openSourceCases = cases
             .Where(static item => item.Origin == CorpusOrigin.OpenSource)
@@ -193,10 +193,10 @@ internal static class CorpusGate
         var unknownReasonRatchetPath = Path.Combine(
             corpusDirectory,
             "unknown-reason-ratchet.json");
-        var expected = LoadSnapshot(snapshotPath);
-        var allowances = LoadAllowances(allowancePath);
-        var unknownReasonRatchet = LoadUnknownReasonRatchet(
-            unknownReasonRatchetPath);
+        var expected = await LoadSnapshotAsync(snapshotPath, cancellationToken).ConfigureAwait(false);
+        var allowances = await LoadAllowancesAsync(allowancePath, cancellationToken).ConfigureAwait(false);
+        var unknownReasonRatchet = await LoadUnknownReasonRatchetAsync(
+            unknownReasonRatchetPath, cancellationToken).ConfigureAwait(false);
         var observations = await ObserveAllAsync(
                 cases,
                 openSourceDocument,
@@ -550,7 +550,7 @@ internal static class CorpusGate
                 cancellationToken)
             .ConfigureAwait(false);
         var document = import?.Document ??
-            OpenSourceCorpusCatalog.Load(repositoryRoot);
+            await OpenSourceCorpusCatalog.LoadAsync(repositoryRoot, cancellationToken).ConfigureAwait(false);
         var corpusDirectory =
             OpenSourceCorpusCatalog.GetCorpusDirectory(repositoryRoot);
         var snapshotPath = Path.Combine(
@@ -754,14 +754,14 @@ internal static class CorpusGate
         return CorpusObservationComparison.CompareFresh(expected, observations);
     }
 
-    private static ImmutableDictionary<string, CorpusObservation> LoadSnapshot(
-        string path)
+    private static async Task<ImmutableDictionary<string, CorpusObservation>> LoadSnapshotAsync(
+        string path, CancellationToken cancellationToken)
     {
         System.ArgumentNullException.ThrowIfNull(path);
         var result = ImmutableDictionary.CreateBuilder<
             string,
             CorpusObservation>(StringComparer.Ordinal);
-        foreach (var expectation in CorpusSnapshotFormat.ReadObservations(path))
+        foreach (var expectation in await CorpusSnapshotFormat.ReadObservationsAsync(path, cancellationToken).ConfigureAwait(false))
         {
             if (!result.TryAdd(
                     expectation.CaseId,
@@ -942,19 +942,19 @@ internal static class CorpusGate
         }
     }
 
-    private static CorpusUnknownReasonRatchet LoadUnknownReasonRatchet(
-        string path)
+    private static async Task<CorpusUnknownReasonRatchet> LoadUnknownReasonRatchetAsync(
+        string path, CancellationToken cancellationToken)
     {
         System.ArgumentNullException.ThrowIfNull(path);
-        using var document = JsonDocument.Parse(File.ReadAllText(path));
+        using var document = JsonDocument.Parse(await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false));
         return CorpusInputParsers.ReadUnknownReasonRatchet(document.RootElement);
     }
 
-    private static ImmutableDictionary<string, ProvenToUnknownAllowance>
-        LoadAllowances(string path)
+    private static async Task<ImmutableDictionary<string, ProvenToUnknownAllowance>> LoadAllowancesAsync(
+        string path, CancellationToken cancellationToken)
     {
         System.ArgumentNullException.ThrowIfNull(path);
-        using var document = JsonDocument.Parse(File.ReadAllText(path));
+        using var document = JsonDocument.Parse(await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false));
         return CorpusInputParsers.ReadAllowances(document.RootElement);
     }
 }

@@ -67,7 +67,6 @@ public sealed class WorkerHostErrorProjectionTests
         Assert.That(response.Summary.Budgets.MethodRlimit, Is.EqualTo(budgets.MethodRlimit));
         Assert.That(response.Summary.Budgets.MethodWallTimeMilliseconds, Is.EqualTo(budgets.MethodWallTimeMilliseconds));
         Assert.That(response.Summary.Budgets.ProjectWallTimeMilliseconds, Is.EqualTo(budgets.ProjectWallTimeMilliseconds));
-        Assert.That(response.Summary.Budgets.MaxParallelism, Is.EqualTo(budgets.MaxParallelism));
         Assert.That(response.Summary.Budgets.MaximumExpressionDepth, Is.EqualTo(budgets.MaximumExpressionDepth));
         Assert.That(response.Errors, Has.Length.EqualTo(1));
         Assert.That(response.Errors[0].Code, Is.EqualTo(code));

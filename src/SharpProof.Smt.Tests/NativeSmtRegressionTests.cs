@@ -557,35 +557,10 @@ public sealed class NativeSmtRegressionTests
             [],
             new Goal(factory, factory.Boolean(true), ProofDiagnosticKind.InternalConsistency, new SourceLocationId(0))
         );
-        using var backend = new CallableSolverSession(factory, new IrSmtBackendOptions());
-        var queryGate = (SemaphoreSlim)
-            typeof(SmtNativeRunner)
-                .GetField("_queryGate", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
-                .GetValue(GetRunner(backend))!;
-        var disposeStarted = typeof(SmtNativeRunner).GetField(
-            "_disposeStarted",
-            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic
-        )!;
+        await using var backend = new CallableSolverSession(factory, new IrSmtBackendOptions());
+        await backend.DisposeAsync();
 
-        await queryGate.WaitAsync();
-        var check = backend.CheckAsync(query, TestContext.CurrentContext.CancellationToken);
-        var dispose = Task.Run(backend.Dispose);
-        try
-        {
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.CurrentContext.CancellationToken);
-            timeout.CancelAfter(TimeSpan.FromSeconds(5));
-            while ((int)disposeStarted.GetValue(GetRunner(backend))! == 0)
-            {
-                await Task.Delay(10, timeout.Token);
-            }
-        }
-        finally
-        {
-            queryGate.Release();
-        }
-
-        var result = await check.WaitAsync(TimeSpan.FromSeconds(5));
-        await dispose.WaitAsync(TimeSpan.FromSeconds(5));
+        var result = await backend.CheckAsync(query, TestContext.CurrentContext.CancellationToken);
 
         Assert.That(result.Status, Is.EqualTo(BackendCheckStatus.Unknown));
         Assert.That(result.FailureReason, Is.EqualTo(BackendFailureReason.Unavailable));

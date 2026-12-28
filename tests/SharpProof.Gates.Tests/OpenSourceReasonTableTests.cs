@@ -10,23 +10,23 @@ namespace SharpProof.Gates.Test;
 public sealed class OpenSourceReasonTableTests
 {
     [Test]
-    public void ReportCountsAllMethodsInTheManifest()
+    public async Task ReportCountsAllMethodsInTheManifest()
     {
         var root = RepositoryLayout.FindRoot();
         var corpus = OpenSourceCorpusCatalog.GetCorpusDirectory(root);
-        var document = OpenSourceCorpusCatalog.Load(root);
+        var document = await OpenSourceCorpusCatalog.LoadAsync(root, TestContext.CurrentContext.CancellationToken);
         var report = OpenSourceReasonTable.Render(
             document,
-            CorpusSnapshotFormat.ReadObservations(Path.Combine(corpus, "expected.canonical.snapshot"))
+            await CorpusSnapshotFormat.ReadObservationsAsync(Path.Combine(corpus, "expected.canonical.snapshot"), TestContext.CurrentContext.CancellationToken)
         );
 
         Assert.That(report, Does.Contain($"| **Total** | {document.Methods.Length} |"));
     }
 
     [Test]
-    public void EveryMethodIsCountedOnceUnderItsVerdictOrReason()
+    public async Task EveryMethodIsCountedOnceUnderItsVerdictOrReason()
     {
-        var document = OpenSourceCorpusCatalog.Load(RepositoryLayout.FindRoot());
+        var document = await OpenSourceCorpusCatalog.LoadAsync(RepositoryLayout.FindRoot(), TestContext.CurrentContext.CancellationToken);
         var first = document.Methods[0];
         var second = document.Methods[1];
         var advisory = Convert.ToBase64String(

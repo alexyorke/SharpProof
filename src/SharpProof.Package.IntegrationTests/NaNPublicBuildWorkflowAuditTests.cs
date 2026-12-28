@@ -31,7 +31,7 @@ public sealed class NaNPublicBuildWorkflowAuditTests
     public async Task StrictPublicPackageBuildRejectsOpaqueDoubleEqualityProof()
     {
         TestRepository.RequireCanonicalContainer();
-        _ = ContainerContract.ValidateRequired();
+        _ = await ContainerContract.ValidateRequiredAsync(TestContext.CurrentContext.CancellationToken);
         var repository = TestRepository.FindRoot();
         var evidence = Path.Combine(
             repository,

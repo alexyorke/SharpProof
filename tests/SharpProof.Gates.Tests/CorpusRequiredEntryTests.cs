@@ -15,7 +15,7 @@ public sealed class CorpusRequiredEntryTests
         ArgumentNullException.ThrowIfNull(message);
 
         var repository = RepositoryLayout.FindRoot();
-        var original = OpenSourceCorpusCatalog.Load(repository);
+        var original = await OpenSourceCorpusCatalog.LoadAsync(repository, TestContext.CurrentContext.CancellationToken);
         using var temporary = new TempDirectory("SharpProof.Gates.Test-pr275-required-entry-");
         var corpus = Path.Combine(temporary.FullName, "tests/SharpProof.Gates", "Corpus");
         Directory.CreateDirectory(corpus);
@@ -33,7 +33,7 @@ public sealed class CorpusRequiredEntryTests
         await File.WriteAllTextAsync(manifestPath, JsonSerializer.Serialize(original), TestContext.CurrentContext.CancellationToken);
 
         Assert.That(
-            JsonSerializer.Serialize(OpenSourceCorpusCatalog.Load(temporary.FullName)),
+            JsonSerializer.Serialize(await OpenSourceCorpusCatalog.LoadAsync(temporary.FullName, TestContext.CurrentContext.CancellationToken)),
             Is.EqualTo(JsonSerializer.Serialize(original))
         );
 
@@ -46,7 +46,9 @@ public sealed class CorpusRequiredEntryTests
         };
         await File.WriteAllTextAsync(manifestPath, JsonSerializer.Serialize(incomplete), TestContext.CurrentContext.CancellationToken);
 
-        var error = Assert.Throws<InvalidDataException>(() => OpenSourceCorpusCatalog.Load(temporary.FullName));
+        var error = Assert.ThrowsAsync<InvalidDataException>(
+            async () => await OpenSourceCorpusCatalog.LoadAsync(temporary.FullName, TestContext.CurrentContext.CancellationToken)
+        );
         Assert.That(error!.Message, Is.EqualTo(message));
     }
 }

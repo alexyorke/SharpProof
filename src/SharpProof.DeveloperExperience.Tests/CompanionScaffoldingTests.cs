@@ -14,7 +14,7 @@ using SharpProof.CodeFixes;
 using SharpProof.Tool;
 using SharpProof.Worker.Protocol;
 
-namespace SharpProof.DeveloperExperience.Tests;
+namespace SharpProof.DeveloperExperience.Test;
 
 [TestFixture]
 public sealed class CompanionScaffoldingTests

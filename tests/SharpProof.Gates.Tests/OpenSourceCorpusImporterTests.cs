@@ -201,9 +201,9 @@ public sealed class OpenSourceCorpusImporterTests
     }
 
     [Test]
-    public void CheckedInSourceConfigurationIsValidAndApacheIsAllowed()
+    public async Task CheckedInSourceConfigurationIsValidAndApacheIsAllowed()
     {
-        var configuration = OpenSourceCorpusImporter.LoadSources(RepositoryLayout.FindRoot());
+        var configuration = await OpenSourceCorpusImporter.LoadSourcesAsync(RepositoryLayout.FindRoot(), TestContext.CurrentContext.CancellationToken);
 
         Assert.That(configuration.Sources.Select(static source => source.LicenseSpdx), Has.Some.EqualTo("Apache-2.0"));
 

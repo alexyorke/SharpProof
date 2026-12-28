@@ -665,7 +665,7 @@ public sealed class FuzzEmissionLifecycleTests
         {
             context.Unload();
         }
-        using var native = FuzzSmtSession.Create(factory);
+        await using var native = await FuzzSmtSession.CreateAsync(factory, TestContext.CurrentContext.CancellationToken);
         var valueAssumption = new Assumption(
             factory,
             factory.Binary(IrBinaryOperator.Equal, formula, factory.Boolean(true)),

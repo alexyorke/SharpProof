@@ -88,7 +88,14 @@ internal static class Program
         WorkerVersionSummary expectedVersions;
         try
         {
-            (validatePreflight ?? (static value => { System.ArgumentNullException.ThrowIfNull(value); value.ValidatePreflight(); }))(arguments);
+            if (validatePreflight is not null)
+            {
+                validatePreflight(arguments);
+            }
+            else
+            {
+                await arguments.ValidatePreflightAsync(cancellationToken).ConfigureAwait(false);
+            }
             expectedVersions = await ExpectedVersionsAsync().ConfigureAwait(false);
             (request, artifact, artifactBytes, preparedInput) = await arguments.CreateRequestAsync(cancellationToken).ConfigureAwait(false);
             expectedInputHash = preparedInput.InputHash;
@@ -507,7 +514,7 @@ internal static class Program
         publicationDeadline.CancelAfter(GetPublicationTimeout(
             request.Budgets.ProjectWallTimeMilliseconds,
             arguments.TerminationGraceMilliseconds));
-        using var lease = await PublicationLease.AcquireAsync(members, publicationDeadline.Token).ConfigureAwait(false);
+        await using var lease = await PublicationLease.AcquireAsync(members, publicationDeadline.Token).ConfigureAwait(false);
 
         request = request with { CompilerManifest = request.CompilerManifest with { Path = arguments.PublishCompilerManifestPath! } };
         response = response with { RequestHash = WorkerProtocolJson.ComputeRequestHash(request) };
@@ -779,9 +786,9 @@ internal sealed partial class LauncherArguments
         }
     }
 
-    internal void ValidatePreflight()
+    internal async Task ValidatePreflightAsync(CancellationToken cancellationToken = default)
     {
-        ContainerContract.ValidateRequired();
+        await ContainerContract.ValidateRequiredAsync(cancellationToken).ConfigureAwait(false);
         var graceMilliseconds = TerminationGraceMilliseconds;
 #if NET8_0_OR_GREATER
         ArgumentOutOfRangeException.ThrowIfLessThan(

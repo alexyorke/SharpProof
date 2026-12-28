@@ -33,12 +33,12 @@ internal static class ExtensionsValueTaskStub
     }
 
     // A producer captures the files its compilation references, so a reference it can capture is one on disk.
-    internal static MetadataReference CreateFile(string assemblyName, string directory)
+    internal static async Task<MetadataReference> CreateFileAsync(string assemblyName, string directory, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(assemblyName);
         ArgumentNullException.ThrowIfNull(directory);
         var path = Path.Combine(directory, assemblyName + ".dll");
-        File.WriteAllBytes(path, Emit(assemblyName));
+        await File.WriteAllBytesAsync(path, Emit(assemblyName), cancellationToken).ConfigureAwait(false);
         return MetadataReference.CreateFromFile(path).WithAliases(["ext"]);
     }
 

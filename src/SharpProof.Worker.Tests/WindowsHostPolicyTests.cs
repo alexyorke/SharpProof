@@ -12,35 +12,42 @@ public sealed class WindowsHostPolicyTests
     [TestCase(Architecture.X64, "win-x64")]
     [TestCase(Architecture.Arm64, "win-arm64")]
     [TestCase(Architecture.X86, "win-x86")]
-    public void NativeHostUsesRuntimeArchitectureAndEmbeddedContract(Architecture architecture, string rid)
+    public async Task NativeHostUsesRuntimeArchitectureAndEmbeddedContract(Architecture architecture, string rid)
     {
         ArgumentNullException.ThrowIfNull(rid);
 
-        Assert.That(ContainerContract.ValidateHostRequired(true, false, architecture, architecture).Platform, Is.EqualTo(rid));
-        Assert.Throws<PlatformNotSupportedException>(
-            () => ContainerContract.ValidateHostRequired(false, false, architecture, architecture)
+        Assert.That(
+            (await ContainerContract.ValidateHostRequiredAsync(true, false, architecture, architecture, TestContext.CurrentContext.CancellationToken)).Platform,
+            Is.EqualTo(rid)
+        );
+        await Assert.ThatAsync(
+            async () => await ContainerContract.ValidateHostRequiredAsync(false, false, architecture, architecture, TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<PlatformNotSupportedException>()
         );
     }
 
     [TestCase(Architecture.Arm64, Architecture.X64)]
     [TestCase(Architecture.X64, Architecture.Arm64)]
     [TestCase(Architecture.Arm, Architecture.Arm)]
-    public void WindowsRejectsTranslatedOrUnsupportedHosts(Architecture host, Architecture process)
+    public async Task WindowsRejectsTranslatedOrUnsupportedHosts(Architecture host, Architecture process)
     {
-        Assert.Throws<PlatformNotSupportedException>(() => ContainerContract.ValidateHostRequired(true, false, host, process));
+        await Assert.ThatAsync(
+            async () => await ContainerContract.ValidateHostRequiredAsync(true, false, host, process, TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<PlatformNotSupportedException>()
+        );
     }
 
     [TestCase(Architecture.X64, "win-x64")]
     [TestCase(Architecture.Arm64, "win-arm64")]
     [TestCase(Architecture.X86, "win-x86")]
-    public void WindowsDllPathBelongsToPackageAndIgnoresNativeRoot(Architecture architecture, string rid)
+    public async Task WindowsDllPathBelongsToPackageAndIgnoresNativeRoot(Architecture architecture, string rid)
     {
         ArgumentNullException.ThrowIfNull(rid);
 
         using var temporary = new TempDirectory("SharpProof.WindowsPath.");
         var tools = Path.Combine(temporary.FullName, "tools");
         var assembly = Path.Combine(tools, "net10", "SharpProof.Host.dll");
-        var contract = ContainerContract.ValidateWindowsRequired(architecture);
+        var contract = await ContainerContract.ValidateWindowsRequiredAsync(architecture, TestContext.CurrentContext.CancellationToken);
 
         Assert.That(
             ContainerContract.ResolveZ3LibraryPath(contract, true, assembly, "/untrusted/native"),
@@ -57,13 +64,13 @@ public sealed class WindowsHostPolicyTests
     [TestCase("/absolute/outside")]
     [TestCase("linux-arm64")]
     [TestCase("WIN-ARM64")]
-    public void WindowsNativePathRejectsUnvalidatedRuntimeIdentifiers(string platform)
+    public async Task WindowsNativePathRejectsUnvalidatedRuntimeIdentifiers(string platform)
     {
         ArgumentNullException.ThrowIfNull(platform);
 
         using var temporary = new TempDirectory("SharpProof.WindowsPath.Invalid.");
         var assembly = Path.Combine(temporary.FullName, "tools", "net10", "SharpProof.Host.dll");
-        var contract = ContainerContract.ValidateWindowsRequired(Architecture.X64) with { Platform = platform };
+        var contract = (await ContainerContract.ValidateWindowsRequiredAsync(Architecture.X64, TestContext.CurrentContext.CancellationToken)) with { Platform = platform };
 
         Assert.Throws<InvalidDataException>(
             () => ContainerContract.ResolveZ3LibraryPath(contract, true, assembly, "/untrusted/native")
@@ -71,11 +78,11 @@ public sealed class WindowsHostPolicyTests
     }
 
     [Test]
-    public void VerifiedAbsolutePathLoaderLoadsTheExplicitLibrary()
+    public async Task VerifiedAbsolutePathLoaderLoadsTheExplicitLibrary()
     {
         // Unix ignores Windows DLL search flags; the native Windows consumer
         // exercises the same API with the pinned DLL and real dependencies.
-        using var stream = File.OpenRead(ContainerContract.ResolveZ3LibraryRequired());
+        await using var stream = File.OpenRead(await ContainerContract.ResolveZ3LibraryRequiredAsync(TestContext.CurrentContext.CancellationToken));
         var handle = ContainerContract.LoadVerifiedZ3Library(stream, true);
         try
         {

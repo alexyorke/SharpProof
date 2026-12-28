@@ -6,7 +6,7 @@ using SharpProof.TestSupport;
 using CompanionSuggestionAnalyzer = EditorSuggestionsAssembly::SharpProof.EditorSuggestions.CompanionSuggestionAnalyzer;
 using EditorSuggestionResources = EditorSuggestionsAssembly::SharpProof.EditorSuggestions.EditorSuggestionResources;
 
-namespace SharpProof.DeveloperExperience.Tests;
+namespace SharpProof.DeveloperExperience.Test;
 
 [TestFixture]
 public sealed class EditorSuggestionLocalizationTests

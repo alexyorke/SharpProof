@@ -40,7 +40,7 @@ public sealed class ResetPublishedVerification : CancelableBuildTask
             var allPaths = paths.Concat(capturePaths).ToImmutableArray();
             PublicationPaths.ValidateWorkerRuntime(allPaths, string.IsNullOrWhiteSpace(WorkerPath)
                 ? null : ResolveProjectRelativePath(ProjectDirectory, WorkerPath));
-            using var lease = await PublicationLease.AcquireAsync(paths, cancellationToken).ConfigureAwait(false);
+            await using var lease = await PublicationLease.AcquireAsync(paths, cancellationToken).ConfigureAwait(false);
             foreach (var path in allPaths)
             {
                 cancellationToken.ThrowIfCancellationRequested();

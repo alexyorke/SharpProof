@@ -21,7 +21,6 @@ public sealed class FuzzNumericCampaignRegressionTests
 
         Assert.That(summary.Passed, Is.True, string.Join(Environment.NewLine, summary.Failures));
 
-        Assert.That(summary.MaximumParallelism, Is.EqualTo(1));
         var serialized = JsonSerializer.Serialize(summary);
         var digest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(serialized)));
 

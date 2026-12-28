@@ -44,8 +44,8 @@ public sealed class TypedWidthLongFuzzTests
     {
         var core = Cases().ToImmutableArray();
         var variableShifts = core.Where(item => !item.ExceptionClaim).ToImmutableArray();
-        var session = new LongFuzzSession(Harness, harnessIndex: 3, harnessCount: 6);
-        foreach (var seed in session.Seeds())
+        var session = await LongFuzzSession.CreateAsync(Harness, harnessIndex: 3, harnessCount: 6);
+        await foreach (var seed in session.SeedsAsync())
         {
             var item = SeedCase(core, variableShifts, seed);
             var family = item.ExceptionClaim ? "checked-cast" : "shift";
@@ -59,12 +59,12 @@ public sealed class TypedWidthLongFuzzTests
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
-                session.RecordHit(
+                await session.RecordHitAsync(
                     new LongFuzzHit("HarnessException", LongFuzzHit.Error, seed, item.Name, "", "", "", exception.ToString(), item.Source)
                 );
             }
         }
-        var summary = session.Finish();
+        var summary = await session.FinishAsync();
 
         Assert.That(session.Cases, Is.Not.Zero, "The campaign must run at least one case: " + summary);
     }
@@ -79,7 +79,7 @@ public sealed class TypedWidthLongFuzzTests
         var errors = compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error).ToImmutableArray();
         if (errors.Length != 0)
         {
-            session.RecordHit(
+            await session.RecordHitAsync(
                 new LongFuzzHit(
                     "GeneratorCompileError",
                     LongFuzzHit.Error,
@@ -101,7 +101,7 @@ public sealed class TypedWidthLongFuzzTests
             + $"violations={observation.Violations}/{item.Inputs.Length}; {observation.Witness ?? "no violation"}";
         if (observation.Error is not null)
         {
-            session.RecordHit(
+            await session.RecordHitAsync(
                 new LongFuzzHit("RuntimeOracleError", LongFuzzHit.Error, seed, item.Name, "", "", runtime, observation.Error, item.Source)
             );
             return;
@@ -114,7 +114,7 @@ public sealed class TypedWidthLongFuzzTests
         }
         if ((observation.Violations > 0) != item.ViolatedOnGrid)
         {
-            session.RecordHit(
+            await session.RecordHitAsync(
                 new LongFuzzHit(
                     "OracleMismatch",
                     LongFuzzHit.Error,
@@ -151,7 +151,7 @@ public sealed class TypedWidthLongFuzzTests
         var protocol = WorkerProtocolJson.Validate(response);
         if (response.Errors.Length != 0 || !protocol.IsValid)
         {
-            session.RecordHit(
+            await session.RecordHitAsync(
                 new LongFuzzHit(
                     "WorkerErrors",
                     LongFuzzHit.Error,
@@ -179,7 +179,7 @@ public sealed class TypedWidthLongFuzzTests
             .ToImmutableArray();
         if (claims.Length != 1)
         {
-            session.RecordHit(
+            await session.RecordHitAsync(
                 new LongFuzzHit(
                     "ClaimSelectionError",
                     LongFuzzHit.Error,
@@ -203,7 +203,7 @@ public sealed class TypedWidthLongFuzzTests
         }
         if (claimResult.Vacuity != WorkerVacuityKind.None)
         {
-            session.RecordHit(
+            await session.RecordHitAsync(
                 new LongFuzzHit(
                     "UnexpectedVacuity",
                     LongFuzzHit.Error,
@@ -219,7 +219,7 @@ public sealed class TypedWidthLongFuzzTests
         }
         if (claimResult.Outcome == WorkerClaimOutcome.Proven && observation.Violations > 0)
         {
-            session.RecordHit(
+            await session.RecordHitAsync(
                 new LongFuzzHit(
                     "FalseProven",
                     LongFuzzHit.Error,
@@ -235,7 +235,7 @@ public sealed class TypedWidthLongFuzzTests
         }
         else if (claimResult.Outcome == WorkerClaimOutcome.Refuted && observation.Violations == 0)
         {
-            session.RecordHit(
+            await session.RecordHitAsync(
                 new LongFuzzHit(
                     "RefutedNotObserved",
                     LongFuzzHit.Warning,

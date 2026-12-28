@@ -99,7 +99,7 @@ public sealed class ActualOwnedSessionEntryCompletionTests
         Assert.That(budgets.MaximumExpressionDepth, Is.EqualTo(64));
         Assert.That(budgets.MethodWallTimeMilliseconds, Is.EqualTo(10_000));
         Assert.That(budgets.ProjectWallTimeMilliseconds, Is.EqualTo(300_000));
-        ContainerNativeLibrary.InstallZ3ResolverRequired(typeof(Microsoft.Z3.Context).Assembly);
+        await ContainerNativeLibrary.InstallZ3ResolverRequiredAsync(typeof(Microsoft.Z3.Context).Assembly, TestContext.CurrentContext.CancellationToken);
         using var session = new CallableSolverSession(entry.Factory, new IrSmtBackendOptions(budgets.QueryRlimit));
         var factory = entry.Factory;
         var x = factory.Variable(entry.Parameters[0].Entry);

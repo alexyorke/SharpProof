@@ -15,7 +15,7 @@ public sealed class NativeCallerCancellationAdmissionTests
         using var project = await ShadowTestProject.CreateAsync(CompilerTotalCallableArtifactTests.DiamondSource);
         var target = project.Snapshot.Callables.Single();
         var budgets = project.Request.Budgets;
-        ContainerNativeLibrary.InstallZ3ResolverRequired(typeof(Microsoft.Z3.Context).Assembly);
+        await ContainerNativeLibrary.InstallZ3ResolverRequiredAsync(typeof(Microsoft.Z3.Context).Assembly, TestContext.CurrentContext.CancellationToken);
         using var session = new CallableSolverSession(target.Total!.Program.Factory, new IrSmtBackendOptions(budgets.QueryRlimit));
         using var caller = new CancellationTokenSource();
         using var boundary = new CancellationTokenSource();

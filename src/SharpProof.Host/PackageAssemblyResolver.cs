@@ -12,7 +12,6 @@ internal static class PackageAssemblyResolver
 {
     private static readonly ImmutableArray<string> SharedFolders = ["worker", "netstandard2.0"];
     private static readonly ConditionalWeakTable<AssemblyLoadContext, object> RegisteredContexts = new();
-    private static readonly object RegistrationGate = new();
 
     [ModuleInitializer]
     internal static void Initialize()
@@ -34,14 +33,11 @@ internal static class PackageAssemblyResolver
         {
             return;
         }
-        lock (RegistrationGate)
+        if (RegisteredContexts.TryGetValue(context, out _))
         {
-            if (RegisteredContexts.TryGetValue(context, out _))
-            {
-                return;
-            }
-            RegisteredContexts.Add(context, new object());
+            return;
         }
+        RegisteredContexts.Add(context, new object());
         context.Resolving += (loadContext, assemblyName) =>
         {
             var path = ResolveSharedAssemblyPath(toolsDirectory, assemblyName.Name);

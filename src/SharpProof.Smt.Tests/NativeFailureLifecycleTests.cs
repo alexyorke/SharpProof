@@ -10,7 +10,7 @@ public sealed class NativeFailureLifecycleTests
     public async Task CancellationDuringInvalidNativeConfigurationPreservesCancellation()
     {
         using var cancellation = new CancellationTokenSource();
-        using var runner = new SmtNativeRunner(static () => new Context(), retireAfterFailure: true);
+        await using var runner = new SmtNativeRunner(static () => new Context(), retireAfterFailure: true);
 
         await Assert.ThatAsync(
             async () =>
@@ -34,7 +34,7 @@ public sealed class NativeFailureLifecycleTests
     [Test]
     public async Task ActualNativeTimeoutRetiresThePersistentRunner()
     {
-        using var runner = new SmtNativeRunner(static () => new Context(), retireAfterFailure: true);
+        await using var runner = new SmtNativeRunner(static () => new Context(), retireAfterFailure: true);
         using var solver = runner.Context.MkSolver();
         using var owner = new Z3ExpressionOwner();
         const int holes = 20;

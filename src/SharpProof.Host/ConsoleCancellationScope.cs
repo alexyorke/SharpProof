@@ -5,7 +5,6 @@ namespace SharpProof.Host;
 /// <summary>Links console interrupts to a token for an executable entry point.</summary>
 internal sealed class ConsoleCancellationScope : IDisposable
 {
-    private readonly object _gate = new();
     private readonly CancellationTokenSource _source;
     private readonly ConsoleCancelEventHandler _handler;
     private readonly PosixSignalRegistration? _terminate;
@@ -41,28 +40,19 @@ internal sealed class ConsoleCancellationScope : IDisposable
 
     private void Cancel()
     {
-        lock (_gate)
+        if (_disposed)
         {
-            if (_disposed)
-            {
-                return;
-            }
-            _activeCancellations++;
+            return;
         }
+        _activeCancellations++;
         try
         {
-            // Cancellation invokes registered callbacks; never hold our lifetime gate here.
             _source.Cancel();
         }
         finally
         {
-            bool disposeSource;
-            lock (_gate)
-            {
-                _activeCancellations--;
-                disposeSource = _disposed && _activeCancellations == 0;
-            }
-            if (disposeSource)
+            _activeCancellations--;
+            if (_disposed && _activeCancellations == 0)
             {
                 _source.Dispose();
             }
@@ -71,16 +61,12 @@ internal sealed class ConsoleCancellationScope : IDisposable
 
     public void Dispose()
     {
-        bool disposeSource;
-        lock (_gate)
+        if (_disposed)
         {
-            if (_disposed)
-            {
-                return;
-            }
-            _disposed = true;
-            disposeSource = _activeCancellations == 0;
+            return;
         }
+        _disposed = true;
+        var disposeSource = _activeCancellations == 0;
         Console.CancelKeyPress -= _handler;
         _terminate?.Dispose();
         if (disposeSource)

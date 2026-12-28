@@ -120,7 +120,6 @@ internal sealed class MetadataProgramSourceReplay
 
     internal MetadataProgramSourceReplay(int seed, Action<string, long>? timingSink = null)
     {
-        ContainerNativeLibrary.InstallZ3ResolverRequired(typeof(Microsoft.Z3.Context).Assembly);
         this.seed = seed;
         this.timingSink = timingSink;
     }
@@ -148,6 +147,7 @@ internal sealed class MetadataProgramSourceReplay
     {
         if (cases.IsDefault)
         { throw new ArgumentNullException(nameof(cases)); }
+        await ContainerNativeLibrary.InstallZ3ResolverRequiredAsync(typeof(Microsoft.Z3.Context).Assembly, cancellationToken).ConfigureAwait(false);
         var count = cases.Length;
         var libraryMembers = cases.Select(item => item.LibraryMember).ToImmutableArray();
         var sourceMembers = cases.Select(item => item.SourceMember).ToImmutableArray();

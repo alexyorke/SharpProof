@@ -19,9 +19,9 @@ namespace SharpProof.Gates.Test;
 public sealed class OrdinaryNativeDiagnosticStateSetup
 {
     [OneTimeSetUp]
-    public static void InstallNativeLibrary()
+    public static Task InstallNativeLibrary()
     {
-        ContainerNativeLibrary.InstallZ3ResolverRequired(typeof(Microsoft.Z3.Context).Assembly);
+        return ContainerNativeLibrary.InstallZ3ResolverRequiredAsync(typeof(Microsoft.Z3.Context).Assembly, TestContext.CurrentContext.CancellationToken);
     }
 }
 
@@ -113,7 +113,7 @@ public sealed class OrdinaryNativeDiagnosticStateWorkflowTests
             Cache = new WorkerCacheOptions { Enabled = false, Directory = Path.Combine(temporary.FullName, "cache") },
             Budgets = new WorkerBudgets(),
         };
-        ContainerNativeLibrary.InstallZ3ResolverRequired(typeof(Microsoft.Z3.Context).Assembly);
+        await ContainerNativeLibrary.InstallZ3ResolverRequiredAsync(typeof(Microsoft.Z3.Context).Assembly, TestContext.CurrentContext.CancellationToken);
         using var worker = SharpProofWorker.Create(request.Budgets);
         var response = await worker.VerifyAsync(request, TestContext.CurrentContext.CancellationToken);
 

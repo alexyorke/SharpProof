@@ -61,7 +61,7 @@ public sealed class WorkerProgramTests
                     "advisory",
                     "--assumption-policy",
                     "allow",
-                    "--max-parallelism",
+                    "--max-expression-depth",
                     "0",
                 ]
         );

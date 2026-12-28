@@ -68,7 +68,9 @@ public sealed class OrdinaryTransactionRollbackWorkflowTests
 
         var marker = await File.ReadAllTextAsync(markerPath, TestContext.CurrentContext.CancellationToken);
 
-        var recoveryError = Assert.Throws<InvalidDataException>(() => CorpusFileTransaction.Recover(temporary.FullName));
+        var recoveryError = Assert.ThrowsAsync<InvalidDataException>(
+            async () => await CorpusFileTransaction.RecoverAsync(temporary.FullName, TestContext.CurrentContext.CancellationToken)
+        );
 
         using (Assert.EnterMultipleScope())
         {

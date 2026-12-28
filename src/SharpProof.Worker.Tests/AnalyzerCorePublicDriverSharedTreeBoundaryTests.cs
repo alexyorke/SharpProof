@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -101,7 +102,7 @@ public sealed class AnalyzerCorePublicDriverSharedTreeBoundaryTests
         Assert.That(referencedAssembly.Name, Is.EqualTo("PublicDriverTreeDependency"));
 
         var analyzer = new SharpProofAnalyzer();
-        var exceptions = ImmutableArray.CreateBuilder<string>();
+        var exceptions = new ConcurrentQueue<string>();
         var driver = compilation.WithAnalyzers(
             [analyzer],
             new CompilationWithAnalyzersOptions(
@@ -109,10 +110,7 @@ public sealed class AnalyzerCorePublicDriverSharedTreeBoundaryTests
                 (exception, _, _) =>
                 {
                     ArgumentNullException.ThrowIfNull(exception);
-                    lock (exceptions)
-                    {
-                        exceptions.Add(exception.ToString());
-                    }
+                    exceptions.Enqueue(exception.ToString());
                 },
                 concurrentAnalysis: false,
                 logAnalyzerExecutionTime: true,
@@ -125,7 +123,7 @@ public sealed class AnalyzerCorePublicDriverSharedTreeBoundaryTests
         var diagnostics = await driver.GetAnalyzerDiagnosticsAsync();
         TestContext.WriteLine(string.Join(Environment.NewLine, diagnostics));
 
-        Assert.That(exceptions.ToImmutable(), Is.Empty);
+        Assert.That(exceptions, Is.Empty);
         if (sharedTree)
         {
             Assert.That(diagnostics.Select(static diagnostic => diagnostic.Id), Is.EquivalentTo(RefusalDiagnosticIds));

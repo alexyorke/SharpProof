@@ -129,7 +129,6 @@ internal static class WorkerResultAssembler
             MethodRlimit = value.MethodRlimit,
             MethodWallTimeMilliseconds = value.MethodWallTimeMilliseconds,
             ProjectWallTimeMilliseconds = value.ProjectWallTimeMilliseconds,
-            MaxParallelism = value.MaxParallelism,
             MaximumExpressionDepth = value.MaximumExpressionDepth
         };
     }

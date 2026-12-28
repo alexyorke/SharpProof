@@ -251,7 +251,7 @@ public sealed class CountUpHoudiniResourceBoundaryTests
         Assert.That(budgetReadLine, Is.GreaterThan(0));
         try
         {
-            ContainerNativeLibrary.InstallZ3ResolverRequired(typeof(Microsoft.Z3.Context).Assembly);
+            await ContainerNativeLibrary.InstallZ3ResolverRequiredAsync(typeof(Microsoft.Z3.Context).Assembly, TestContext.CurrentContext.CancellationToken);
             using var session = new CallableSolverSession(candidate.Factory, new IrSmtBackendOptions(budgets.QueryRlimit));
             baseline = session.ConsumedResourceCount;
             Assert.That(baseline, Is.Zero, "The sole measured session has not been warmed.");

@@ -7,7 +7,7 @@ using SharpProof.Specs;
 using SharpProof.Tool;
 using SharpProof.Worker.Protocol;
 
-namespace SharpProof.DeveloperExperience.Tests;
+namespace SharpProof.DeveloperExperience.Test;
 
 [TestFixture]
 internal sealed class EvidenceSetCoverageTests

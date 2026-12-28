@@ -106,11 +106,11 @@ public sealed partial class WorkerMsBuildIntegrationTests
     ];
 
     [Test]
-    public void CanonicalContainerSatisfiesTheVerifierHostContract()
+    public async Task CanonicalContainerSatisfiesTheVerifierHostContract()
     {
         TestRepository.RequireCanonicalContainer();
 
-        Assert.That(ContainerContract.ValidateRequired(), Is.Not.Null);
+        Assert.That(await ContainerContract.ValidateRequiredAsync(TestContext.CurrentContext.CancellationToken), Is.Not.Null);
     }
 
     [Test]
@@ -185,7 +185,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     {
         ArgumentNullException.ThrowIfNull(profile);
 
-        RequireContainerWorker();
+        await RequireContainerWorkerAsync();
         using var project = await ConsumerProject.CreateAsync(IdentitySource);
         var verified = await BuildOkAsync(project.BuildAsync(verify: true, []));
 
@@ -201,7 +201,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     {
         ArgumentNullException.ThrowIfNull(property);
 
-        RequireContainerWorker();
+        await RequireContainerWorkerAsync();
         using var project = await ConsumerProject.CreateAsync(IdentitySource);
         var foreign = Path.Combine(Path.GetDirectoryName(project.ProjectPath)!, "foreign-runtime");
         Directory.CreateDirectory(foreign);
@@ -219,7 +219,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     {
         ArgumentNullException.ThrowIfNull(property);
 
-        RequireContainerWorker();
+        await RequireContainerWorkerAsync();
         var foreign = Path.Combine(Path.GetTempPath(), "SharpProof.ForeignRuntime", Guid.NewGuid().ToString("N"));
         var value = property == "_SharpProofTestToolsDirectory" ? foreign : Path.Combine(foreign, "foreign.dll");
         using var project = await ConsumerProject.CreateConfiguredAsync(IdentitySource, [(property, value)]);
@@ -315,7 +315,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     [Test]
     public async Task OptInBuildUsesFinalCompilerArtifact()
     {
-        RequireContainerWorker();
+        await RequireContainerWorkerAsync();
         using var project = await ConsumerProject.CreateAsync(IdentitySource);
         var sarifPath = project.VerifyOutputPath("net8.0", "result.sarif");
         var build = await BuildOkAsync(project.BuildAsync(verify: true, [("SharpProofVerifySarifFile", sarifPath)]));
@@ -348,7 +348,6 @@ public sealed partial class WorkerMsBuildIntegrationTests
             Assert.That(request.Budgets.MethodRlimit, Is.EqualTo(WorkerBudgets.DefaultMethodRlimit));
             Assert.That(request.Budgets.MethodWallTimeMilliseconds, Is.EqualTo(WorkerBudgets.DefaultMethodWallTimeMilliseconds));
             Assert.That(request.Budgets.ProjectWallTimeMilliseconds, Is.EqualTo(WorkerBudgets.DefaultProjectWallTimeMilliseconds));
-            Assert.That(request.Budgets.MaxParallelism, Is.EqualTo(WorkerBudgets.DefaultParallelism));
             Assert.That(request.Budgets.MaximumExpressionDepth, Is.EqualTo(WorkerBudgets.DefaultMaximumExpressionDepth));
             Assert.That(request.Cache.Enabled, Is.True);
             Assert.That(request.Cache.MaximumBytes, Is.EqualTo(WorkerCacheOptions.DefaultMaximumBytes));
@@ -377,7 +376,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     [Test]
     public async Task InheritedStartupHookCannotRunInsideWorker()
     {
-        RequireContainerWorker();
+        await RequireContainerWorkerAsync();
         using var project = await ConsumerProject.CreateAsync(IdentitySource);
         using var temporary = new TempDirectory("sharp-worker-hook-");
         var hookDirectory = Path.Combine(temporary.FullName, "src/SharpProof.Worker");
@@ -411,7 +410,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     [Test]
     public async Task RelationalSpecificationPackIsExplicitAndPackaged()
     {
-        RequireContainerWorker();
+        await RequireContainerWorkerAsync();
         using var project = await ConsumerProject.CreateAsync(
             """
             using System;
@@ -510,7 +509,8 @@ public sealed partial class WorkerMsBuildIntegrationTests
         var digest = WorkerProtocolJson.ComputeSha256(artifact.Bytes);
         workerPath ??= WorkerOutputPath();
         var identity = await WorkerCacheIdentity.GetCurrentAsync();
-        var workerBinarySha256 = await WorkerBinaryIdentity.ComputeSha256Async(workerPath, ContainerContract.GetZ3LibrarySha256Required());
+        var z3Sha256 = await ContainerContract.GetZ3LibrarySha256RequiredAsync(TestContext.CurrentContext.CancellationToken);
+        var workerBinarySha256 = await WorkerBinaryIdentity.ComputeSha256Async(workerPath, z3Sha256);
         var expectedInputHash = CompilerArtifactInputHash.Compute(
             request,
             ArtifactDigest.Compute(artifact.Bytes),

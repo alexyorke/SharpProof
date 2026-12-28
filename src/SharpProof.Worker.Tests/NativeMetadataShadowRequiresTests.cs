@@ -341,7 +341,7 @@ public sealed class NativeMetadataShadowRequiresTests
     private static async Task AssertOutcomeAsync(CompilerDecodedShadowBody detached, bool proven)
     {
         ArgumentNullException.ThrowIfNull(detached);
-        ContainerNativeLibrary.InstallZ3ResolverRequired(typeof(Microsoft.Z3.Context).Assembly);
+        await ContainerNativeLibrary.InstallZ3ResolverRequiredAsync(typeof(Microsoft.Z3.Context).Assembly, TestContext.CurrentContext.CancellationToken);
         var candidate = PassiveCallableArtifactAdapter.EnrollShadow(detached);
         Assert.That(
             PassiveCallableVcBuilder.TryBuild(

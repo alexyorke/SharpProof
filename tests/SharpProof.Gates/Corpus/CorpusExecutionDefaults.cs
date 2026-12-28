@@ -19,7 +19,6 @@ internal static class CorpusExecutionDefaults
     {
         return new()
         {
-            MaxParallelism = 1,
             MethodWallTimeMilliseconds = DefaultMethodWallTimeMilliseconds
         };
     }

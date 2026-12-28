@@ -56,7 +56,7 @@ public sealed class ActualNativeBackendLifecycleTests
         Assert.That(project.Request.Budgets.MaximumExpressionDepth, Is.EqualTo(64));
         Assert.That(project.Snapshot.Callables, Has.Length.EqualTo(1));
         Assert.That(project.Snapshot.Callables.Single().Total, Is.Not.Null);
-        ContainerNativeLibrary.InstallZ3ResolverRequired(typeof(Microsoft.Z3.Context).Assembly);
+        await ContainerNativeLibrary.InstallZ3ResolverRequiredAsync(typeof(Microsoft.Z3.Context).Assembly, TestContext.CurrentContext.CancellationToken);
         NativeCallableBackend? backendOwner = null;
         try
         {

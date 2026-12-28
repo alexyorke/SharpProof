@@ -30,10 +30,10 @@ internal sealed class LinuxHostContract
         this.loadVerifiedLibrary = loadVerifiedLibrary ?? LoadVerifiedLibrary;
     }
 
-    internal ContainerContractInfo ValidateRequired()
+    internal async Task<ContainerContractInfo> ValidateRequiredAsync(CancellationToken cancellationToken = default)
     {
         var rid = RequireRuntimeIdentifier();
-        using var catalog = ReadToolchain();
+        using var catalog = await ReadToolchainAsync(cancellationToken).ConfigureAwait(false);
         var root = catalog.RootElement;
         var z3 = root.GetProperty("z3");
         var native = rid switch
@@ -48,37 +48,38 @@ internal sealed class LinuxHostContract
             pin.Bytes, pin.Sha256, root.GetProperty("support").GetProperty("verifierPackageId").GetString()!);
     }
 
-    internal string ResolveZ3LibraryRequired()
+    internal async Task<string> ResolveZ3LibraryRequiredAsync(CancellationToken cancellationToken = default)
     {
-        using var stream = OpenZ3LibraryRequired();
+        await using var stream = await OpenZ3LibraryRequiredAsync(cancellationToken).ConfigureAwait(false);
         return stream.Name;
     }
 
-    internal string GetZ3LibrarySha256Required()
+    internal async Task<string> GetZ3LibrarySha256RequiredAsync(CancellationToken cancellationToken = default)
     {
-        using var stream = OpenZ3LibraryRequired();
-        return ValidateRequired().Z3LibrarySha256;
+        await using var stream = await OpenZ3LibraryRequiredAsync(cancellationToken).ConfigureAwait(false);
+        return (await ValidateRequiredAsync(cancellationToken).ConfigureAwait(false)).Z3LibrarySha256;
     }
 
-    internal IntPtr LoadZ3LibraryRequired()
+    internal async Task<IntPtr> LoadZ3LibraryRequiredAsync(CancellationToken cancellationToken = default)
     {
-        using var stream = OpenZ3LibraryRequired();
+        await using var stream = await OpenZ3LibraryRequiredAsync(cancellationToken).ConfigureAwait(false);
         return loadVerifiedLibrary(stream);
     }
 
-    private FileStream OpenZ3LibraryRequired()
+    private async Task<FileStream> OpenZ3LibraryRequiredAsync(CancellationToken cancellationToken)
     {
-        var contract = ValidateRequired();
+        var contract = await ValidateRequiredAsync(cancellationToken).ConfigureAwait(false);
         var (tools, runtimeFolder) = GetPackageToolsDirectory();
-        using var catalog = ReadToolchain();
+        using var catalog = await ReadToolchainAsync(cancellationToken).ConfigureAwait(false);
         var managedPin = ReadPin(catalog.RootElement.GetProperty("z3"), "managedAssemblyBytes", "managedAssemblySha256");
-        using var managed = OpenVerifiedPayload(PackageAssemblyResolver.ResolveManagedZ3Path(tools, runtimeFolder), managedPin, "managed");
-        return NativePayloadCache.OpenVerifiedNativeLibrary(
+        await using var managed = await OpenVerifiedPayloadAsync(PackageAssemblyResolver.ResolveManagedZ3Path(tools, runtimeFolder), managedPin, "managed", cancellationToken).ConfigureAwait(false);
+        return await NativePayloadCache.OpenVerifiedNativeLibraryAsync(
             Path.Combine(tools, "native", contract.Platform, "libz3.so"),
             contract.Z3LibraryBytes,
             contract.Z3LibrarySha256,
             missingMessage: "The SharpProof Linux Z3 native payload is missing.",
-            digestMismatchMessage: "The SharpProof Linux Z3 native payload does not match its pinned digest.");
+            digestMismatchMessage: "The SharpProof Linux Z3 native payload does not match its pinned digest.",
+            cancellationToken: cancellationToken).ConfigureAwait(false);
     }
 
     private string RequireRuntimeIdentifier()
@@ -135,15 +136,15 @@ internal sealed class LinuxHostContract
         return (bytes, digest);
     }
 
-    private static FileStream OpenVerifiedPayload(string path, (long Bytes, string Sha256) pin, string kind)
+    private static async Task<FileStream> OpenVerifiedPayloadAsync(string path, (long Bytes, string Sha256) pin, string kind, CancellationToken cancellationToken)
     {
         FileStream? stream = null;
         try
         {
-            stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-            using var sha = SHA256.Create();
+            stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, FileOptions.Asynchronous | FileOptions.SequentialScan);
+            var digest = await NativePayloadCache.ComputeSha256HexAsync(stream, cancellationToken).ConfigureAwait(false);
             if (stream.Length != pin.Bytes ||
-                !string.Equals(Convert.ToHexString(sha.ComputeHash(stream)), pin.Sha256, StringComparison.OrdinalIgnoreCase))
+                !string.Equals(digest, pin.Sha256, StringComparison.OrdinalIgnoreCase))
             {
                 throw new InvalidDataException("The SharpProof Linux Z3 " + kind + " payload does not match its pinned digest.");
             }
@@ -158,15 +159,18 @@ internal sealed class LinuxHostContract
         }
         finally
         {
-            stream?.Dispose();
+            if (stream is not null)
+            {
+                await stream.DisposeAsync().ConfigureAwait(false);
+            }
         }
     }
 
-    private JsonDocument ReadToolchain()
+    private async Task<JsonDocument> ReadToolchainAsync(CancellationToken cancellationToken)
     {
-        using var stream = openToolchain() ??
+        await using var stream = openToolchain() ??
             throw new InvalidDataException("The SharpProof host assembly has no embedded toolchain contract.");
-        return JsonDocument.Parse(stream);
+        return await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken).ConfigureAwait(false);
     }
 
     private static Stream? OpenEmbeddedToolchain()

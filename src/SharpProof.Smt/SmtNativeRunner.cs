@@ -5,8 +5,6 @@ namespace SharpProof.Smt;
 internal sealed class SmtNativeRunner : IDisposable
 {
     private readonly Context _context;
-    private readonly object _lifecycleGate = new();
-    private readonly SemaphoreSlim _queryGate = new(1, 1);
     private readonly TaskCompletionSource<bool> _checksDrained = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly bool _retireAfterFailure;
     private readonly Action? _disposeOwned;
@@ -28,24 +26,18 @@ internal sealed class SmtNativeRunner : IDisposable
     {
         check = ArgumentNullGuard.NotNull(check, nameof(check));
         cancellationToken.ThrowIfCancellationRequested();
-        lock (_lifecycleGate)
+        if (_disposeStarted != 0)
         {
-            if (_disposeStarted != 0)
-            {
-                return Task.FromResult(BackendCheckResult.Unknown(BackendFailureReason.Unavailable));
-            }
-            _activeCheckCount++;
-            return CheckSerializedAsync(check, cancellationToken);
+            return Task.FromResult(BackendCheckResult.Unknown(BackendFailureReason.Unavailable));
         }
+        _activeCheckCount++;
+        return CheckSerializedAsync(check, cancellationToken);
     }
 
     private async Task<BackendCheckResult> CheckSerializedAsync(Func<BackendCheckResult> check, CancellationToken cancellationToken)
     {
-        var acquired = false;
         try
         {
-            await _queryGate.WaitAsync(cancellationToken).ConfigureAwait(false);
-            acquired = true;
             return await Task.Run(() =>
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -96,17 +88,10 @@ internal sealed class SmtNativeRunner : IDisposable
         }
         finally
         {
-            if (acquired)
+            _activeCheckCount--;
+            if (_disposeStarted != 0 && _activeCheckCount == 0)
             {
-                _queryGate.Release();
-            }
-            lock (_lifecycleGate)
-            {
-                _activeCheckCount--;
-                if (_disposeStarted != 0 && _activeCheckCount == 0)
-                {
-                    _checksDrained.TrySetResult(true);
-                }
+                _checksDrained.TrySetResult(true);
             }
         }
     }
@@ -129,20 +114,16 @@ internal sealed class SmtNativeRunner : IDisposable
 
     public async Task DisposeAsync()
     {
-        lock (_lifecycleGate)
+        if (_disposeStarted != 0)
         {
-            if (_disposeStarted != 0)
-            {
-                return;
-            }
-            _disposeStarted = 1;
-            if (_activeCheckCount == 0)
-            {
-                _checksDrained.TrySetResult(true);
-            }
+            return;
+        }
+        _disposeStarted = 1;
+        if (_activeCheckCount == 0)
+        {
+            _checksDrained.TrySetResult(true);
         }
         await _checksDrained.Task.ConfigureAwait(false);
-        _queryGate.Dispose();
         try
         {
             _disposeOwned?.Invoke();

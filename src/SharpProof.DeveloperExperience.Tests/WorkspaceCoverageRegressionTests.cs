@@ -4,7 +4,7 @@ using System.Text.Json;
 using NUnit.Framework;
 using SharpProof.Tool;
 
-namespace SharpProof.DeveloperExperience.Tests;
+namespace SharpProof.DeveloperExperience.Test;
 
 [TestFixture]
 internal sealed class WorkspaceCoverageRegressionTests

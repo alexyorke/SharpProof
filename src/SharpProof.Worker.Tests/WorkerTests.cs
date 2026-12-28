@@ -152,7 +152,6 @@ internal sealed partial class WorkerTests
         "protocol.unsupported",
         "budgets.rlimit",
         "budgets.method_rlimit",
-        "budgets.parallelism",
         "budgets.expression_depth",
         "budgets.wall_order",
         "cache.maximum_bytes",
@@ -179,7 +178,6 @@ internal sealed partial class WorkerTests
             {
                 QueryRlimit = 0,
                 MethodRlimit = 0,
-                MaxParallelism = 5,
                 MaximumExpressionDepth = 300,
                 MethodWallTimeMilliseconds = 20,
                 ProjectWallTimeMilliseconds = 10,
@@ -4741,7 +4739,6 @@ internal sealed partial class WorkerTests
     {
         using var project = await TestProject.CreateAsync(TwoSubjectsSource);
         var request = await project.CreateRequestAsync(cacheEnabled: false);
-        request.Budgets.MaxParallelism = 2;
         var factoryCalls = 0;
         using var worker = new SharpProofWorker(() =>
         {
@@ -5120,7 +5117,6 @@ internal sealed partial class WorkerTests
             """
         );
         var request = await project.CreateRequestAsync(cacheEnabled: false);
-        request.Budgets.MaxParallelism = 2;
         request.Budgets.MethodWallTimeMilliseconds = 200;
         request.Budgets.ProjectWallTimeMilliseconds = 5_000;
         var factoryCalls = 0;
@@ -5345,7 +5341,6 @@ internal sealed partial class WorkerTests
         var projectRequest = await projectProject.CreateRequestAsync(cacheEnabled: false);
         projectRequest.Budgets.MethodWallTimeMilliseconds = 40;
         projectRequest.Budgets.ProjectWallTimeMilliseconds = 100;
-        projectRequest.Budgets.MaxParallelism = 1;
         using var projectWorker = new SharpProofWorker(static () => new DelayingBackend());
         var projectResponse = await projectWorker.VerifyAsync(
             projectRequest,
@@ -5370,7 +5365,6 @@ internal sealed partial class WorkerTests
                 Assert.That(projectResponse.Summary.ElapsedMilliseconds, Is.GreaterThanOrEqualTo(100));
                 Assert.That(projectResponse.Summary.Budgets.ProjectWallTimeMilliseconds, Is.EqualTo(100));
                 Assert.That(projectResponse.Summary.Budgets.MethodWallTimeMilliseconds, Is.EqualTo(40));
-                Assert.That(projectResponse.Summary.Budgets.MaxParallelism, Is.EqualTo(1));
                 Assert.That(WorkerProtocolJson.Validate(projectResponse).IsValid, Is.True);
             }
         }
@@ -5391,7 +5385,6 @@ internal sealed partial class WorkerTests
 
         Assert.That(budgets.QueryRlimit, Is.EqualTo(WorkerBudgets.DefaultQueryRlimit));
         Assert.That(budgets.MethodRlimit, Is.EqualTo(WorkerBudgets.DefaultMethodRlimit));
-        Assert.That(budgets.MaxParallelism, Is.EqualTo(1));
         Assert.That(new SharpProof.Smt.IrSmtBackendOptions(17).QueryRlimit, Is.EqualTo(17));
     }
 
@@ -5435,7 +5428,6 @@ internal sealed partial class WorkerTests
                 worker.GetProperty("specificationPackSchemaVersion").GetInt32(),
                 Is.EqualTo(CompilerSpecificationPackVersions.Current)
             );
-            Assert.That(worker.GetProperty("maximumParallelism").GetInt32(), Is.EqualTo(WorkerBudgets.MaximumParallelism));
             Assert.That(worker.GetProperty("maximumExpressionDepth").GetInt32(), Is.EqualTo(WorkerBudgets.DefaultMaximumExpressionDepth));
             Assert.That(worker.GetProperty("queryRlimit").GetUInt32(), Is.EqualTo(WorkerBudgets.DefaultQueryRlimit));
             Assert.That(worker.GetProperty("methodRlimit").GetUInt32(), Is.EqualTo(WorkerBudgets.DefaultMethodRlimit));
@@ -5826,7 +5818,6 @@ internal sealed partial class WorkerTests
 
         internal CountingNativeBackend()
         {
-            ContainerNativeLibrary.InstallZ3ResolverRequired(typeof(Microsoft.Z3.Context).Assembly);
             _backend = new NativeCallableBackend(new IrSmtBackendOptions(WorkerBudgets.DefaultQueryRlimit));
         }
 
@@ -5834,11 +5825,12 @@ internal sealed partial class WorkerTests
 
         internal VerificationQuery Query => _query ?? throw new InvalidOperationException("No native query was submitted.");
 
-        public Task<BackendCheckResult> CheckAsync(VerificationQuery query, CancellationToken cancellationToken)
+        public async Task<BackendCheckResult> CheckAsync(VerificationQuery query, CancellationToken cancellationToken)
         {
+            await ContainerNativeLibrary.InstallZ3ResolverRequiredAsync(typeof(Microsoft.Z3.Context).Assembly, cancellationToken).ConfigureAwait(false);
             _query = query;
             Interlocked.Increment(ref _callCount);
-            return _backend.CheckAsync(query, cancellationToken);
+            return await _backend.CheckAsync(query, cancellationToken).ConfigureAwait(false);
         }
 
         public void Dispose()
@@ -5899,7 +5891,6 @@ internal sealed partial class WorkerTests
 
     private sealed class ConcurrentRunBackend : ISmtBackend
     {
-        private readonly object _gate = new();
         private readonly TaskCompletionSource _firstEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly TaskCompletionSource _releaseFirst = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly TaskCompletionSource _secondEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -5920,13 +5911,9 @@ internal sealed partial class WorkerTests
         public async Task<BackendCheckResult> CheckAsync(VerificationQuery query, CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(query);
-            int call;
-            lock (_gate)
-            {
-                call = ++CallCount;
-                _active++;
-                MaximumActive = Math.Max(MaximumActive, _active);
-            }
+            var call = ++CallCount;
+            _active++;
+            MaximumActive = Math.Max(MaximumActive, _active);
 
             try
             {
@@ -5944,10 +5931,7 @@ internal sealed partial class WorkerTests
             }
             finally
             {
-                lock (_gate)
-                {
-                    _active--;
-                }
+                _active--;
             }
         }
     }

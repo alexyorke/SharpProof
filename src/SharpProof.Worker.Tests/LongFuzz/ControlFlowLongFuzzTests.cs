@@ -172,7 +172,7 @@ public sealed class ControlFlowLongFuzzTests
         ),
     ];
 
-    private static readonly ImmutableArray<string> s_modes =
+    internal static ImmutableArray<string> Modes { get; } =
     [
         "dnt-int",
         "dnt-void",
@@ -229,11 +229,11 @@ public sealed class ControlFlowLongFuzzTests
     [Test]
     public async Task GeneratedControlFlowClaimsAgreeWithRuntime()
     {
-        var session = new LongFuzzSession(Harness, harnessIndex: 2, harnessCount: 6);
-        foreach (var seed in session.Seeds())
+        var session = await LongFuzzSession.CreateAsync(Harness, harnessIndex: 2, harnessCount: 6);
+        await foreach (var seed in session.SeedsAsync())
         {
             var random = new Random(seed);
-            var mode = s_modes[random.Next(s_modes.Length)];
+            var mode = Modes[random.Next(Modes.Length)];
             var generated = Body(seed, random);
             session.Count("mode:" + mode);
             session.Count("selected:" + generated.Family);
@@ -243,12 +243,12 @@ public sealed class ControlFlowLongFuzzTests
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
-                session.RecordHit(
+                await session.RecordHitAsync(
                     new LongFuzzHit("HarnessException", LongFuzzHit.Error, seed, mode, "", "", "", exception.ToString(), generated.Body)
                 );
             }
         }
-        var summary = session.Finish();
+        var summary = await session.FinishAsync();
 
         Assert.That(session.Cases, Is.Not.Zero, "The campaign must run at least one case: " + summary);
     }
@@ -262,7 +262,7 @@ public sealed class ControlFlowLongFuzzTests
     internal static CSharpCompilation CompileCandidateForSeed(int seed)
     {
         var random = new Random(seed);
-        _ = random.Next(s_modes.Length);
+        _ = random.Next(Modes.Length);
         var generated = Body(seed, random);
         return Compile(Source(VerifiedState, "public static int Target(int x) { ", Verified(generated.Body + s_tails[0])));
     }
@@ -341,7 +341,7 @@ public sealed class ControlFlowLongFuzzTests
         return "for (int __flowExit = 0; __flowExit < 1; __flowExit++) { %% " + leaf + " x++; }";
     }
 
-    private static async Task RunCaseAsync(LongFuzzSession session, int seed, string mode, GeneratedBody generated)
+    internal static async Task RunCaseAsync(LongFuzzSession session, int seed, string mode, GeneratedBody generated)
     {
         ArgumentNullException.ThrowIfNull(generated);
         ArgumentNullException.ThrowIfNull(mode);
@@ -461,7 +461,7 @@ public sealed class ControlFlowLongFuzzTests
             var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
             if (response.Errors.Length > 0)
             {
-                session.RecordHit(
+                await session.RecordHitAsync(
                     new LongFuzzHit(
                         "WorkerErrors",
                         LongFuzzHit.Error,
@@ -485,7 +485,7 @@ public sealed class ControlFlowLongFuzzTests
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
-            session.RecordHit(
+            await session.RecordHitAsync(
                 new LongFuzzHit("WorkerException", LongFuzzHit.Error, seed, claim, "", "", runtime, exception.ToString(), source)
             );
             return;
@@ -496,7 +496,7 @@ public sealed class ControlFlowLongFuzzTests
         session.Count("verdict:" + generated.Family + ":" + claimResult.Outcome);
         if (claimResult.Outcome == WorkerClaimOutcome.Proven && truthViolation is not null)
         {
-            session.RecordHit(
+            await session.RecordHitAsync(
                 new LongFuzzHit(
                     "FalseProven",
                     LongFuzzHit.Error,

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -116,7 +117,7 @@ public sealed class AnalyzerCorePublicDriverLanguageBoundaryTests
         Assert.That(syntaxReference.Span.Contains(operation.Syntax.Span), Is.EqualTo(!visualBasic));
 
         var analyzer = new SharpProofAnalyzer();
-        var exceptions = ImmutableArray.CreateBuilder<string>();
+        var exceptions = new ConcurrentQueue<string>();
         var options = new AnalyzerOptions([], new OptionsProvider(strict));
         var driver = compilation.WithAnalyzers(
             [analyzer],
@@ -125,10 +126,7 @@ public sealed class AnalyzerCorePublicDriverLanguageBoundaryTests
                 (exception, _, _) =>
                 {
                     ArgumentNullException.ThrowIfNull(exception);
-                    lock (exceptions)
-                    {
-                        exceptions.Add(exception.ToString());
-                    }
+                    exceptions.Enqueue(exception.ToString());
                 },
                 concurrentAnalysis: concurrent,
                 logAnalyzerExecutionTime: true,
@@ -140,7 +138,7 @@ public sealed class AnalyzerCorePublicDriverLanguageBoundaryTests
 
         var diagnostics = await driver.GetAnalyzerDiagnosticsAsync();
 
-        Assert.That(exceptions.ToImmutable(), Is.Empty);
+        Assert.That(exceptions, Is.Empty);
         Assert.That(diagnostics, Is.Empty);
 
         var telemetry = await driver.GetAnalyzerTelemetryInfoAsync(analyzer, TestContext.CurrentContext.CancellationToken);

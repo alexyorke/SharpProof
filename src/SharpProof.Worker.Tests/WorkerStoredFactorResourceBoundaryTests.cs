@@ -172,7 +172,7 @@ public sealed class WorkerStoredFactorResourceBoundaryTests
         Assert.That(budgets.QueryRlimit, Is.EqualTo(3_000_000));
         Assert.That(budgets.MethodRlimit, Is.EqualTo(20_000_000));
         Assert.That(budgets.MaximumExpressionDepth, Is.EqualTo(64));
-        ContainerNativeLibrary.InstallZ3ResolverRequired(typeof(Microsoft.Z3.Context).Assembly);
+        await ContainerNativeLibrary.InstallZ3ResolverRequiredAsync(typeof(Microsoft.Z3.Context).Assembly, TestContext.CurrentContext.CancellationToken);
         using var session = new CallableSolverSession(plan.Factory, new IrSmtBackendOptions(budgets.QueryRlimit));
         var resourceReads = ImmutableArray.CreateBuilder<long>();
         long ReadActualResources()

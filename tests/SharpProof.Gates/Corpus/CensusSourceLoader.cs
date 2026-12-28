@@ -10,10 +10,10 @@ internal static class CensusSourceLoader
         string repositoryRoot, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(repositoryRoot);
-        var document = OpenSourceCorpusCatalog.Load(repositoryRoot);
+        var document = await OpenSourceCorpusCatalog.LoadAsync(repositoryRoot, cancellationToken).ConfigureAwait(false);
         var sources = document.Sources.ToBuilder();
         var files = document.Files.ToBuilder();
-        var configuration = OpenSourceCorpusImporter.LoadSources(repositoryRoot);
+        var configuration = await OpenSourceCorpusImporter.LoadSourcesAsync(repositoryRoot, cancellationToken).ConfigureAwait(false);
         var temporaryRoot = Directory.CreateTempSubdirectory("sharpproof-census-");
         try
         {

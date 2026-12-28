@@ -87,7 +87,7 @@ internal static class Program
 
                 var document = command == "oss-census"
                     ? await CensusSourceLoader.LoadAsync(root, cancellation.Token).ConfigureAwait(false)
-                    : OpenSourceCorpusCatalog.Load(root);
+                    : await OpenSourceCorpusCatalog.LoadAsync(root, cancellation.Token).ConfigureAwait(false);
                 if (command is "blocker-census" or "oss-census")
                 {
                     await WriteCensusAsync(root, document, effects: false, cancellation.Token).ConfigureAwait(false);
@@ -106,7 +106,7 @@ internal static class Program
                     : args.Length == 1 ? Path.Combine(root, "artifacts", "perf")
                     : throw new ArgumentException("Use perf-baseline [--output <directory>].", nameof(args));
                 var report = await PerfBaseline.MeasureAsync(root, cancellation.Token).ConfigureAwait(false);
-                var (verdict, failed) = PerfBaseline.Compare(root, report);
+                var (verdict, failed) = await PerfBaseline.CompareAsync(root, report, cancellation.Token).ConfigureAwait(false);
                 await PerfBaseline.WriteAsync(output, report, PerfBaseline.Summarize(report, verdict), cancellation.Token).ConfigureAwait(false);
                 Log.Info(verdict);
                 return failed ? 1 : 0;

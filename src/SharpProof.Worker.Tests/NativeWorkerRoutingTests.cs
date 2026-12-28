@@ -26,7 +26,7 @@ internal sealed class NativeWorkerRoutingTests
             }
             """
         );
-        ContainerNativeLibrary.InstallZ3ResolverRequired(typeof(Microsoft.Z3.Context).Assembly);
+        await ContainerNativeLibrary.InstallZ3ResolverRequiredAsync(typeof(Microsoft.Z3.Context).Assembly, TestContext.CurrentContext.CancellationToken);
         using var backend = new NativeCallableBackend(new IrSmtBackendOptions(project.Request.Budgets.QueryRlimit));
         using var worker = injectBackend ? new SharpProofWorker(backend) : SharpProofWorker.Create(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
@@ -640,10 +640,9 @@ internal sealed class NativeWorkerRoutingTests
         await TestContext.Out.WriteLineAsync($"native-worker universe: fixtures={cases.Length} posts={posts} retained-known={known}");
     }
 
-    [TestCase(1, false)]
-    [TestCase(2, false)]
-    [TestCase(1, true)]
-    public async Task NativeWorkerVerifiesTotalCallablesAndReusesValidatedCache(int parallelism, bool cacheEnabled)
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task NativeWorkerVerifiesTotalCallablesAndReusesValidatedCache(bool cacheEnabled)
     {
         using var project = await ShadowTestProject.CreateAsync(
             """
@@ -662,7 +661,6 @@ internal sealed class NativeWorkerRoutingTests
             """,
             cacheEnabled
         );
-        project.Request.Budgets.MaxParallelism = parallelism;
 
         Assert.That(
             project.Snapshot.Callables.Single(callable => callable.Entry.CallableId.Contains(".A(", StringComparison.Ordinal)).IsSuccess,
@@ -773,7 +771,6 @@ internal sealed class NativeWorkerRoutingTests
                 """
                 : CompilerTotalCallableArtifactTests.DiamondSource
         );
-        project.Request.Budgets.MaxParallelism = 1;
         using var cancellation = new CancellationTokenSource();
         if (projectTimeout)
         {
@@ -850,13 +847,13 @@ internal sealed class NativeWorkerRoutingTests
         internal StallAfterQueriesBackend(IrFactory factory, uint queryRlimit, Action? beforeStall = null)
         {
             ArgumentNullException.ThrowIfNull(factory);
-            ContainerNativeLibrary.InstallZ3ResolverRequired(typeof(Microsoft.Z3.Context).Assembly);
             _session = new(factory, new IrSmtBackendOptions(queryRlimit));
             _beforeStall = beforeStall;
         }
 
         public async Task<BackendCheckResult> CheckAsync(VerificationQuery query, CancellationToken cancellationToken)
         {
+            await ContainerNativeLibrary.InstallZ3ResolverRequiredAsync(typeof(Microsoft.Z3.Context).Assembly, cancellationToken).ConfigureAwait(false);
             if (++_queries == 4)
             {
                 _beforeStall?.Invoke();

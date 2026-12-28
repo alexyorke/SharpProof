@@ -55,8 +55,8 @@ public sealed class TypedFeatureLongFuzzTests
     public async Task GeneratedTypedClaimsAgreeWithClr()
     {
         // This fixture runs first and consumes one quarter of the shared budget.
-        var session = new LongFuzzSession(Harness, harnessIndex: 0, harnessCount: 6);
-        foreach (var seed in session.Seeds())
+        var session = await LongFuzzSession.CreateAsync(Harness, harnessIndex: 0, harnessCount: 6);
+        await foreach (var seed in session.SeedsAsync())
         {
             var family = s_families[seed % s_families.Length];
             session.Count("selected:" + family);
@@ -71,12 +71,12 @@ public sealed class TypedFeatureLongFuzzTests
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
-                session.RecordHit(
+                await session.RecordHitAsync(
                     new LongFuzzHit("HarnessException", LongFuzzHit.Error, seed, family, "", "", "", exception.ToString(), generatedSource)
                 );
             }
         }
-        var summary = session.Finish();
+        var summary = await session.FinishAsync();
 
         Assert.That(session.Cases, Is.Not.Zero, "The campaign must run at least one case: " + summary);
     }
@@ -94,7 +94,7 @@ public sealed class TypedFeatureLongFuzzTests
         var probe = RunClr(probeSource, [anchor]);
         if (probe.Error is not null)
         {
-            session.RecordHit(
+            await session.RecordHitAsync(
                 new LongFuzzHit("GeneratorOrClrError", LongFuzzHit.Error, seed, family, "", "", "", probe.Error, probeSource)
             );
             return;
@@ -115,13 +115,13 @@ public sealed class TypedFeatureLongFuzzTests
         var runtime = RunClr(source, Inputs(anchor));
         if (runtime.Error is not null)
         {
-            session.RecordHit(new LongFuzzHit("RuntimeOracleError", LongFuzzHit.Error, seed, claim, "", "", "", runtime.Error, source));
+            await session.RecordHitAsync(new LongFuzzHit("RuntimeOracleError", LongFuzzHit.Error, seed, claim, "", "", "", runtime.Error, source));
             return;
         }
         var finalAtAnchor = runtime.Runs[0];
         if (finalAtAnchor.Exception != first.Exception || (first.Exception is null && finalAtAnchor.Value != first.Value))
         {
-            session.RecordHit(
+            await session.RecordHitAsync(
                 new LongFuzzHit(
                     "OracleMismatch",
                     LongFuzzHit.Error,
@@ -152,7 +152,7 @@ public sealed class TypedFeatureLongFuzzTests
         var errors = compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error).ToImmutableArray();
         if (errors.Length != 0)
         {
-            session.RecordHit(
+            await session.RecordHitAsync(
                 new LongFuzzHit(
                     "GeneratorCompileError",
                     LongFuzzHit.Error,
@@ -184,7 +184,7 @@ public sealed class TypedFeatureLongFuzzTests
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         if (response.Errors.Length != 0 || !WorkerProtocolJson.Validate(response).IsValid)
         {
-            session.RecordHit(
+            await session.RecordHitAsync(
                 new LongFuzzHit(
                     "WorkerErrors",
                     LongFuzzHit.Error,
@@ -210,7 +210,7 @@ public sealed class TypedFeatureLongFuzzTests
             .ToImmutableArray();
         if (claims.Length == 0)
         {
-            session.RecordHit(
+            await session.RecordHitAsync(
                 new LongFuzzHit(
                     "NoTargetClaim",
                     LongFuzzHit.Error,
@@ -227,7 +227,7 @@ public sealed class TypedFeatureLongFuzzTests
         }
         if (claims.Length != 1)
         {
-            session.RecordHit(
+            await session.RecordHitAsync(
                 new LongFuzzHit(
                     "ClaimSelectionError",
                     LongFuzzHit.Error,
@@ -250,7 +250,7 @@ public sealed class TypedFeatureLongFuzzTests
         }
         if (result.Outcome == WorkerClaimOutcome.Proven && violation is not null)
         {
-            session.RecordHit(
+            await session.RecordHitAsync(
                 new LongFuzzHit(
                     "FalseProven",
                     LongFuzzHit.Error,
@@ -266,7 +266,7 @@ public sealed class TypedFeatureLongFuzzTests
         }
         else if (result.Outcome == WorkerClaimOutcome.Refuted && violation is null)
         {
-            session.RecordHit(
+            await session.RecordHitAsync(
                 new LongFuzzHit(
                     "RefutedNotObserved",
                     LongFuzzHit.Warning,

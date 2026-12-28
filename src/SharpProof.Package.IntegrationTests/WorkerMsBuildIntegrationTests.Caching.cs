@@ -19,7 +19,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     [Test]
     public async Task AssumptionSeverityIncludesUsedEvidence()
     {
-        RequireContainerWorker();
+        await RequireContainerWorkerAsync();
         using var project = await ConsumerProject.CreateAsync(
             """
             using SharpProof.Attributes;
@@ -61,7 +61,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     [Test]
     public async Task EffectsFeatureRetainsContractAssumptionsForEffectClaims()
     {
-        RequireContainerWorker();
+        await RequireContainerWorkerAsync();
         using var project = await ConsumerProject.CreateAsync(
             """
             using SharpProof.Attributes;
@@ -105,7 +105,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     [Test]
     public async Task AssumptionSeverityIncludesDeclaredEvidence()
     {
-        RequireContainerWorker();
+        await RequireContainerWorkerAsync();
         using var trusted = await ConsumerProject.CreateAsync(
             """
             using SharpProof.Attributes;
@@ -126,7 +126,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     [Test]
     public async Task IncrementalBuildIsDeterministicAndKeepsResultStable()
     {
-        RequireContainerWorker();
+        await RequireContainerWorkerAsync();
         using var project = await ConsumerProject.CreateAsync(IdentitySource);
         var first = await BuildOkAsync(project.BuildAsync(verify: true, []));
         var firstJson = await File.ReadAllTextAsync(project.ResultPath);
@@ -167,7 +167,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     [Test]
     public async Task CompilerOptionChangesReuseEquivalentSemanticArtifacts()
     {
-        RequireContainerWorker();
+        await RequireContainerWorkerAsync();
         using var project = await ConsumerProject.CreateAsync(IdentitySource);
         _ = await BuildOkAsync(project.BuildAsync(verify: true, []));
         var firstRequest = WorkerProtocolJson.DeserializeRequest(await File.ReadAllTextAsync(project.RequestPath))!;
@@ -609,7 +609,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     [Test]
     public async Task SpacesAndEscapedIdentifiersSurviveTheTargetBoundary()
     {
-        RequireContainerWorker();
+        await RequireContainerWorkerAsync();
         using var project = await ConsumerProject.CreateAsync(
             """
             using SharpProof.Attributes;

@@ -50,8 +50,8 @@ public sealed class AnalyzerPipelineLongFuzzTests
     [Test]
     public async Task GeneratedClaimsAgreeWithAnalyzerWorkerAndRuntime()
     {
-        var session = new LongFuzzSession(Harness, harnessIndex: 1, harnessCount: 6);
-        foreach (var seed in session.Seeds())
+        var session = await LongFuzzSession.CreateAsync(Harness, harnessIndex: 1, harnessCount: 6);
+        await foreach (var seed in session.SeedsAsync())
         {
             var (source, mode, claim) = new ContractClaimProgramGenerator(new Random(seed)).Program();
             session.Count("mode:" + mode);
@@ -66,12 +66,12 @@ public sealed class AnalyzerPipelineLongFuzzTests
             }
             foreach (var (kind, severity, details) in result.Problems)
             {
-                session.RecordHit(
+                await session.RecordHitAsync(
                     new LongFuzzHit(kind, severity, seed, claim, result.Outcome, result.Reason, result.Runtime, details, source)
                 );
             }
         }
-        var summary = session.Finish();
+        var summary = await session.FinishAsync();
 
         Assert.That(session.Cases, Is.Not.Zero, "The campaign must run at least one case: " + summary);
     }

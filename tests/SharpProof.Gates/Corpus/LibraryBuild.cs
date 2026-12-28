@@ -83,8 +83,8 @@ internal static partial class LibraryBuild
                 ? "<Project><PropertyGroup><ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally></PropertyGroup></Project>\n"
                 : "<Project />\n", new UTF8Encoding(false), cancellationToken).ConfigureAwait(false);
         }
-        var methods = WriteProject(root, sourceId, project, version, result, manifest, cancellationToken);
-        var config = WriteNuGetConfig(work, feed);
+        var methods = await WriteProjectAsync(root, sourceId, project, version, result, manifest, cancellationToken);
+        var config = await WriteNuGetConfigAsync(work, feed, cancellationToken).ConfigureAwait(false);
         var packages = Path.Combine(work, "packages");
         var projectFile = Path.Combine(project, "Library.csproj");
 
@@ -162,10 +162,10 @@ internal static partial class LibraryBuild
             error.Groups["id"].Value == "SP0049" && error.Groups["message"].Value.Contains("byte limit", StringComparison.Ordinal));
     }
 
-    private static int WriteProject(string root, string sourceId, string project, string version, string result, string manifest,
+    private static async Task<int> WriteProjectAsync(string root, string sourceId, string project, string version, string result, string manifest,
         CancellationToken cancellationToken)
     {
-        var document = OpenSourceCorpusCatalog.Load(root);
+        var document = await OpenSourceCorpusCatalog.LoadAsync(root, cancellationToken).ConfigureAwait(false);
         var whole = NativeEffectOracleGate.ExpandToWholeSource(document, sourceId, cancellationToken);
         var compilation = OpenSourceCorpusRunner.PrepareExceptionProbe(whole, cancellationToken, purity: true);
         var ordinal = 0;
@@ -182,7 +182,8 @@ internal static partial class LibraryBuild
                 throw new InvalidDataException("A pinned source path leaves the project: " + tree.FilePath);
             }
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            File.WriteAllText(path, tree.GetText(cancellationToken).ToString(), new UTF8Encoding(false));
+            var source = await tree.GetTextAsync(cancellationToken).ConfigureAwait(false);
+            await File.WriteAllTextAsync(path, source.ToString(), new UTF8Encoding(false), cancellationToken).ConfigureAwait(false);
         }
         var options = OpenSourceCorpusCatalog.GetCompilationOptions(document, sourceId);
         static string Escape(string value)
@@ -211,11 +212,11 @@ internal static partial class LibraryBuild
               </ItemGroup>
             </Project>
             """;
-        File.WriteAllText(Path.Combine(project, "Library.csproj"), text, new UTF8Encoding(false));
+        await File.WriteAllTextAsync(Path.Combine(project, "Library.csproj"), text, new UTF8Encoding(false), cancellationToken).ConfigureAwait(false);
         return whole.Methods.Length;
     }
 
-    private static string WriteNuGetConfig(string work, string feed)
+    private static async Task<string> WriteNuGetConfigAsync(string work, string feed, CancellationToken cancellationToken)
     {
         var path = Path.Combine(work, "NuGet.config");
         var text = $"""
@@ -237,7 +238,7 @@ internal static partial class LibraryBuild
               </packageSourceMapping>
             </configuration>
             """;
-        File.WriteAllText(path, text, new UTF8Encoding(false));
+        await File.WriteAllTextAsync(path, text, new UTF8Encoding(false), cancellationToken).ConfigureAwait(false);
         return path;
     }
 

@@ -74,7 +74,7 @@ public sealed class OrdinarySummaryWriteInvocationReportTests
             out var preparations,
             cancellationToken: TestContext.CurrentContext.CancellationToken
         );
-        ContainerNativeLibrary.InstallZ3ResolverRequired(typeof(Microsoft.Z3.Context).Assembly);
+        await ContainerNativeLibrary.InstallZ3ResolverRequiredAsync(typeof(Microsoft.Z3.Context).Assembly, TestContext.CurrentContext.CancellationToken);
         var evidence = await NativeEffectSiteVerifier.VerifyEffectContractAsync(
             preparations.Single(),
             new WorkerBudgets(),
@@ -139,7 +139,7 @@ public sealed class OrdinarySummaryWriteInvocationReportTests
 
         Assert.That(preparation.Total, Is.Not.Null);
         Assert.That(preparation.Total!.IsBodyAbstraction, Is.True);
-        ContainerNativeLibrary.InstallZ3ResolverRequired(typeof(Microsoft.Z3.Context).Assembly);
+        await ContainerNativeLibrary.InstallZ3ResolverRequiredAsync(typeof(Microsoft.Z3.Context).Assembly, TestContext.CurrentContext.CancellationToken);
         var evidence = await NativeEffectSiteVerifier.VerifyEffectContractAsync(
             preparation,
             new WorkerBudgets(),

@@ -11,15 +11,15 @@ public sealed class FreeBsdHostContractTests
 {
     [TestCase(Architecture.X64, "freebsd-x64")]
     [TestCase(Architecture.Arm64, "freebsd-arm64")]
-    public void EmbeddedToolchainValidatesFreeBsdContract(Architecture architecture, string expectedRid)
+    public async Task EmbeddedToolchainValidatesFreeBsdContract(Architecture architecture, string expectedRid)
     {
         ArgumentNullException.ThrowIfNull(expectedRid);
 
-        var contract = new FreeBsdHostContract(
+        var contract = await new FreeBsdHostContract(
             isFreeBsd: true,
             hostArchitecture: architecture,
             processArchitecture: architecture
-        ).ValidateRequired();
+        ).ValidateRequiredAsync(TestContext.CurrentContext.CancellationToken);
 
         using (Assert.EnterMultipleScope())
         {
@@ -32,31 +32,34 @@ public sealed class FreeBsdHostContractTests
     }
 
     [Test]
-    public void NonFreeBsdOrMismatchedOrUnsupportedArchitecturesFailClosed()
+    public async Task NonFreeBsdOrMismatchedOrUnsupportedArchitecturesFailClosed()
     {
-        Assert.Throws<PlatformNotSupportedException>(
-            () =>
-                    new FreeBsdHostContract(
-                        isFreeBsd: false,
-                        hostArchitecture: Architecture.X64,
-                        processArchitecture: Architecture.X64
-                    ).ValidateRequired()
+        await Assert.ThatAsync(
+            async () =>
+                await new FreeBsdHostContract(
+                    isFreeBsd: false,
+                    hostArchitecture: Architecture.X64,
+                    processArchitecture: Architecture.X64
+                ).ValidateRequiredAsync(TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<PlatformNotSupportedException>()
         );
-        Assert.Throws<PlatformNotSupportedException>(
-            () =>
-                    new FreeBsdHostContract(
-                        isFreeBsd: true,
-                        hostArchitecture: Architecture.X64,
-                        processArchitecture: Architecture.Arm64
-                    ).ValidateRequired()
+        await Assert.ThatAsync(
+            async () =>
+                await new FreeBsdHostContract(
+                    isFreeBsd: true,
+                    hostArchitecture: Architecture.X64,
+                    processArchitecture: Architecture.Arm64
+                ).ValidateRequiredAsync(TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<PlatformNotSupportedException>()
         );
-        Assert.Throws<PlatformNotSupportedException>(
-            () =>
-                    new FreeBsdHostContract(
-                        isFreeBsd: true,
-                        hostArchitecture: Architecture.X86,
-                        processArchitecture: Architecture.X86
-                    ).ValidateRequired()
+        await Assert.ThatAsync(
+            async () =>
+                await new FreeBsdHostContract(
+                    isFreeBsd: true,
+                    hostArchitecture: Architecture.X86,
+                    processArchitecture: Architecture.X86
+                ).ValidateRequiredAsync(TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<PlatformNotSupportedException>()
         );
     }
 
@@ -104,11 +107,14 @@ public sealed class FreeBsdHostContractTests
             }
         );
 
+        var resolved = await contract.ResolveZ3LibraryRequiredAsync(TestContext.CurrentContext.CancellationToken);
+        var sha = await contract.GetZ3LibrarySha256RequiredAsync(TestContext.CurrentContext.CancellationToken);
+        var loaded = await contract.LoadZ3LibraryRequiredAsync(TestContext.CurrentContext.CancellationToken);
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(contract.ResolveZ3LibraryRequired(), Is.EqualTo(nativePath));
-            Assert.That(contract.GetZ3LibrarySha256Required(), Is.EqualTo(nativeSha));
-            Assert.That(contract.LoadZ3LibraryRequired(), Is.EqualTo(new IntPtr(42)));
+            Assert.That(resolved, Is.EqualTo(nativePath));
+            Assert.That(sha, Is.EqualTo(nativeSha));
+            Assert.That(loaded, Is.EqualTo(new IntPtr(42)));
             Assert.That(loadedSnapshotPath, Is.Not.Null);
             Assert.That(File.Exists(loadedSnapshotPath), Is.False);
         }
@@ -134,45 +140,50 @@ public sealed class FreeBsdHostContractTests
         var toolchainJson = BuildToolchainJson(managedBytes.Length, managedSha, nativeBytes.Length, nativeSha);
 
         // Missing toolchain stream
-        Assert.Throws<InvalidDataException>(
-            () => new FreeBsdHostContract(true, Architecture.X64, Architecture.X64, assemblyPath, () => null).ValidateRequired()
+        await Assert.ThatAsync(
+            async () => await new FreeBsdHostContract(true, Architecture.X64, Architecture.X64, assemblyPath, () => null).ValidateRequiredAsync(TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<InvalidDataException>()
         );
 
         // Invalid pin digest / size
         var badPinJson = BuildToolchainJson(managedBytes.Length, managedSha, 0, nativeSha);
 
-        Assert.Throws<InvalidDataException>(
-            () =>
-                    new FreeBsdHostContract(true, Architecture.X64, Architecture.X64, assemblyPath, () =>
-                        new MemoryStream(Encoding.UTF8.GetBytes(badPinJson))
-                    ).ValidateRequired()
+        await Assert.ThatAsync(
+            async () =>
+                await new FreeBsdHostContract(true, Architecture.X64, Architecture.X64, assemblyPath, () =>
+                    new MemoryStream(Encoding.UTF8.GetBytes(badPinJson))
+                ).ValidateRequiredAsync(TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<InvalidDataException>()
         );
 
         var badDigestJson = BuildToolchainJson(managedBytes.Length, managedSha, nativeBytes.Length, new string('z', 64));
 
-        Assert.Throws<InvalidDataException>(
-            () =>
-                    new FreeBsdHostContract(true, Architecture.X64, Architecture.X64, assemblyPath, () =>
-                        new MemoryStream(Encoding.UTF8.GetBytes(badDigestJson))
-                    ).ValidateRequired()
+        await Assert.ThatAsync(
+            async () =>
+                await new FreeBsdHostContract(true, Architecture.X64, Architecture.X64, assemblyPath, () =>
+                    new MemoryStream(Encoding.UTF8.GetBytes(badDigestJson))
+                ).ValidateRequiredAsync(TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<InvalidDataException>()
         );
 
         // Rootless assembly path & outside tools closure
-        Assert.Throws<InvalidDataException>(
-            () =>
-                    new FreeBsdHostContract(true, Architecture.X64, Architecture.X64, "/", () =>
-                        new MemoryStream(Encoding.UTF8.GetBytes(toolchainJson))
-                    ).ResolveZ3LibraryRequired()
+        await Assert.ThatAsync(
+            async () =>
+                await new FreeBsdHostContract(true, Architecture.X64, Architecture.X64, "/", () =>
+                    new MemoryStream(Encoding.UTF8.GetBytes(toolchainJson))
+                ).ResolveZ3LibraryRequiredAsync(TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<InvalidDataException>()
         );
-        Assert.Throws<InvalidDataException>(
-            () =>
-                    new FreeBsdHostContract(
-                        true,
-                        Architecture.X64,
-                        Architecture.X64,
-                        Path.Combine(directory.FullName, "other", "SharpProof.Host.dll"),
-                        () => new MemoryStream(Encoding.UTF8.GetBytes(toolchainJson))
-                    ).ResolveZ3LibraryRequired()
+        await Assert.ThatAsync(
+            async () =>
+                await new FreeBsdHostContract(
+                    true,
+                    Architecture.X64,
+                    Architecture.X64,
+                    Path.Combine(directory.FullName, "other", "SharpProof.Host.dll"),
+                    () => new MemoryStream(Encoding.UTF8.GetBytes(toolchainJson))
+                ).ResolveZ3LibraryRequiredAsync(TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<InvalidDataException>()
         );
 
         // Missing native file
@@ -180,36 +191,52 @@ public sealed class FreeBsdHostContractTests
             new MemoryStream(Encoding.UTF8.GetBytes(toolchainJson))
         );
 
-        Assert.Throws<InvalidDataException>(() => validContract.ResolveZ3LibraryRequired());
+        await Assert.ThatAsync(
+            async () => await validContract.ResolveZ3LibraryRequiredAsync(TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<InvalidDataException>()
+        );
 
         // Missing managed file when native is valid
         await File.WriteAllBytesAsync(nativePath, nativeBytes, TestContext.CurrentContext.CancellationToken);
 
-        Assert.Throws<InvalidDataException>(() => validContract.ResolveZ3LibraryRequired());
+        await Assert.ThatAsync(
+            async () => await validContract.ResolveZ3LibraryRequiredAsync(TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<InvalidDataException>()
+        );
 
         // Tampered managed file (wrong size and wrong digest) when native is valid
         await File.WriteAllBytesAsync(managedPath, Encoding.UTF8.GetBytes("short"), TestContext.CurrentContext.CancellationToken);
 
-        var managedSizeMismatch = Assert.Throws<InvalidDataException>(() => validContract.ResolveZ3LibraryRequired());
-        Assert.That(managedSizeMismatch!.Message, Does.Contain("pinned digest"));
+        await Assert.ThatAsync(
+            async () => await validContract.ResolveZ3LibraryRequiredAsync(TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<InvalidDataException>().With.Message.Contains("pinned digest")
+        );
 
         var alteredManaged = (byte[])managedBytes.Clone();
         alteredManaged[0] ^= 1;
         await File.WriteAllBytesAsync(managedPath, alteredManaged, TestContext.CurrentContext.CancellationToken);
 
-        var managedDigestMismatch = Assert.Throws<InvalidDataException>(() => validContract.ResolveZ3LibraryRequired());
-        Assert.That(managedDigestMismatch!.Message, Does.Contain("pinned digest"));
+        await Assert.ThatAsync(
+            async () => await validContract.ResolveZ3LibraryRequiredAsync(TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<InvalidDataException>().With.Message.Contains("pinned digest")
+        );
 
         // Tampered native file
         await File.WriteAllBytesAsync(nativePath, Encoding.UTF8.GetBytes("tampered"), TestContext.CurrentContext.CancellationToken);
         await File.WriteAllBytesAsync(managedPath, managedBytes, TestContext.CurrentContext.CancellationToken);
 
-        Assert.Throws<InvalidDataException>(() => validContract.ResolveZ3LibraryRequired());
+        await Assert.ThatAsync(
+            async () => await validContract.ResolveZ3LibraryRequiredAsync(TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<InvalidDataException>()
+        );
 
         // Missing directory
         Directory.Delete(nativeDirectory, recursive: true);
 
-        Assert.Throws<InvalidDataException>(() => validContract.ResolveZ3LibraryRequired());
+        await Assert.ThatAsync(
+            async () => await validContract.ResolveZ3LibraryRequiredAsync(TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<InvalidDataException>()
+        );
     }
 
     private static string BuildToolchainJson(long managedBytes, string managedSha, long nativeBytes, string nativeSha)
