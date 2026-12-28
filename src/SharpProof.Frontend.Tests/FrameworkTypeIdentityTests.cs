@@ -124,8 +124,8 @@ public sealed class FrameworkTypeIdentityTests
     [TestCase("Base64Url.TryDecodeFromUtf8(input, output, out count)", true)]
     [TestCase("Base64Url.TryEncodeToUtf8(input, output, out count)", true)]
     [TestCase("Base64Url.IsValid(input, out count)", true)]
-    [TestCase("Base64Url.TryDecodeFromUtf8(input, output, out counts[0])", false)]
-    public void Base64UrlUsesTheFrameworkSpanOverloads(string expression, bool admitted)
+    [TestCase("Base64Url.TryDecodeFromUtf8(input, output, out counts[0])", true)]
+    public void Base64UrlAcceptsLocalAndArrayOutputs(string expression, bool admitted)
     {
         System.ArgumentNullException.ThrowIfNull(expression);
         var (lowered, _) = LowerNet10("using System; using System.Buffers.Text; public class C { " +
@@ -137,7 +137,7 @@ public sealed class FrameworkTypeIdentityTests
     [TestCase("System.Buffers.OperationStatus Target(System.ReadOnlySpan<char> text, System.Span<byte> bytes, out int consumed, out int written) => System.Convert.FromHexString(text, bytes, out consumed, out written);", true)]
     [TestCase("System.Buffers.OperationStatus Target(System.ReadOnlySpan<byte> text, System.Span<byte> bytes, out int consumed) => System.Convert.FromHexString(text, bytes, out consumed, out _);", true)]
     [TestCase("System.Buffers.OperationStatus Target(System.ReadOnlySpan<char> text, System.Span<byte> bytes, out int count) => System.Convert.FromHexString(text, bytes, out count, out count);", false)]
-    [TestCase("System.Buffers.OperationStatus Target(System.ReadOnlySpan<char> text, System.Span<byte> bytes, int[] counts, out int written) => System.Convert.FromHexString(text, bytes, out counts[0], out written);", false)]
+    [TestCase("System.Buffers.OperationStatus Target(System.ReadOnlySpan<char> text, System.Span<byte> bytes, int[] counts, out int written) => System.Convert.FromHexString(text, bytes, out counts[0], out written);", true)]
     [TestCase("""
             bool Target(System.ReadOnlySpan<byte> utf8Bytes, out System.ReadOnlySpan<byte> value, out int bytesConsumed)
             {
