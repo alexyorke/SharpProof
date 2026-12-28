@@ -123,13 +123,32 @@ public sealed class PatternChildAdmissionCoverageTests
     [TestCase("bool Target(string s) => s is [var first, ..] && first == 'a';")]
     [TestCase("bool Target(string s) => s is [.. var rest, 'a'] && rest.Length == 1;")]
     [TestCase("bool Target(string s) => s is [.. var rest] && rest.Length == 1;")]
-    [TestCase("bool Target(string s) => s is ['a', ..] matched && matched.Length > 0;")]
     [TestCase("bool Target(string s) => s is [> 'a' and var first, ..] && first == 'z';")]
+    [TestCase("bool Target(string s) => s is ['a', .. var rest] matched && matched.Length > 0 && rest.Length > 0;")]
     [TestCase("bool Target(char[] s) => s is ['a', ..];")]
     public void StringListPatternAdmissionExcludesBindingsAndOtherReceivers(string member)
     {
         using var subject = TypedProgramSubject.Create(member);
         Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
+    }
+
+    [TestCase("[]", "")]
+    [TestCase("[_, ..]", "abc")]
+    [TestCase("[_, ..]", "")]
+    [TestCase("[..]", null)]
+    public void StringListDesignationPreservesTheMatchedReference(string pattern, string? text)
+    {
+        ArgumentNullException.ThrowIfNull(pattern);
+        using var subject = TypedProgramSubject.Create($"string Target(string s) => s is {pattern} matched ? matched : null;");
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var entry = subject.Context.Parameters.Single().Entry;
+        var input = text == null ? subject.Factory.CreateNullValue(subject.Factory.StringType) : subject.Factory.CreateStringValue(text);
+        var replay = new IrProgramInterpreter(subject.Factory).Execute(lowering.Program,
+            ImmutableDictionary<IrVarId, IrValue>.Empty.Add(entry, input));
+        Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
+        Assert.That(replay.ConsumedApproximation, Is.False);
+        Assert.That(replay.ReturnValue!.Payload, Is.SameAs(subject.Invoke([text!])));
     }
 
     [Test]
