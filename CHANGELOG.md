@@ -124,6 +124,9 @@ listing changes against an earlier one. Development history is in the Git log.
   write or a throw, were missed. The getter now runs as written, or, where its
   body cannot be expanded, as an unknown call whose preconditions are checked.
   On the 100-repository audit no method or other body stops being exact.
+- A plain assignment to an auto-property of a type parameter or a modeled
+  struct now lowers. A modeled struct is stored with its value. A type
+  parameter store records the write and forgets every field.
 
 ### By-reference parameters
 
