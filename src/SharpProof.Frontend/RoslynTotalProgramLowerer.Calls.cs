@@ -2142,9 +2142,15 @@ internal sealed partial class RoslynTotalProgramLowerer
                 argument.Parent is IInvocationOperation { TargetMethod: { Name: "TryParse", IsStatic: true, Arity: 0 } parser } &&
                 IsNumber(parser.ContainingType.SpecialType) && CSharpOperationSemantics.IsScalar(parameter.Type) &&
                 SymbolEqualityComparer.Default.Equals(parameter.Type, parser.ContainingType) &&
-                value is IArrayElementReferenceOperation { ArrayReference.Type: IArrayTypeSymbol { IsSZArray: true } } element &&
-                CSharpOperationSemantics.IsModeledElementAccess(element) &&
-                SymbolEqualityComparer.Default.Equals(_context.Target, _calls?.Root))
+                SymbolEqualityComparer.Default.Equals(_context.Target, _calls?.Root) &&
+                (value is IArrayElementReferenceOperation { ArrayReference.Type: IArrayTypeSymbol { IsSZArray: true } } element &&
+                    CSharpOperationSemantics.IsModeledElementAccess(element) ||
+                 value is IFieldReferenceOperation
+                 {
+                     Instance: ILocalReferenceOperation or IParameterReferenceOperation,
+                     Field: { IsStatic: false, RefKind: RefKind.None } destination
+                 } && CSharpOperationSemantics.IsSupportedFieldRead(destination) &&
+                    CSharpOperationSemantics.IsSupportedFieldWrite(destination, _context.Target.ContainingAssembly)))
             {
                 (references ??= ImmutableArray.CreateBuilder<(int Ordinal, IrVarId? Local)>()).Add((parameter.Ordinal, null));
                 continue;
