@@ -111,7 +111,9 @@ The 11 lanes run .NET with `DOTNET_TieredPGO=0`, which spends less CPU on their 
 
 The multi-check lanes (`build`, `gates-corpus-b`, and `repository`) run every component check and then fail if any failed. `gates-corpus-b` and `repository` run their checks side by side, after one short container has created the volumes they share.
 
-The required `build-and-test` check waits for every lane, the plan, dependency review on pull requests and tooling image publication on master pushes. It runs `./ci.sh coverage` on the same runner to merge every shard's `lines.tsv` and enforce 100% line coverage. Each test suite runs once under the coverage collector with the filter `TestCategory!=Performance&TestCategory!=Coverage`, so CI also runs `Corpus` tests.
+The required `build-and-test` check waits for every lane, the plan, dependency review on pull requests and tooling image publication on master pushes. Each test suite runs once under the coverage collector with the filter `TestCategory!=Performance&TestCategory!=Coverage`, so CI also runs `Corpus` tests.
+
+On the first attempt, each coverage lane checks once after uploading its evidence. A runner that sees all ten shards downloads them and runs `./ci.sh coverage` with its existing tooling image. The required check verifies that every expected lane supplied a nonempty `lines.tsv`. It reuses the passing summary only if the downloaded paths and contents match the merged inputs. On a rerun, a mismatch or a missing result, the required check prepares tooling and runs the same merge itself. Local CI runs that command directly after the lanes finish.
 
 The final job lists completed jobs by finish time in the run summary and saves `timings.md` in the coverage artifact. Compare the start and finish columns to distinguish a late start from slow execution. Tooling setup and `ci.sh` are parts of the job duration. The report excludes jobs still running when it was collected. To include the final check or inspect an earlier attempt, set `RUN_ID` and `ATTEMPT` and run the following from the checkout.
 
