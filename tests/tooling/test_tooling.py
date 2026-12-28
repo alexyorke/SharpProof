@@ -1088,7 +1088,7 @@ class ToolingTests(unittest.TestCase):
         self.assertEqual(urls[1:], result.stdout.splitlines())
         self.assertIn(urls[0], result.stderr)
 
-    def test_package_coverage_forwards_the_requested_filter(self):
+    def test_package_coverage_forwards_the_filter_and_writes_sorted_line_hits(self):
         self.powershell_fixture()
         self.copy("eng/scripts/Invoke-SharpProofCoverage.ps1")
         self.copy("eng/scripts/Resolve-SharpProofContainedPath.ps1")
@@ -1099,7 +1099,9 @@ class ToolingTests(unittest.TestCase):
             [void][IO.Directory]::CreateDirectory($CoverageResultsDirectory)
             $root = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
             '<coverage><sources><source>' + $root + '</source></sources><packages><package><classes>' +
-                '<class filename="src/Subject.cs"><lines><line number="1" hits="1"/></lines></class>' +
+                '<class filename="src/Demo/Z.cs"><lines><line number="2" hits="0"/>' +
+                '<line number="10" hits="1"/><line number="10" hits="0"/></lines></class>' +
+                '<class filename="src/Demo/alpha.cs"><lines><line number="3" hits="2"/></lines></class>' +
                 '</classes></package></packages></coverage>' |
                 Set-Content (Join-Path $CoverageResultsDirectory 'mock.cobertura.xml')
             $global:LASTEXITCODE = 0
@@ -1109,6 +1111,8 @@ class ToolingTests(unittest.TestCase):
         result = self.pwsh("Invoke-SharpProofCoverage.ps1", "-Part", "Package", "-TestFilter", "FullyQualifiedName~ChosenFixture")
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         self.assertEqual("FullyQualifiedName~ChosenFixture", json.loads(arguments.read_text())["TestFilter"])
+        rows = self.repo / "artifacts/coverage/package-0/lines.tsv"
+        self.assertEqual(b"src/Demo/alpha.cs:3\t1\nsrc/Demo/Z.cs:10\t1\nsrc/Demo/Z.cs:2\t0\n", rows.read_bytes())
 
     def test_coverage_lane_enforces_the_floor_on_the_merged_total(self):
         self.copy("eng/scripts/Invoke-SharpProofCoverage.ps1")
