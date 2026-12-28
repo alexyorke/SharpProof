@@ -49,7 +49,7 @@ jobs:
           import brotli, pathlib, sys
           src = pathlib.Path("/opt/sharpproof/native/z3/4.12.2/linux-x64/libz3.so").read_bytes()
           pathlib.Path(sys.argv[1]).write_bytes(brotli.compress(src, quality=4))
-          ' "$br_root/linux-x64/libz3.so.br" 2>/dev/null || brotli -4 -o "$br_root/linux-x64/libz3.so.br" "$native_root/z3/4.12.2/linux-x64/libz3.so"
+          ' "$br_root/linux-x64/libz3.so.br" 2>/dev/null || brotli -4 -c "$native_root/z3/4.12.2/linux-x64/libz3.so" > "$br_root/linux-x64/libz3.so.br"
           for entry in \
             linux-arm64/libz3.so.br \
             linux-musl-x64/libz3.so.br \
@@ -76,11 +76,11 @@ jobs:
             -o "$pkg_dir"
           dotnet pack src/SharpProof.Package/SharpProof.Package.csproj -c Release --no-build \
             -p:NuspecFile=SharpProof.nuspec \
-            -p:NuspecProperties="version=$version;authors=SharpProof;license=MIT;projecturl=https://github.com/alexyorke/SharpProof;copyright=SharpProof;repositorytype=git;repositoryurl=https://github.com/alexyorke/SharpProof;repositorycommit=$commit" \
+            -p:NuspecProperties="version=$version%3Bauthors=SharpProof%3Blicense=MIT%3Bprojecturl=https://github.com/alexyorke/SharpProof%3Bcopyright=SharpProof%3Brepositorytype=git%3Brepositoryurl=https://github.com/alexyorke/SharpProof%3Brepositorycommit=$commit" \
             -o "$pkg_dir"
           dotnet pack src/SharpProof.Verifier/SharpProof.Verifier.csproj -c Release --no-build \
             -p:NuspecFile=SharpProof.Verifier.nuspec \
-            -p:NuspecProperties="version=$version;configuration=Release;authors=SharpProof;license=MIT;projecturl=https://github.com/alexyorke/SharpProof;copyright=SharpProof;repositorytype=git;repositoryurl=https://github.com/alexyorke/SharpProof;repositorycommit=$commit;nativeroot=$native_root;nativebrroot=$br_root" \
+            -p:NuspecProperties="version=$version%3Bconfiguration=Release%3Bauthors=SharpProof%3Blicense=MIT%3Bprojecturl=https://github.com/alexyorke/SharpProof%3Bcopyright=SharpProof%3Brepositorytype=git%3Brepositoryurl=https://github.com/alexyorke/SharpProof%3Brepositorycommit=$commit%3Bnativeroot=$native_root%3Bnativebrroot=$br_root" \
             -o "$pkg_dir"
           python3 -c '
           import pathlib, sys, zipfile
