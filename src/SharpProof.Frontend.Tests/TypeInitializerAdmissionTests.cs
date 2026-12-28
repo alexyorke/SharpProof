@@ -496,6 +496,36 @@ internal sealed class TypeInitializerAdmissionTests
         Assert.That(Classify(Size.Replace(original, replacement, StringComparison.Ordinal), "Size"), Is.EqualTo(InitializationEffect.Effectful));
     }
 
+    [TestCase("64", "0", "long", "", "System.Environment.MachineName", InitializationEffect.Effectful)]
+    [TestCase("64", "0", "long", "", "string.Empty", InitializationEffect.FreshValues)]
+    [TestCase("72", "0", "long", "", "string.Empty", InitializationEffect.Effectful)]
+    [TestCase("64", "8", "long", "", "string.Empty", InitializationEffect.Effectful)]
+    [TestCase("64", "0", "int", "", "string.Empty", InitializationEffect.Effectful)]
+    [TestCase("64", "0", "long", "[System.Runtime.InteropServices.FieldOffset(0)] public int Other;", "string.Empty", InitializationEffect.Effectful)]
+    public void ATypeComparisonCanSelectAStringForASingleFixedBuffer(string size, string offset, string element,
+        string extraField, string alternative, InitializationEffect expected)
+    {
+        ArgumentNullException.ThrowIfNull(size);
+        ArgumentNullException.ThrowIfNull(offset);
+        ArgumentNullException.ThrowIfNull(element);
+        ArgumentNullException.ThrowIfNull(extraField);
+        ArgumentNullException.ThrowIfNull(alternative);
+        var source = $$"""
+            [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Explicit, Size = {{size}})]
+            public unsafe struct Bucket
+            {
+                [System.Runtime.InteropServices.FieldOffset({{offset}})]
+                public fixed {{element}} Entries[8];
+                {{extraField}}
+            }
+            public sealed class Allocator<T>
+            {
+                private static readonly string Text = typeof(T) != typeof(Bucket) ? {{alternative}} : "Full";
+            }
+            """;
+        Assert.That(Classify(source, "Allocator`1"), Is.EqualTo(expected));
+    }
+
     private const string Layouts = """
         [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Explicit)]
         public struct BadLayout
@@ -613,7 +643,7 @@ internal sealed class TypeInitializerAdmissionTests
             cancellationToken: token);
         var compilation = CSharpCompilation.Create("TypeInitializerAdmission", [tree],
             extra == null ? TestMetadataReferences.Platform : TestMetadataReferences.Platform.Add(extra),
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true));
         var type = compilation.GetTypeByMetadataName(typeName);
         Assert.That(type, Is.Not.Null);
         return TypeInitialization.Classify(compilation, type!, token);
