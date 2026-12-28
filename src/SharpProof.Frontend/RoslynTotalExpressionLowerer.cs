@@ -382,7 +382,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         Spend?.Invoke();
         if (_context.PinnedOperand(operation) is { } pinnedOperand)
         { return new(pinnedOperand, block, FrontendSubsetClassification.Exact); }
-        if (CSharpOperationSemantics.IsIntercepted(operation, _context.Compilation))
+        if (RoslynVersionCompatibility.CheckDispatch(operation, _context.Compilation) == CompilerSupport.Unsupported)
         { return Approximate(operation, block, FrontendAbstention.UnsupportedInvocationShape); }
 
         // Keep the temporaries for specialized cases off the recursive path
@@ -1637,7 +1637,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                 } address
             } || address.Arguments[0].Value is not { Type: IArrayTypeSymbol { IsSZArray: true, ElementType.SpecialType: SpecialType.System_Byte } } array ||
             !CSharpOperationSemantics.IsBoundFrameworkType(reference.ContainingType, "System.Runtime.InteropServices.MemoryMarshal", _context.Compilation) ||
-            CSharpOperationSemantics.IsIntercepted(address, _context.Compilation) ||
+            RoslynVersionCompatibility.CheckDispatch(address, _context.Compilation) == CompilerSupport.Unsupported ||
             MetadataCallee?.Invoke(method) != null || MetadataCallee?.Invoke(reference) != null)
         { return null; }
         var buffer = LowerBodyValue(array, block, depth + 1);
@@ -3641,7 +3641,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         { return FrontendAbstention.ExpressionDepthLimit; }
         if (operation is IParameterReferenceOperation parameter && !_context.ReadsParameter(parameter.Parameter))
         { return FrontendAbstention.UnsupportedOperationKind; }
-        if (CSharpOperationSemantics.IsIntercepted(operation, _context.Compilation))
+        if (RoslynVersionCompatibility.CheckDispatch(operation, _context.Compilation) == CompilerSupport.Unsupported)
         { return FrontendAbstention.UnsupportedInvocationShape; }
         var known = CSharpOperationSemantics.Operations.TryGetValue(operation.Kind, out var decision);
         var admission = decision.Admission;

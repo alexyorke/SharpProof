@@ -237,7 +237,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         { return false; }
         if ((writesReferences || readsReferences) && (!invokesDelegate && (method.MethodKind != MethodKind.Ordinary ||
             method.ContainingType.TypeKind != TypeKind.Class && !structInstance &&
-                (instance == null || !RoslynVersionCompatibility.IsExtension(method.ContainingType)) &&
+                (instance == null || !method.ContainingType.IsExtension) &&
                 !(dispatchedReferences && method.ContainingType.TypeKind == TypeKind.Interface)) ||
             method.DeclaringSyntaxReferences.IsEmpty))
         { return false; }
@@ -811,11 +811,11 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         // A C# extension block passes its receiver as the first argument
         // of a static method. Its containing class owns the initializer.
         // Do not infer a non-null receiver or bind a clause to a synthetic this.
-        var extension = opaqueMethod && instance != null && RoslynVersionCompatibility.IsExtension(method.ContainingType);
+        var extension = opaqueMethod && instance != null && method.ContainingType.IsExtension;
         if (extension && (!UnknownInitializerCalls || method.IsAsync || method.IsExtern ||
             method.ReturnType.IsRefLikeType || method.ReturnsByRef || method.ReturnsByRefReadonly ||
             method.ContainingType.ContainingType is not { TypeKind: TypeKind.Class, IsStatic: true } extensionClass ||
-            RoslynVersionCompatibility.ExtensionParameter(method.ContainingType) is not { RefKind: RefKind.None, Type.IsRefLikeType: false } ||
+            method.ContainingType.ExtensionParameter is not { RefKind: RefKind.None, Type.IsRefLikeType: false } ||
             instance?.Type is not { IsRefLikeType: false } receiverType ||
             !CSharpOperationSemantics.IsValueDomain(receiverType) || receiverType is ITypeParameterSymbol { AllowsRefLikeType: true } ||
             !HasNoTypeInitialization(extensionClass)))
@@ -1354,7 +1354,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                     evt.ContainingType.TypeKind == TypeKind.Interface ||
                     IsSafeSourceType(evt.ContainingType) ||
                     evt.AddMethod is { IsImplicitlyDeclared: true } && evt.RemoveMethod is { IsImplicitlyDeclared: true } &&
-                        RoslynVersionCompatibility.PartialImplementationPart(evt) == null ||
+                        evt.PartialImplementationPart == null ||
                     (evt.AddMethod is not { } add || IsSafeInstanceMethod(add)) &&
                         (evt.RemoveMethod is not { } remove || IsSafeInstanceMethod(remove)),
                 IForEachLoopOperation forEach => IsSafeForEach(forEach, model),

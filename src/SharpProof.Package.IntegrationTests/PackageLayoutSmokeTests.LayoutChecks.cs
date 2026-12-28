@@ -82,7 +82,7 @@ public sealed partial class PackageLayoutSmokeTests
                 var releaseNotes = metadata.Elements().Single(element =>
                     element.Name.LocalName == "releaseNotes").Value;
                 Assert.That(description, Does.Contain("Alpine/musl").And.Contain("FreeBSD"));
-                Assert.That(releaseNotes, Does.Contain("8.0.400+").And.Not.Contain("using the .NET 10 SDK"));
+                Assert.That(releaseNotes, Does.Contain("9.0.300+").And.Not.Contain("using the .NET 10 SDK"));
             }
             var dependencies = metadata.Descendants()
                 .Where(element =>

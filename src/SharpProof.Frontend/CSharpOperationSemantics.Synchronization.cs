@@ -47,21 +47,4 @@ internal static partial class CSharpOperationSemantics
             ("System.Threading", MicrosoftToken), ("netstandard", NetStandardToken)
         }.Any(known => identity.Name == known.Name && identity.PublicKeyToken.SequenceEqual(known.Token));
     }
-
-    // An interceptor replaces the bound call at run time, so the lowering
-    // cannot use the bound target. Without a compilation to ask, any call in a
-    // tree that may be intercepted is treated as intercepted.
-    internal static bool IsIntercepted(IOperation operation, Compilation? compilation)
-    {
-        ArgumentNullGuard.NotNull(operation, nameof(operation));
-        if (operation is not IInvocationOperation { Syntax: Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax syntax })
-        { return false; }
-        if (compilation == null || !compilation.ContainsSyntaxTree(syntax.SyntaxTree))
-        {
-            return syntax.SyntaxTree.Options.Features.Keys.Any(static feature =>
-                feature.StartsWith("Interceptors", StringComparison.Ordinal));
-        }
-        return RoslynVersionCompatibility.HasInterceptor(
-            Host.CompilationModelProvider.GetSemanticModel(compilation, syntax.SyntaxTree), syntax);
-    }
 }

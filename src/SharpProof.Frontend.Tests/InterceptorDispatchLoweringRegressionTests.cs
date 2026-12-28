@@ -97,6 +97,7 @@ public sealed class InterceptorDispatchLoweringRegressionTests
         var model = compilation.GetSemanticModel(callerTree);
         var operation = (IInvocationOperation)model.GetOperation(invocationSyntax)!;
         Assert.That(operation.TargetMethod.Name, Is.EqualTo("Helper"));
+        Assert.That(RoslynVersionCompatibility.CheckDispatch(operation, compilation), Is.EqualTo(CompilerSupport.Unsupported));
         Assert.That(
             model.GetInterceptorMethod(invocationSyntax)?.Name,
             Is.EqualTo("Replace"));

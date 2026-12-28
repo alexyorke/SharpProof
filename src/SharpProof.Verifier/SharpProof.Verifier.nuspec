@@ -9,7 +9,7 @@
     <icon>icon.png</icon>
     <projectUrl>$projecturl$</projectUrl>
     <description>Complete one-package postcondition verifier for SharpProof on native Windows, macOS, and Linux (glibc and Alpine/musl), each on x64 and ARM64. Includes automatic MSBuild integration, worker, launcher, and pinned native Z3 payloads.</description>
-    <releaseNotes>Automatic verification with one PackageReference on Windows, macOS, and Linux (glibc and Alpine/musl) x64/ARM64 using .NET SDK 8.0.400+ or Visual Studio 2022 17.11+/2026. Windows and musl Linux solver payloads link their C++ runtime statically.</releaseNotes>
+    <releaseNotes>Automatic verification with one PackageReference on Windows, macOS, and Linux (glibc and Alpine/musl) x64/ARM64 using .NET SDK 9.0.300+ or Visual Studio 2022 17.14+/2026. Windows and musl Linux solver payloads link their C++ runtime statically.</releaseNotes>
     <copyright>$copyright$</copyright>
     <tags>SharpProof Verifier Contracts SMT Z3 Windows Linux Container macOS ARM64 x64</tags>
     <repository type="$repositorytype$" url="$repositoryurl$" commit="$repositorycommit$" />

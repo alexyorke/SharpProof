@@ -43,7 +43,9 @@ internal static class CompilationModelProvider
         { return known; }
         // Construct outside the table lock. A failure or cancellation must
         // leave another request free to try with its own token.
-        var graphModel = GetGraphModel(model, declaration, cancellationToken);
+        var (support, graphModel) = GetGraphModel(model, declaration, cancellationToken);
+        if (support == CompilerSupport.Unsupported || graphModel == null)
+        { return null; }
         var graph = ControlFlowGraph.Create(declaration, graphModel, cancellationToken);
         return graph == null ? null : Publish(graphs, declaration, graph);
     }
@@ -53,7 +55,7 @@ internal static class CompilationModelProvider
     // annotates the value, so the graph then holds an invalid operation in place of the whole statement. A model
     // without nullable analysis binds the same symbols and operations; it only leaves out flow annotations. The
     // whole member is checked: the graph of a nested function is part of the graph around it.
-    internal static SemanticModel GetGraphModel(SemanticModel model, SyntaxNode declaration,
+    internal static (CompilerSupport Support, SemanticModel? Model) GetGraphModel(SemanticModel model, SyntaxNode declaration,
         CancellationToken cancellationToken)
     {
         model = ArgumentNullGuard.NotNull(model, nameof(model));
@@ -65,8 +67,11 @@ internal static class CompilationModelProvider
                     Name: "Lock",
                     ContainingNamespace: { Name: "Threading", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } }
                 }))
-        { return model; }
-        return UnannotatedModels.GetValue(model, RoslynVersionCompatibility.GetModelWithoutNullableAnalysis);
+        { return (CompilerSupport.Supported, model); }
+        if (UnannotatedModels.TryGetValue(model, out var known))
+        { return (CompilerSupport.Supported, known); }
+        var result = RoslynVersionCompatibility.GetLockModel(model);
+        return result.Model == null ? result : (CompilerSupport.Supported, Publish(UnannotatedModels, model, result.Model));
     }
 
     /// <summary>

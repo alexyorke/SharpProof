@@ -259,6 +259,24 @@ public sealed partial class WorkerMsBuildIntegrationTests
         }
     }
 
+    [TestCase("8.0.400", false)]
+    [TestCase("9.0.299", false)]
+    [TestCase("9.0.300", true)]
+    public async Task AnalyzerRequiresRoslyn414(string sdkVersion, bool supported)
+    {
+        using var project = await ConsumerProject.CreateAsync(IdentitySource);
+        var build = await project.BuildAsync(verify: false, [("NETCoreSdkVersion", sdkVersion)]);
+        if (supported)
+        {
+            Assert.That(build.ExitCode, Is.Zero, build.Output);
+        }
+        else
+        {
+            Assert.That(build.ExitCode, Is.Not.Zero, build.Output);
+            Assert.That(build.Output, Does.Contain("SPB011").And.Contain("Roslyn 4.14"));
+        }
+    }
+
     [Test]
     public async Task VerificationFailsExplicitlyOnUnsupportedHosts()
     {
@@ -556,7 +574,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
             Assert.That(fullNet472RunnerTask.Attribute("Condition")?.Value,
                 Does.Contain("'$(MSBuildRuntimeType)' == 'Full'")
                     .And.Contain("'$(MSBuildRuntimeType)' == 'Mono'")
-                    .And.Contain("VersionGreaterThanOrEquals('$(MSBuildVersion)', '17.11')")
+                    .And.Contain("VersionGreaterThanOrEquals('$(MSBuildVersion)', '17.14')")
                     .And.Contain("VersionLessThan('$(MSBuildVersion)', '18.0')"));
             Assert.That(coreRunnerTask.Attribute("Runtime"), Is.Null);
             Assert.That(coreRunnerTask.Attribute("TaskFactory"), Is.Null);

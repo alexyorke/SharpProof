@@ -269,8 +269,8 @@ public sealed partial class PackageLayoutSmokeTests
             unsupportedCompiler.Output);
         Assert.That(
             unsupportedCompiler.Output,
-            Does.Contain("requires .NET SDK 8.0.400 or newer")
-                .And.Contain("Roslyn 4.11 or newer"));
+            Does.Contain("requires .NET SDK 9.0.300 or newer")
+                .And.Contain("Roslyn 4.14 or newer"));
         var disabledOnUnsupportedCompiler = await RunDotNetAsync(
             workspace.ConsumerDirectory,
 [

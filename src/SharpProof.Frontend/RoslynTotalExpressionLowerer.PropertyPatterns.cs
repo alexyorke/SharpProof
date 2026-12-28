@@ -184,7 +184,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var first = extension ? 1 : 0;
         var declaredHere = !method.DeclaringSyntaxReferences.IsEmpty;
         return method is { Name: "Deconstruct", ReturnsVoid: true } &&
-            !IsSharpProofApi(method.ContainingNamespace) && !RoslynVersionCompatibility.IsExtension(method.ContainingType) &&
+            !IsSharpProofApi(method.ContainingNamespace) && !method.ContainingType.IsExtension &&
             method.IsStatic == extension && method.Parameters.Length == elementCount + first &&
             CSharpOperationSemantics.IsValueDomain(matched) &&
             (!extension || method.Parameters[0].RefKind == RefKind.None &&

@@ -23,8 +23,8 @@ public sealed class InterceptionCompilationBoundaryCoverageTests
         Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         var invocation = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<InvocationExpressionSyntax>().Single();
         var operation = (IInvocationOperation)compilation.GetSemanticModel(tree).GetOperation(invocation)!;
-        Assert.That(CSharpOperationSemantics.IsIntercepted(operation, compilation), Is.False);
-        Assert.That(CSharpOperationSemantics.IsIntercepted(operation, null), Is.EqualTo(featureEnabled));
+        Assert.That(RoslynVersionCompatibility.CheckDispatch(operation, compilation), Is.EqualTo(CompilerSupport.Supported));
+        Assert.That(RoslynVersionCompatibility.CheckDispatch(operation, null), Is.EqualTo(featureEnabled ? CompilerSupport.Unsupported : CompilerSupport.Supported));
         using var stream = new MemoryStream();
         Assert.That(compilation.Emit(stream).Success, Is.True);
         var targetSyntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>()
@@ -36,6 +36,6 @@ public sealed class InterceptionCompilationBoundaryCoverageTests
         Assert.That(clause.Classification.Abstention, Is.EqualTo(FrontendAbstention.UnsupportedInvocationShape));
         var unrelated = CSharpCompilation.Create("UnrelatedInterceptionBoundary", [CSharpSyntaxTree.ParseText("public class Other { }")],
             TestMetadataReferences.Platform, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
-        Assert.That(CSharpOperationSemantics.IsIntercepted(operation, unrelated), Is.EqualTo(featureEnabled));
+        Assert.That(RoslynVersionCompatibility.CheckDispatch(operation, unrelated), Is.EqualTo(featureEnabled ? CompilerSupport.Unsupported : CompilerSupport.Supported));
     }
 }

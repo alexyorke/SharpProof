@@ -67,9 +67,11 @@ public sealed class LockTypeStatementTests
         var declaration = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes()
             .OfType<MethodDeclarationSyntax>().Single();
         var model = CompilationModelProvider.GetSemanticModel(compilation, tree);
-        var chosen = CompilationModelProvider.GetGraphModel(model, declaration, TestContext.CurrentContext.CancellationToken);
+        var (support, chosen) = CompilationModelProvider.GetGraphModel(model, declaration, TestContext.CurrentContext.CancellationToken);
+        Assert.That(support, Is.EqualTo(CompilerSupport.Supported));
+        Assert.That(chosen, Is.Not.Null);
         Assert.That(ReferenceEquals(chosen, model), Is.EqualTo(same));
-        Assert.That(CompilationModelProvider.GetGraphModel(model, declaration, TestContext.CurrentContext.CancellationToken), Is.SameAs(chosen));
+        Assert.That(CompilationModelProvider.GetGraphModel(model, declaration, TestContext.CurrentContext.CancellationToken).Model, Is.SameAs(chosen));
     }
 
     private static CSharpCompilation Compile(string member)

@@ -1586,7 +1586,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             var canMemoizeUnlowerable = !callee.HasCallerSpecialization &&
                 callee.CaptureOwner == null &&
                 callee.Target.MethodKind is not (MethodKind.LocalFunction or MethodKind.Constructor) &&
-                !RoslynVersionCompatibility.IsExtension(callee.Target.ContainingType) &&
+                !callee.Target.ContainingType.IsExtension &&
                 !callee.CopiesReceiver && !callee.WritesBackReferences && !callee.ForgetsReferenceOutputs &&
                 !callee.UsesCallSiteArguments && !callee.AwaitsAsync && !callee.DetachesAsync &&
                 !callee.BindsOpaqueAsyncCall && !callee.CopiesReferenceResult &&
@@ -1822,7 +1822,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             _builder.Assign(block, site, entered.Entry, Bridge(_context.Factory.Variable(variable),
                 _context.Factory.GetVariableInfo(entered.Entry).Type));
         }
-        if (receiver != null && method.ContainingType.IsReferenceType && !RoslynVersionCompatibility.IsExtension(method.ContainingType))
+        if (receiver != null && method.ContainingType.IsReferenceType && !method.ContainingType.IsExtension)
         { block = _expressions.CheckReceiver(invocation, receiver, block); }
         if (prelude != null)
         { block = prelude(block); }

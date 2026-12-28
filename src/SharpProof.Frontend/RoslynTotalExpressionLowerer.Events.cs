@@ -50,7 +50,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var @event = reference.Event;
         var accessor = (assignment.Adds ? @event.AddMethod : @event.RemoveMethod)!;
         var sourceAccessor = !@event.DeclaringSyntaxReferences.IsEmpty &&
-            RoslynVersionCompatibility.PartialImplementationPart(@event) == null &&
+            @event.PartialImplementationPart == null &&
             (accessor.IsImplicitlyDeclared ||
                 !@event.IsStatic && @event.ContainingType.TypeKind == TypeKind.Class &&
                 accessor is { IsVirtual: false, IsOverride: false, IsAbstract: false, IsExtern: false, DeclaringSyntaxReferences.Length: 1 } &&

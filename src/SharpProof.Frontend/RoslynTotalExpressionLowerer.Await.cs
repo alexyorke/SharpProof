@@ -35,8 +35,12 @@ internal sealed partial class RoslynTotalExpressionLowerer
             !_context.IsAsyncJaggedResult(operation.Type))
         { return null; }
         // An intercepted call runs the interceptor, not the method it names.
-        var awaited = CSharpOperationSemantics.IsIntercepted(operation.Operation, _context.Compilation)
-            ? operation.Operation : WithoutConfigureAwait(operation.Operation);
+        if (RoslynVersionCompatibility.CheckDispatch(operation.Operation, _context.Compilation) == CompilerSupport.Unsupported)
+        { return Approximate(operation, block, FrontendAbstention.UnsupportedInvocationShape); }
+        var awaited = WithoutConfigureAwait(operation.Operation);
+        if (awaited != operation.Operation &&
+            RoslynVersionCompatibility.CheckDispatch(awaited, _context.Compilation) == CompilerSupport.Unsupported)
+        { return Approximate(operation, block, FrontendAbstention.UnsupportedInvocationShape); }
         if (LowerCompletedAwait(operation, awaited, block, depth) is { } completed)
         { return completed; }
         // A dispatched call that does not resolve to this body may run
@@ -189,8 +193,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
     private TotalBodyValue? LowerCompletedAwait(IAwaitOperation operation, IOperation awaited, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        // An intercepted call runs other code, so it is none of the shapes below.
-        switch (CSharpOperationSemantics.IsIntercepted(awaited, _context.Compilation) ? null : awaited)
+        switch (awaited)
         {
             case IPropertyReferenceOperation { Property: { Name: "CompletedTask", IsStatic: true } property, Instance: null }
                 when TotalLoweringContext.IsTaskType(property.ContainingType) && operation.Type?.SpecialType == SpecialType.System_Void:

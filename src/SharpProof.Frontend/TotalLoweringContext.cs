@@ -369,7 +369,7 @@ internal sealed partial class TotalLoweringContext
 
     internal void ModelReceiver()
     {
-        if (Receiver != null || Target.IsStatic || RoslynVersionCompatibility.IsExtension(Target.ContainingType) ||
+        if (Receiver != null || Target.IsStatic || Target.ContainingType.IsExtension ||
             !Target.ContainingType.IsReferenceType && !CSharpOperationSemantics.IsModeledStruct(Target.ContainingType))
         { return; }
         var ordinal = Parameters.Length;
@@ -386,8 +386,8 @@ internal sealed partial class TotalLoweringContext
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
         return method is { IsStatic: false, MethodKind: MethodKind.Ordinary, ContainingType: { } owner } &&
-            RoslynVersionCompatibility.IsExtension(owner) &&
-            RoslynVersionCompatibility.ExtensionParameter(owner) is { RefKind: RefKind.None, Type.IsRefLikeType: false } receiver
+            owner.IsExtension &&
+            owner.ExtensionParameter is { RefKind: RefKind.None, Type.IsRefLikeType: false } receiver
             ? receiver : null;
     }
 

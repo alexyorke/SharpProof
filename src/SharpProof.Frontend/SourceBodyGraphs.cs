@@ -86,7 +86,10 @@ internal static class SourceBodyGraphs
         declaration = RepositoryParameterGuard.NotNull(declaration, nameof(declaration));
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
         model = RepositoryParameterGuard.NotNull(model, nameof(model));
-        model = CompilationModelProvider.GetGraphModel(model, declaration, cancellationToken);
+        var (support, graphModel) = CompilationModelProvider.GetGraphModel(model, declaration, cancellationToken);
+        if (support == CompilerSupport.Unsupported || graphModel == null)
+        { return null; }
+        model = graphModel;
         try
         {
             switch (declaration)

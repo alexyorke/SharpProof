@@ -599,7 +599,7 @@ public sealed partial class PackageLayoutSmokeTests
                 {
                     Assert.That(condition, Does.Contain("'$(MSBuildRuntimeType)' == 'Full'")
                         .And.Contain("'$(MSBuildRuntimeType)' == 'Mono'")
-                        .And.Contain("VersionGreaterThanOrEquals('$(MSBuildVersion)', '17.11')")
+                        .And.Contain("VersionGreaterThanOrEquals('$(MSBuildVersion)', '17.14')")
                         .And.Contain("VersionLessThan('$(MSBuildVersion)', '18.0')"));
                     Assert.That(registration.Attribute("Runtime"), Is.Null);
                     Assert.That(registration.Attribute("TaskFactory"), Is.Null);
@@ -648,8 +648,9 @@ public sealed partial class PackageLayoutSmokeTests
     }
 
     [TestCase("8.0.100")]
-    [TestCase("8.0.399")]
-    public async Task VerifierPackageRejectsSdkThatOnlySupportsPortableAnalysis(string sdkVersion)
+    [TestCase("8.0.400")]
+    [TestCase("9.0.299")]
+    public async Task VerifierPackageRejectsOlderCompilerHosts(string sdkVersion)
     {
         System.ArgumentNullException.ThrowIfNull(sdkVersion);
         var feed = await PackagedProductFeed.GetAsync();
@@ -667,7 +668,7 @@ public sealed partial class PackageLayoutSmokeTests
 ]);
         Assert.That(verification.ExitCode, Is.Not.Zero, verification.Output);
         Assert.That(verification.Output,
-            Does.Contain("8.0.400 or newer")
+            Does.Contain("9.0.300 or newer")
                 .And.Contain("SharpProofProfile=advisory"));
     }
 
