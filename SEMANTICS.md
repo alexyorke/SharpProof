@@ -116,6 +116,8 @@ The readonly `SequenceReader<byte>.TryPeek` method can use the output retry with
 
 The framework's `SequenceReaderExtensions.TryReadBigEndian` and `TryReadLittleEndian` can take a writable `SequenceReader<byte>` and an output of type `short`, `int` or `long`. The verifier forgets both variables before either exit. The call may throw, and its success flag gives no information about the value or the reader's position.
 
+The framework's `Convert.FromHexString` overloads with a readonly character or byte span and a writable byte span can use the output retry with separate consumed and written counts. The call may change the bytes behind the span and may throw. Both counts and the returned operation status are unknown.
+
 The numeric overloads of `System.Buffers.Text.Utf8Parser.TryParse` can use this `out` retry with a by-value `ReadOnlySpan<byte>` and a format character. The parsed number and the byte count are both unknown on return or in a handler. The verifier assumes no relationship between the result, the count and the span length.
 
 The five-argument `DateOnly.TryParseExact` overload with character spans for both the input and the format can use this retry. It evaluates the format provider and the date styles in argument order. The date and the success flag are unknown, and the call can throw.

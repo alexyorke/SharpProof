@@ -1543,6 +1543,40 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
     }
 
+    [TestCase("System.Buffers.OperationStatus Target(System.ReadOnlySpan<char> text, System.Span<byte> bytes, out int consumed, out int written) => System.Convert.FromHexString(text, bytes, out consumed, out written);", true)]
+    [TestCase("System.Buffers.OperationStatus Target(System.ReadOnlySpan<byte> text, System.Span<byte> bytes, out int consumed) => System.Convert.FromHexString(text, bytes, out consumed, out _);", true)]
+    [TestCase("System.Buffers.OperationStatus Target(System.ReadOnlySpan<char> text, System.Span<byte> bytes, out int count) => System.Convert.FromHexString(text, bytes, out count, out count);", false)]
+    [TestCase("System.Buffers.OperationStatus Target(System.ReadOnlySpan<char> text, System.Span<byte> bytes, int[] counts, out int written) => System.Convert.FromHexString(text, bytes, out counts[0], out written);", false)]
+    public void DecodingHexadecimalUsesDistinctCountStorage(string member, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+    }
+
+    [Test]
+    public void DecodingUtf8HexadecimalForwardsTheSourceCount()
+    {
+        using var subject = TypedProgramSubject.Create("""
+            bool Target(System.ReadOnlySpan<byte> utf8Bytes, out System.ReadOnlySpan<byte> value, out int bytesConsumed)
+            {
+                var maxLength = (utf8Bytes.Length + 1) / 2;
+                var buffer = new byte[maxLength];
+                var status = System.Convert.FromHexString(utf8Bytes, buffer, out bytesConsumed, out var bytesWritten);
+                if (status != System.Buffers.OperationStatus.Done)
+                {
+                    value = default;
+                    return false;
+                }
+                value = System.MemoryExtensions.AsSpan(buffer, 0, bytesWritten);
+                return true;
+            }
+            """);
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+    }
+
     [TestCase("bool Target(System.Span<byte> buffer, int value, out int count) => System.Buffers.Text.Utf8Formatter.TryFormat(value, buffer, out count);", true)]
     [TestCase("bool Target(byte[] buffer, decimal value, out int count) => System.Buffers.Text.Utf8Formatter.TryFormat(value, buffer, out count);", true)]
     [TestCase("bool Target(System.Span<byte> buffer, System.Guid value, out int count) => System.Buffers.Text.Utf8Formatter.TryFormat(value, buffer, out count, new System.Buffers.StandardFormat('D'));", true)]
