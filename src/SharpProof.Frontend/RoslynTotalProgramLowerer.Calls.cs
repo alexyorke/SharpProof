@@ -127,6 +127,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         invocation = RepositoryParameterGuard.NotNull(invocation, nameof(invocation));
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         var method = invocation.TargetMethod;
+        var brotli = IsBrotliEncoderCall(method);
         var sequenceRead = IsReadOnlySequenceCall(method) || IsSequenceEncodingCall(method);
         var readerCall = IsSequenceReaderCall(method);
         var jsonReader = IsJsonReaderCall(method);
@@ -138,14 +139,14 @@ internal sealed partial class RoslynTotalProgramLowerer
             } ||
             method.ReturnType.IsRefLikeType || !timestampFormat &&
             !readerCall && !jsonReader && !sequenceRead && !IsBinaryPrimitiveRead(method) && !IsUtf8NumberParser(method) &&
-            !IsUtf8Formatter(method) && !IsBase64Codec(method) &&
+            !IsUtf8Formatter(method) && !IsBase64Codec(method) && !brotli &&
             !IsHexDecoder(method) &&
             !IsSpanNumberParser(method) && !IsDateOnlyParser(method) && !IsDateTimeParser(method) &&
             !IsDateTimeOffsetParser(method) && !IsEnumSpanParser(method) && !memoryWrite && !IsBase64Conversion(method) &&
             method.Parameters.Any(static parameter =>
                 parameter.Type.IsRefLikeType || parameter.Type is ITypeParameterSymbol { AllowsRefLikeType: true }) &&
             !IsTextConverter(method) ||
-            invocation.Instance is { } receiver && receiver.Type is not { IsReferenceType: true } &&
+            invocation.Instance is { } receiver && receiver.Type is not { IsReferenceType: true } && !brotli &&
                 !(method.IsReadOnly && SymbolEqualityComparer.Default.Equals(receiver.Type, method.ContainingType) &&
                   (CSharpOperationSemantics.IsBoundFrameworkType(receiver.Type, "System.Text.Json.JsonElement", _context.Compilation) ||
                    IsSequenceReaderPeek(method) || timestampFormat)) ||
@@ -157,6 +158,15 @@ internal sealed partial class RoslynTotalProgramLowerer
         {
             return _expressions.MetadataCallee?.Invoke(method) == null
                 ? _expressions.LowerDispatchedReferenceCall(invocation, [], block, depth) : null;
+        }
+        if (brotli && invocation.Instance is { } encoder)
+        {
+            if (!SymbolEqualityComparer.Default.Equals(_context.Target, _calls.Root) ||
+                !_expressions.TryReferenceArgumentStorage(encoder, out var storage) ||
+                _expressions.MetadataCallee?.Invoke(method) != null ||
+                ReferenceArguments(invocation.Arguments, new HashSet<int>(), allowOpaqueStorage: true) is not { } outputs)
+            { return null; }
+            return _expressions.LowerDispatchedReferenceCall(invocation, CombineExposedOutputs(outputs, null, storage), block, depth);
         }
         var immutable = CSharpOperationSemantics.IsBoundImmutableType(method.ContainingType,
             "System.Collections.Immutable.ImmutableInterlocked", _context.Compilation);
@@ -477,6 +487,20 @@ internal sealed partial class RoslynTotalProgramLowerer
                 method is { Name: "CopyTo", ReturnsVoid: true, Parameters.Length: 2 } &&
                 method.Parameters[1] is { RefKind: RefKind.None, Type: INamedTypeSymbol span } &&
                 CSharpOperationSemantics.IsBoundFrameworkType(span, "System.Span`1", _context.Compilation));
+    }
+
+    // Both spans are passed by value. The instance overloads may advance
+    // the encoder, so their receiver is also an output on either exit.
+    private bool IsBrotliEncoderCall(IMethodSymbol method)
+    {
+        return method is { Name: "TryCompress" or "Compress" or "Flush", Arity: 0 } &&
+            CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.IO.Compression.BrotliEncoder", _context.Compilation) &&
+            method.Parameters.All(p => p is { RefKind: RefKind.Out, Type.SpecialType: SpecialType.System_Int32 } ||
+                p.RefKind == RefKind.None && (p.Type.SpecialType is SpecialType.System_Boolean or SpecialType.System_Int32 ||
+                    p.Type is INamedTypeSymbol { Arity: 1 } span &&
+                    span.TypeArguments[0].SpecialType == SpecialType.System_Byte &&
+                    (CSharpOperationSemantics.IsBoundFrameworkType(span, "System.Span`1", _context.Compilation) ||
+                        CSharpOperationSemantics.IsBoundFrameworkType(span, "System.ReadOnlySpan`1", _context.Compilation))));
     }
 
     // The codec may write to a destination span or the input buffer itself.

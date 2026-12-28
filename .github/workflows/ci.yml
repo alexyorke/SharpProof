@@ -30,6 +30,14 @@ env:
 
 jobs:
   plan:
+    # Serialize only PR admission, never the test runs. Superseded commits
+    # are still cancelled by the separate per-PR group above.
+    concurrency:
+      group: ${{ github.event_name == 'pull_request' && 'ci-pr-admission' || format('ci-plan-{0}', github.run_id) }}
+      queue: max
+    permissions:
+      contents: read
+      actions: read
     runs-on: ubuntu-latest
     outputs:
       review: ${{ steps.review.outcome }}
@@ -49,6 +57,12 @@ jobs:
         if: ${{ !cancelled() }}
         with:
           persist-credentials: false
+          # Keep the shared queue short. Only test runners need a full tree.
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /ci.sh
+            /.github/workflows/ci.yml
+            /eng/ci/admit.py
       - name: Check the matrix against local CI
         id: matrix
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
@@ -60,6 +74,14 @@ jobs:
             echo "Expected the workflow matrix to match ./ci.sh --list: $expected" >&2
             exit 1
           fi
+      # The queue holds the next plan without allocating a runner. Let the
+      # current plan release all lanes once older work has runners, even if
+      # none of those tests have finished. Scheduling never waives a check.
+      - name: Give earlier PR runs first access to runners
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 eng/ci/admit.py
 
   # Only master's own code may publish. Test lanes can start in parallel:
   # they already verify the cached digest or build from pinned sources.
@@ -90,6 +112,7 @@ jobs:
           create-storage-record: false
 
   lanes:
+    needs: plan
     name: ${{ matrix.lane }}
     outputs:
       coverage: ${{ steps.merge.outputs.coverage }}
@@ -104,7 +127,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Keep this JSON array on one line. The plan check verifies it in parallel.
+        # Keep this JSON array on one line. The plan checks it before dispatch.
         lane: ["build","worker-a4","worker-b","projects","gates-corpus-b","gates-shards","package-0","package-1","package-2","self-apply","repository"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

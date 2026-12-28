@@ -526,7 +526,7 @@ internal static partial class CSharpOperationSemantics
         return identity.Name switch
         {
             "System.Private.CoreLib" => identity.PublicKeyToken.SequenceEqual(CoreLibToken),
-            "mscorlib" => identity.PublicKeyToken.SequenceEqual(EcmaToken),
+            "mscorlib" or "System.IO.Compression.Brotli" => identity.PublicKeyToken.SequenceEqual(EcmaToken),
             // Reference packs declare Thread in its own assembly rather than CoreLib.
             "System.Threading.Thread" when symbol is INamedTypeSymbol thread && MetadataFullName(thread) == identity.Name =>
                 identity.PublicKeyToken.SequenceEqual(MicrosoftToken),
