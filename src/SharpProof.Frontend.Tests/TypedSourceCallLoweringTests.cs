@@ -1561,18 +1561,7 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("System.Buffers.OperationStatus Target(System.ReadOnlySpan<byte> text, System.Span<byte> bytes, out int consumed) => System.Convert.FromHexString(text, bytes, out consumed, out _);", true)]
     [TestCase("System.Buffers.OperationStatus Target(System.ReadOnlySpan<char> text, System.Span<byte> bytes, out int count) => System.Convert.FromHexString(text, bytes, out count, out count);", false)]
     [TestCase("System.Buffers.OperationStatus Target(System.ReadOnlySpan<char> text, System.Span<byte> bytes, int[] counts, out int written) => System.Convert.FromHexString(text, bytes, out counts[0], out written);", false)]
-    public void DecodingHexadecimalUsesDistinctCountStorage(string member, bool admitted)
-    {
-        ArgumentNullException.ThrowIfNull(member);
-        using var subject = TypedProgramSubject.Create(member);
-        var lowered = LowerClaim(subject);
-        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
-    }
-
-    [Test]
-    public void DecodingUtf8HexadecimalForwardsTheSourceCount()
-    {
-        using var subject = TypedProgramSubject.Create("""
+    [TestCase("""
             bool Target(System.ReadOnlySpan<byte> utf8Bytes, out System.ReadOnlySpan<byte> value, out int bytesConsumed)
             {
                 var maxLength = (utf8Bytes.Length + 1) / 2;
@@ -1586,9 +1575,26 @@ public sealed class TypedSourceCallLoweringTests
                 value = System.MemoryExtensions.AsSpan(buffer, 0, bytesWritten);
                 return true;
             }
-            """);
-        var lowered = LowerClaim(subject);
-        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+            """, true)]
+    public void DecodingHexadecimalUsesDistinctCountStorage(string member, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        // The four-argument overloads are absent from the .NET 8 test host.
+        var tree = CSharpSyntaxTree.ParseText("public static class Subject { public static " + member + " }",
+            new CSharpParseOptions(LanguageVersion.CSharp13), "hex.cs");
+        var directory = Directory.GetDirectories("/usr/share/dotnet/packs/Microsoft.NETCore.App.Ref", "10.*").Order(StringComparer.Ordinal).Last();
+        var references = Directory.GetFiles(Path.Combine(directory, "ref", "net10.0"), "*.dll")
+            .Select(static path => MetadataReference.CreateFromFile(path));
+        var compilation = CSharpCompilation.Create("HexSubject", [tree], references,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        var method = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var model = compilation.GetSemanticModel(tree);
+        var context = new TotalLoweringContext(new IrFactory(), (IMethodSymbol)model.GetDeclaredSymbol(method)!)
+        { AdmitsUnknownInitializerCalls = true, AdmitsReferenceParameters = true };
+        var lowered = RoslynProgramLowering.LowerCandidate(ControlFlowGraph.Create(method, model)!, context, static _ => true, null,
+            TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
     }
 
     [TestCase("bool Target(System.Span<byte> buffer, int value, out int count) => System.Buffers.Text.Utf8Formatter.TryFormat(value, buffer, out count);", true)]
