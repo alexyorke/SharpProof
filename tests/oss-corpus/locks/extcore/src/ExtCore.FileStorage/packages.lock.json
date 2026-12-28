@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net8.0": {
+      "extcore.filestorage.abstractions": {
+        "type": "Project"
+      },
+      "extcore.infrastructure": {
+        "type": "Project"
+      }
+    }
+  }
+}

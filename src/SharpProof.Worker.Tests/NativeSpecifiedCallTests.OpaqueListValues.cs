@@ -23,11 +23,13 @@ internal sealed partial class NativeSpecifiedCallTests
             WorkerClaimOutcome.Unknown, members: helper);
     }
 
-    [TestCase("")]
-    [TestCase("where T : struct")]
-    [TestCase("where T : class")]
-    [TestCase("where T : System.IComparable<T>")]
-    public async Task OpenGenericListValuesShareSourceHelperRepresentation(string constraint)
+    // Where T may be an interface, adding a T asks the object for it.
+    [TestCase("", WorkerClaimOutcome.Unknown)]
+    [TestCase("where T : struct", WorkerClaimOutcome.Proven)]
+    [TestCase("where T : class", WorkerClaimOutcome.Unknown)]
+    [TestCase("where T : System.Exception", WorkerClaimOutcome.Proven)]
+    [TestCase("where T : System.IComparable<T>", WorkerClaimOutcome.Unknown)]
+    public async Task OpenGenericListValuesShareSourceHelperRepresentation(string constraint, WorkerClaimOutcome expected)
     {
         ArgumentNullException.ThrowIfNull(constraint);
         using var project = WorkerTests.TestProject.Create("using SharpProof.Attributes; public static class C { public static int Target<T>(T first, T second) " + constraint + " { Contract.Ensures(Contract.Result<int>() == 2); var data = new System.Collections.Generic.List<T>() { first, second }; Swap<T>(data); return data.Count; } static void Swap<U>(System.Collections.Generic.IList<U> data) { var before = Read<U>(data, 0); data[0] = Read<U>(data, 1); data[1] = before; } static U Read<U>(System.Collections.Generic.IList<U> data, int index) => data[index]; }");
@@ -36,7 +38,7 @@ internal sealed partial class NativeSpecifiedCallTests
         using var worker = SharpProofWorker.Create(request.Budgets);
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
         Assert.That(response.Errors, Is.Empty);
-        Assert.That(response.ClaimResults.Single().Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), response.ClaimResults.Single().Reason.ToString());
+        Assert.That(response.ClaimResults.Single().Outcome, Is.EqualTo(expected), response.ClaimResults.Single().Reason.ToString());
     }
 
     [TestCase("decimal first, decimal second", "var data = new System.Collections.Generic.List<decimal>() { first, second }; return data[0] == data[1] ? 1 : 0;")]

@@ -28,6 +28,7 @@
   <ItemGroup>
     <!-- Shared test helpers from eng/testing. -->
     <Compile Include="../../eng/testing/GoldenTest.cs" Link="GoldenTest.cs" />
+    <Compile Include="../../eng/testing/ExtensionsValueTaskStub.cs" Link="ExtensionsValueTaskStub.cs" />
     <Compile Include="../../eng/testing/ProcessRunner.cs" Link="ProcessRunner.cs" />
     <Compile Include="../../eng/testing/RepositoryRoot.cs" Link="RepositoryRoot.cs" />
     <Compile Include="../../eng/testing/TempDirectory.cs" Link="TempDirectory.cs" />

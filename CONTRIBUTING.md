@@ -1,6 +1,6 @@
 # Contributing
 
-Use the canonical Linux amd64 container for repository .NET, PowerShell, test, packaging, and acceptance work. Read [AGENTS.md](AGENTS.md) and [container development](docs/container-development.md) before running commands.
+Use the canonical Linux amd64 container for repository .NET, PowerShell, test, packaging, and acceptance work. Read [AGENTS.md](AGENTS.md) and [container development](docs/container-development.md) before running commands. Run `docker compose run --rm tooling help`, or `make help` with the root [Makefile](Makefile), for a categorized command quick-reference. `-Target` accepts either a relative `.csproj` path or a short project name such as `SharpProof.Tool.Tests`.
 
 ## Start a change
 
@@ -17,7 +17,7 @@ For a bug, reproduce the failure or trace the incorrect behavior before editing.
 | Language semantics | Collector, frontend, verifier and replay boundaries | A compiler-backed regression covering affected stages |
 | Package/MSBuild integration | `SharpProof.Package`, `SharpProof.Verifier`, package tests | Package-backed external consumer reproducing the issue |
 | Protocol/cache/publication | Worker protocol and validator tests | Matching-evidence, malformed-input and compatibility regressions |
-| Guides/templates | `docs`, `templates` | Documentation checks, snippet tests and exact-feed template smoke check |
+| Guides/templates | `docs`, `src/SharpProof.Templates` | Documentation checks, snippet tests and exact-feed template smoke check |
 
 For a first contribution, reproduce one issue, locate its existing test cohort, add the smallest meaningful regression, make the fix, run that focused test, then the relevant broader gate below. The [architecture](docs/architecture.md) maps the pipeline; [development workflows](docs/development-workflows.md) explains feedback versus qualification.
 
@@ -26,11 +26,11 @@ For a first contribution, reproduce one issue, locate its existing test cohort, 
 Run every repository quality and link check with one command, including image setup:
 
 ```sh
-docker compose run --rm --build lint
+docker compose run --rm tooling lint
 ```
 
 Reports are saved under `artifacts/lint`; findings return a failing exit code.
-For host Git worktrees, use `pwsh -File eng/scripts/Invoke-SharpProof.ps1 lint`.
+For host Git worktrees (or Windows PowerShell 5.1+/7+), use `.\ci.ps1 lint` or `pwsh -File eng/scripts/Invoke-SharpProof.ps1 lint`.
 See [quality gates](eng/lint/README.md) for the check scope.
 
 Apply the repository's `.editorconfig` formatting rules before submitting changes:
@@ -43,7 +43,7 @@ docker compose run --rm tooling format-check
 
 For a Git worktree, use `pwsh -File eng/scripts/Invoke-SharpProof.ps1` in place of `docker compose run --rm tooling` so the container can read its Git metadata. The apply command writes to the checkout; `format-check` verifies a disposable snapshot with `--verify-no-changes`. Whitespace formatting covers every tracked C# file, including samples, templates, golden fixtures, script helpers, and checked-in generated sources. The main solution also runs the full `dotnet format` command, including configured warning-level style and analyzer fixes. PR builds and packaging/release fail when formatting drifts.
 
-`Format-Scripts.ps1` formats all tracked `.ps1`, `.psm1`, and `.psd1` files with PSScriptAnalyzer's formatter and checks parsing plus warning/error rules. It also runs ShellCheck and shfmt on every tracked `.sh`/`.bash` file and shell shebang script, including extensionless files. PowerShell uses four-space indentation; shell scripts use two spaces, indented case arms, and spaces after redirections. Check mode never rewrites sources. `format-check` includes these checks and regression tests proving that lint, syntax, and formatting failures are rejected.
+`Format-Scripts.ps1` formats all tracked `.ps1`, `.psm1`, and `.psd1` files with PSScriptAnalyzer's formatter and checks parsing plus warning/error rules. It also runs ShellCheck and shfmt on every tracked `.sh`/`.bash` file and shell shebang script, including extensionless files. PowerShell uses four-space indentation; shell scripts use two spaces, indented case arms, and spaces after redirections. Check mode never rewrites sources. `format-check` includes these checks.
 
 Tool versions and download SHA256 values are pinned in [the container catalog](eng/container/toolchain.json). PowerShell [lint settings](eng/PSScriptAnalyzerSettings.psd1) retain default warning/error rules except host status output, plural helper nouns, and interactive `ShouldProcess` requirements: these are unattended build/test utilities with existing helper APIs, and status output must not pollute data pipelines. The [formatter settings](eng/PowerShellFormatting.psd1) are separate from lint policy. A narrowly scoped suppression documents the legacy `RepositoryRoot` compatibility parameter in the framework-feed helper; its targeting packs come from the selected SDK.
 

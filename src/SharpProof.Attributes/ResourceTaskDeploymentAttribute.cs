@@ -41,12 +41,16 @@ public sealed class ResourceTaskDeploymentAttribute : Attribute
     {
         if (profile != ResourceTaskDeploymentProfile.CoreClr8032LinuxX64OrdinaryJitStockClosed)
         { throw new ArgumentOutOfRangeException(nameof(profile)); }
+#if NET8_0_OR_GREATER
+        ArgumentNullException.ThrowIfNull(deploymentManifestSha256);
+#else
         if (deploymentManifestSha256 is null)
         { throw new ArgumentNullException(nameof(deploymentManifestSha256)); }
+#endif
         if (deploymentManifestSha256.Length != 64 || deploymentManifestSha256.Any(static character =>
             character is not (>= '0' and <= '9' or >= 'a' and <= 'f' or >= 'A' and <= 'F')))
         { throw new ArgumentException("A deployment manifest SHA-256 is required.", nameof(deploymentManifestSha256)); }
-        if (string.IsNullOrWhiteSpace(evidence) || evidence.Length > 1024 || evidence.Any(static character => char.IsControl(character)))
+        if (SharpProofAttributeValidation.IsNullOrWhiteSpace(evidence) || evidence.Length > 1024 || evidence.Any(static character => char.IsControl(character)))
         { throw new ArgumentException("Printable deployment evidence is required.", nameof(evidence)); }
         Profile = profile;
         DeploymentManifestSha256 = new string(deploymentManifestSha256.Select(static character =>

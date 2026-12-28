@@ -147,9 +147,7 @@ internal static class CompilerContractsExportJson
             var stamped = JsonSerializer.Deserialize<CompilerStampedContractsExport>(json, WorkerProtocolJson.SharedOptions);
             return stamped != null && IsValid(stamped) ? stamped : null;
         }
-        catch (JsonException)
-        { return null; }
-        catch (NotSupportedException)
+        catch (Exception exception) when (exception is JsonException or NotSupportedException)
         { return null; }
     }
 

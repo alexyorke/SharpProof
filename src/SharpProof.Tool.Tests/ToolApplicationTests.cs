@@ -88,20 +88,26 @@ public sealed class ToolApplicationTests
         using var output = new StringWriter(CultureInfo.InvariantCulture);
         using var error = new StringWriter(CultureInfo.InvariantCulture);
         Assert.That(await ToolApplication.RunAsync([], output, error, DiscoverSdk, TestContext.CurrentContext.CancellationToken), Is.Zero);
-        Assert.That(output.ToString(), Does.Contain("explain --result <result.json>").And.Contain("does not verify current source"));
+        Assert.That(output.ToString(), Does.Contain("explain [--result <result.json>]").And.Contain("does not verify current source"));
     }
 
-    [TestCase("-h")]
-    [TestCase("doctor --help")]
-    [TestCase("explain -h")]
-    public async Task CommandHelpPrintsUsageInsteadOfAnArgumentError(string command)
+    [TestCase("-h", "dotnet sharpproof doctor")]
+    [TestCase("doctor --help", "dotnet sharpproof doctor")]
+    [TestCase("explain -h", "dotnet sharpproof explain")]
+    [TestCase("init --help", "dotnet sharpproof init")]
+    [TestCase("compare --help", "dotnet sharpproof compare")]
+    [TestCase("export-test --help", "dotnet sharpproof export-test")]
+    [TestCase("conformance --help", "dotnet sharpproof conformance")]
+    [TestCase("unknown --help", "SharpProof optional diagnostics tool")]
+    public async Task CommandHelpPrintsUsageInsteadOfAnArgumentError(string command, string expectedSnippet)
     {
         ArgumentNullException.ThrowIfNull(command);
+        ArgumentNullException.ThrowIfNull(expectedSnippet);
         using var output = new StringWriter(CultureInfo.InvariantCulture);
         using var error = new StringWriter(CultureInfo.InvariantCulture);
         Assert.That(await ToolApplication.RunAsync([.. command.Split(' ')], output, error,
             static _ => throw new AssertionException("Discovery must not start."), TestContext.CurrentContext.CancellationToken), Is.Zero);
-        Assert.That(output.ToString(), Does.Contain("dotnet sharpproof doctor"));
+        Assert.That(output.ToString(), Does.Contain(expectedSnippet));
         Assert.That(error.ToString(), Is.Empty);
     }
 
@@ -284,6 +290,49 @@ public sealed class ToolApplicationTests
         finally
         {
             Directory.Delete(Path.GetDirectoryName(path)!, recursive: true);
+        }
+    }
+
+    // A claim about a call names the callee, its clause, and where the clause came from.
+    [TestCase(false, false, false, "")]
+    [TestCase(false, true, false, "callerDeclared=true")]
+    [TestCase(false, false, true, "exportedBy=RemoteLibrary")]
+    [TestCase(true, false, false, "calleeAttribute=[Positive] on parameter 0 in Remote")]
+    public void ExplainNamesWhereACallPreconditionClauseCameFrom(bool metadata, bool callerDeclared, bool exported, string expected)
+    {
+        ArgumentNullException.ThrowIfNull(expected);
+        var response = CreateResponse();
+        var claim = response.Manifest.Claims.Single() with
+        {
+            Kind = WorkerClaimKind.CallPrecondition,
+            Evidence = WorkerClaimEvidence.CallSite,
+            CallPrecondition = new()
+            {
+                Callee = "M:Remote.Take(System.Int32)",
+                ClauseOrdinal = 1,
+                ClauseLocation = metadata ? null : new() { Path = "Library.cs", Start = 1, Length = 2, Line = 3, Column = 4 },
+                MetadataClause = metadata ? new() { Assembly = "Remote, Version=1.0.0.0", Member = "M:Remote.Take(System.Int32)", Parameter = 0, Attribute = "Positive" } : null,
+                CallerDeclared = callerDeclared,
+                ExportedBy = exported ? "RemoteLibrary" : null
+            }
+        };
+        var manifest = response.Manifest with { Claims = [claim] };
+        WorkerProtocolJson.SealManifest(manifest);
+        var presentation = CommandPresentation.CreateExplain(response with { Manifest = manifest }, null, 0, string.Empty);
+        var details = presentation.Outcomes.SelectMany(static outcome => outcome.Details)
+            .Select(static detail => detail.Name + "=" + detail.Value).ToArray();
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(details, Does.Contain("callee=M:Remote.Take(System.Int32)"));
+            Assert.That(details, Does.Contain("calleeClause=1"));
+            if (expected.Length != 0)
+            {
+                Assert.That(details, Does.Contain(expected));
+            }
+            else
+            {
+                Assert.That(details, Has.None.StartsWith("exportedBy=").And.None.StartsWith("callerDeclared=").And.None.StartsWith("calleeAttribute="));
+            }
         }
     }
 

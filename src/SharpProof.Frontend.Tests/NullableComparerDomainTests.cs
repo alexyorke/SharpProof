@@ -11,6 +11,23 @@ namespace SharpProof.Frontend.Test;
 
 public sealed class NullableComparerDomainTests
 {
+    [Test]
+    public void ReusedGraphKeepsTheCallersComparerFactsSeparate()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int Target(System.Collections.Generic.Comparer<int> c) { var copy = c; return copy.Compare(1, 2); }");
+        var graph = subject.Graph;
+        var receiver = graph.Blocks.Select(static block => block.BranchValue).OfType<IInvocationOperation>().Single().Instance!;
+        foreach (var known in new[] { false, true, false })
+        {
+            var context = new TotalLoweringContext(new IrFactory(), subject.Context.Target);
+            if (known)
+            { context.SpecializeDefaultComparerParameter(context.Parameters[0].Parameter); }
+            context.TrackDefaultComparers(graph);
+            Assert.That(context.IsDefaultIntegerComparer(receiver), Is.EqualTo(known));
+        }
+    }
+
     [TestCase(false, 0)]
     [TestCase(true, 0)]
     [TestCase(false, 255)]
@@ -46,13 +63,16 @@ public sealed class NullableComparerDomainTests
         if (!isNull)
         { Assert.That(interpreter.Evaluate(lowered.Value, inputs).Value!.Integer, Is.EqualTo(Comparer<int>.Default.Compare(1, 2))); }
     }
-    [TestCase(false)]
-    [TestCase(true)]
-    public void ReceiverDefinitionsMustIncludeUnknownParameterEntryValues(bool comparer)
+    [TestCase(false, "var before = value; value = new int[1];")]
+    [TestCase(true, "var before = value; value = System.Collections.Generic.Comparer<int>.Default;")]
+    [TestCase(false, "System.Collections.Generic.IList<int> before = new int[1]; (value == null ? ref before : ref before) = value;")]
+    [TestCase(true, "var before = System.Collections.Generic.Comparer<int>.Default; (value == null ? ref before : ref before) = value;")]
+    public void ReceiverDefinitionsMustIncludeUnknownParameterEntryValues(bool comparer, string definitions)
     {
+        ArgumentNullException.ThrowIfNull(definitions);
         var source = comparer
-            ? "public static class Probe { public static int Target(System.Collections.Generic.Comparer<int> value) { var before = value; value = System.Collections.Generic.Comparer<int>.Default; return before.Compare(1, 2); } }"
-            : "public static class Probe { public static int Target(System.Collections.Generic.IList<int> value) { var before = value; value = new int[1]; return before.Count; } }";
+            ? "public static class Probe { public static int Target(System.Collections.Generic.Comparer<int> value) { " + definitions + " return before.Compare(1, 2); } }"
+            : "public static class Probe { public static int Target(System.Collections.Generic.IList<int> value) { " + definitions + " return before.Count; } }";
         var tree = CSharpSyntaxTree.ParseText(source);
         var compilation = CSharpCompilation.Create("ReceiverEntryOwnership", [tree], TestMetadataReferences.Platform,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));

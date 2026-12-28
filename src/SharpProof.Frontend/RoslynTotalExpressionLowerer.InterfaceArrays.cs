@@ -67,7 +67,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         // the receiver. Bounds faults follow the null check.
         var guard = CSharpOperationSemantics.ArrayCollectionGuard(_factory, array.Value, index.Value);
         block = ApplyRule(operation, new TotalScalarRule(_factory.Boolean(true), [guard.Throws[0]], guard.Classification), block).Continuation;
-        block = ArrayInterfaceBoundsEffects(property, operation, index.Value, guard.Throws[1].Condition, block);
+        block = ArrayInterfaceBoundsEffects(property.Property, operation, index.Value, guard.Throws[1].Condition, block);
         if (stored is { } value)
         {
             _builder!.ElementStore(block, _context.Site(operation), array.Value, index.Value, value.Value);
@@ -91,7 +91,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
             if (operation is IIncrementOrDecrementOperation increment)
             {
                 next = ApplyClassifiedRule(operation,
-                    CSharpOperationSemantics.Increment(_factory, increment, read.Value), read.Continuation);
+                    IncrementRule(increment, read.Value, read.Continuation), read.Continuation);
             }
             else
             {
@@ -100,7 +100,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 if (!right.Classification.IsExact)
                 { return Approximate(operation, right.Continuation, right.Classification.Abstention); }
                 next = ApplyClassifiedRule(operation,
-                    CSharpOperationSemantics.Compound(_factory, compound, read.Value, right.Value, _context.Compilation?.Options.CheckOverflow), right.Continuation);
+                    CompoundRule(compound, read.Value, right.Value, right.Continuation), right.Continuation);
             }
             if (next.Classification.IsExact)
             {
@@ -115,7 +115,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return PinElementReads ? Pin(operation, read) : read;
     }
 
-    private IrBlockId ArrayInterfaceBoundsEffects(IPropertyReferenceOperation property, IOperation operation,
+    private IrBlockId ArrayInterfaceBoundsEffects(IPropertySymbol property, IOperation operation,
         IrTerm index, IrTerm outside, IrBlockId block)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
@@ -134,7 +134,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         }
         else
         {
-            var member = OpaqueCallMember(property.Property.GetMethod!, [index], _context.Type(property.Type), out var display);
+            var member = OpaqueCallMember(property.GetMethod!, [index], _context.Type(property.Type), out var display);
             _builder.Call(invalid, _context.OpaqueCallSite(operation, effects, display + ":bounds"), null, member, null, index);
         }
         var mayThrow = _context.Temporary(_factory.BooleanType);

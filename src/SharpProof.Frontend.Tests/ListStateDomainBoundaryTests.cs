@@ -12,6 +12,36 @@ namespace SharpProof.Frontend.Test;
 
 public sealed class ListStateDomainBoundaryTests
 {
+    [TestCase("void Target(System.Collections.Generic.List<Item> data, Item value) { data[^1] = value; } public sealed class Item { }", true)]
+    [TestCase("void Target(System.Collections.Generic.List<Item> data, Item value) { data[^1] = value; } public struct Item { public int Value; }", true)]
+    [TestCase("void Target(System.Collections.Generic.List<System.Numerics.Vector3> points, System.Numerics.Vector3 value) { points[^1] = value; }", true)]
+    [TestCase("void Target(System.Collections.Generic.List<object> data, object value) { data[^2] = value; }", true)]
+    [TestCase("void Target(System.Collections.Generic.List<int> data, int n) { data[^1] = n; }", true)]
+    [TestCase("void Target(System.Collections.Generic.List<Item> data, Item value) { data[^1] = value; } public interface Item { }", false)]
+    [TestCase("void Target(System.Collections.Generic.IList<object> data, object value) { data[^1] = value; }", false)]
+    [TestCase("void Target(System.Collections.Generic.List<object> data, object value, int n) { data[^n] = value; }", false)]
+    public void FromEndStoreRequiresModeledListStorage(string member, bool exact)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.EqualTo(exact));
+    }
+
+    [TestCase("int Target(System.Collections.Generic.List<int> data) => data[^1]++;", true)]
+    [TestCase("int Target(System.Collections.Generic.List<int> data) => --data[^1];", true)]
+    [TestCase("int Target(System.Collections.Generic.List<int> data) => checked(++data[^1]);", true)]
+    [TestCase("int Target(System.Collections.Generic.List<int> data) => data[^2]++;", false)]
+    [TestCase("int Target(System.Collections.Generic.List<int> data, int n) => data[^n]++;", false)]
+    [TestCase("int Target(System.Collections.Generic.IList<int> data) => data[^1]++;", false)]
+    [TestCase("long Target(System.Collections.Generic.List<long> data) => data[^1]++;", false)]
+    [TestCase("int Target(System.Collections.Generic.List<int> data) => ((System.Collections.Generic.List<int>)((dynamic)data).GetList())[^1]++;", false)]
+    public void LastItemIncrementRequiresAConcreteIntList(string member, bool exact)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.EqualTo(exact));
+    }
+
     [TestCase("var alias = data;", true)]
     [TestCase("var alias = data; alias = data = new System.Collections.Generic.List<int>();", true)]
     [TestCase("System.Collections.Generic.IList<int> alias = data;", true)]

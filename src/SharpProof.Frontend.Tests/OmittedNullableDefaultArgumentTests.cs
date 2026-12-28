@@ -22,6 +22,26 @@ public sealed class OmittedNullableDefaultArgumentTests
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention + " :: " + members);
     }
 
+    // The nested call copies the result of ??=, then changes the copy on
+    // one path. Reading the original parameter must still see its own value.
+    private const string NestedDefault = """
+        int Target(int x) => new Service().Run(x);
+        sealed class Service
+        {
+            public bool Enabled { get; } = true;
+            public int Run(int x) => x < 0 ? Add(x, false) : Add(x);
+            private int Add(int x, bool? enabled = null)
+            {
+                var copy = enabled ??= Enabled;
+                if (x > 0) copy = false;
+                return (enabled.Value ? 2 : 0) + (copy ? 1 : 0);
+            }
+        }
+        """;
+
+    [TestCase(NestedDefault, -1)]
+    [TestCase(NestedDefault, 0)]
+    [TestCase(NestedDefault, 1)]
     [TestCase("int Target(int x) { return F(x) ? 1 : 0; } static bool F(int s, bool? ff = null) { return ff == true; }", 3)]
     [TestCase("int Target(int x) { return Add(x) ? 1 : 0; } static bool Add(int s, bool? fillForward = null) { var securityFillForward = fillForward ??= Default; return securityFillForward; } static bool Default => true;", 3)]
     [TestCase("int Target(int x) { return G(x); } static int G(int s, int? v = null) { return v ?? s; }", 3)]

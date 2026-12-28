@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net10.0": {
+      "csvhelper": {
+        "type": "Project"
+      },
+      "csvhelper.generators": {
+        "type": "Project"
+      },
+      "csvhelper.linq": {
+        "type": "Project",
+        "dependencies": {
+          "CsvHelper": "[1.0.0, )"
+        }
+      }
+    }
+  }
+}

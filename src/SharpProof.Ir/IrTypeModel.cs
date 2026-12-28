@@ -146,16 +146,23 @@ internal sealed class IrMemberInfo
 
 internal sealed class IrOperationInfo
 {
-    internal IrOperationInfo(OperationId id, IrStringId? description, IrSourceSpan? sourceSpan = null)
+    private readonly IrFactory _factory;
+
+    internal IrOperationInfo(IrFactory factory, OperationId id, IrOperationLabel /* SPINT001: all values valid - the default label describes nothing */ label, IrSourceSpan? sourceSpan = null)
     {
+        _factory = RepositoryParameterGuard.NotNull(factory, nameof(factory));
         RepositoryParameterGuard.ThrowIfInvalid(id.IsDefault, nameof(id));
-        (Id, Description) =
-            (id, description);
+        Id = id;
+        Label = label;
         SourceSpan = sourceSpan;
     }
 
     public OperationId Id { get; }
 
-    public IrStringId? Description { get; }
+    internal IrOperationLabel Label { get; }
+
+    // The label's text, interned when it is read.
+    public IrStringId? Description => Label.Text is { } text ? _factory.InternString(text) : null;
+
     public IrSourceSpan? SourceSpan { get; }
 }

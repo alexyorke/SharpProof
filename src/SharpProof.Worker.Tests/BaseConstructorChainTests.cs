@@ -190,6 +190,36 @@ public sealed class BaseConstructorChainTests
         }
         """;
 
+    [TestCase("protected Parent() { }", true)]
+    [TestCase("protected Parent() { throw new System.InvalidOperationException(); }", false)]
+    [TestCase("private int value = Fail(); private static int Fail() { throw new System.InvalidOperationException(); }", false)]
+    [TestCase("protected Parent(int n) { }", true,
+        "private int value = 1; [DoesNotThrow] public Child() : this(2) { value = 3; } private Child(int n) : base(n) { value = n; }")]
+    [TestCase("protected Parent() { }", false,
+        "private int value = Fail(); private static int Fail() => throw new System.ArgumentException(); [DoesNotThrow] public Child() { }")]
+    [TestCase("protected Parent() { }", false,
+        "private int value = Fail(); private static int Fail() => throw new System.ArgumentException(); [DoesNotThrow] public Child() : this(0) { } private Child(int n) { }")]
+    [TestCase("protected Parent() { throw new System.InvalidOperationException(); }", false,
+        "private int value = 1; [DoesNotThrow] public Child() : this(0) { } private Child(int n) { value = n; }")]
+    [TestCase("protected Parent() { }", true,
+        "private int value = Fail(); private static int Fail() => throw new System.ArgumentException(); " +
+        "private static int Zero() => 0; [AllowedExceptions(typeof(System.DivideByZeroException))] " +
+        "public Child() : this(1 / Zero()) { } private Child(int n) { }")]
+    public async Task DirectConstructorClaimsAccountForTheBaseCall(string parent, bool proven,
+        string child = "[DoesNotThrow] public Child() { }")
+    {
+        ArgumentNullException.ThrowIfNull(parent);
+        ArgumentNullException.ThrowIfNull(child);
+        const string source = "using SharpProof.Attributes; public class Parent { ";
+        using var project = new ShadowTestProject(source + parent + " } public sealed class Child : Parent { " + child + " }");
+        using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
+        var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+        Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete), string.Join("; ", response.Errors));
+        var claim = response.Manifest.Claims.Single(static claim => claim.Kind == WorkerClaimKind.Effect);
+        var result = response.ClaimResults.Single(result => result.ClaimId == claim.ClaimId);
+        Assert.That(result.Outcome, Is.EqualTo(proven ? WorkerClaimOutcome.Proven : WorkerClaimOutcome.Refuted), result.Reason.ToString());
+    }
+
     // A derived class's initializers run before the base constructor's
     // arguments; those run before the base class's initializers, which run
     // before the base body; the derived body runs last. Each step throws a

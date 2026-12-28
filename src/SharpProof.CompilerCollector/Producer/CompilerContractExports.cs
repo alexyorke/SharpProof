@@ -46,7 +46,7 @@ internal static class CompilerContractsExportProducer
         return string.Concat(identity.PublicKeyToken.Select(static value => value.ToString("x2", CultureInfo.InvariantCulture)));
     }
 
-    // Methods, constructors and accessors another assembly can name.
+    // Methods, binary operators, constructors and accessors another assembly can name.
     private static IEnumerable<IMethodSymbol> Callables(INamespaceSymbol root, CancellationToken cancellationToken)
     {
         var pending = new Stack<INamespaceOrTypeSymbol>();
@@ -62,8 +62,8 @@ internal static class CompilerContractsExportProducer
                 else if (member is INamedTypeSymbol type && Visible(type))
                 { pending.Push(type); }
                 else if (member is IMethodSymbol method && !method.IsImplicitlyDeclared && !method.DeclaringSyntaxReferences.IsEmpty &&
-                    Visible(method) && method.MethodKind is MethodKind.Ordinary or MethodKind.Constructor or MethodKind.PropertyGet or
-                        MethodKind.PropertySet)
+                    Visible(method) && (method.MethodKind is MethodKind.Ordinary or MethodKind.Constructor or MethodKind.PropertyGet or
+                        MethodKind.PropertySet || method is { MethodKind: MethodKind.UserDefinedOperator, Parameters.Length: 2 }))
                 { yield return method; }
             }
         }
@@ -87,18 +87,14 @@ internal static class CompilerContractsExportProducer
         var context = new TotalLoweringContext(new IrFactory(), method, tree => trees[tree]);
         context.ModelReceiver();
         var binding = new TotalContractBinder(compilation, context.Factory).BindTotalSourceRequires(context, cancellationToken);
+        // A clause bound from source carries the span it was written at.
+        var spans = binding.Clauses.Select(clause => context.Factory.GetOperationInfo(clause.SourceOperation).SourceSpan).ToImmutableArray();
         if (!binding.IsSuccess || binding.Clauses.Length != requires.Length ||
-            binding.Clauses.Any(static clause => clause.Kind != BoundContractKind.Requires))
+            binding.Clauses.Any(static clause => clause.Kind != BoundContractKind.Requires) ||
+            !spans.All(span => span is { Length: > 0 } && documents.ContainsKey(span.Document)))
         { return incomplete; }
-        var locations = ImmutableArray.CreateBuilder<WorkerSourceLocation>(binding.Clauses.Length);
-        foreach (var clause in binding.Clauses)
-        {
-            if (context.Factory.GetOperationInfo(clause.SourceOperation).SourceSpan is not { Length: > 0 } span ||
-                !documents.TryGetValue(span.Document, out var tree))
-            { return incomplete; }
-            locations.Add(CompilerSourceLocationProjection.Create(Location.Create(tree,
-                new Microsoft.CodeAnalysis.Text.TextSpan(span.Start, span.Length))));
-        }
+        var locations = spans.Select(span => CompilerSourceLocationProjection.Create(Location.Create(documents[span!.Document],
+            new Microsoft.CodeAnalysis.Text.TextSpan(span.Start, span.Length)))).ToImmutableArray();
         // The receiver is not exported: a clause that reads it, or reads any
         // state but the parameters, fails the export codec's own validation.
         try
@@ -108,7 +104,7 @@ internal static class CompilerContractsExportProducer
                 [.. binding.Clauses.Select(static clause => new CompilerTotalClause(CompilerContractKind.Requires, clause.Value, clause.SafeCondition,
                     clause.SourceOperation, null, null))], cancellationToken);
             _ = CompilerTotalCallableArtifactCodec.DecodeExport(artifact, cancellationToken);
-            return incomplete with { Complete = true, Requires = artifact, ClauseLocations = locations.MoveToImmutable() };
+            return incomplete with { Complete = true, Requires = artifact, ClauseLocations = locations };
         }
         catch (Exception exception) when (exception is InvalidDataException or ArgumentException or InvalidOperationException or
             KeyNotFoundException)
@@ -145,7 +141,7 @@ internal sealed class CompilerContractExports
     // Callees of readable exports that were not accepted (stale, forged or
     // ambiguous). They are never checked; their calls are counted unchecked.
     private readonly ImmutableDictionary<string, ImmutableHashSet<string>> _rejected;
-    private readonly Dictionary<(string Assembly, string DocumentationId), CompilerTotalCallableArtifactCodec.DecodedExport?> _decoded = [];
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<(string Assembly, string DocumentationId), CompilerTotalCallableArtifactCodec.DecodedExport?> _decoded = new();
 
     private sealed record Accepted(CompilerContractExportSnapshot Snapshot, CompilerReferenceModuleSnapshot Image,
         ImmutableDictionary<string, CompilerExportedCallable> Callables)
@@ -303,17 +299,14 @@ internal sealed class CompilerContractExports
             { decoded = CompilerTotalCallableArtifactCodec.DecodeExport(requires, cancellationToken); }
             catch (InvalidDataException)
             { decoded = null; }
-            _decoded.Add(key, decoded);
+            _decoded.TryAdd(key, decoded);
         }
+        var importer = decoded == null ? null : new ExportedClauseImporter(decoded.Factory, frame.Factory);
         if (decoded == null || decoded.Parameters.Length != frame.Parameters.Length ||
-            decoded.Clauses.Length != callable.ClauseLocations.Length)
+            decoded.Clauses.Length != callable.ClauseLocations.Length ||
+            !Enumerable.Range(0, decoded.Parameters.Length).All(ordinal =>
+                importer!.MapParameter(decoded.Parameters[ordinal].Entry, frame.Parameters[ordinal].Entry)))
         { return false; }
-        var importer = new ExportedClauseImporter(decoded.Factory, frame.Factory);
-        for (var ordinal = 0; ordinal < decoded.Parameters.Length; ordinal++)
-        {
-            if (!importer.MapParameter(decoded.Parameters[ordinal].Entry, frame.Parameters[ordinal].Entry))
-            { return false; }
-        }
         var result = ImmutableArray.CreateBuilder<TotalExportedPrecondition>(decoded.Clauses.Length);
         for (var ordinal = 0; ordinal < decoded.Clauses.Length; ordinal++)
         {
@@ -330,20 +323,21 @@ internal sealed class CompilerContractExports
                 ClauseOrdinal = ordinal,
                 Location = callable.ClauseLocations[ordinal]
             };
-            if (!importer.TryImport(clause.Value, out var value) || !importer.TryImport(clause.Safe, out var safe) ||
-                value.Type != frame.Factory.BooleanType || safe.Type != frame.Factory.BooleanType ||
-                !CompilerContractsExportJson.TryGetOriginDigest(origin, out var digest))
-            { return false; }
-            result.Add(new(value, safe, frame.Factory.CreateOperation("exported Requires"), origin, digest));
+            // A clause that does not import whole is left out, which leaves the call unchecked.
+            if (importer!.TryImport(clause.Value, out var value) && importer.TryImport(clause.Safe, out var safe) &&
+                value.Type == frame.Factory.BooleanType && safe.Type == frame.Factory.BooleanType &&
+                CompilerContractsExportJson.TryGetOriginDigest(origin, out var digest))
+            { result.Add(new(value, safe, frame.Factory.CreateOperation("exported Requires"), origin, digest)); }
         }
-        clauses = result.MoveToImmutable();
-        return true;
+        var imported = result.Count == decoded.Clauses.Length;
+        clauses = imported ? result.ToImmutable() : [];
+        return imported;
     }
 
     // Rebuilds a decoded export term in another factory. Only parameter
     // entries, literals and the operators the export codec admits cross over;
     // a type is the parameter type it came from or a primitive one.
-    private sealed class ExportedClauseImporter(IrFactory sourceFactory, IrFactory targetFactory)
+    internal sealed class ExportedClauseImporter(IrFactory sourceFactory, IrFactory targetFactory)
     {
         private readonly IrFactory source = sourceFactory ?? throw new ArgumentNullException(nameof(sourceFactory));
         private readonly IrFactory target = targetFactory ?? throw new ArgumentNullException(nameof(targetFactory));

@@ -29,13 +29,9 @@ internal sealed class ContractIntrinsicValidator
         var operations = includeNestedCallables
             ? body.DescendantsAndSelf()
             : WalkCallableBoundary(body);
-        foreach (var use in operations
-                     .Select(static operation => (Operation: operation, Target: GetReferencedMethod(operation)))
-                     .Where(static use => use.Target != null)
-                     .OrderBy(static use => use.Operation.Syntax.SpanStart))
+        foreach (var operation in operations)
         {
-            var operation = use.Operation;
-            if (IntrinsicOf(use.Target) is not { } intrinsic)
+            if (IntrinsicOf(GetReferencedMethod(operation)) is not { } intrinsic)
             {
                 continue;
             }
@@ -59,7 +55,8 @@ internal sealed class ContractIntrinsicValidator
                     violationKind));
             }
         }
-        return violations.ToImmutable();
+        // Only violations need source ordering. Most bodies have none.
+        return violations.Count == 0 ? [] : violations.OrderBy(static violation => violation.Operation.Syntax.SpanStart).ToImmutableArray();
     }
 
     internal ImmutableArray<ContractIntrinsicViolation> ValidateMemberInitializer(
@@ -119,12 +116,11 @@ internal sealed class ContractIntrinsicValidator
     private static IEnumerable<IOperation> WalkCallableBoundary(
         IOperation root)
     {
-        var pending = ImmutableStack<IOperation>.Empty;
-        pending = pending.Push(root);
-        while (!pending.IsEmpty)
+        var pending = new Stack<IOperation>();
+        pending.Push(root);
+        while (pending.Count != 0)
         {
-            var operation = pending.Peek();
-            pending = pending.Pop();
+            var operation = pending.Pop();
             yield return operation;
             if (operation != root &&
                 (operation is ILocalFunctionOperation or IAnonymousFunctionOperation))
@@ -134,7 +130,7 @@ internal sealed class ContractIntrinsicValidator
 
             foreach (var child in operation.ChildOperations.Reverse())
             {
-                pending = pending.Push(child);
+                pending.Push(child);
             }
         }
     }

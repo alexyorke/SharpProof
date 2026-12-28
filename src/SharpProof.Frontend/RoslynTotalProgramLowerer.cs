@@ -6,20 +6,47 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
     TotalSourceCallSession? calls = null, bool externalFilterSearch = false,
     Func<IMethodSymbol, bool>? preserveSourceCall = null, ImmutableArray<TotalShadowCallHop> shadowAncestry = default, bool? captureShadowCallAncestry = null)
 {
+    private static readonly string[] s_cfgBlockNames = CreateCfgBlockNames();
+
+    private static string[] CreateCfgBlockNames()
+    {
+        var names = new string[64];
+        for (var i = 0; i < names.Length; i++)
+        { names[i] = "cfg:" + i.ToString(CultureInfo.InvariantCulture); }
+        return names;
+    }
+
+    private static string CfgBlockName(int ordinal)
+    {
+        return (uint)ordinal < (uint)s_cfgBlockNames.Length
+            ? s_cfgBlockNames[ordinal]
+            : "cfg:" + ordinal.ToString(CultureInfo.InvariantCulture);
+    }
+
     private readonly TotalLoweringContext _context = context ?? throw new ArgumentNullException(nameof(context));
     private readonly ImmutableArray<TotalShadowCallHop> _shadowAncestry = shadowAncestry.IsDefault ? [] : shadowAncestry;
     private readonly bool _captureShadowCallAncestry = captureShadowCallAncestry ?? context.CaptureShadowCallAncestry;
     private IrProgramBuilder _builder = new(context.Factory);
-    private readonly ImmutableArray<FrontendProgramAbstention>.Builder _abstentions = ImmutableArray.CreateBuilder<FrontendProgramAbstention>();
-    private readonly ImmutableDictionary<BasicBlock, IrBlockId>.Builder _blocks = ImmutableDictionary.CreateBuilder<BasicBlock, IrBlockId>();
+    private readonly ImmutableArray<FrontendProgramAbstention>.Builder _abstentions = ImmutableArray.CreateBuilder<FrontendProgramAbstention>(0);
+    private Dictionary<BasicBlock, IrBlockId> _blocks = null!;
     private RoslynTotalExpressionLowerer _expressions = null!;
     private readonly CancellationToken _cancellationToken = cancellationToken;
     private readonly TotalSourceCallSession? _calls = calls;
     private readonly bool _externalFilterSearch = externalFilterSearch;
     private readonly Func<IMethodSymbol, bool>? _preserveSourceCall = preserveSourceCall;
-    private readonly ImmutableDictionary<IrCallInstruction, IMethodSymbol>.Builder _preservedSourceCalls = ImmutableDictionary.CreateBuilder<IrCallInstruction, IMethodSymbol>();
-    private readonly ImmutableDictionary<IrAssignInstruction, TotalCallPrecondition>.Builder _callPreconditions = ImmutableDictionary.CreateBuilder<IrAssignInstruction, TotalCallPrecondition>();
-    private readonly HashSet<IrVarId> _sharedCapturedCells = [];
+    private ImmutableDictionary<IrCallInstruction, IMethodSymbol>.Builder? _preservedSourceCalls;
+    private ImmutableDictionary<IrAssignInstruction, TotalCallPrecondition>.Builder? _callPreconditions;
+    private HashSet<IrVarId>? _sharedCapturedCells;
+    private HashSet<CaptureId>? _mergedCaptures;
+
+    private void AddPreservedSourceCall(IrCallInstruction call, IMethodSymbol method)
+    { (_preservedSourceCalls ??= ImmutableDictionary.CreateBuilder<IrCallInstruction, IMethodSymbol>()).AddUnique(call, method); }
+
+    private void AddCallPrecondition(IrAssignInstruction marker, TotalCallPrecondition obligation)
+    { (_callPreconditions ??= ImmutableDictionary.CreateBuilder<IrAssignInstruction, TotalCallPrecondition>()).AddUnique(marker, obligation); }
+
+    private void AddSharedCapturedCell(IrVarId variable)
+    { (_sharedCapturedCells ??= []).Add(variable); }
     private SourceCallFrame? _frame;
     private OperationId? _regionStructural;
     private IrBlockId _ordinaryExceptionalExit;
@@ -34,23 +61,49 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
     // inexact whatever the rest of the body lowers to; stop there.
     internal bool StopAtFirstAbstention { get; init; }
 
-    // Whether a feature admitted since the audit's first gaps binds in the body
-    // being lowered; a retry refuses it in a callee (TotalSourceCallSession).
-    private bool AdmitExtension(CalleeExtension extension)
+    private static bool IsCoalescingArrayElement(ITypeSymbol? type)
     {
-        return _calls?.AdmitExtension(_context.Target, extension) != false;
+        var underlying = CompilerIdentityBridge.GetNullableUnderlyingType(type);
+        return type is { TypeKind: TypeKind.Class or TypeKind.Interface, SpecialType: not SpecialType.System_Object } ||
+            type is ITypeParameterSymbol { IsReferenceType: true, AllowsRefLikeType: false } ||
+            CSharpOperationSemantics.IsScalar(underlying) || underlying?.SpecialType == SpecialType.System_Double;
     }
 
-    // What the lowering had used when it first abstained. A retry that does
-    // nothing differently up to there abstains there too.
-    internal (CalleeExtension Bound, bool RanOut)? FirstAbstention { get; private set; }
+    private static bool IsBranchingArrayStore(IArrayElementReferenceOperation element)
+    {
+        element = RepositoryParameterGuard.NotNull(element, nameof(element));
+        var vector = element.ArrayReference.Type is IArrayTypeSymbol { IsSZArray: true };
+        if (element.Syntax.Parent?.RawKind == (int)Microsoft.CodeAnalysis.CSharp.SyntaxKind.CoalesceAssignmentExpression)
+        { return vector && IsCoalescingArrayElement(element.Type); }
+        var underlying = CompilerIdentityBridge.GetNullableUnderlyingType(element.Type);
+        return element.Syntax.Parent?.RawKind == (int)Microsoft.CodeAnalysis.CSharp.SyntaxKind.SimpleAssignmentExpression &&
+            (vector && element.Type?.SpecialType == SpecialType.System_String ||
+                CSharpOperationSemantics.IsScalar(underlying) || CSharpOperationSemantics.IsFloatingPoint(underlying));
+    }
+
+    private bool IsRootBody()
+    {
+        return _calls?.IsRoot(_context.Target) != false;
+    }
+
+    // Zero outside the initializers of a class a body constructs: they are that
+    // class's code, run under the body being lowered, not the body itself.
+    private int _constructionInitializers;
+
+    private bool InConstructionInitializer()
+    {
+        return _constructionInitializers != 0;
+    }
+
+    // Whether the first abstention came before any limit was reached.
+    internal bool FirstAbstentionWithinBudget { get; private set; }
 
     private void Abstain(FrontendProgramAbstention abstention)
     {
         if (_abstentions.Count == 0)
         {
-            FirstAbstention = (_calls?.BoundExtensions ?? CalleeExtension.None,
-                _constructionLimitExceeded || _regionWork.ConstructionLimitExceeded || _calls?.EverRanOut == true);
+            FirstAbstentionWithinBudget = !_constructionLimitExceeded && !_regionWork.ConstructionLimitExceeded &&
+                _calls?.ConstructionLimitExceeded != true;
         }
         _abstentions.Add(abstention);
     }
@@ -58,7 +111,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
     private void StopIfAbstained()
     {
         if (StopAtFirstAbstention && _abstentions.Count != 0)
-        { throw new RegionIncompleteException(); }
+        { throw new RegionIncompleteException(_abstentions[0].Reason); }
     }
 
     internal FrontendProgramLoweringResult Lower(ControlFlowGraph graph)
@@ -87,10 +140,8 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         _cancellationToken.ThrowIfCancellationRequested();
         if (CSharpOperationSemantics.HasSynchronizedEntry(_context.Target))
         { throw new RegionIncompleteException(); }
-        if (HasOwnIteratorBody(graph.OriginalOperation))
+        if (TotalLoweringContext.IsIteratorGraph(graph))
         { LowerIteratorCall(graph.OriginalOperation, createFrame); return; }
-        if (HasAsyncDisposal(graph.OriginalOperation) && !AdmitExtension(CalleeExtension.AsyncDisposal))
-        { throw new RegionIncompleteException(FrontendAbstention.UnsupportedStatement); }
         _emissionCompilation = _context.Compilation ??= graph.OriginalOperation.SemanticModel?.Compilation;
         _emission = _emissionCompilation == null ? null : new(_emissionCompilation);
         _compilerElision = new(graph, _context, _emission, _regionWork, _emissionCompilation);
@@ -100,21 +151,67 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         _context.TrackDefaultHashSets(graph);
         _context.TrackFreshLists(graph);
         _context.TrackManagedValueReceivers(graph);
+        _context.TrackStoreTargetCaptures(graph);
+        if (_preserveSourceCall == null && _calls?.OpaqueCalls == true && IsRootBody())
+        { _context.TrackStringSliceCaptures(graph); }
+        _context.PrepareCapturedReferences(graph, _calls, _cancellationToken);
+        ReserveOwnInstructions(graph);
         var freshReceiver = _context.Target.MethodKind == MethodKind.Constructor &&
             KeepsConstructedReceiver(graph.OriginalOperation, _context.Compilation, 0, _cancellationToken);
         // Roslyn captures a local or parameter that a branching right-hand
-        // side assigns; every capture of that id names the same variable.
-        foreach (var captures in graph.Blocks.SelectMany(block => block.Operations).OfType<IFlowCaptureOperation>().GroupBy(capture => capture.Id))
+        // side assigns; every capture of that id names the same variable. A
+        // ref or out parameter of a frame that models it as a variable is
+        // such a variable too: a store through the capture is the store to the
+        // parameter, which the final pass reports as a write the caller sees.
+        Dictionary<CaptureId, (ISymbol? Symbol, bool Conflict)>? storageCaptures = null;
+        foreach (var block in graph.Blocks)
         {
-            var symbols = captures.Select(capture => capture.Value switch
+            foreach (var operation in block.Operations)
             {
-                IParameterReferenceOperation parameter when parameter.Parameter.RefKind == RefKind.None && _context.OwnsParameter(parameter.Parameter) =>
-                    (ISymbol)parameter.Parameter,
-                ILocalReferenceOperation { Local.RefKind: RefKind.None } local => local.Local,
-                _ => null
-            }).Distinct(SymbolEqualityComparer.Default).ToImmutableArray();
-            if (symbols.Length == 1 && symbols[0] is { } symbol)
-            { _context.RecordStorageCapture(captures.Key, symbol); }
+                // In Items = { ... }, Roslyn can spill the Items getter before
+                // branching on an Add argument. The same receiver syntax may
+                // serve emitted and omitted elements, so it cannot identify
+                // which getter evaluations to skip.
+                var expression = operation is IExpressionStatementOperation statement ? statement.Operation : operation;
+                if (expression is IInvocationOperation { IsImplicit: true, TargetMethod.Name: "Add" } add &&
+                    add.Syntax.Parent?.Parent is Microsoft.CodeAnalysis.CSharp.Syntax.AssignmentExpressionSyntax &&
+                    _emission?.IsInvocationElided(add) == true)
+                { throw new RegionIncompleteException(); }
+
+                if (operation is not IFlowCaptureOperation capture)
+                { continue; }
+                ISymbol? symbol = capture.Value switch
+                {
+                    IParameterReferenceOperation parameter when _context.HasParameterStorage(parameter.Parameter) &&
+                        (parameter.Parameter.RefKind == RefKind.None || _context.IsWritableRootReference(parameter.Parameter) ||
+                         _context.IsManagedValueReceiverCapture(capture.Id) &&
+                         parameter.Parameter.RefKind is RefKind.Ref or RefKind.Out or RefKind.In or RefKind.RefReadOnlyParameter) =>
+                        parameter.Parameter,
+                    ILocalReferenceOperation { Local.RefKind: RefKind.None } local => local.Local,
+                    _ => null
+                };
+                storageCaptures ??= [];
+                if (!storageCaptures.TryGetValue(capture.Id, out var existing))
+                {
+                    storageCaptures[capture.Id] = (symbol, symbol == null);
+                }
+                else
+                {
+                    // A value from one arm alone cannot identify a merged
+                    // capture as the receiver or as one of its fields.
+                    (_mergedCaptures ??= []).Add(capture.Id);
+                    if (!existing.Conflict && (symbol == null || !SymbolEqualityComparer.Default.Equals(existing.Symbol, symbol)))
+                    { storageCaptures[capture.Id] = (null, true); }
+                }
+            }
+        }
+        if (storageCaptures != null)
+        {
+            foreach (var captureEntry in storageCaptures)
+            {
+                if (!captureEntry.Value.Conflict && captureEntry.Value.Symbol is { } symbol)
+                { _context.RecordStorageCapture(captureEntry.Key, symbol); }
+            }
         }
         if (graph.Blocks.Length > MaximumRegionSteps || _context.Parameters.Length > MaximumRegionSteps / 2)
         { _constructionLimitExceeded = true; throw new RegionIncompleteException(); }
@@ -129,7 +226,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 block.FallThroughSuccessor?.Semantics is ControlFlowBranchSemantics.Throw or ControlFlowBranchSemantics.Rethrow)))
         { _regionStructural = structural; LowerRegions(graph, entry, structural, freshReceiver); return; }
         if (!_context.HasScalarSignature || !_context.OwnsBody(graph.OriginalOperation) ||
-            HasUnsupportedRegion(graph.Root) || !TrySelect(graph.Blocks[0], out var selected))
+            HasUnsupportedRegion(graph.Root) || !TrySelect(graph, out var selected))
         {
             Abstain(new(structural, _context.HasScalarSignature ? FrontendAbstention.UnsupportedControlFlow : FrontendAbstention.UnsupportedType));
             Return(entry, structural);
@@ -141,9 +238,11 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             _builder.Assign(entry, structural, binding.PreState, _context.Factory.Variable(binding.Entry));
         }
         EmitEntrySpecificationAssumptions(entry);
+        _builder.EnsureBlockCapacity(selected.Length + 2);
+        _blocks = new Dictionary<BasicBlock, IrBlockId>(selected.Length);
         foreach (var block in selected)
         {
-            _blocks.AddUnique(block, _builder.CreateBlock("cfg:" + block.Ordinal.ToString(CultureInfo.InvariantCulture)));
+            _blocks.Add(block, _builder.CreateBlock(CfgBlockName(block.Ordinal)));
         }
         var exceptionalExit = _builder.CreateBlock("exceptional:exit");
         _ordinaryExceptionalExit = exceptionalExit;
@@ -190,17 +289,23 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             RootClosure = closure,
             RootClosureFrame = rootClosureFrame,
             RootClosureFields = rootClosureFields,
+            ElementAliasLocals = ElementAliasLocals(graph),
             Spend = SpendRegion,
             Calls = _calls,
+            PrepareEmptyArray = _calls == null ? null : _calls.PrepareEmptyArray,
             SourceCall = InlineSourceCall,
             AwaitedSourceCall = InlineAwaitedSourceCall,
             SourceOperator = InlineSourceOperator,
             TypeInitializationFree = type => _calls?.HasNoTypeInitialization(type) == true,
-            ExtensionAdmitted = AdmitExtension,
+            UnknownStaticInitializer = type => _calls?.TryTakeUnknownInitializer(type),
+            AdmitsArrayWidening = _calls?.UnknownInitializerCalls != false,
+            RootBody = IsRootBody,
+            InConstructionInitializer = InConstructionInitializer,
             SourceGetter = InlineSourceGetter,
             InitializedStatic = InitializedStaticValue,
             ImmutableStatic = HoldsImmutableStatic,
             SourceConstruction = InlineSourceConstruction,
+            SourceCollectionConstruction = AdmitsSourceCollectionConstruction,
             SourceSetter = InlineSourceSetter,
             FreshReceiver = freshReceiver,
             AllowObjectWidening = _calls?.MetadataRequiresEnabled == true,
@@ -208,6 +313,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             ShadowCallSkeleton = _preserveSourceCall != null,
             OpaqueEffects = _calls?.OpaqueEffects,
             MetadataCallee = _preserveSourceCall == null ? PrepareMetadataCallee : null,
+            HasNoPreconditions = (method, caller) => _calls?.HasNoPreconditions(caller, method) == true,
             MetadataPreconditions = RecordMetadataCallPreconditions,
             OutArgumentStorage = ReferenceArguments,
             ReceiverAfterArguments = ReceiverAfterArguments,
@@ -216,9 +322,13 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             DelegateBinding = _calls == null ? null : _calls.CanBindDelegate,
             ExceptionTarget = _frame == null ? null : (kind, site) => site.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(site)) : (_frame.Search(kind, site, static target => target.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(target)) : (target)))
         };
+        _expressions.PlanCapturedHoles(graph);
         EmitClosureFrame(entry, graph.OriginalOperation, includeAnonymous: closure == null);
         if (graph.OriginalOperation.Language != LanguageNames.VisualBasic)
-        { _builder.Goto(entry, structural, _blocks[graph.Blocks[0]]); }
+        {
+            var continuation = LowerRootConstructionInitializers(entry, graph.OriginalOperation);
+            _builder.Goto(continuation, structural, _blocks[graph.Blocks[0]]);
+        }
         EmitAsyncEntry(_blocks[graph.Blocks[0]], graph.OriginalOperation);
         foreach (var source in selected)
         {
@@ -308,7 +418,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             emission == null ? null : operation => emission.IsElided(operation), _cancellationToken, SpendRegion, includeAnonymous) is not { } function)
         { return; }
         var member = _context.Factory.GetOrCreateMember(_context.Factory.CreateIdentity(), _context.Factory.ObjectType,
-            "opaque-call:closure-frame", _context.Factory.BooleanType, true);
+            IrOpaqueCallSite.MemberName("closure-frame"), _context.Factory.BooleanType, true);
         _builder.Call(entry, _context.OpaqueCallSite(function, IrOpaqueCallEffects.Allocates, "closure-frame"), null, member, null);
     }
 
@@ -323,7 +433,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         var bindings = _context.Variables.Where(binding => binding.Symbol is ILocalSymbol).ToImmutableArray();
         if (bindings.Length == 0)
         { return; }
-        var owned = ImmutableHashSet.CreateBuilder<ISymbol>(SymbolEqualityComparer.Default);
+        var owned = EmptySymbolSet.Default.ToBuilder();
         var pending = ImmutableStack<ControlFlowRegion>.Empty;
         pending = pending.Push(graph.Root);
         while (!pending.IsEmpty)
@@ -363,7 +473,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
     private void LowerIteratorCall(IOperation root, Func<IrBlockId, SourceCallFrame>? createFrame)
     {
         root = RepositoryParameterGuard.NotNull(root, nameof(root));
-        if (!_context.HasScalarSignature || _context.Target.IsAsync || !_context.OwnsBody(root) ||
+        if (!_context.HasScalarSignature || _context.Target.IsAsync && !TotalLoweringContext.IsAsyncIterator(_context.Target) || !_context.OwnsBody(root) ||
             _context.HasSpecifications || _context.Result is not { } result || !_context.Target.ReturnType.IsReferenceType)
         { throw new RegionIncompleteException(FrontendAbstention.UnsupportedStatement); }
         var structural = _context.Factory.CreateOperation("candidate:cfg");
@@ -382,34 +492,16 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         Return(entry, site, _context.Factory.Variable(result));
     }
 
-    private bool HasOwnIteratorBody(IOperation root)
-    {
-        var pending = ImmutableStack<IOperation>.Empty;
-        pending = pending.Push(root);
-        while (!pending.IsEmpty)
-        {
-            var operation = pending.Peek();
-            pending = pending.Pop();
-            _cancellationToken.ThrowIfCancellationRequested();
-            if (operation != root &&
-                (operation is ILocalFunctionOperation or IAnonymousFunctionOperation))
-            { continue; }
-            if (operation.Kind is OperationKind.YieldBreak or OperationKind.YieldReturn)
-            { return true; }
-            foreach (var child in operation.ChildOperations)
-            {
-                pending = pending.Push(child);
-            }
-        }
-        return false;
-    }
-
     private void Return(IrBlockId block, OperationId site, IrTerm? value = null)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         RepositoryParameterGuard.ThrowIfInvalid(site.IsDefault, nameof(site));
         if (_frame == null)
-        { _builder.Return(block, site, value); }
+        {
+            if (_asyncVoidCompletion is { } completion)
+            { EmitAsyncCall(block, completion, AsyncVoidCompleteMember); }
+            _builder.Return(block, site, value);
+        }
         else
         { _frame.Return(block, site, value); }
     }
@@ -475,6 +567,15 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
     private IrBlockId Statement(IOperation operation, IrBlockId block)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        var next = StatementOperation(operation, block);
+        return operation is IFlowCaptureOperation capture && _emission?.IsElided(operation) != true
+            ? _expressions.AppendCapturedHole(capture.Id, next)
+            : next;
+    }
+
+    private IrBlockId StatementOperation(IOperation operation, IrBlockId block)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         SpendRegion();
         if (_context.TryGetSpecificationAssumption(operation, out var assumption, out var site))
         {
@@ -521,7 +622,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 return block;
             case IExpressionStatementOperation expression:
                 return Value(expression.Operation, block).Continuation;
-            case IInvocationOperation invocation when CSharpOperationSemantics.IsMonitorAttempt(invocation, () => AdmitExtension(CalleeExtension.Lock)):
+            case IInvocationOperation invocation when CSharpOperationSemantics.IsMonitorAttempt(invocation):
                 return Value(invocation, block).Continuation;
             // A compiler-generated call statement, such as the Dispose a
             // foreach or using runs in its finally, is a value discarded.
@@ -531,20 +632,111 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             // `await using` runs there.
             case IAwaitOperation { IsImplicit: true } implicitAwait:
                 return Value(implicitAwait, block).Continuation;
+            // And the assignment a deconstructing foreach makes to its variables.
+            case IDeconstructionAssignmentOperation { IsImplicit: true } implicitDeconstruction:
+                return Value(implicitDeconstruction, block).Continuation;
             case ISimpleAssignmentOperation or IIncrementOrDecrementOperation or ICompoundAssignmentOperation:
                 return Value(operation, block).Continuation;
+            // The location of a conditional ref store depends on the selected
+            // path. Recording one field or property would redirect every arm.
+            case IFlowCaptureOperation merged when _mergedCaptures?.Contains(merged.Id) == true &&
+                _context.IsStoreTargetCapture(merged.Id) && (merged.Value is IFieldReferenceOperation or IPropertyReferenceOperation ||
+                    merged.Value is IArrayElementReferenceOperation arrayElement && IsCoalescingArrayElement(arrayElement.Type)):
+                Abstain(new(_context.Site(merged.Value), FrontendAbstention.UnsupportedControlFlow));
+                return block;
             case IFlowCaptureOperation { Value: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } } thisCapture
-                when _expressions.IsImplicitThis(thisCapture.Value):
+                when _expressions.IsImplicitThis(thisCapture.Value) && _mergedCaptures?.Contains(thisCapture.Id) != true:
                 _context.RecordThisCapture(thisCapture.Id);
+                return block;
+            // A branching store holds the original array and all indices. A
+            // coalescing store reads the location immediately. A simple
+            // assignment checks it only after the right-hand side runs.
+            case IFlowCaptureOperation { Value: IArrayElementReferenceOperation element } arrayCapture
+                when _expressions.AllowOpaqueCalls && IsRootBody() && _context.IsStoreTargetCapture(arrayCapture.Id) &&
+                IsBranchingArrayStore(element) && CSharpOperationSemantics.IsModeledElementAccess(element):
+                {
+                    var location = _expressions.PinArrayElementTarget(element, block);
+                    if (!location.Classification.IsExact)
+                    {
+                        Abstain(new(_context.Site(element), location.Classification.Abstention));
+                        return location.Continuation;
+                    }
+                    _context.RecordArrayElementCapture(arrayCapture.Id, element);
+                    return location.Continuation;
+                }
+            // A span element captured only as the target of an assignment: the
+            // getter and its bounds check run here, before the right-hand side.
+            case IFlowCaptureOperation { Value: IPropertyReferenceOperation element } spanCapture
+                when _context.IsStoreTargetCapture(spanCapture.Id) && _expressions.IsAdmittedSpanElement(element):
+                {
+                    var target = _expressions.LowerSpanElement(element, block, 0);
+                    if (!target.Classification.IsExact)
+                    { Abstain(new(_context.Site(element), target.Classification.Abstention)); }
+                    _context.RecordPropertyCapture(spanCapture.Id, element);
+                    return target.Continuation;
+                }
+            // A property of `this` captured only as the target of an assignment
+            // is named, not read: the getter does not run.
+            case IFlowCaptureOperation { Value: IPropertyReferenceOperation { Arguments.Length: 0, Property.IsStatic: false } property } propertyCapture
+                when _context.IsStoreTargetCapture(propertyCapture.Id) && _expressions.IsImplicitThis(property.Instance):
+                _context.RecordPropertyCapture(propertyCapture.Id, property);
+                return block;
+            // The same for a property or field of another object: its receiver
+            // is evaluated here, before the right-hand side runs, and the
+            // store reads that value.
+            case IFlowCaptureOperation
+            {
+                Value: IPropertyReferenceOperation { Arguments.Length: 0, Property.IsStatic: false, Instance: { } propertyReceiver } otherProperty
+            } otherPropertyCapture
+                when _context.IsStoreTargetCapture(otherPropertyCapture.Id) && IsPinnableStoreReceiver(propertyReceiver):
+                {
+                    var pinned = _expressions.PinStoreReceiver(propertyReceiver, block);
+                    if (!pinned.Classification.IsExact)
+                    { Abstain(new(_context.Site(propertyReceiver), pinned.Classification.Abstention)); }
+                    _context.RecordPropertyCapture(otherPropertyCapture.Id, otherProperty);
+                    return pinned.Continuation;
+                }
+            // An indexer of an object: its receiver and indices are evaluated
+            // here. Only the body being verified is admitted, so a callee that
+            // holds one stays an unknown call.
+            case IFlowCaptureOperation { Value: IPropertyReferenceOperation { Arguments.Length: > 0 } indexer } indexerCapture
+                when IsRootBody() && _context.IsStoreTargetCapture(indexerCapture.Id) &&
+                    _expressions.PinIndexerStoreTarget(indexer, block) is { } held:
+                {
+                    if (!held.Classification.IsExact)
+                    { Abstain(new(_context.Site(indexer), held.Classification.Abstention)); }
+                    _context.RecordPropertyCapture(indexerCapture.Id, indexer);
+                    return held.Continuation;
+                }
+            case IFlowCaptureOperation
+            {
+                Value: IFieldReferenceOperation { Field.IsStatic: false, Instance: { } fieldReceiver } otherField
+            } otherFieldCapture
+                when _context.IsStoreTargetCapture(otherFieldCapture.Id) && IsPinnableStoreReceiver(fieldReceiver):
+                {
+                    var pinned = _expressions.PinStoreReceiver(fieldReceiver, block);
+                    if (!pinned.Classification.IsExact)
+                    { Abstain(new(_context.Site(fieldReceiver), pinned.Classification.Abstention)); }
+                    _context.RecordFieldCapture(otherFieldCapture.Id, otherField);
+                    return pinned.Continuation;
+                }
+            case IFlowCaptureOperation { Value: IFieldReferenceOperation { Field.IsStatic: true, Instance: null } staticField } staticFieldCapture
+                when _context.IsStoreTargetCapture(staticFieldCapture.Id) &&
+                    (CSharpOperationSemantics.IsSupportedFieldWrite(staticField.Field, _context.Target.ContainingAssembly, simpleAssignment: true) ||
+                        _expressions.IsInitializedStaticWrite(staticField.Field, simpleAssignment: true) ||
+                        _calls?.MayRunUnknownInitializer(staticField.Field.ContainingType) == true &&
+                            CSharpOperationSemantics.IsStaticFieldWriteAfterInitialization(staticField.Field, _context.Target.ContainingAssembly, simpleAssignment: true)):
+                _context.RecordFieldCapture(staticFieldCapture.Id, staticField);
                 return block;
             case IFlowCaptureOperation { Value: IFieldReferenceOperation field } fieldCapture
                 when CSharpOperationSemantics.IsSupportedFieldRead(field.Field) && _expressions.IsImplicitThis(field.Instance) &&
-                    !_context.IsManagedValueReceiverCapture(fieldCapture.Id):
+                    !_context.IsManagedValueReceiverCapture(fieldCapture.Id) && _mergedCaptures?.Contains(fieldCapture.Id) != true:
                 _context.RecordFieldCapture(fieldCapture.Id, field);
                 return block;
             case IFlowCaptureOperation capture:
                 {
-                    var value = _expressions.LowerReceiverValue(capture.Value, block, 0);
+                    var operand = _context.StringSliceCapture(capture.Id)?.Value ?? capture.Value;
+                    var value = _expressions.LowerReceiverValue(operand, block, 0);
                     if (!value.Classification.IsExact)
                     { Abstain(new(_context.Site(capture.Value), value.Classification.Abstention)); }
                     _context.RecordConcatenationOperands(capture.Id, value.ConcatenationOperands);
@@ -555,6 +747,15 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 Abstain(new(_context.Site(operation), FrontendAbstention.UnsupportedStatement));
                 return block;
         }
+    }
+
+    // A value of a reference type, other than `this` or `base`, that the store
+    // can hold. A struct receiver is a place, and holding its value would
+    // store into a copy.
+    private bool IsPinnableStoreReceiver(IOperation receiver)
+    {
+        return receiver is not IInstanceReferenceOperation && !_expressions.IsImplicitThis(receiver) &&
+            receiver.Type is { IsReferenceType: true };
     }
 
     private TotalBodyValue Condition(IOperation operation, IrBlockId block)
@@ -600,9 +801,18 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             SourceInitializationEffectsComplete = _calls?.SourceInitializationEffectsComplete ?? true,
             SourceInitializationAllocates = _calls?.SourceInitializationAllocates ?? false,
             IsShadowCallSkeleton = _preserveSourceCall != null,
-            PreservedSourceCalls = _preservedSourceCalls.ToImmutable(),
-            CallPreconditions = _callPreconditions.ToImmutable()
+            PreservedSourceCalls = _preservedSourceCalls == null ? ImmutableDictionary<IrCallInstruction, IMethodSymbol>.Empty : _preservedSourceCalls.ToImmutable(),
+            CallPreconditions = _callPreconditions == null ? ImmutableDictionary<IrAssignInstruction, TotalCallPrecondition>.Empty : _callPreconditions.ToImmutable()
         };
+    }
+
+    // An element alias writes like an element store, so it needs the same
+    // lowering that admits those.
+    private ImmutableHashSet<ILocalSymbol> ElementAliasLocals(ControlFlowGraph graph)
+    {
+        return _preserveSourceCall == null && _calls?.OpaqueCalls == true
+            ? RoslynTotalExpressionLowerer.ElementAliasesOf(graph, _context.Target, SpendRegion)
+            : ImmutableHashSet<ILocalSymbol>.Empty.WithComparer(SymbolEqualityComparer.Default);
     }
 
     private bool HasUnsupportedRegion(ControlFlowRegion region)
@@ -629,45 +839,11 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         return false;
     }
 
-    private bool TrySelect(BasicBlock entry, out ImmutableArray<BasicBlock> selected)
+    private bool TrySelect(ControlFlowGraph graph, out ImmutableArray<BasicBlock> selected)
     {
-        var visited = ImmutableHashSet.CreateBuilder<BasicBlock>();
-        var active = ImmutableHashSet.CreateBuilder<BasicBlock>();
-        var order = ImmutableArray.CreateBuilder<BasicBlock>();
-        var pending = ImmutableStack<(BasicBlock Block, bool Exit)>.Empty;
-        pending = pending.Push((entry, false));
-        selected = default;
-        while (!pending.IsEmpty)
-        {
-            SpendRegion();
-            var (block, exit) = pending.Peek();
-            pending = pending.Pop();
-            if (exit)
-            {
-                active.Remove(block);
-                order.Add(block);
-                continue;
-            }
-            // Ordinary scalar cycles remain owned original IR. The worker
-            // derives loop proof/search encodings; region cycles stay closed.
-            if (active.Contains(block))
-            { continue; }
-            if (!visited.Add(block))
-            { continue; }
-            active.Add(block);
-            pending = pending.Push((block, true));
-            // LIFO reproduces the old fall-through-then-conditional DFS order.
-            foreach (var branch in ImmutableArray.Create(block.ConditionalSuccessor, block.FallThroughSuccessor))
-            {
-                if (branch == null)
-                { continue; }
-                if (!branch.FinallyRegions.IsEmpty || branch.Semantics is not (ControlFlowBranchSemantics.Regular or ControlFlowBranchSemantics.Return))
-                { return false; }
-                if (branch.Destination is { } destination)
-                { pending = pending.Push((destination, false)); }
-            }
-        }
-        selected = order.ToImmutable().Reverse().ToImmutableArray();
-        return true;
+        (selected, var steps) = TotalLoweringContext.OrdinaryBlockOrder(graph);
+        for (var step = 0; step < steps; step++)
+        { SpendRegion(); }
+        return !selected.IsDefault;
     }
 }

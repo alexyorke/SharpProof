@@ -11,7 +11,6 @@ internal static class IrStaticDelegateAllocationSite
         factory = RepositoryParameterGuard.NotNull(factory, nameof(factory));
         allocation = RepositoryParameterGuard.NotNull(allocation, nameof(allocation));
         return factory.IsDelegateReferenceType(allocation.AllocatedType) &&
-            factory.GetOperationInfo(allocation.Operation).Description is { } description &&
-            factory.GetString(description) == Description;
+            IrOperationSites.Describe(factory, allocation.Operation) == Description;
     }
 }

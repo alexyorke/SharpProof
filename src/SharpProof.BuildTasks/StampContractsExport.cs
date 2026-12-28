@@ -48,7 +48,7 @@ public sealed class StampContractsExport : CancelableBuildTask
             var info = new FileInfo(unstamped);
             if (info.Length is <= 0 or > MaximumBytes)
             {
-                Log.LogWarning("SharpProof contract export '{0}' exceeds its size limit and was not stamped.", unstamped);
+                Log.LogWarning(BuildTaskResources.GetString(nameof(BuildTaskResources.Stamp_SizeLimitExceeded)), unstamped);
                 return true;
             }
             var export = File.ReadAllBytes(unstamped);
@@ -58,7 +58,7 @@ public sealed class StampContractsExport : CancelableBuildTask
                     !document.RootElement.TryGetProperty("schema", out var schema) || schema.GetString() != ExportSchema ||
                     !document.RootElement.TryGetProperty("version", out var version) || version.GetInt32() != Version)
                 {
-                    Log.LogWarning("SharpProof contract export '{0}' has an unknown schema and was not stamped.", unstamped);
+                    Log.LogWarning(BuildTaskResources.GetString(nameof(BuildTaskResources.Stamp_UnknownSchema)), unstamped);
                     return true;
                 }
             }
@@ -126,6 +126,19 @@ public sealed class StampContractsExport : CancelableBuildTask
         { throw new BadImageFormatException("The produced assembly has no metadata.", path); }
         var reader = pe.GetMetadataReader();
         var mvid = reader.GetGuid(reader.GetModuleDefinition().Mvid).ToString("D");
-        return (role, mvid, Convert.ToHexStringLower(SHA256.HashData(bytes)));
+        return (role, mvid, FormatLowerHex(SHA256.HashData(bytes)));
+    }
+
+    private static string FormatLowerHex(byte[] hash)
+    {
+        return string.Create(hash.Length * 2, hash, static (span, bytes) =>
+        {
+            const string Hex = "0123456789abcdef";
+            for (var index = 0; index < bytes.Length; index++)
+            {
+                span[index * 2] = Hex[bytes[index] >> 4];
+                span[(index * 2) + 1] = Hex[bytes[index] & 0xF];
+            }
+        });
     }
 }

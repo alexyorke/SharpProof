@@ -35,14 +35,11 @@ internal sealed record PotentialRequiresCallSite(
     IOperation Origin,
     SyntaxNode Syntax,
     PotentialRequiresCallOrigin OriginKind,
-    int CallRoleIndex,
     IMethodSymbol DeclaredTarget,
     IMethodSymbol Target,
-    IOperation? Instance,
     ImmutableArray<IArgumentOperation> Arguments,
     ImmutableDictionary<int, IOperation> ExplicitArguments,
-    ImmutableDictionary<int, long> ImplicitIntegerArguments,
-    bool CanReplay
+    ImmutableDictionary<int, long> ImplicitIntegerArguments
 )
 {
     public IMethodSymbol Owner { get; init; } = Owner ?? throw new ArgumentNullException(nameof(Owner));

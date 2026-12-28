@@ -53,11 +53,10 @@ internal sealed partial class RoslynTotalExpressionLowerer
         // it here as a `+` operand means the splice did not happen: refuse.
         if (CSharpOperationSemantics.StringOnlyInterpolationOperands(operation) is { IsDefault: false })
         {
-            if (CSharpOperationSemantics.IsConcatenationOperand(operation.Syntax))
-            { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
+            var spliced = CSharpOperationSemantics.IsConcatenationOperand(operation.Syntax) || IsSplicedHole(operation);
             var leaves = ImmutableArray.CreateBuilder<IOperation>();
             var handled = CollectSplicedOperands(operation, depth, leaves);
-            var deferred = operation.Parent is IFlowCaptureOperation && IsSplicedHole(operation);
+            var deferred = operation.Parent is IFlowCaptureOperation && spliced;
             return ConcatenateLeaves(operation, leaves.ToImmutable(), block, depth, deferred, handled);
         }
         // A formatted interpolation is a standalone string even as a `+` operand:
@@ -65,133 +64,76 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return LowerFormattedInterpolation(operation, parts, block, depth);
     }
 
+    private static bool HasSourceHandler(Compilation? compilation)
+    {
+        return compilation?.GetTypeByMetadataName("System.Runtime.CompilerServices.DefaultInterpolatedStringHandler")
+            is { DeclaringSyntaxReferences.IsEmpty: false };
+    }
+
+    // An index or argument inside an otherwise ordinary hole can have its
+    // own control flow. The CFG can hoist just that subexpression.
+    private static bool HasHoistedValue(IOperation operation)
+    {
+        return operation.DescendantsAndSelf().Any(static part => part is IFlowCaptureReferenceOperation);
+    }
+
     private TotalBodyValue LowerFormattedInterpolation(IInterpolatedStringOperation operation, ImmutableArray<InterpolationPart> parts,
         IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         RepositoryParameterGuard.RequireInitialized(parts.IsDefault, nameof(parts), "Array must be initialized.");
-        var calls = parts.Any(static part => IsFormatting(part));
+        var calls = false;
+        for (var index = 0; index < parts.Length; index++)
+        { calls |= IsFormattingPart(operation, parts, index); }
         if (calls && !AllowOpaqueCalls && !ShadowCallSkeleton)
         { return Approximate(operation, block, FrontendAbstention.UnsupportedInvocationShape); }
-        // A struct, type-parameter or nullable hole, and any hole with an alignment or a
-        // format clause, bind in a callee only as a callee extension: a retry that refuses
-        // it leaves the interpolation as unsupported, as it was before they were admitted.
-        for (var index = 0; index < parts.Length; index++)
-        {
-            if (IsExtendedHole(parts[index], operation.Parts[index]))
-            {
-                if (!AdmitExtension(CalleeExtension.Interpolation))
-                { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
-                break;
-            }
-        }
         var compilation = _context.Compilation ?? operation.SemanticModel?.Compilation;
-        var objectFormat = compilation == null ? null : ParameterlessToString(compilation.GetSpecialType(SpecialType.System_Object));
-        var lengths = ImmutableArray.CreateBuilder<IrTerm>();
-        // Characters the text and the bounded holes contribute at most.
+        if (HasSourceHandler(compilation))
+        { return Approximate(operation, block, FrontendAbstention.UnsupportedInvocationShape); }
         // A hole with control flow makes the control-flow graph evaluate the
         // holes into captures before this operation, while the handler formats
-        // each hole before it evaluates the next. A formatting effect would
-        // then be placed after a later hole that may already have thrown.
-        var lastHoisted = -1;
-        for (var index = 0; index < parts.Length; index++)
-        {
-            if (operation.Parts[index] is IInterpolationOperation { Expression: IFlowCaptureReferenceOperation })
-            { lastHoisted = index; }
-        }
-        for (var index = 0; index < lastHoisted; index++)
-        {
-            if (IsFormatting(parts[index]))
-            { return Approximate(operation, block, FrontendAbstention.UnsupportedControlFlow); }
-        }
-        long reserved = 0;
-        var nonempty = false;
-        var unbounded = false;
+        // each hole before it evaluates the next. An earlier hole that formats
+        // was therefore appended where its capture was assigned (see
+        // AppendCapturedHole); otherwise its effect would be placed after a
+        // later hole that may already have thrown.
+        var lastHoisted = LastHoistedPart(operation);
+        var appended = NeedsAppendAtCapture(operation, parts, lastHoisted);
+        if (appended && !operation.Parts.Take(lastHoisted).OfType<IInterpolationOperation>().All(IsAppended))
+        { return Approximate(operation, block, FrontendAbstention.UnsupportedControlFlow); }
+        var text = new InterpolatedText();
         for (var index = 0; index < parts.Length; index++)
         {
             Spend?.Invoke();
-            var kind = parts[index];
-            if (kind == InterpolationPart.Text)
+            if (parts[index] == InterpolationPart.Text)
             {
-                var text = (string)((IInterpolatedStringTextOperation)operation.Parts[index]).Text.ConstantValue.Value!;
-                reserved += text.Length;
-                nonempty |= text.Length != 0;
+                AppendText(text, operation.Parts[index]);
                 continue;
             }
             var hole = (IInterpolationOperation)operation.Parts[index];
-            IMethodSymbol? format = null;
-            if (kind == InterpolationPart.Integer)
-            { format = ParameterlessToString(hole.Expression.Type!); }
-            else if (kind == InterpolationPart.Formatted)
-            { format = FormattedToString(hole.Expression.Type!, compilation); }
-            else if (kind == InterpolationPart.OptionalFormatted)
-            { format = ParameterlessToString(hole.Expression.Type!); }
-            else if (kind is InterpolationPart.Reference or InterpolationPart.Value)
-            { format = objectFormat; }
-            if (format == null && IsFormatting(kind))
-            { return Approximate(operation, block, FrontendAbstention.UnsupportedInvocationShape); }
-            var shaped = hole.Alignment != null || hole.FormatString != null;
-            var value = LowerBodyValue(hole.Expression, block, depth + 1);
+            // A hole up to the last hoisted one had its prefix checked when
+            // the hole before it was appended.
+            if (!appended || index > lastHoisted)
+            { block = CheckPrefix(hole, text, block); }
+            var value = AppendHole(text, hole, parts[index], block, depth, !appended || index >= lastHoisted);
             if (!value.Classification.IsExact)
             { return Approximate(operation, value.Continuation, value.Classification.Abstention); }
             block = value.Continuation;
-            switch (kind)
-            {
-                case InterpolationPart.String:
-                    lengths.Add(value.Value);
-                    break;
-                case InterpolationPart.Character:
-                    reserved += 1;
-                    nonempty = true;
-                    break;
-                case InterpolationPart.Boolean:
-                    reserved += 5;
-                    nonempty = true;
-                    break;
-                case InterpolationPart.Integer:
-                    reserved += MaximumFormattedIntegerLength;
-                    // A custom format can give no text, and may pad or lengthen it.
-                    nonempty |= !shaped;
-                    unbounded |= shaped;
-                    block = FormatHole(hole, format!, value.Value, block,
-                        IrOpaqueCallEffects.Reads | IrOpaqueCallEffects.ReadsAmbient | IrOpaqueCallEffects.Allocates);
-                    break;
-                case InterpolationPart.Formatted:
-                    // The formatted text is never empty without a format clause, and its
-                    // length is not bounded here: a longer result faults as a
-                    // maximum-length approximation.
-                    unbounded = true;
-                    nonempty |= !shaped;
-                    block = FormatHole(hole, format!, value.Value, block,
-                        IrOpaqueCallEffects.Reads | IrOpaqueCallEffects.ReadsAmbient | IrOpaqueCallEffects.Allocates);
-                    break;
-                case InterpolationPart.OptionalFormatted:
-                    // A nullable without a value formats as no text.
-                    unbounded = true;
-                    block = FormatHole(hole, format!, value.Value, block,
-                        IrOpaqueCallEffects.Reads | IrOpaqueCallEffects.ReadsAmbient | IrOpaqueCallEffects.Allocates);
-                    break;
-                default:
-                    unbounded = true;
-                    block = FormatHole(hole, format!, value.Value, block, IrOpaqueCallEffects.All);
-                    break;
-            }
         }
         // A result longer than the runtime's maximum string length throws
         // OutOfMemoryException, as String.Concat does. A format clause the
         // hole's type rejects throws FormatException, which is not told apart
         // here from that fault.
-        if (unbounded || reserved > MaximumStringLength)
+        if (text.Unbounded || text.Reserved > MaximumStringLength)
         { block = MayFault(operation, _factory.Boolean(true), "interpolation:beyond-maximum-length", block); }
-        else if (lengths.Count != 0)
+        else if (text.Lengths.Count != 0)
         {
-            block = ExceedsMaximumStringLength(operation, lengths.ToImmutable(), block, (int)reserved,
+            block = ExceedsMaximumStringLength(operation, text.Lengths.ToImmutable(), block, (int)text.Reserved,
                 "interpolation:beyond-maximum-length");
         }
         var site = _context.Site(operation);
         // A result that always has a character is a new string. Otherwise a
         // reference hole's unknown call already may allocate.
-        if (nonempty)
+        if (text.Nonempty)
         { _builder!.Allocate(block, site, _factory.StringType); }
         var formatted = _context.Temporary(_factory.StringType);
         _builder!.Havoc(block, site, IrHavocKind.Variables, IrHavocOrigin.Approximation, formatted);
@@ -201,18 +143,238 @@ internal sealed partial class RoslynTotalExpressionLowerer
             block, FrontendSubsetClassification.Exact));
     }
 
-    // A hole that was refused before struct, type-parameter and nullable holes, and format and
-    // alignment clauses, were admitted.
-    private static bool IsExtendedHole(InterpolationPart part, IInterpolatedStringContentOperation source)
+    // The running text of one interpolation as its parts are appended.
+    private sealed class InterpolatedText
     {
-        return part is InterpolationPart.OptionalFormatted or InterpolationPart.Value ||
-            source is IInterpolationOperation hole && (hole.Alignment != null || hole.FormatString != null);
+        // Characters the text and the bounded holes contribute at most.
+        internal long Reserved;
+        // The maximum length less the unshaped string holes.
+        internal IrTerm? Remaining;
+        internal bool Nonempty;
+        internal bool Unbounded;
+        internal ImmutableArray<IrTerm>.Builder Lengths { get; } = ImmutableArray.CreateBuilder<IrTerm>();
+    }
+
+    private static void AppendText(InterpolatedText text, IInterpolatedStringContentOperation part)
+    {
+        var literal = (string)((IInterpolatedStringTextOperation)part).Text.ConstantValue.Value!;
+        text.Reserved += literal.Length;
+        text.Nonempty |= literal.Length != 0;
+    }
+
+    // The handler appends each prefix before evaluating the next hole. A later
+    // expression that always throws cannot hide a formatting fault or an
+    // oversized prefix. Keep the running length in the IR.
+    private IrBlockId CheckPrefix(IOperation hole, InterpolatedText text, IrBlockId block)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        if (text.Unbounded || text.Reserved > MaximumStringLength)
+        { return MayFault(hole, _factory.Boolean(true), "interpolation:prefix", block); }
+        return text.Remaining == null ? block : MayFault(hole, _factory.Binary(IrBinaryOperator.GreaterThan,
+            _factory.Integer((int)text.Reserved), text.Remaining), "interpolation:prefix", block);
+    }
+
+    // Evaluates one hole and appends it. Without `format`, the hole was already
+    // formatted where its capture was assigned, so only the text is tracked.
+    private TotalBodyValue AppendHole(InterpolatedText text, IInterpolationOperation hole, InterpolationPart kind,
+        IrBlockId block, int depth, bool format)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        var compilation = _context.Compilation ?? hole.SemanticModel?.Compilation;
+        var shaped = hole.Alignment != null || hole.FormatString != null;
+        IMethodSymbol? method = null;
+        if (kind is InterpolationPart.Integer or InterpolationPart.OptionalFormatted or InterpolationPart.CharSpan ||
+            shaped && kind is InterpolationPart.Character or InterpolationPart.Boolean)
+        { method = ParameterlessToString(hole.Expression.Type!); }
+        else if (kind == InterpolationPart.Formatted)
+        { method = FormattedToString(hole.Expression.Type!, compilation); }
+        else if (kind is InterpolationPart.Reference or InterpolationPart.Value || shaped && kind == InterpolationPart.String)
+        { method = compilation == null ? null : ParameterlessToString(compilation.GetSpecialType(SpecialType.System_Object)); }
+        var value = LowerBodyValue(CSharpOperationSemantics.InterpolationValue(hole), block, depth + 1);
+        // A formatting hole with no method to call is refused like its value.
+        var missing = method == null && (IsFormatting(kind) || shaped);
+        if (missing || !value.Classification.IsExact)
+        {
+            return new(value.Value, value.Continuation, FrontendSubsetClassification.Abstain(
+                missing ? FrontendAbstention.UnsupportedInvocationShape : value.Classification.Abstention));
+        }
+        block = value.Continuation;
+        var effects = IrOpaqueCallEffects.Reads | IrOpaqueCallEffects.ReadsAmbient | IrOpaqueCallEffects.Allocates;
+        switch (kind)
+        {
+            case InterpolationPart.String:
+                if (shaped)
+                {
+                    text.Unbounded = true;
+                    effects = IrOpaqueCallEffects.Allocates;
+                }
+                else
+                {
+                    text.Lengths.Add(value.Value);
+                    text.Remaining = _factory.Binary(IrBinaryOperator.Subtract,
+                        text.Remaining ?? _factory.Integer(MaximumStringLength), _factory.Length(value.Value));
+                }
+                break;
+            case InterpolationPart.Character:
+                text.Nonempty = true;
+                if (shaped)
+                { text.Unbounded = true; }
+                else
+                { text.Reserved += 1; }
+                break;
+            case InterpolationPart.Boolean:
+                if (shaped)
+                { text.Unbounded = true; }
+                else
+                {
+                    text.Reserved += 5;
+                    text.Nonempty = true;
+                }
+                break;
+            case InterpolationPart.CharSpan:
+                text.Unbounded = true;
+                effects = IrOpaqueCallEffects.Reads | IrOpaqueCallEffects.Allocates;
+                break;
+            case InterpolationPart.Integer:
+                text.Reserved += MaximumFormattedIntegerLength;
+                // A custom format can give no text, and may pad or lengthen it.
+                text.Nonempty |= !shaped;
+                text.Unbounded |= shaped;
+                break;
+            case InterpolationPart.Formatted:
+                // The formatted text is never empty without a format clause, and its
+                // length is not bounded here: a longer result faults as a
+                // maximum-length approximation.
+                text.Unbounded = true;
+                text.Nonempty |= !shaped;
+                break;
+            case InterpolationPart.OptionalFormatted:
+                // A nullable without a value formats as no text.
+                text.Unbounded = true;
+                break;
+            default:
+                text.Unbounded = true;
+                effects = IrOpaqueCallEffects.All;
+                break;
+        }
+        // An unshaped string, char or bool hole calls nothing.
+        if (format && method != null)
+        { block = FormatHole(hole, method, value.Value, block, effects); }
+        return new(value.Value, block, FrontendSubsetClassification.Exact);
+    }
+
+    // The holes to append where their captures are assigned, by capture.
+    private Dictionary<CaptureId, (IInterpolatedStringOperation Operation, ImmutableArray<InterpolationPart> Parts, int Index)>? _capturedHoles;
+    private HashSet<CaptureId>? _appendedHoles;
+
+    private static int LastHoistedPart(IInterpolatedStringOperation operation)
+    {
+        var last = -1;
+        for (var index = 0; index < operation.Parts.Length; index++)
+        {
+            if (operation.Parts[index] is IInterpolationOperation hole && HasHoistedValue(hole.Expression))
+            { last = index; }
+        }
+        return last;
+    }
+
+    // Whether a part before the last hoisted one has an effect that the order
+    // of the holes matters for.
+    private static bool NeedsAppendAtCapture(IInterpolatedStringOperation operation, ImmutableArray<InterpolationPart> parts, int lastHoisted)
+    {
+        for (var index = 0; index < lastHoisted; index++)
+        {
+            // Appending a string after any prefix can exceed the runtime
+            // length limit, before a later hoisted expression runs.
+            if (IsFormattingPart(operation, parts, index) || parts[index] == InterpolationPart.String && lastHoisted > 1)
+            { return true; }
+        }
+        return false;
+    }
+
+    private bool IsAppended(IInterpolationOperation hole)
+    {
+        return hole.Expression is IFlowCaptureReferenceOperation reference && _appendedHoles?.Contains(reference.Id) == true;
+    }
+
+    // Finds the holes that the handler formats before a later hoisted hole
+    // runs. Without the handler (an older framework or language version, or an
+    // await in a hole) the compiler evaluates every hole first, and this order
+    // does not apply: those keep their refusal.
+    internal void PlanCapturedHoles(ControlFlowGraph graph)
+    {
+        graph = RepositoryParameterGuard.NotNull(graph, nameof(graph));
+        _capturedHoles = null;
+        _appendedHoles = null;
+        if (_context.Compilation is not Microsoft.CodeAnalysis.CSharp.CSharpCompilation
+            { LanguageVersion: >= Microsoft.CodeAnalysis.CSharp.LanguageVersion.CSharp10 } compilation ||
+            compilation.GetTypeByMetadataName("System.Runtime.CompilerServices.DefaultInterpolatedStringHandler") == null ||
+            !graph.OriginalOperation.Syntax.DescendantNodesAndSelf().Any(static node =>
+                node is Microsoft.CodeAnalysis.CSharp.Syntax.InterpolatedStringExpressionSyntax))
+        { return; }
+        var operations = graph.Blocks.SelectMany(static block => block.BranchValue == null
+            ? block.Operations : block.Operations.Add(block.BranchValue)).SelectMany(static operation => operation.DescendantsAndSelf()).ToArray();
+        // A hole capture that anything else reads is not only that hole's text.
+        var reads = operations.OfType<IFlowCaptureReferenceOperation>().GroupBy(static reference => reference.Id)
+            .ToDictionary(static group => group.Key, static group => group.Count());
+        foreach (var operation in operations.OfType<IInterpolatedStringOperation>())
+        {
+            var parts = CSharpOperationSemantics.InterpolationParts(operation);
+            var lastHoisted = LastHoistedPart(operation);
+            if (parts.IsDefault || CSharpOperationSemantics.StringOnlyInterpolationOperands(operation) is { IsDefault: false } ||
+                !NeedsAppendAtCapture(operation, parts, lastHoisted) ||
+                operation.Syntax.DescendantNodes().Any(static node => node is Microsoft.CodeAnalysis.CSharp.Syntax.AwaitExpressionSyntax))
+            { continue; }
+            for (var index = 0; index < lastHoisted; index++)
+            {
+                if (operation.Parts[index] is IInterpolationOperation { Expression: IFlowCaptureReferenceOperation reference } &&
+                    reads[reference.Id] == 1)
+                { (_capturedHoles ??= [])[reference.Id] = (operation, parts, index); }
+            }
+        }
+    }
+
+    // Appends a planned hole right after the capture that holds its value, so
+    // its formatting precedes the later holes. Then checks the prefix, as
+    // before the next hole.
+    internal IrBlockId AppendCapturedHole(CaptureId capture /* SPINT001: all values valid - every capture token, including zero, is a valid lookup key */,
+        IrBlockId block)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        if (_capturedHoles == null || !_capturedHoles.TryGetValue(capture, out var planned) ||
+            !AllowOpaqueCalls && !ShadowCallSkeleton || HasSourceHandler(_context.Compilation))
+        { return block; }
+        var (operation, parts, last) = planned;
+        var text = new InterpolatedText();
+        for (var index = 0; index <= last; index++)
+        {
+            Spend?.Invoke();
+            if (parts[index] == InterpolationPart.Text)
+            {
+                AppendText(text, operation.Parts[index]);
+                continue;
+            }
+            // A hole that cannot be appended is refused again where the
+            // interpolation is lowered.
+            block = AppendHole(text, (IInterpolationOperation)operation.Parts[index], parts[index], block, 0, index == last).Continuation;
+        }
+        var next = last + 1;
+        for (; parts[next] == InterpolationPart.Text; next++)
+        { AppendText(text, operation.Parts[next]); }
+        (_appendedHoles ??= []).Add(capture);
+        return CheckPrefix(operation.Parts[next], text, block);
     }
 
     private static bool IsFormatting(InterpolationPart part)
     {
         return part is InterpolationPart.Integer or InterpolationPart.Formatted or InterpolationPart.OptionalFormatted or
-            InterpolationPart.Reference or InterpolationPart.Value;
+            InterpolationPart.CharSpan or InterpolationPart.Reference or InterpolationPart.Value;
+    }
+
+    private static bool IsFormattingPart(IInterpolatedStringOperation operation, ImmutableArray<InterpolationPart> parts, int index)
+    {
+        return IsFormatting(parts[index]) ||
+            operation.Parts[index] is IInterpolationOperation { Alignment: not null } or IInterpolationOperation { FormatString: not null };
     }
 
     // The formatting call for one hole: an effect site only, since the

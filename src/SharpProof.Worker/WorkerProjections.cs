@@ -51,7 +51,8 @@ internal static class WorkerProjections
             AbstentionReason.InfrastructureFailure => WorkerClaimReason.InfrastructureFailure,
             AbstentionReason.MalformedBackendResult => WorkerClaimReason.MalformedBackendResult,
             AbstentionReason.CounterexampleReplayFailed => WorkerClaimReason.CounterexampleReplayFailed,
-            AbstentionReason.CounterexampleNotReplayable => WorkerClaimReason.CounterexampleNotReplayable,
+            AbstentionReason.CounterexampleNotReplayable or AbstentionReason.UnrepresentedIdentity =>
+                WorkerClaimReason.CounterexampleNotReplayable,
             AbstentionReason.PostconditionMayBeUndefined => WorkerClaimReason.PostconditionMayBeUndefined,
             _ => WorkerClaimReason.UnsupportedExpression
         };

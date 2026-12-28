@@ -13,7 +13,21 @@ namespace SharpProof.Frontend.Test;
 public sealed class MetadataCallLoweringTests
 {
     private const string Library = "public static class Library { public static void Text(object value) { } " +
-        "public static void Items(object[] values) { } public static void Counted(int count, object[] values) { } }";
+        "public static void Items(object[] values) { } public static void Counted(int count, object[] values) { } } " +
+        "public sealed class Scale { public static int operator *(Scale scale, int value) => value; }";
+
+    [TestCase("metadata", true)]
+    [TestCase("exported", true)]
+    [TestCase("metadata", false)]
+    [TestCase("exported", false)]
+    public void BinaryOperatorRetainsItsObligation(string kind, bool nameable)
+    {
+        System.ArgumentNullException.ThrowIfNull(kind);
+        var result = Lower("Scale scale = null; return scale * 1;", kind, nameable, opaqueCalls: true).Lowering;
+        Assert.That(result.IsExact, Is.EqualTo(nameable), result.Classification.Abstention.ToString());
+        if (nameable)
+        { Assert.That(result.CallPreconditions, Has.Count.EqualTo(1)); }
+    }
 
     [TestCase("source")]
     [TestCase("metadata")]

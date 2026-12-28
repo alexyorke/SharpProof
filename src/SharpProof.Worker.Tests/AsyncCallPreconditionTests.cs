@@ -31,6 +31,9 @@ public sealed class AsyncCallPreconditionTests
     [TestCase("public static async Task<int> Caller(int x) { if (x < 1 || x > 1000) { return 0; } var y = Positive(x); return Positive(await Next(y)); }", "Proven")]
     [TestCase("public static async Task<int> Caller(int x) { var y = await Next(x < 1 || x > 1000 ? 1 : x); return Positive(y); }", "Proven")]
     [TestCase("public static async Task<int> Caller(Box b, Task t) { if (b.F < 1) { return 0; } await t; return Positive(b.F); }", "Unknown")]
+    [TestCase("public static async void Caller(int x) { if (x > 0) { _ = Positive(x); } }", "Proven")]
+    [TestCase("public static async void Caller(int x, Task t) { if (x <= 0) { return; } await t; _ = Positive(x); }", "Proven")]
+    [TestCase("public static async void Caller() { _ = Positive(0); }", "Refuted")]
     public async Task CallsInAsyncBodiesAreChecked(string caller, string outcome)
     {
         System.ArgumentNullException.ThrowIfNull(caller);

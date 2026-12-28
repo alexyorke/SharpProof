@@ -84,6 +84,9 @@ internal readonly record struct RejectionAtom(RejectionKind Kind, long Constant)
 // first statement it does not understand.
 internal static class RuntimeGuardReader
 {
+    private static readonly ImmutableDictionary<ISymbol, DeclaredValidation> NoFacts =
+        ImmutableDictionary.Create<ISymbol, DeclaredValidation>(SymbolEqualityComparer.Default);
+
     private static readonly ImmutableHashSet<string> ValidationResultMethods =
         ImmutableHashSet.Create(StringComparer.Ordinal, "BadRequest", "ValidationProblem", "UnprocessableEntity");
 
@@ -92,6 +95,7 @@ internal static class RuntimeGuardReader
             StringComparer.Ordinal,
             "ThrowIfNull",
             "ThrowIfNullOrEmpty",
+            "ThrowIfNullOrWhiteSpace",
             "ThrowIfNegative",
             "ThrowIfNegativeOrZero",
             "ThrowIfZero",
@@ -114,17 +118,13 @@ internal static class RuntimeGuardReader
     {
         compilation = RepositoryParameterGuard.NotNull(compilation, nameof(compilation));
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
-        var context = new Context(
-            method.Parameters
-                .Where(static parameter => parameter.RefKind == RefKind.None)
-                .ToImmutableHashSet<IParameterSymbol>(SymbolEqualityComparer.Default),
-            request);
         var block = BodyOperation(compilation, method, cancellationToken);
-        if (block is null)
+        if (block is null || block.Operations.IsEmpty)
         {
-            return context.Facts.ToImmutable();
+            return NoFacts;
         }
 
+        var context = new Context(method.Parameters, request);
         var statements = block.Operations;
         var index = 0;
         while (index < statements.Length && TryReadRejection(statements[index], context))
@@ -137,25 +137,45 @@ internal static class RuntimeGuardReader
             MarkLateRejections(statements[late], context);
         }
 
-        return context.Facts.ToImmutable();
+        return context.Facts;
     }
 
     // What one read of a body knows: the parameters it tracks, the request parameter whose
     // properties it tracks, and the facts established so far.
     private sealed class Context
     {
-        public Context(ImmutableHashSet<IParameterSymbol> parameters, IParameterSymbol? request)
+        private ImmutableDictionary<ISymbol, DeclaredValidation>.Builder? _facts;
+
+        public Context(ImmutableArray<IParameterSymbol> parameters, IParameterSymbol? request)
         {
-            Parameters = RepositoryParameterGuard.NotNull(parameters, nameof(parameters));
+            RepositoryParameterGuard.RequireInitialized(parameters.IsDefault, nameof(parameters), "Array must be initialized.");
+            Parameters = parameters;
             Request = request;
-            Facts = ImmutableDictionary.CreateBuilder<ISymbol, DeclaredValidation>(SymbolEqualityComparer.Default);
         }
 
-        public ImmutableHashSet<IParameterSymbol> Parameters { get; }
+        public ImmutableArray<IParameterSymbol> Parameters { get; }
 
         public IParameterSymbol? Request { get; }
 
-        public ImmutableDictionary<ISymbol, DeclaredValidation>.Builder Facts { get; }
+        public ImmutableDictionary<ISymbol, DeclaredValidation> Facts => _facts?.ToImmutable() ?? NoFacts;
+
+        public void Accept(ISymbol subject, DeclaredValidation fact)
+        {
+            subject = RepositoryParameterGuard.NotNull(subject, nameof(subject));
+            fact = RepositoryParameterGuard.NotNull(fact, nameof(fact));
+            _facts ??= NoFacts.ToBuilder();
+            _facts[subject] = _facts.TryGetValue(subject, out var existing) ? existing.And(fact) : fact;
+        }
+
+        // A captured parameter can have the same ordinal as a lambda parameter.
+        // Use the ordinal to find the candidate, then check its symbol.
+        public bool Tracks(IParameterSymbol parameter)
+        {
+            parameter = RepositoryParameterGuard.NotNull(parameter, nameof(parameter));
+            return parameter.RefKind == RefKind.None &&
+                parameter.Ordinal >= 0 && parameter.Ordinal < Parameters.Length &&
+                SymbolEqualityComparer.Default.Equals(Parameters[parameter.Ordinal], parameter);
+        }
     }
 
     private static IBlockOperation? BodyOperation(
@@ -163,14 +183,10 @@ internal static class RuntimeGuardReader
         IMethodSymbol method,
         CancellationToken cancellationToken)
     {
-        if (method.DeclaringSyntaxReferences.IsDefaultOrEmpty)
-        {
-            return null;
-        }
-
         // A method body, or the block of a lambda handler. An expression-bodied
-        // lambda has no leading statements to read.
-        var syntax = method.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken);
+        // lambda has no leading statements to read, and a method without source none either.
+        var syntax = method.DeclaringSyntaxReferences.IsDefaultOrEmpty
+            ? null : method.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken);
         var body = syntax switch
         {
             MethodDeclarationSyntax { Body: { } methodBody } => methodBody,
@@ -178,7 +194,7 @@ internal static class RuntimeGuardReader
             _ => null
         };
         if (body is null ||
-            !AnalyzedTrees.TryGetSemanticModel(compilation, syntax.SyntaxTree, out var model) ||
+            !AnalyzedTrees.TryGetSemanticModel(compilation, syntax!.SyntaxTree, out var model) ||
             model is null)
         {
             return null;
@@ -204,9 +220,17 @@ internal static class RuntimeGuardReader
 
             case IExpressionStatementOperation { Operation: IInvocationOperation invocation }
                 when IsThrowIf(invocation):
+                // A named paramName can run before the checked value and
+                // change it, or invalidate the entry values of later guards.
+                if (invocation.Arguments.Any(static argument => argument.Parameter?.Name == "paramName" &&
+                    !argument.Value.ConstantValue.HasValue && Strip(argument.Value) is not IParameterReferenceOperation))
+                {
+                    return false;
+                }
+
                 if (TryReadThrowIf(invocation, context, out var subject, out var atom) && subject is not null && TypeFits(subject, atom))
                 {
-                    Accept(context, subject, atom.Accepted());
+                    context.Accept(subject, atom.Accepted());
                 }
                 else
                 {
@@ -221,7 +245,10 @@ internal static class RuntimeGuardReader
                 // parameter is established by a guard here.
                 foreach (var parameter in context.Parameters)
                 {
-                    Accept(context, parameter, DeclaredValidation.Opaque);
+                    if (parameter.RefKind == RefKind.None)
+                    {
+                        context.Accept(parameter, DeclaredValidation.Opaque);
+                    }
                 }
 
                 return true;
@@ -247,13 +274,13 @@ internal static class RuntimeGuardReader
             SymbolEqualityComparer.Default.Equals(subject, mentioned[0]) &&
             TypeFits(subject, atom))
         {
-            Accept(context, subject, atom.Accepted());
+            context.Accept(subject, atom.Accepted());
             return;
         }
 
         foreach (var mentionedSubject in mentioned)
         {
-            Accept(context, mentionedSubject, DeclaredValidation.Opaque);
+            context.Accept(mentionedSubject, DeclaredValidation.Opaque);
         }
     }
 
@@ -269,37 +296,20 @@ internal static class RuntimeGuardReader
     {
         foreach (var subject in SubjectsMentioned(operation, context))
         {
-            Accept(context, subject, DeclaredValidation.Opaque);
+            context.Accept(subject, DeclaredValidation.Opaque);
         }
-    }
-
-    private static void Accept(Context context, ISymbol subject, DeclaredValidation fact)
-    {
-        var current = context.Facts.TryGetValue(subject, out var existing) ? existing : DeclaredValidation.None;
-        context.Facts[subject] = current.And(fact);
     }
 
     private static bool TypeFits(ISymbol subject, RejectionAtom atom)
     {
-        var type = SubjectType(subject);
-        if (type is null)
-        {
-            return false;
-        }
-
-        return atom.Kind is RejectionKind.Null or RejectionKind.NotNull
+        return SubjectType(subject) is { } type && (atom.Kind is RejectionKind.Null or RejectionKind.NotNull
             ? type.IsReferenceType
-            : IntegralDomain.TryGet(type, out _, out _);
+            : IntegralDomain.TryGet(type, out _, out _));
     }
 
     private static ITypeSymbol? SubjectType(ISymbol subject)
     {
-        return subject switch
-        {
-            IParameterSymbol parameter => parameter.Type,
-            IPropertySymbol property => property.Type,
-            _ => null
-        };
+        return subject is IParameterSymbol parameter ? parameter.Type : (subject as IPropertySymbol)?.Type;
     }
 
     // The subject an operation reads: a tracked parameter, or a property of the request
@@ -308,7 +318,7 @@ internal static class RuntimeGuardReader
     {
         switch (Strip(operation))
         {
-            case IParameterReferenceOperation reference when context.Parameters.Contains(reference.Parameter):
+            case IParameterReferenceOperation reference when context.Tracks(reference.Parameter):
                 return reference.Parameter;
 
             case IPropertyReferenceOperation { Instance: { } instance, Property: var property }
@@ -326,6 +336,8 @@ internal static class RuntimeGuardReader
     {
         return NamespaceNames.Of(invocation.TargetMethod.ContainingNamespace) == "System" &&
             invocation.TargetMethod.ContainingType is { Name: "ArgumentNullException" or "ArgumentOutOfRangeException" or "ArgumentException" } &&
+            SymbolEqualityComparer.Default.Equals(invocation.TargetMethod.ContainingAssembly,
+                invocation.SemanticModel?.Compilation.GetSpecialType(SpecialType.System_Object).ContainingAssembly) &&
             ThrowIfMethods.Contains(invocation.TargetMethod.Name);
     }
 
@@ -354,14 +366,9 @@ internal static class RuntimeGuardReader
         out ISymbol? subject,
         out RejectionAtom atom)
     {
-        subject = null;
         atom = default;
-        if (invocation.Arguments.IsDefaultOrEmpty)
-        {
-            return false;
-        }
-
-        subject = SubjectOf(invocation.Arguments[0].Value, context);
+        var (value, bound) = AnalyzerSyntaxHelpers.FirstTwoArguments(invocation);
+        subject = value is null ? null : SubjectOf(value.Value, context);
         if (subject is null)
         {
             return false;
@@ -370,7 +377,7 @@ internal static class RuntimeGuardReader
         var name = invocation.TargetMethod.Name;
         switch (name)
         {
-            case "ThrowIfNull" or "ThrowIfNullOrEmpty":
+            case "ThrowIfNull" or "ThrowIfNullOrEmpty" or "ThrowIfNullOrWhiteSpace":
                 atom = new(RejectionKind.Null, 0);
                 return true;
             case "ThrowIfNegative":
@@ -381,9 +388,7 @@ internal static class RuntimeGuardReader
                 return RejectionAtom.TryCanonical(BinaryOperatorKind.Equals, 0, out atom);
         }
 
-        // Arguments follow parameter order, and an optional trailing paramName is an
-        // argument too, so only the first two are the subject and the bound.
-        if (invocation.Arguments.Length < 2 || !TryConstant(invocation.Arguments[1].Value, out var constant))
+        if (bound is null || !TryConstant(bound.Value, out var constant))
         {
             return false;
         }
@@ -442,6 +447,11 @@ internal static class RuntimeGuardReader
     {
         subject = null;
         atom = default;
+        if (comparison.OperatorMethod != null)
+        {
+            return false;
+        }
+
         var left = Strip(comparison.LeftOperand);
         var right = Strip(comparison.RightOperand);
         IOperation other;
@@ -465,12 +475,9 @@ internal static class RuntimeGuardReader
 
         if (IsNullLiteral(other))
         {
-            atom = comparison.OperatorKind switch
-            {
-                BinaryOperatorKind.Equals => new(RejectionKind.Null, 0),
-                BinaryOperatorKind.NotEquals => new(RejectionKind.NotNull, 0),
-                _ => default
-            };
+            atom = comparison.OperatorKind == BinaryOperatorKind.Equals ? new(RejectionKind.Null, 0)
+                : comparison.OperatorKind == BinaryOperatorKind.NotEquals ? new(RejectionKind.NotNull, 0)
+                : default;
             return atom.Kind is RejectionKind.Null or RejectionKind.NotNull;
         }
 
@@ -623,23 +630,8 @@ internal static class RuntimeGuardReader
         }
     }
 
-    // Implicit conversions and parentheses do not change the value compared.
     private static IOperation Strip(IOperation operation)
     {
-        while (true)
-        {
-            if (operation is IConversionOperation { IsImplicit: true } conversion)
-            {
-                operation = conversion.Operand;
-            }
-            else if (operation is IParenthesizedOperation parenthesized)
-            {
-                operation = parenthesized.Operand;
-            }
-            else
-            {
-                return operation;
-            }
-        }
+        return DeclaredValidationReader.Strip(operation);
     }
 }

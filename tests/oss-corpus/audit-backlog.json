@@ -19,7 +19,7 @@
       "title": "Lowering work budget exhausted",
       "status": "open",
       "patterns": [ "^\\(lowering work budget exhausted\\)$" ],
-      "note": "A body that runs out is lowered again with callee features refused, then with eight times the budget (#640). Raising the 4,096-step cap for every body was measured and not adopted (docs/analysis-limits.md). Next: measure where the budget goes per root."
+      "note": "The census also reports the first refusal known to precede exhaustion. The source-call retry recovered 689 methods that previously exhausted work. See docs/analyzer-audit.md. Separate fixed block and instruction limits from shared work in the remaining cases, starting with OoplesFinance (391)."
     },
     {
       "id": "caught-exception",
@@ -34,7 +34,7 @@
       "title": "Reads of a primary constructor's parameter in a member",
       "status": "open",
       "patterns": [ "^UnsupportedOperationKind: ParameterReference of" ],
-      "note": "Class, interface, string and scalar reads lower as unconstrained values. Arrays, delegates, type parameters and nullables are not admitted. Why some class and interface reads are still refused has not been investigated.",
+      "note": "Supported references, including arrays, scalars, floating-point, decimal and nullable values lower as unconstrained reads. This also applies to type parameters that disallow ref-like arguments. Why some class and interface reads are still refused has not been investigated.",
       "pr": "#620"
     },
     {
@@ -88,7 +88,7 @@
       "title": "Parameters and returns the contract binding refuses",
       "status": "open",
       "patterns": [ "^ContractBinding: UnsupportedTarget" ],
-      "note": "In, out and ref parameters of structs, by-reference combinations, async iterators and async returns. Each needs an aliasing argument."
+      "note": "The census separates declarations without bodies from unsupported signatures. The largest remaining groups are pointer parameters (819), out parameters of a struct (483), array parameters (356) and returns (300) and ref returns (291); the creation of an async iterator and an async method returning the extensions package's ValueTask now lower. See docs/analyzer-audit.md."
     },
     {
       "id": "interpolated-strings",
@@ -102,26 +102,27 @@
       "title": "Creating an instance of a source type",
       "status": "open",
       "patterns": [ "^UnsupportedOperationKind: new source" ],
-      "note": "Constructors of a derived class are the largest group of refused constructors (docs/analyzer-audit.md)."
+      "note": "A declared constructor of a source struct that the lowerer does not model runs as an unknown call. A source class is now the largest group of refused constructors (docs/analyzer-audit.md). A target-typed `new(arguments) { ... }` of a class lowers as the explicit form does. A declared constructor of a class with a base class from another project lowers as an unknown call, with its `in` arguments, including a struct passed by `in`. A plain constructor with an `in` struct parameter is still refused, as are arguments that are not places the lowerer admits for `in`."
     },
     {
       "id": "struct-values",
       "title": "Struct values: assignment, tuples, defaults and member reads",
       "status": "open",
       "patterns": [
-        "^UnsupportedOperationKind: (SimpleAssignment|Tuple|DeconstructionAssignment) of struct",
+        "^UnsupportedOperationKind: (SimpleAssignment|Tuple) of struct",
+        "^UnsupportedOperationKind: DeconstructionAssignment",
         "source struct",
         "^UnsupportedType: DefaultValue of struct",
         "^UnsupportedOperationKind: field System.ValueTuple"
       ],
-      "note": "Only modeled structs are lowered; the rest need a value model."
+      "note": "Defaults, omitted optional arguments and framework tuples of two through seven elements lower as unknown values. The retry for readonly methods and getters on unmodeled source structs recovered 1,415 methods in this group. A deconstruction of a framework tuple into locals and discards lowers as unknown values; one into a parameter, a field, a property, an element or through a `Deconstruct` method, mutating calls and writes inside a struct still need work. See docs/analyzer-audit.md."
     },
     {
       "id": "source-calls",
       "title": "Calls to source methods that did not expand",
       "status": "open",
       "patterns": [ "^UnsupportedOperationKind: call source" ],
-      "note": "Split by suffix: ref/out arguments, same-type recursion, generics, throws."
+      "note": "The verifier handles selected extension methods with by-value receivers, local functions with scalar captures, async local functions returned directly after plain statements, including value tasks from the extensions package, generated native imports, omitted null arrays outside the value domain and atomic framework calls on the root's own fields. Investigate ref-like arguments, dispatch and the local observers in Reactive. Preserve the initialization rule."
     },
     {
       "id": "spans",
@@ -165,7 +166,7 @@
       "title": "Collection expressions and array creation",
       "status": "open",
       "patterns": [ "^UnsupportedOperationKind: (CollectionExpression|ArrayCreation)" ],
-      "note": ""
+      "note": "Array initializers and array collection expressions of class, interface, string and object elements lower in the verified body, but not as a call argument, in a callee or in the field initializers of a constructed class (docs/analyzer-audit.md). An empty `[]` of an array, `IEnumerable<T>`, `IReadOnlyCollection<T>` or `IReadOnlyList<T>` lowers as the cached empty array. What remains: a callee or a field initializer that holds an array initializer, a collection expression with elements or a spread, the empty `[]` of `ICollection<T>`, `IList<T>` or a class (`List<T>`), struct and type-parameter elements outside the verified body, multidimensional and jagged arrays."
     },
     {
       "id": "events",
@@ -179,7 +180,7 @@
       "title": "Type, declaration, property and switch patterns",
       "status": "open",
       "patterns": [ "^UnsupportedOperationKind: (IsPattern|type pattern|SwitchExpressionArm|PropertyPatternClause|DeclarationPattern)" ],
-      "note": ""
+      "note": "Type and null tests joined by `and`, `or` and `not` over a reference input lower when none binds a variable (docs/analyzer-audit.md). A pattern over a nullable (`[null]`, `[not,null]`, `{ }` with or without a variable, a type or declaration test) lowers over the modeled nullables and over an opaque nullable struct, whose has-value fact is unknown. A property pattern over a reference (a class, an interface, a string or an array) lowers when each subpattern is a constant, `null`, a relational pattern or `and`, `or` and `not` of those: the type and null test, then each member read in order and the first failing subpattern ends the test. What remains: a nested property or declaration subpattern, a `var` subpattern, a member of a nullable or a struct, a declaration of a string or array from an object, a declaration under `not` of a string or array, a type pattern on a string, an array or a type parameter, and list and relational patterns outside scalars."
     },
     {
       "id": "assignments",
@@ -189,7 +190,7 @@
         "^UnsupportedOperationKind: SimpleAssignment of",
         "^UnsupportedOperationKind: (CoalesceAssignment|CompoundAssignment|Increment|Decrement) of (?!System_String)"
       ],
-      "note": "Nullable, floating-point, class and string targets."
+      "note": "Plain assignments to nullable and unmodeled struct fields of classes record a write and leave reads unknown. Compound assignments and increments on those fields still abstain. A branching value stored to a property or field of this, or of an object of a reference type, lowers after the branches, and so does `??=` on such a property or field. A compound assignment or increment of an integer or boolean property with accessors, of `this` or of an object of a reference type, lowers in the body being verified. A store to an `init` accessor of a compiler-implemented auto-property of a class lowers like a store to a plain one. A compound assignment of an integer, enum or boolean to a local or a parameter lowers when its value branches. A plain or compound assignment of a branching value to a `ref` or `out` parameter of the claimed method lowers when the root treats that parameter as writable. Labels name the store target."
     },
     {
       "id": "class-members",
@@ -225,14 +226,14 @@
         "^UnsupportedType: (unboxing|conversion)",
         "^ConversionMayChangeValue"
       ],
-      "note": ""
+      "note": "A `foreach` over a one-dimensional array of strings, classes or interfaces lowers: the compiler's cast of each enumerator element to the loop variable's type cannot fail for an array, so the element is an unknown value of the element type (docs/analyzer-audit.md). What remains: an explicit `(string)value` or `(T)value` from an `object`, conversions to a type parameter, an array or a delegate, a loop over a collection that is not an array, a loop variable of another type than the element type, and a multidimensional array."
     },
     {
       "id": "framework-value-types",
       "title": "Creating framework types and types from other assemblies",
       "status": "open",
       "patterns": [ "^UnsupportedOperationKind: new (?!source )" ],
-      "note": "ValueTask, DateTime, KeyValuePair and String constructors, and types of referenced projects."
+      "note": "A constructor of a struct from metadata (ValueTask, DateTime, KeyValuePair, DateTimeOffset, Guid, TimeSpan and structs of referenced projects) now runs as an unknown call that builds an unknown value. What is left is String constructors, ref structs (Span and ReadOnlySpan), and classes of the framework or of referenced projects whose constructor is refused for another reason."
     },
     {
       "id": "strings",
@@ -244,9 +245,10 @@
     {
       "id": "anonymous-objects",
       "title": "Anonymous object creation",
-      "status": "open",
+      "status": "done",
+      "pr": "#730",
       "patterns": [ "^UnsupportedOperationKind: AnonymousObjectCreation" ],
-      "note": ""
+      "note": "An anonymous object creation lowers as its values, one allocation and an unknown call that may write (docs/analyzer-audit.md)."
     },
     {
       "id": "operators",

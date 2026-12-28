@@ -170,6 +170,8 @@ public sealed class StructReceiverAliasingTests
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 1); return new Cell(1).Plus(Writers.Zero()); }")]
     [TestCase("public static bool M(Holder h) { Contract.Requires(h != null); Contract.Ensures(Contract.Result<bool>()); var before = h.Constant.Number; return before == h.Constant.Plus(Writers.Zero()); }")]
     [TestCase("public static bool M(Holder h) { Contract.Requires(h != null); Contract.Ensures(Contract.Result<bool>()); var before = h.Field.Number; return before == h.Field.Plus(0); }")]
+    // A branching argument captures the converted one before it.
+    [TestCase("public static int M(bool b, char c) { Contract.Ensures(Contract.Result<int>() == 1); var p = new Pair(); p.Left = new Cell(1); return p.Left.Second(c, b ? 1 : 0); }")]
     public async Task AReceiverNoArgumentCanChangeIsStillRead(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);

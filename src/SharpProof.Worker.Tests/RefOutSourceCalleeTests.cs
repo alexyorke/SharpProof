@@ -64,15 +64,72 @@ public sealed class RefOutSourceCalleeTests
         Assert.That((await ResultAsync(member)).Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven));
     }
 
-    // A field passed by reference, a variable passed twice, and a call inside
-    // a try region whose handler sees the variable stay unmodeled.
+    // Static fields and repeated variables stay unmodeled. Inside a try
+    // the unknown call may change the variable even when it throws.
     [TestCase("public static int F; public static int M() { Contract.Ensures(Contract.Result<int>() == 1); F = 0; T.Bump(ref F); return F; }")]
     [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x); var y = x; T.Swap(ref y, ref y); return y; }")]
     [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x + 1); var y = x; try { T.Bump(ref y); } catch (System.Exception) { } return y; }")]
-    public async Task UnadmittedReferenceArgumentsStayUnknown(string member)
+    public async Task ReferenceArgumentsWithoutReliableWritebackStayUnknown(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
         Assert.That((await ResultAsync(member)).Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
+    }
+
+    [TestCase("private static readonly int F = 7; [EnforcePure] public static ref readonly int M() => ref F;")]
+    [TestCase("private static int F; [ZeroAllocations] public static ref readonly int M() { return ref F; }")]
+    [TestCase("private int F; [DoesNotThrow] public ref readonly int M() => ref this.F;")]
+    [TestCase("public readonly struct Shape { public readonly int N; } private readonly Shape F; [ZeroAllocations] public ref readonly Shape M() => ref F;")]
+    [TestCase("public struct S { private static int F; [ZeroAllocations] public static ref readonly int M() => ref F; }")]
+    public async Task FieldAddressEffectsAreVerifiedWithoutAPointeeValue(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var project = new ShadowTestProject("using SharpProof.Attributes; public sealed class C { " + member + " }");
+        var target = project.Snapshot.Callables.Single();
+        Assert.That(target.Total, Is.Not.Null);
+        Assert.That(target.Total!.Result, Is.Null);
+        using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
+        var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+        Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
+        var result = response.ClaimResults.Single();
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
+    [TestCase("private static int F; public static ref readonly int M() { Contract.Ensures(Contract.Result<int>() == 0); return ref F; }")]
+    [TestCase("private static int F; [EnforcePure] public static ref readonly int M() { F++; return ref F; }")]
+    [TestCase("private static int F; [EnforcePure] public static ref int M() => ref F;")]
+    [TestCase("private static int F; [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.Synchronized)] [EnforcePure] public static ref readonly int M() => ref F;")]
+    [TestCase("private static int F; static C() { F++; } [EnforcePure] public static ref readonly int M() => ref F;")]
+    [TestCase("private static int F; static C() { throw new System.InvalidOperationException(); } [DoesNotThrow] public static ref readonly int M() => ref F;")]
+    [TestCase("private static readonly object Gate = new object(); private static int F; [ZeroAllocations] public static ref readonly int M() => ref F;")]
+    [TestCase("private static int F; [EnforcePure] public static ref readonly int M(int x) { Contract.Requires(x > 0); return ref F; }")]
+    [TestCase("[EnforcePure] public static ref readonly int M(in int x) => ref x;")]
+    public async Task ReturningAReferenceDoesNotEstablishAValueContract(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        var result = await ResultAsync(member);
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.Reason.ToString());
+    }
+
+    [Test]
+    public async Task AStructFieldAddressKeepsItsTypeInitializer()
+    {
+        using var project = new ShadowTestProject("using SharpProof.Attributes; public struct S { private static int F; " +
+            "static S() { throw new System.InvalidOperationException(); } [DoesNotThrow] public static ref readonly int M() => ref F; }");
+        using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
+        var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+        Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
+        var result = response.ClaimResults.Single();
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.Reason.ToString());
+    }
+
+    [TestCase("ref readonly int alias = ref Read(); F = 2; return alias == 1;")]
+    [TestCase("int copy = Read(); return copy == 1;")]
+    public async Task APreconditionDoesNotMakeTheAddressAValue(string body)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        var result = await ResultAsync("private static int F; [ZeroAllocations] static ref readonly int Read() => ref F; " +
+            "public static bool M(int x) { Contract.Requires(x == 1); Contract.Ensures(Contract.Result<bool>()); F = x; " + body + " }");
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.Reason.ToString());
     }
 
     private static async Task<WorkerClaimResult> ResultAsync(string member)

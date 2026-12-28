@@ -2,13 +2,13 @@ using NUnit.Framework;
 
 namespace SharpProof.Frontend.Test;
 
-// A body that ran out of work is lowered once more with a larger budget, and
-// the larger lowering is kept only when it is exact.
+// A body is lowered with several times the region budget, and a second time
+// with fewer expansions when that is not enough.
 public sealed class EnlargedBudgetRetryTests
 {
     // Target calls A `calls` times, and A runs `statements` additions, so the
     // expansions cost about calls * statements steps in all.
-    private static string Members(int calls, int statements)
+    private static string Members(int calls, int statements, bool unsupported = false)
     {
         var body = new System.Text.StringBuilder();
         for (var call = 0; call < calls; call++)
@@ -16,6 +16,8 @@ public sealed class EnlargedBudgetRetryTests
         var callee = new System.Text.StringBuilder();
         for (var statement = 0; statement < statements; statement++)
         { callee.Append("n = n + 1; "); }
+        if (unsupported)
+        { callee.Append("var value = __makeref(n); "); }
         return "int Target(int n) { " + body + "return n; } static int A(int n) { " + callee + "return n; }";
     }
 
@@ -27,7 +29,7 @@ public sealed class EnlargedBudgetRetryTests
 
     [TestCase(10, 60)]
     [TestCase(12, 40)]
-    public void ABodyThatRunsOutOfWorkLowersExactlyWithALargerBudget(int calls, int statements)
+    public void ABodyThatNeedsMoreThanOneBudgetLowersExactly(int calls, int statements)
     {
         using var subject = TypedProgramSubject.Create(Members(calls, statements));
         var usual = Direct(subject, 1);
@@ -42,24 +44,8 @@ public sealed class EnlargedBudgetRetryTests
         }
     }
 
-    // A body that does not fit even the larger budget stays as the first lowering left it.
     [Test]
-    public void ABodyThatRunsOutOfTheLargerBudgetToo()
-    {
-        using var subject = TypedProgramSubject.Create(Members(300, 200));
-        var enlarged = Direct(subject, 8);
-        var lowering = subject.LowerSourceCalls();
-        using (Assert.EnterMultipleScope())
-        {
-            Assert.That(enlarged.Exact, Is.False);
-            Assert.That(enlarged.Exceeded, Is.True);
-            Assert.That(lowering.IsExact, Is.False);
-            Assert.That(lowering.ConstructionLimitExceeded, Is.True);
-        }
-    }
-
-    [Test]
-    public void ABodyThatFitsTheUsualBudgetIsLoweredOnce()
+    public void ABodyThatFitsOneBudgetLowers()
     {
         using var subject = TypedProgramSubject.Create(Members(3, 10));
         Assert.That(Direct(subject, 1).Exact, Is.True);

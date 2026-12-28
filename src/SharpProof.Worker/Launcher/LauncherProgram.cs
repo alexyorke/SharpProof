@@ -2,6 +2,7 @@ using SharpProof.Worker;
 using System.Collections.Immutable;
 using System.Globalization;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
 using SharpProof.CompilerArtifact;
@@ -21,9 +22,16 @@ internal static class Program
     private const string RefutedContractDiagnosticCode =
         VerifierDiagnosticCodes.RefutedContract;
 
+    [ModuleInitializer]
+    internal static void InitializeAssemblyResolver()
+    {
+        PackageAssemblyResolver.EnsureRegistered(typeof(Program).Assembly);
+    }
+
     internal static async Task<int> Main(string[] args)
     {
         System.ArgumentNullException.ThrowIfNull(args, nameof(args));
+        PackageAssemblyResolver.EnsureRegistered(typeof(Program).Assembly);
         if (TrustedChildEnvironment.FindUnsafeRuntimeVariable() is { } variable)
         {
             Log.Error(
@@ -33,8 +41,13 @@ internal static class Program
         }
         using var cancellation = new ConsoleCancellationScope();
         cancellation.Token.ThrowIfCancellationRequested();
-        return await RunMain(args.ToImmutableArray(), verify: null, validatePreflight: null,
-            cancellation.Token).ConfigureAwait(false);
+        return await RunMainEntry(args, cancellation.Token).ConfigureAwait(false);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static Task<int> RunMainEntry(string[] args, CancellationToken cancellationToken)
+    {
+        return RunMain(args.ToImmutableArray(), verify: null, validatePreflight: null, cancellationToken);
     }
 
     internal static async Task<int> RunMain(
@@ -45,6 +58,14 @@ internal static class Program
     {
         cancellationToken.ThrowIfCancellationRequested();
         RepositoryParameterGuard.ThrowIfMissing(args.IsDefault, nameof(args));
+        if (args.Length == 4 && string.Equals(args[0], "--msbuild-task", StringComparison.Ordinal))
+        {
+            var tasksPath = Path.Combine(AppContext.BaseDirectory, "SharpProof.BuildTasks.dll");
+            var tasksAssembly = System.Reflection.Assembly.LoadFrom(tasksPath);
+            var bridgeType = tasksAssembly.GetType("SharpProof.BuildTasks.OutOfProcessTaskBridge", throwOnError: true)!;
+            var runMethod = bridgeType.GetMethod("Run", [typeof(string), typeof(string), typeof(string)])!;
+            return (int)runMethod.Invoke(null, [args[1], args[2], args[3]])!;
+        }
         if (!LauncherArguments.TryParse(args, out var arguments))
         {
             Log.Error(
@@ -302,7 +323,8 @@ internal static class Program
             response.CallableResults.Length == 0 &&
                 response.RunStatus == WorkerRunStatus.TimedOut &&
                 response.FailureReason == WorkerRunFailureReason.None;
-        var timeoutAttributedToCoverage = projectTimedOut || hasMethodTimeoutCoverage;
+        var timeoutAttributedToCoverage = response.RunStatus == WorkerRunStatus.TimedOut &&
+            (projectTimedOut || hasMethodTimeoutCoverage);
         var timingOnly = WorkerCallPreconditionCoverage.TimingOnlyCallables(response);
 
         var refuted = false;
@@ -400,7 +422,8 @@ internal static class Program
             (result.Model is { Length: > 0 }
                 ? " Counterexample: " + string.Join(
                     ", ", result.Model.Select(value =>
-                        LauncherPresentation.VariableName(result, value.Variable) + " = " + value.Value)) + "."
+                        LauncherPresentation.VariableName(result, value.Variable) + " = " +
+                        LauncherPresentation.FormatModelValue(value))) + "."
                 : string.Empty) +
             " Claim " + result.ClaimId + ".";
 
@@ -501,11 +524,9 @@ internal static class Program
         var members = PublicationLease.ValidateMembers(
             ImmutableArray.Create(arguments.PublishRequestPath, arguments.PublishResultPath!, arguments.PublishCompilerManifestPath!, arguments.PublishSarifPath)
                 .Where(path => path != null)!);
-        if (members.Intersect(ImmutableArray.Create(arguments.RequestPath, arguments.ResultPath, arguments.CompilerManifestPath)
-            .Select(PublicationLease.CanonicalMember), PublicationPaths.Comparer).Any())
-        {
-            throw new ArgumentException("Stable publication members must not alias private inputs.", nameof(arguments));
-        }
+        _ = !members.Intersect(ImmutableArray.Create(arguments.RequestPath, arguments.ResultPath, arguments.CompilerManifestPath)
+            .Select(PublicationLease.CanonicalMember), PublicationPaths.Comparer).Any()
+            ? true : throw new ArgumentException("Stable publication members must not alias private inputs.", nameof(arguments));
         using var publicationDeadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         publicationDeadline.CancelAfter(GetPublicationTimeout(
             request.Budgets.ProjectWallTimeMilliseconds,
@@ -566,7 +587,9 @@ internal static class Program
             expectedInputHash,
             WorkerProtocolJson.ComputeRequestHash(request),
             artifact.Manifest, request.Budgets, status, reason,
-            timeout ? WorkerCallableCoverageReason.ProjectTimeout : WorkerCallableCoverageReason.InfrastructureFailure,
+            timeout ? WorkerCallableCoverageReason.ProjectTimeout :
+                reason == WorkerRunFailureReason.MalformedResult ? WorkerCallableCoverageReason.MissingClaimResult :
+                WorkerCallableCoverageReason.InfrastructureFailure,
             timeout ? WorkerClaimReason.ProjectTimeout : WorkerClaimReason.InfrastructureFailure,
             [new WorkerProtocolError { Code = code, Message = message }],
             expectedVersions);
@@ -790,12 +813,19 @@ internal sealed partial class LauncherArguments
     {
         ContainerContract.ValidateRequired();
         var graceMilliseconds = TerminationGraceMilliseconds;
+#if NET8_0_OR_GREATER
         ArgumentOutOfRangeException.ThrowIfLessThan(
             graceMilliseconds, 1, "termination-grace-ms");
         ArgumentOutOfRangeException.ThrowIfGreaterThan(
             graceMilliseconds,
             WorkerLauncherDefaults.MaximumTerminationGraceMilliseconds,
             "termination-grace-ms");
+#else
+        if (graceMilliseconds < 1 || graceMilliseconds > WorkerLauncherDefaults.MaximumTerminationGraceMilliseconds)
+        {
+            throw new ArgumentOutOfRangeException("termination-grace-ms");
+        }
+#endif
     }
 
     private WorkerFileReference CreateCompilerManifestReference(
@@ -837,9 +867,19 @@ internal sealed partial class LauncherArguments
         !string.IsNullOrWhiteSpace(value) ? value : null;
     }
 
-    private T Number<T>(string key, T fallback) where T : struct, INumberBase<T>
+    private int Number(string key, int fallback)
     {
-        return _values.TryGetValue(key, out var value) ? T.Parse(value, NumberStyles.None, CultureInfo.InvariantCulture) : fallback;
+        return _values.TryGetValue(key, out var value) ? int.Parse(value, NumberStyles.None, CultureInfo.InvariantCulture) : fallback;
+    }
+
+    private uint Number(string key, uint fallback)
+    {
+        return _values.TryGetValue(key, out var value) ? uint.Parse(value, NumberStyles.None, CultureInfo.InvariantCulture) : fallback;
+    }
+
+    private long Number(string key, long fallback)
+    {
+        return _values.TryGetValue(key, out var value) ? long.Parse(value, NumberStyles.None, CultureInfo.InvariantCulture) : fallback;
     }
 
     private bool Boolean(string key, bool? fallback = null)

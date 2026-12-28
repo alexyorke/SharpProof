@@ -5499,8 +5499,8 @@
       "declarationSha256": "0fb4f76dd8faf317f8db6759f02eb7ece78f840e73bc905a702ef552b7ba624a",
       "methodName": "_resizeCapacity",
       "mode": "effects",
-      "expectedVerdict": "Unknown",
-      "support": "IntentionallyUnsupported"
+      "expectedVerdict": "Refuted",
+      "support": "Supported"
     },
     {
       "id": "OSS0146",
@@ -6171,8 +6171,8 @@
       "declarationSha256": "bba9d5b50cd91ef590835a663684b08ef5bce0982a9a68c7da6f9feddc47317b",
       "methodName": "Acquire",
       "mode": "effects",
-      "expectedVerdict": "Unknown",
-      "support": "IntentionallyUnsupported"
+      "expectedVerdict": "Refuted",
+      "support": "Supported"
     },
     {
       "id": "OSS0202",
@@ -6663,8 +6663,8 @@
       "declarationSha256": "1775a85c86a47a316e624ddb66e9b558be0e2da394f563ffd1ac940485e234e0",
       "methodName": "GroupAdjacent",
       "mode": "effects",
-      "expectedVerdict": "Unknown",
-      "support": "IntentionallyUnsupported"
+      "expectedVerdict": "Refuted",
+      "support": "Supported"
     },
     {
       "id": "OSS0243",

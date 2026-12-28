@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net6.0": {
+      "ErrorOr": {
+        "type": "Direct",
+        "requested": "[0.1.0, )",
+        "resolved": "0.1.0",
+        "contentHash": "adIVrA1Ixck5oZ79ZKB5f7k+aVlg4AB47nNHY14+qI8d+4//sTe0Dvbp8AIJEz/94OimmWjdGfei67q9UZPGig=="
+      },
+      "buberbreakfast.contracts": {
+        "type": "Project"
+      }
+    }
+  }
+}

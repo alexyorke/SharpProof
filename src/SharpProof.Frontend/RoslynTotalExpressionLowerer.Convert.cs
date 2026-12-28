@@ -62,6 +62,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var argument = LowerBodyValue(invocation.Arguments.Single().Value, block, depth + 1);
         if (!argument.Classification.IsExact)
         { return Approximate(invocation, argument.Continuation, argument.Classification.Abstention); }
+        if (MetadataCallee?.Invoke(invocation.TargetMethod) is { } preconditions)
+        { MetadataPreconditions!(invocation, preconditions, [argument.Value], argument.Continuation); }
         block = IntegralConvertInitialization(invocation, argument.Value, argument.Continuation);
         var converted = CSharpOperationSemantics.IntegralConvertToInt64(_factory, argument.Value);
         foreach (var fault in converted.Throws)

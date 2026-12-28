@@ -25,7 +25,7 @@ public sealed class SourceGraphShapeCoverageTests
             .Single(node => node.Identifier.Text == "Local");
         var method = (IMethodSymbol)model.GetDeclaredSymbol(local)!;
 
-        var graph = TotalSourceCallSession.CreateGraph(local, method, model, default);
+        var graph = SourceBodyGraphs.CreateGraph(local, method, model, default);
 
         Assert.That(graph != null, Is.EqualTo(admitted));
         if (graph != null)
@@ -36,9 +36,9 @@ public sealed class SourceGraphShapeCoverageTests
     }
 
     [TestCase("internal Subject(int input) { }", true)]
-    [TestCase("private int _value = 5; internal Subject(int input) { _value = input; }", false)]
-    [TestCase("internal Subject() { } internal Subject(int input) : this() { }", false)]
-    public void ConstructorGraphsExcludeInitializationAndChainingOutsideTheWrittenBody(
+    [TestCase("private int _value = 5; internal Subject(int input) { _value = input; }", true)]
+    [TestCase("internal Subject() { } internal Subject(int input) : this() { }", true)]
+    public void ConstructorGraphsAdmitMemberInitializersAndDirectDelegation(
         string declarations, bool admitted)
     {
         System.ArgumentNullException.ThrowIfNull(declarations);
@@ -48,7 +48,7 @@ public sealed class SourceGraphShapeCoverageTests
             .Single(constructor => constructor.Parameters.Length == 1);
         var declaration = method.DeclaringSyntaxReferences.Single().GetSyntax();
 
-        var graph = TotalSourceCallSession.CreateGraph(declaration, method,
+        var graph = SourceBodyGraphs.CreateGraph(declaration, method,
             compilation.GetSemanticModel(declaration.SyntaxTree), default);
 
         Assert.That(graph != null, Is.EqualTo(admitted));

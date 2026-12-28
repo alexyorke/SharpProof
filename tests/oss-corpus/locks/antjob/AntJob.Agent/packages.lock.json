@@ -1,0 +1,102 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net10.0": {
+      "Microsoft.NET.ILLink.Tasks": {
+        "type": "Direct",
+        "requested": "[10.0.15, )",
+        "resolved": "10.0.15",
+        "contentHash": "u0WnRcZgBZYHlVFpbe/3Adpmb9rmNJ8/fmEwqc/xjB7fFppq+gfaLJd3Sdaw+J02zV0eP/T9dneQ3Dv5jWw6bw=="
+      },
+      "NewLife.Stardust": {
+        "type": "Direct",
+        "requested": "[3.11.2026.1201, )",
+        "resolved": "3.11.2026.1201",
+        "contentHash": "TeNjjJZg4wRpTYODDNo3Mw1xl+X8vzSKB0T1TnqdaLi3MF6LKsYIGAOjLYjGhDMcVX5PSG3uBJV3g3jGqwWOWQ==",
+        "dependencies": {
+          "NewLife.Core": "12.1.2026.1201",
+          "NewLife.Remoting": "4.1.2026.1201"
+        }
+      },
+      "Microsoft.CodeAnalysis.Analyzers": {
+        "type": "Transitive",
+        "resolved": "5.9.0",
+        "contentHash": "jMNOo+uoBGiWbZ6Wx0dqU93r5WD4P5WnIRZdoz67RP5N09OUetHgAbo4L7hihOH1NHdD2TgW5/l+SP4gQukwww=="
+      },
+      "Microsoft.CodeAnalysis.Common": {
+        "type": "Transitive",
+        "resolved": "5.12.0",
+        "contentHash": "0C7o9ys497xp0kZ64sL7C6nY/5WPQlxia28VlezdonBmjxbC6mIovAYs8mBoh/QooxBBZQCo/wMuZnV1kNk9GA==",
+        "dependencies": {
+          "Microsoft.CodeAnalysis.Analyzers": "5.9.0"
+        }
+      },
+      "Microsoft.CodeAnalysis.CSharp": {
+        "type": "Transitive",
+        "resolved": "5.12.0",
+        "contentHash": "6W6vBcpQFjlxog+KUGNM2fFy+XA2StC1PtnkEkechk68vFy3a28tGjEdnoA7NrxhMdr8a+zh/AmiUtBAmdkQPg==",
+        "dependencies": {
+          "Microsoft.CodeAnalysis.Analyzers": "5.9.0",
+          "Microsoft.CodeAnalysis.Common": "[5.12.0]"
+        }
+      },
+      "Microsoft.CodeAnalysis.CSharp.Scripting": {
+        "type": "Transitive",
+        "resolved": "5.12.0",
+        "contentHash": "OuIiuBReOEp9pt6xWItM0tM6RDWigemmDkcV2yEzx6YMoWxfaogSpZUZQRciGAYA6H+KR4ZnTEZPc0YiyGVCSA==",
+        "dependencies": {
+          "Microsoft.CodeAnalysis.Analyzers": "5.9.0",
+          "Microsoft.CodeAnalysis.CSharp": "[5.12.0]",
+          "Microsoft.CodeAnalysis.Common": "[5.12.0]",
+          "Microsoft.CodeAnalysis.Scripting.Common": "[5.12.0]"
+        }
+      },
+      "Microsoft.CodeAnalysis.Scripting.Common": {
+        "type": "Transitive",
+        "resolved": "5.12.0",
+        "contentHash": "fqAvERISYmZP7gxaFsCI8PpeGVI8LnodlsGLtrcuKtk0ldVvTeSkbryM10VfI3S6f5DbUCpC40oSMsvyZkA1Kg==",
+        "dependencies": {
+          "Microsoft.CodeAnalysis.Analyzers": "5.9.0",
+          "Microsoft.CodeAnalysis.Common": "[5.12.0]"
+        }
+      },
+      "NewLife.Core": {
+        "type": "Transitive",
+        "resolved": "12.1.2026.1201",
+        "contentHash": "YkSAxue8wifnX/nPA6Dm6TrtbfsIGuOk+kWtykZgbq1H670Mldl/bLTnqmff8153CFPFTwYxNwYaCx2ydfgJgQ=="
+      },
+      "NewLife.Remoting": {
+        "type": "Transitive",
+        "resolved": "4.1.2026.1201",
+        "contentHash": "cqqhjhNy+N+wPZuf110eIY6IjhWE+ymH9lXTJnDU0Qa5JOG5svcbunGwpU4ABPPA5vfYUcxYytVoGBxz0HFoDQ==",
+        "dependencies": {
+          "NewLife.Core": "12.1.2026.1201"
+        }
+      },
+      "NewLife.XCode": {
+        "type": "Transitive",
+        "resolved": "12.4.2026.1201",
+        "contentHash": "op3pWP83gF0CJLMrNLW2DdOVS2LshI4qZNs5QmfFxQQczKUrjcqKeoLl2WESzcZmxuTBDvQJRwl4ltx2s+Zeyg==",
+        "dependencies": {
+          "NewLife.Core": "12.1.2026.1201"
+        }
+      },
+      "NewLife.AntJob": {
+        "type": "Project",
+        "dependencies": {
+          "NewLife.Core": "[12.1.2026.1201, )",
+          "NewLife.Remoting": "[4.1.2026.1201, )",
+          "NewLife.Stardust": "[3.11.2026.1201, )"
+        }
+      },
+      "NewLife.AntJob.Extensions": {
+        "type": "Project",
+        "dependencies": {
+          "Microsoft.CodeAnalysis.CSharp.Scripting": "[5.12.0, )",
+          "NewLife.AntJob": "[5.1.2026.1226, )",
+          "NewLife.XCode": "[12.4.2026.1201, )"
+        }
+      }
+    }
+  }
+}

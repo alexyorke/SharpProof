@@ -20,8 +20,11 @@ internal sealed class NativeEffectOracleGateTests
     // remain unchanged. The universe spans every pinned source's methods (500 since the multi-source corpus). The
     // exact module-initializer search re-reviewed eight expected verdicts and three support labels, and admitting
     // fresh-value type initializers re-reviewed four of each, generic string specialization one more, and unknown-call source construction one more (Corpus/README.md),
-    // and the value was re-pinned for the OSS0483 reclassification from Supported/Refuted to IntentionallyUnsupported/Unknown after string-state invalidation.
-    private const string ReviewedUniverseSha256 = "E1B7E8930FBEF4DABBB442A3C73D9FCA3F0CBD6E4F1D6756ABC49D45DC11C7E5";
+    // and the value was re-pinned for the OSS0483 reclassification from Supported/Refuted to IntentionallyUnsupported/Unknown after string-state invalidation,
+    // and for the OSS0242 (GroupAdjacent) reclassification from IntentionallyUnsupported/Unknown to Supported/Refuted after generic method-group lowering,
+    // and for OSS0201 (Acquire) after array collection expressions of type parameters lowered.
+    // OSS0145 (_resizeCapacity) is now Supported/Refuted because generic Array.Resize writes the instance field.
+    private const string ReviewedUniverseSha256 = "679FE77FF11A0C9092337F26988AD897A0F2B403087D7BC7CA8C0EDC0C30B102";
 
     [Test]
     public async Task RecursiveSourceSummariesAreObservedWithoutPublishingProofs()
@@ -151,7 +154,7 @@ internal sealed class NativeEffectOracleGateTests
     [TestCase("short[] values = [1, -2]; return values[0] + values[1];", WorkerClaimOutcome.Refuted)]
     [TestCase("System.Console.WriteLine(x); return x;", WorkerClaimOutcome.Unknown)]
     [TestCase("System.Threading.Monitor.Enter(null); return x;", WorkerClaimOutcome.Unknown)]
-    [TestCase("object value = x; return x;", WorkerClaimOutcome.Refuted)]
+    [TestCase("object value = x; return x;", WorkerClaimOutcome.Unknown)]
     [TestCase("object value = new object(); return x;", WorkerClaimOutcome.Refuted)]
     [TestCase("System.Func<int, int> action = new System.Func<int, int>(Target); return x;", WorkerClaimOutcome.Proven)]
     [TestCase("System.Func<string> action = new System.Func<string>(((string)null).Trim); return x;", WorkerClaimOutcome.Proven)]

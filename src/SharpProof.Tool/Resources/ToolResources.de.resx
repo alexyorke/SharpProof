@@ -1,0 +1,192 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="Help_Overview" xml:space="preserve">
+    <value>Optionales SharpProof-Diagnosetool
+Verwendung:
+  dotnet sharpproof init --project &lt;csproj&gt; [--verification portable|native|container] [--apply] [--consumer-image &lt;digest-pinned-image&gt;] [--local-feed &lt;dir&gt;]
+  dotnet sharpproof doctor [--project &lt;csproj&gt; [--verification portable|container]]
+  dotnet sharpproof explain [--result &lt;result.json&gt;] [--claim &lt;id&gt;] [--only-failures] [--outcome &lt;proven|refuted|unknown&gt;] [--method &lt;name&gt;] [--request &lt;json&gt;] [--compiler-manifest &lt;json&gt;]
+  dotnet sharpproof compare --baseline &lt;result.json&gt; --current &lt;result.json&gt; [--fail-on-regression]
+        [--request &lt;json&gt;] [--compiler-manifest &lt;json&gt;] [--baseline-request &lt;json&gt;] [--baseline-compiler-manifest &lt;json&gt;]
+  dotnet sharpproof export-test --project &lt;csproj&gt; --result &lt;result.json&gt; (--claim &lt;id&gt; | --method &lt;name&gt;) --output &lt;new-directory&gt; [--workspace &lt;root&gt;]
+        [--test-framework nunit|xunit|mstest] [--request &lt;json&gt;] [--compiler-manifest &lt;json&gt;]
+  dotnet sharpproof conformance --document &lt;openapi.json&gt; --base-url &lt;local-url&gt; [--header "Name: value"]... [--timeout &lt;seconds&gt;] [--allow-writes] [--allow-remote] [--output &lt;report.json&gt;]
+  dotnet sharpproof --help | &lt;command&gt; --help | --version
+Befehle akzeptieren --format text|json|markdown (Standard: text). Kurzaliase: -p (--project), -r (--result), -f (--format), -o (--output), -c (--claim), -m (--method).
+init zeigt eine Vorschau der Änderungen an, sofern --apply nicht angegeben wird.
+doctor ohne --project ermittelt SDK-/Laufzeitinformationen ohne Projekte auszuwerten. Mit --project werden die ausgewertete Konfiguration und vorhandene Wiederherstellungsnachweise geprüft. Keiner der Modi führt Restore, Build oder Laden des Solvers aus.
+explain überprüft das gespeicherte Worker-Protokoll und erläutert aufgezeichnete Ergebnisse. Aktueller Quellcode wird nicht überprüft. Wenn --result fehlt, wird automatisch eine eindeutige result.json unter artifacts/sharpproof oder obj ausgewählt.
+Dieses Tool ist optional. Eine normale SharpProof PackageReference aktiviert bereits die Build-Überprüfung.</value>
+  </data>
+  <data name="Help_Init" xml:space="preserve">
+    <value>Verwendung:
+  dotnet sharpproof init --project &lt;csproj&gt; [--verification portable|native|container] [--apply] [--consumer-image &lt;digest-pinned-image&gt;] [--local-feed &lt;dir&gt;] [--format text|json|markdown]
+Optionen:
+  -p, --project &lt;csproj&gt;           Ziel-C#-Projekt im SDK-Stil (erforderlich).
+  --verification &lt;mode&gt;            portable (Standard), native oder container.
+  --apply                          Geplante Dateien schreiben (ohne --apply nur Vorschau).
+  --consumer-image &lt;image&gt;         Fixiertes SHA-256-Image für Container-Überprüfung.
+  --local-feed &lt;dir&gt;               Lokales Verzeichnis als NuGet-Quelle für Preview-Pakete hinzufügen.
+  -f, --format &lt;fmt&gt;               text (Standard), json oder markdown.
+Beispiel:
+  dotnet sharpproof init -p MyLibrary.csproj --verification native --apply</value>
+  </data>
+  <data name="Help_Doctor" xml:space="preserve">
+    <value>Verwendung:
+  dotnet sharpproof doctor [--project &lt;csproj&gt; [--verification portable|container]] [--format text|json|markdown]
+Optionen:
+  -p, --project &lt;csproj&gt;           Projektkonfiguration und Wiederherstellungsnachweise auswerten.
+  --verification &lt;mode&gt;            portable oder container.
+  -f, --format &lt;fmt&gt;               text (Standard), json oder markdown.
+Hinweis: Ohne --project wird nur die SDK-/Laufzeiterkennung gemeldet. Exitcode 1 bei Konfigurationsbefunden.
+Beispiel:
+  dotnet sharpproof doctor -p MyLibrary.csproj</value>
+  </data>
+  <data name="Help_Explain" xml:space="preserve">
+    <value>Verwendung:
+  dotnet sharpproof explain [--result &lt;result.json&gt;] [--claim &lt;id&gt;] [--only-failures] [--outcome &lt;list&gt;] [--method &lt;name&gt;] [--request &lt;json&gt;] [--compiler-manifest &lt;json&gt;] [--format text|json|markdown]
+Optionen:
+  -r, --result &lt;json&gt;              Pfad zu result.json (wird automatisch gefunden, falls im aktuellen Verzeichnis eindeutig).
+  -c, --claim &lt;id&gt;                 Auf eine einzelne Anspruchs-ID fokussieren.
+  --only-failures                  Nur Refuted- und Unknown-Ansprüche anzeigen.
+  --outcome &lt;list&gt;                 Kommagetrennte Ergebnisse: proven, refuted, unknown.
+  -m, --method &lt;name&gt;              Ansprüche filtern, deren Methodenname &lt;name&gt; enthält.
+  -f, --format &lt;fmt&gt;               text (Standard), json oder markdown.
+Hinweis: Liest nur gespeicherte Nachweise; überprüft keinen aktuellen Quellcode.
+Beispiel:
+  dotnet sharpproof explain --only-failures</value>
+  </data>
+  <data name="Help_Compare" xml:space="preserve">
+    <value>Verwendung:
+  dotnet sharpproof compare --baseline &lt;result.json&gt; --current &lt;result.json&gt; [--fail-on-regression] [--request &lt;json&gt;] [--compiler-manifest &lt;json&gt;] [--baseline-request &lt;json&gt;] [--baseline-compiler-manifest &lt;json&gt;] [--format text|json|markdown]
+Optionen:
+  --baseline &lt;json&gt;                Basis-result.json (erforderlich).
+  --current &lt;json&gt;                 Aktuelle result.json (erforderlich).
+  --fail-on-regression             Mit Code 1 beenden, wenn eine Regression erkannt wird.
+  -f, --format &lt;fmt&gt;               text (Standard), json oder markdown.
+Beispiel:
+  dotnet sharpproof compare --baseline base/result.json --current artifacts/sharpproof/result.json --fail-on-regression</value>
+  </data>
+  <data name="Help_ExportTest" xml:space="preserve">
+    <value>Verwendung:
+  dotnet sharpproof export-test --project &lt;csproj&gt; --result &lt;result.json&gt; (--claim &lt;id&gt; | --method &lt;name&gt;) --output &lt;new-directory&gt; [--workspace &lt;root&gt;] [--test-framework nunit|xunit|mstest] [--request &lt;json&gt;] [--compiler-manifest &lt;json&gt;] [--format text|json|markdown]
+Optionen:
+  -p, --project &lt;csproj&gt;           Verbrauchendes C#-Projekt (erforderlich).
+  -r, --result &lt;json&gt;              Pfad zu result.json (erforderlich).
+  -c, --claim &lt;id&gt;                 Exakte widerlegte Anspruchs-ID für den Export.
+  -m, --method &lt;name&gt;              Eindeutigen widerlegten Anspruch nach Methodennamen auswählen.
+  -o, --output &lt;dir&gt;               Neues Ausgabeverzeichnis für das Regressionsprojekt (erforderlich).
+  --workspace &lt;root&gt;               Kanonisches Container-Arbeitsbereichsverzeichnis.
+  --test-framework &lt;fw&gt;            nunit (Standard), xunit oder mstest.
+  -f, --format &lt;fmt&gt;               text (Standard), json oder markdown.
+Beispiel:
+  dotnet sharpproof export-test -p MyLibrary.csproj -r artifacts/sharpproof/result.json -m Midpoint -o ../MyLibrary.Regression --test-framework xunit</value>
+  </data>
+  <data name="Help_Conformance" xml:space="preserve">
+    <value>Verwendung:
+  dotnet sharpproof conformance --document &lt;openapi.json&gt; --base-url &lt;local-url&gt; [--header "Name: value"]... [--timeout &lt;seconds&gt;] [--allow-writes] [--allow-remote] [--output &lt;report.json&gt;]
+Hinweis: Prüft einen laufenden Dienst anhand eines OpenAPI-Dokuments. Mehrfaches --header wird unterstützt.</value>
+  </data>
+  <data name="Help_DeveloperCommands" xml:space="preserve">
+    <value>SharpProof-Entwicklertools
+  init --project &lt;csproj&gt; [--verification portable|native|container] [--apply] [--consumer-image &lt;digest-pinned-image&gt;]
+  doctor [--project &lt;csproj&gt; [--verification portable|container]]
+  verify --project &lt;csproj&gt; [--configuration Debug|Release] [--framework &lt;tfm&gt;] [--verify-policy &lt;policy&gt;] [--assumption-policy &lt;policy&gt;] [--no-restore] [--version &lt;version&gt;]
+  collect --output &lt;manifest.json&gt; --assembly-name &lt;name&gt; --source &lt;file.cs&gt;... [--reference &lt;ref.dll&gt;...] [--define &lt;SYM&gt;...] [@args.rsp]
+  explain --result &lt;json&gt; [--claim &lt;id&gt;]
+  compare --baseline &lt;json&gt; --current &lt;json&gt; [--fail-on-regression]
+  export-test --project &lt;csproj&gt; --result &lt;json&gt; --claim &lt;id&gt; --output &lt;new-directory&gt; [--workspace &lt;root&gt;]
+  conformance --document &lt;openapi.json&gt; --base-url &lt;local-url&gt; [--header "Name: value"]... [--timeout &lt;seconds&gt;] [--allow-writes] [--allow-remote] [--output &lt;report.json&gt;]
+Benannte Befehle akzeptieren --format text|json|markdown (Standard: text). init zeigt eine Vorschau der Einrichtung an, sofern --apply nicht vorhanden ist. Nachweispfade: --request &lt;json&gt; --compiler-manifest &lt;json&gt;; der Vergleich akzeptiert zudem --baseline-request und --baseline-compiler-manifest. Exitcodes: 0 Erfolg, 1 Einrichtungs-/Regressionsfehler, 2 ungültige Argumente/Nachweise.</value>
+  </data>
+  <data name="Error_InvalidFormat" xml:space="preserve">
+    <value>--format muss text, json oder markdown sein.</value>
+  </data>
+  <data name="Error_UnknownCommand" xml:space="preserve">
+    <value>Unbekannter Befehl. Führen Sie sharpproof --help aus.</value>
+  </data>
+  <data name="Error_ExpectedNamedOption" xml:space="preserve">
+    <value>Eine benannte --option wurde erwartet.</value>
+  </data>
+  <data name="Error_SwitchOptionTakesNoValue" xml:space="preserve">
+    <value>Die Schalteroption --{0} akzeptiert keinen Wert.</value>
+  </data>
+  <data name="Error_MissingOptionValue" xml:space="preserve">
+    <value>Fehlender Wert für --{0}</value>
+  </data>
+  <data name="Error_DuplicateOption" xml:space="preserve">
+    <value>Doppelte Option --{0}</value>
+  </data>
+  <data name="Error_UnknownOption" xml:space="preserve">
+    <value>Unbekannte Option --{0}{1}</value>
+  </data>
+  <data name="Error_DidYouMeanOption" xml:space="preserve">
+    <value> Meinten Sie --{0}?</value>
+  </data>
+  <data name="Error_RequiredOption" xml:space="preserve">
+    <value>Erforderliche Option --{0}</value>
+  </data>
+  <data name="Error_ClaimOrMethodExclusive" xml:space="preserve">
+    <value>Geben Sie entweder --claim oder --method an, nicht beides.</value>
+  </data>
+  <data name="Error_ClaimOrMethodRequired" xml:space="preserve">
+    <value>Erforderliche Option --claim (oder --method).</value>
+  </data>
+  <data name="Error_NoRefutedClaimMatchedMethod" xml:space="preserve">
+    <value>Kein widerlegter Anspruch entspricht --method '{0}'.</value>
+  </data>
+  <data name="Error_MultipleRefutedClaimsMatchedMethod" xml:space="preserve">
+    <value>Mehrere widerlegte Ansprüche entsprechen --method '{0}'; geben Sie --claim an: {1}</value>
+  </data>
+  <data name="Error_RequiredResultNotFound" xml:space="preserve">
+    <value>Erforderliche Option --result (unter artifacts/sharpproof oder obj/*/SharpProof wurde keine result.json gefunden).</value>
+  </data>
+  <data name="Error_MultipleResultsFound" xml:space="preserve">
+    <value>Es wurden mehrere result.json-Dateien gefunden; geben Sie eine mit --result an: {0}</value>
+  </data>
+  <data name="Error_CompareIdentityMismatch" xml:space="preserve">
+    <value>Vergleichen Sie Nachweise für dieselbe Assembly-Identität und dasselbe Zielframework.</value>
+  </data>
+  <data name="Error_CompareSpecPackMismatch" xml:space="preserve">
+    <value>Vergleichen Sie Nachweise mit derselben Spezifikationspaket-Auswahl und demselben Katalog.</value>
+  </data>
+  <data name="Error_ComparePolicyMismatch" xml:space="preserve">
+    <value>Vergleichen Sie Nachweise mit denselben Überprüfungs- und Annahmerichtlinien.</value>
+  </data>
+  <data name="Note_CompareBudgetsDiffer" xml:space="preserve">
+    <value>HINWEIS Überprüfungsbudgets unterscheiden sich; Ergebnisänderungen können andere Ressourcenlimits widerspiegeln.</value>
+  </data>
+  <data name="Note_CompareVersionsDiffer" xml:space="preserve">
+    <value>HINWEIS Worker- oder API-Spezifikationsversionen unterscheiden sich; Ergebnisänderungen können Änderungen der Überprüfungssemantik widerspiegeln.</value>
+  </data>
+  <data name="Summary_CompareResult" xml:space="preserve">
+    <value>{0} Änderungen; {1} Regressionen. Die bestehende Überprüfungsrichtlinie gilt weiterhin.</value>
+  </data>
+  <data name="Summary_ExportProject" xml:space="preserve">
+    <value>{0}-Regressionsprojekt exportiert. Verbrauchercode wurde nicht ausgeführt. Führen Sie dotnet test im kanonischen Container aus.</value>
+  </data>
+  <data name="Scope_Init" xml:space="preserve">
+    <value>Projekteinrichtungsplan; kein Restore, Build, Beweis und keine Verbraucherausführung.</value>
+  </data>
+  <data name="Scope_DoctorDiscovery" xml:space="preserve">
+    <value>Nur SDK-Erkennung; keine Projektauswertung, Wiederherstellung, Kompilierung oder Solver-Ausführung.</value>
+  </data>
+  <data name="Message_DoctorNextSteps" xml:space="preserve">
+    <value>Erstellen Sie Ihren Consumer mit SharpProof oder übergeben Sie --project, um die tatsächliche Konfiguration und den nativen Solver zu prüfen.</value>
+  </data>
+  <data name="Scope_ExportTest" xml:space="preserve">
+    <value>Aus validierten gespeicherten Nachweisen generiert; Verbrauchercode wurde nicht ausgeführt.</value>
+  </data>
+</root>

@@ -87,10 +87,11 @@ internal sealed class DeclaredValidationReader
         compilation = RepositoryParameterGuard.NotNull(compilation, nameof(compilation));
         _method = RepositoryParameterGuard.NotNull(method, nameof(method));
         _resolution = RepositoryParameterGuard.NotNull(resolution, nameof(resolution));
-        _nonNull = compilation.GetTypeByMetadataName("SharpProof.Attributes.NonNullAttribute");
-        _positive = compilation.GetTypeByMetadataName("SharpProof.Attributes.PositiveAttribute");
-        _inRange = compilation.GetTypeByMetadataName("SharpProof.Attributes.InRangeAttribute");
-        _contract = compilation.GetTypeByMetadataName("SharpProof.Attributes.Contract");
+        var attributes = ContractSelectionInventory.ForCompilation(compilation);
+        _nonNull = attributes.NonNull;
+        _positive = attributes.Positive;
+        _inRange = attributes.InRange;
+        _contract = ContractApiIdentityResolver.ForCompilation(compilation).Contract;
     }
 
     internal DeclaredValidation ForParameter(IParameterSymbol parameter)
@@ -140,7 +141,7 @@ internal sealed class DeclaredValidationReader
                 continue;
             }
 
-            if (clause.Kind != kind || !clause.IsValid)
+            if (clause.Kind != kind || !clause.IsValid || clause.Invocation.Arguments.FirstOrDefault()?.Value is not { } condition)
             {
                 // An assumption, or a clause SharpProof will not bind as declared,
                 // that mentions the subject may say anything about it.
@@ -152,12 +153,6 @@ internal sealed class DeclaredValidationReader
                 continue;
             }
 
-            if (clause.Invocation.Arguments.FirstOrDefault()?.Value is not { } condition)
-            {
-                facts = facts.And(DeclaredValidation.Opaque);
-                continue;
-            }
-
             facts = facts.And(ReadCondition(condition, isSubject, type));
         }
 
@@ -166,23 +161,19 @@ internal sealed class DeclaredValidationReader
 
     private DeclaredValidation ReadAttribute(AttributeData attribute)
     {
+        // An attribute whose class does not resolve states nothing.
         var attributeClass = attribute.AttributeClass;
-        if (attributeClass is null)
-        {
-            return DeclaredValidation.None;
-        }
-
-        if (SymbolEqualityComparer.Default.Equals(attributeClass, _nonNull))
+        if (attributeClass is not null && SymbolEqualityComparer.Default.Equals(attributeClass, _nonNull))
         {
             return new(NonNull: true, Lower: null, Upper: null, Unknown: false);
         }
 
-        if (SymbolEqualityComparer.Default.Equals(attributeClass, _positive))
+        if (attributeClass is not null && SymbolEqualityComparer.Default.Equals(attributeClass, _positive))
         {
             return new(NonNull: false, Lower: 1, Upper: null, Unknown: false);
         }
 
-        if (SymbolEqualityComparer.Default.Equals(attributeClass, _inRange))
+        if (attributeClass is not null && SymbolEqualityComparer.Default.Equals(attributeClass, _inRange))
         {
             var arguments = attribute.ConstructorArguments;
             return arguments.Length == 2 &&
@@ -211,7 +202,7 @@ internal sealed class DeclaredValidationReader
                 return ReadCondition(conjunction.LeftOperand, isSubject, type)
                     .And(ReadCondition(conjunction.RightOperand, isSubject, type));
 
-            case IBinaryOperation { OperatorKind: BinaryOperatorKind.NotEquals } notEquals
+            case IBinaryOperation { OperatorKind: BinaryOperatorKind.NotEquals, OperatorMethod: null } notEquals
                 when IsNullTest(notEquals, isSubject):
                 return new(NonNull: true, Lower: null, Upper: null, Unknown: false);
 
@@ -219,7 +210,7 @@ internal sealed class DeclaredValidationReader
                 when isSubject(pattern.Value) && IsNullLiteral(constant.Value):
                 return new(NonNull: true, Lower: null, Upper: null, Unknown: false);
 
-            case IBinaryOperation comparison when Bounds(comparison, isSubject, type) is { } bounds:
+            case IBinaryOperation { OperatorMethod: null } comparison when Bounds(comparison, isSubject, type) is { } bounds:
                 return bounds;
 
             default:
@@ -280,12 +271,7 @@ internal sealed class DeclaredValidationReader
     {
         var constant = Strip(operand).ConstantValue;
         value = 0;
-        if (!constant.HasValue || constant.Value is null)
-        {
-            return false;
-        }
-
-        switch (constant.Value)
+        switch (constant.HasValue ? constant.Value : null)
         {
             case sbyte or byte or short or ushort or int or uint or long:
                 value = Convert.ToInt64(constant.Value, CultureInfo.InvariantCulture);
@@ -341,23 +327,17 @@ internal sealed class DeclaredValidationReader
         return false;
     }
 
-    // Implicit conversions and parentheses do not change the value compared.
-    private static IOperation Strip(IOperation operation)
+    // Floating-point promotion can round an integer across a bound. User-defined
+    // conversions can change both numeric values and nullness.
+    internal static IOperation Strip(IOperation operation)
     {
-        while (true)
+        operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
+        while (operation is IConversionOperation { IsImplicit: true, OperatorMethod: null } conversion &&
+            conversion.Type?.SpecialType is not (SpecialType.System_Single or SpecialType.System_Double))
         {
-            if (operation is IConversionOperation { IsImplicit: true } conversion)
-            {
-                operation = conversion.Operand;
-            }
-            else if (operation is IParenthesizedOperation parenthesized)
-            {
-                operation = parenthesized.Operand;
-            }
-            else
-            {
-                return operation;
-            }
+            operation = conversion.Operand;
         }
+
+        return operation;
     }
 }

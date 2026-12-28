@@ -462,6 +462,33 @@ public sealed class CallableSolverSessionTests
         }
     }
 
+    [Test]
+    public async Task ProofOnlyQueryStillProvesUnsatAndSkipsModelExtractionOnSat()
+    {
+        var factory = new IrFactory();
+        var x = factory.CreateVariable("x", factory.IntegerType);
+        var unused = factory.CreateVariable("unused", factory.IntegerType);
+        var eq = Equal(factory, factory.Variable(x), factory.Integer(1));
+        var assumption = Assume(factory, eq);
+        using var session = new CallableSolverSession(factory, new IrSmtBackendOptions());
+        var unsat = new VerificationQuery(factory, [assumption],
+            new Goal(factory, eq, ProofDiagnosticKind.Postcondition, new SourceLocationId(0)), [unused])
+        { RequireModel = false };
+        var sat = new VerificationQuery(factory, [assumption],
+            new Goal(factory, Equal(factory, factory.Variable(x), factory.Integer(2)),
+                ProofDiagnosticKind.Postcondition, new SourceLocationId(0)), [unused])
+        { RequireModel = false };
+
+        var proven = await session.CheckAsync(unsat, TestContext.CurrentContext.CancellationToken);
+        var incomplete = await session.CheckAsync(sat, TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(proven.Status, Is.EqualTo(BackendCheckStatus.Unsatisfiable));
+        Assert.That(proven.UnsatCore, Is.EqualTo(ImmutableArray.Create(0)));
+        Assert.That(incomplete.Status, Is.EqualTo(BackendCheckStatus.Unknown));
+        Assert.That(incomplete.FailureReason, Is.EqualTo(BackendFailureReason.Incomplete));
+        Assert.That(incomplete.Model, Is.Null);
+    }
+
     private static IntPtr NativeObject(Z3Object value)
     {
         System.ArgumentNullException.ThrowIfNull(value);

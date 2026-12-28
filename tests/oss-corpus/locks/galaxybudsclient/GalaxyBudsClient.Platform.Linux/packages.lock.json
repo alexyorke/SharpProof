@@ -1,0 +1,76 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net11.0": {
+      "Serilog": {
+        "type": "Direct",
+        "requested": "[4.4.2, )",
+        "resolved": "4.4.2",
+        "contentHash": "EHiwlKBDv4JwehMjA9PAFyWVLAuWaxQIwj22mDsBuNC4CQlSWNld7G4b/zI945Im/sgcW+IcBzljCGg8D9kkng=="
+      },
+      "SharpHook": {
+        "type": "Direct",
+        "requested": "[8.0.3, )",
+        "resolved": "8.0.3",
+        "contentHash": "f+6QrPzGSyj877LKCiyifnJ6w+06Agh+ZZExa7oh/OXZxzGJ3ZxTXRGBKkH4qx4dVHOz90NPJ3EgVOb27zWY4w=="
+      },
+      "Tmds.DBus.Protocol": {
+        "type": "Direct",
+        "requested": "[0.95.2, )",
+        "resolved": "0.95.2",
+        "contentHash": "4zlJSYYZGCKnF5xE1L5VEm5YsfjLTz5jlWBgvBxHA7yk8Lnys/6WWpeD+CWmNm4QmawR+x0xIbGGZNcMxcy8nQ=="
+      },
+      "Avalonia": {
+        "type": "Transitive",
+        "resolved": "12.2.2",
+        "contentHash": "QQqkyzVA9f/jr01WP502B/2qIK77BVAGwW76Rzi2D4RgTO+0QOcN1udbmE2wCDxUg1yE1sko7xSQXBxqTyLd+A==",
+        "dependencies": {
+          "Avalonia.BuildServices": "12.0.0",
+          "Avalonia.Remote.Protocol": "12.2.2",
+          "MicroCom.Runtime": "0.11.7"
+        }
+      },
+      "Avalonia.BuildServices": {
+        "type": "Transitive",
+        "resolved": "12.0.0",
+        "contentHash": "mHSNmYzSl5TyclIJYDGqygGTTIf6tWOTr0ugKZ76kgRJT65JjmaWyzCB+tfVDVAIgMqpGY2hhQmkBM4rebqf4Q=="
+      },
+      "Avalonia.Remote.Protocol": {
+        "type": "Transitive",
+        "resolved": "12.2.2",
+        "contentHash": "B9GkI3TUEINRPs+zUWSZP9Qw2U9GWRb4KYNgcvy/V5s4yuPUDRfWGFwc/eq72oYAAaWjOGO0LgXYZE7zoEyvgw=="
+      },
+      "MicroCom.Runtime": {
+        "type": "Transitive",
+        "resolved": "0.11.7",
+        "contentHash": "zCwrbHqXE77aR5+fMh+WVDBfnAFSqwsC69pM9iutyuuxGWXAB0KeAhhX7akWsqRcXSbgRNvRsVweXP2zVeVaEg=="
+      },
+      "Tmds.DBus": {
+        "type": "Transitive",
+        "resolved": "0.95.2",
+        "contentHash": "8+tkXujr5r2cDWucHh4kq3fOaHDtrwE5GjpNHXs9Z1B8+mLxwMmIG2SpvgnTAu3o6xmEtt8J4pjT9w5pJ8Zc8A=="
+      },
+      "galaxybudsclient.platform": {
+        "type": "Project",
+        "dependencies": {
+          "Avalonia": "[12.2.2, )",
+          "Serilog": "[4.4.2, )"
+        }
+      },
+      "thepbone.blueznet": {
+        "type": "Project",
+        "dependencies": {
+          "Serilog": "[4.4.2, )",
+          "Tmds.DBus": "[0.95.2, )"
+        }
+      },
+      "thepbone.mprisclient": {
+        "type": "Project",
+        "dependencies": {
+          "Serilog": "[4.4.2, )",
+          "Tmds.DBus": "[0.95.2, )"
+        }
+      }
+    }
+  }
+}

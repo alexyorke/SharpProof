@@ -148,8 +148,8 @@ internal sealed class SetupInitializerFiles
 #pragma warning disable SPINT003, SPINT005 // Validate the recovery copy even when initialization was canceled.
                         var original = ReadCurrent(file.Backup, CancellationToken.None);
 #pragma warning restore SPINT003, SPINT005
-                        if (!string.Equals(original, _observed[file.Target], StringComparison.Ordinal))
-                        { throw new IOException("An initializer recovery copy changed before rollback: " + file.Backup); }
+                        _ = string.Equals(original, _observed[file.Target], StringComparison.Ordinal)
+                            ? true : throw new IOException("An initializer recovery copy changed before rollback: " + file.Backup);
                         File.Replace(file.Backup, file.Target, destinationBackupFileName: null);
                         retainedBackups.Remove(file.Backup);
                     }
@@ -184,17 +184,14 @@ internal sealed class SetupInitializerFiles
     {
         ArgumentException.ThrowIfNullOrEmpty(temporary);
         ArgumentException.ThrowIfNullOrEmpty(target);
-        if (OperatingSystem.IsWindows() && _observed[target] != null)
-        {
-            // ReplaceFile preserves the DACL, but the staged file must already have the original owner.
-            var security = new FileInfo(target).GetAccessControl(AccessControlSections.Access | AccessControlSections.Owner);
-            return new FileInfo(temporary).Create(FileMode.CreateNew, FileSystemRights.FullControl, FileShare.None, 4096,
-                FileOptions.Asynchronous, security);
-        }
         var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.None, Options = FileOptions.Asynchronous };
         if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
         { options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite; }
-        return new FileStream(temporary, options);
+        // ReplaceFile preserves the DACL, but the staged file must already have the original owner.
+        return OperatingSystem.IsWindows() && _observed[target] != null
+            ? new FileInfo(temporary).Create(FileMode.CreateNew, FileSystemRights.FullControl, FileShare.None, 4096, FileOptions.Asynchronous,
+                new FileInfo(target).GetAccessControl(AccessControlSections.Access | AccessControlSections.Owner))
+            : new FileStream(temporary, options);
     }
 
     private void VerifyObserved()

@@ -119,6 +119,32 @@ public sealed class ParameterGuardAnalyzerTests
             Is.EqualTo(ImmutableArray.Create("Parameter 'text' has no explicit guard")));
     }
     [Test]
+    public async Task OnlyRejectingBranchesAndValidationArgumentsGuardTheirInputs()
+    {
+        const string source = """
+            public static class Sample
+            {
+                public static int Read(string first, string second, string third, string fourth)
+                {
+                    var alias = first;
+                    var copy = alias;
+                    var result = 0;
+                    if (fourth != null) result++;
+                    if (copy == null || second == null) return -1;
+                    Require(copy, third);
+                    return result;
+                }
+                private static void Require(string left, string right)
+                {
+                    if (left == null || right == null) throw new System.ArgumentException();
+                }
+            }
+            """;
+        Assert.That(Messages(await Analyze(source, validateCompilation: true)),
+            Is.EqualTo(ImmutableArray.Create("Parameter 'fourth' has no explicit guard")));
+    }
+
+    [Test]
     public async Task PrivateMethodsAndLocalFunctionsAreNotBoundaries()
     {
         const string source = """
@@ -485,8 +511,9 @@ public sealed class ParameterGuardAnalyzerTests
     [Test]
     public async Task InstanceValidationIsRecognizedAndLambdasAreExempt()
     {
+        // An empty struct would be exempt before the receiver check runs.
         const string source = """
-            public readonly struct Item { public void Validate() { } }
+            public sealed class Item { public void Validate() { } }
             public static class Sample
             {
                 public static Item Read(Item value) { value.Validate(); return value; }
@@ -494,7 +521,7 @@ public sealed class ParameterGuardAnalyzerTests
             }
             """;
 
-        Assert.That(await Analyze(source), Is.Empty);
+        Assert.That(await Analyze(source, validateCompilation: true), Is.Empty);
     }
     [Test]
     public async Task NumericChecksDistinguishUncheckedAndTotalDispatchFromUnsafeOperations()
@@ -703,6 +730,111 @@ public sealed class ParameterGuardAnalyzerTests
             """;
         Assert.That(Messages(await Analyze(source, validateCompilation: true)),
             Is.EqualTo(ImmutableArray.Create("Parameter 'text' has no explicit guard")));
+    }
+
+    // A copy that is written again, by any form of write, no longer carries the parameter's value.
+    [Test]
+    public async Task ACopyWrittenByAnyFormOfWriteIsNotAnAliasOfTheParameter()
+    {
+        const string source = """
+            public static class Sample
+            {
+                public static int Control(int length)
+                {
+                    var alias = length;
+                    return new int[alias].Length;
+                }
+                public static int Incremented(int count)
+                {
+                    var alias = count;
+                    alias++;
+                    return new int[alias].Length;
+                }
+                public static int PreIncremented(int count)
+                {
+                    var alias = count;
+                    ++alias;
+                    return new int[alias].Length;
+                }
+                public static int PreDecremented(int count)
+                {
+                    var alias = count;
+                    --alias;
+                    return new int[alias].Length;
+                }
+                public static int PassedByReference(int count)
+                {
+                    var alias = count;
+                    Take(ref alias);
+                    return new int[alias].Length;
+                }
+                public static int BoundToAReference(int count)
+                {
+                    var alias = count;
+                    ref var other = ref alias;
+                    other = 1;
+                    return new int[alias].Length;
+                }
+                public static int Deconstructed(int count)
+                {
+                    var alias = count;
+                    (alias, _) = (1, 2);
+                    return new int[alias].Length;
+                }
+                public static int DeconstructedWithADeclaration(int count)
+                {
+                    var alias = count;
+                    (var other, alias) = (1, 2);
+                    return new int[alias + other].Length;
+                }
+                private static void Take(ref int value) { value = 1; }
+            }
+            """;
+        Assert.That(Messages(await Analyze(source, validateCompilation: true)),
+            Is.EqualTo(ImmutableArray.Create("Parameter 'length' has no explicit guard")));
+    }
+
+    // A copy through parentheses, a cast or the null-forgiving operator still holds the parameter's value, and
+    // a copy made in an accessor, which the analyzer cannot scope, is never trusted as one.
+    [Test]
+    public async Task CopiesThroughParenthesesCastsAndSuppressionsAreAliasesButAnAccessorCopyIsNot()
+    {
+        const string source = """
+            #nullable enable
+            public static class Sample
+            {
+                public static int Parenthesized(string? first)
+                {
+                    var alias = (first);
+                    return alias!.Length;
+                }
+                public static int Cast(string? second)
+                {
+                    var alias = (string?)second;
+                    return alias!.Length;
+                }
+                public static int Suppressed(string? third)
+                {
+                    var alias = third!;
+                    return alias!.Length;
+                }
+            }
+            public sealed class Indexed
+            {
+                public int this[string? key]
+                {
+                    get
+                    {
+                        var alias = key;
+                        return alias!.Length;
+                    }
+                }
+            }
+            """;
+        Assert.That(Messages(await Analyze(source, validateCompilation: true)), Is.EquivalentTo(ImmutableArray.Create(
+            "Parameter 'first' has no explicit guard",
+            "Parameter 'second' has no explicit guard",
+            "Parameter 'third' has no explicit guard")));
     }
 
     [Test]

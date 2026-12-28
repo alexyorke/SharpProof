@@ -15,6 +15,11 @@ public sealed class OpaqueFloatingPointTests
     [TestCase("[DoesNotThrow] public static double M(ulong x) { return x; }")]
     [TestCase("[DoesNotThrow] public static float M(char x) { return x; }")]
     [TestCase("[DoesNotThrow] public static double M(float x) { return x; }")]
+    [TestCase("[DoesNotThrow] public static double? M(double? x, double y) { x *= y; x -= y; return x; }")]
+    [TestCase("[DoesNotThrow] public static float? M(float? x, float? y) { checked { return x /= y; } }")]
+    [TestCase("[EnforcePure] public static double? M(double? x, double? y) { double? local = x; return local += y; }")]
+    [TestCase("public static int M(double? x) { Contract.Ensures(Contract.Result<int>() == 1); var n = 0; x += (double)++n; return n; }")]
+    [TestCase("public static int M(int divisor) { Contract.Requires(divisor == 0); Contract.Ensures(Contract.Result<int>() == 1); double? x = null; try { x += (double)(1 / divisor); return 0; } catch (System.DivideByZeroException) { return 1; } }")]
     [TestCase("[DoesNotThrow] public static bool M(double x) { return x == x; }")]
     [TestCase("[DoesNotThrow] public static float M(long x) { return checked((float)x); }")]
     [TestCase("[DoesNotThrow] public static decimal M(long x) { return x; }")]
@@ -22,6 +27,9 @@ public sealed class OpaqueFloatingPointTests
     [TestCase("[DoesNotThrow] public static void M(Box b, int v) { if (b != null) { b.Value = v; } } public sealed class Box { public double Value; }")]
     [TestCase("[EnforcePure] public static double M(int x) { return Forward(x); } private static double Forward(double value) { return value; }")]
     [TestCase("[EnforcePure] public static Box M(int v) { return new Box(v); } public sealed class Box { private readonly double _value; public Box(double value) { _value = value; } }")]
+    [TestCase("[DoesNotThrow] public static double M(double x) { return x + 1.0; }")]
+    [TestCase("[DoesNotThrow] public static double M(double x) { return -x; }")]
+    [TestCase("[DoesNotThrow] public static bool M(double x) { return x < 1.0; }")]
     public async Task ForwardingAndUnknownResultsAreProven(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
@@ -72,14 +80,10 @@ public sealed class OpaqueFloatingPointTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.Reason.ToString());
     }
 
-    // Conversions out of these types and arithmetic remain outside this subset.
+    // Conversions that can overflow and decimal arithmetic are not proven free of faults.
     [TestCase("[DoesNotThrow] public static int M(double x) { return checked((int)x); }")]
-    [TestCase("[DoesNotThrow] public static int M(double x) { return (int)x; }")]
     [TestCase("[DoesNotThrow] public static decimal M(double x) { return (decimal)x; }")]
     [TestCase("[DoesNotThrow] public static decimal M(decimal x) { return x + 1m; }")]
-    [TestCase("[DoesNotThrow] public static double M(double x) { return x + 1.0; }")]
-    [TestCase("[DoesNotThrow] public static double M(double x) { return -x; }")]
-    [TestCase("[DoesNotThrow] public static bool M(double x) { return x < 1.0; }")]
     [TestCase("[DoesNotThrow] public static decimal M(decimal x) { return 1m / x; }")]
     public async Task UnmodeledFloatingOperationsStayUnknown(string member)
     {

@@ -118,6 +118,12 @@ internal sealed class TotalContractBinder
         CancellationToken cancellationToken)
     { context = RepositoryParameterGuard.NotNull(context, nameof(context)); return BindTotalCore(context, implementationBody, requiresOnly: true, cancellationToken); }
 
+    internal TotalContractBindingResult BindTotalCalleeRequires(TotalLoweringContext context, CancellationToken cancellationToken)
+    {
+        context = RepositoryParameterGuard.NotNull(context, nameof(context));
+        return BindTotalCore(context, null, requiresOnly: true, cancellationToken, nativeImport: context.Target.IsExtern);
+    }
+
     // Binding does not authenticate a reference image. The collector must attach
     // the selected attribute's metadata ownership before recording an obligation.
     internal TotalMetadataRequiresBindingResult BindTotalMetadataRequires(TotalLoweringContext context,
@@ -174,7 +180,7 @@ internal sealed class TotalContractBinder
     }
 
     private TotalContractBindingResult BindTotalCore(TotalLoweringContext context, IOperation? implementationBody,
-        bool requiresOnly, CancellationToken cancellationToken, bool includeAttributes = true)
+        bool requiresOnly, CancellationToken cancellationToken, bool includeAttributes = true, bool nativeImport = false)
     {
         cancellationToken.ThrowIfCancellationRequested();
         ArgumentNullGuard.NotNull(context, nameof(context));
@@ -189,8 +195,7 @@ internal sealed class TotalContractBinder
         var resolution = _classifier.ContractSources.Resolve(context.Target, implementationBody, cancellationToken);
         if (!resolution.HasValidDirectClause && context.Target.MethodKind == MethodKind.Ordinary)
         {
-            var directFailure = _classifier.ValidateIntrinsics(resolution.DirectInventory.Callable,
-                resolution.DirectInventory.ImplementationBody, requiresOnly);
+            var directFailure = resolution.DirectInventory.IntrinsicFailure(_classifier.Intrinsics, requiresOnly);
             if (directFailure != ContractBindingFailure.None)
             { return Fail(directFailure); }
         }
@@ -210,8 +215,12 @@ internal sealed class TotalContractBinder
             .Select(static occurrence => new ContractInvocationCandidate(
                 occurrence.Kind, occurrence.Invocation))
             .ToImmutableArray();
-        var materialized = TotalContractInvocationMaterialization.Bind(
-            context, _classifier.Api, _classifier.Intrinsics, resolution, candidates, requiresOnly);
+        // A P/Invoke admitted by the source-call retry has no body to
+        // authenticate. Bind its parameter attributes below. A companion
+        // still has to provide a body and pass the usual ownership checks.
+        var materialized = nativeImport && !resolution.UsesCompanion && resolution.Inventory.ImplementationBody == null && candidates.IsEmpty
+            ? new TotalContractInvocationMaterializationResult([], ContractBindingFailure.None)
+            : TotalContractInvocationMaterialization.Bind(context, _classifier.Api, _classifier.Intrinsics, resolution, candidates, requiresOnly);
         if (materialized.Failure != ContractBindingFailure.None)
         {
             return Fail(materialized.Failure);
@@ -250,6 +259,8 @@ internal sealed class TotalContractBinder
     {
         foreach (var site in ClosedContractAttributeValidator.EnumerateValueSites(context.Target, includeReturn: !requiresOnly))
         {
+            if (site.Attributes.IsEmpty)
+            { continue; }
             var name = site.IsReturn ? "result" : context.Target.Parameters[site.ParameterIndex].Name;
             var bound = ClosedContractAttributeBinding.BindValue(
                 _factory, _classifier.Api!.Selections, site.Attributes, site.Type, site.RefKind,

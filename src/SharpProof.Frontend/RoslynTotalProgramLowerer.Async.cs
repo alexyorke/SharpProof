@@ -25,32 +25,50 @@ namespace SharpProof.Frontend;
 //   An awaited callee's exception is observed by the await, which rethrows
 //   it to the caller as a synchronous call would.
 // - `await foreach` and `await using` call the enumerator's and resource's
-//   async members, which are not lowered: such a body abstains.
+//   async members; their control-flow graph awaits those explicitly.
 internal sealed partial class RoslynTotalProgramLowerer
 {
     private const string AsyncTaskMember = "async-task";
     private const string AsyncFaultMember = "async-fault";
     private const string AsyncResumeMember = "async-resume";
+    private const string AsyncVoidStartMember = "async-void-start";
+    private const string AsyncVoidCompleteMember = "async-void-complete";
+    private OperationId? _asyncVoidCompletion;
 
     private bool IsAsyncBody => _context.Target.IsAsync && _context.HasScalarSignature;
 
-    // A root, or a callee whose task the caller does not await: an exception
-    // that leaves the body faults the task rather than reaching the caller.
+    // A root, or a callee whose task the caller does not await: the builder
+    // handles an escaping body exception rather than throwing to the caller.
     private bool IsAsyncRoot => IsAsyncBody && (_context.AdmitsAsync || _context.DetachesAsync);
 
     private void EmitAsyncEntry(IrBlockId entry, IOperation body)
     {
         RepositoryParameterGuard.ThrowIfInvalid(entry.IsDefault, nameof(entry));
         body = RepositoryParameterGuard.NotNull(body, nameof(body));
-        if (IsAsyncBody)
-        { EmitAsyncCall(entry, body, IrOpaqueCallEffects.Allocates, AsyncTaskMember); }
+        if (!IsAsyncBody)
+        { return; }
+        if (_context.Target.ReturnsVoid)
+        {
+            // AsyncVoidMethodBuilder calls OperationStarted and OperationCompleted
+            // on the ambient synchronization context, even when no await suspends.
+            // Either callback can run arbitrary code.
+            EmitAsyncCall(entry, body, IrOpaqueCallEffects.All, AsyncVoidStartMember);
+            _asyncVoidCompletion = _context.OpaqueCallSite(body, IrOpaqueCallEffects.All, AsyncVoidCompleteMember);
+            return;
+        }
+        EmitAsyncCall(entry, body, IrOpaqueCallEffects.Allocates, AsyncTaskMember);
     }
 
     private void EmitAsyncCall(IrBlockId block, IOperation site, IrOpaqueCallEffects effects, string name)
     {
+        EmitAsyncCall(block, _context.OpaqueCallSite(site, effects, name), name);
+    }
+
+    private void EmitAsyncCall(IrBlockId block, OperationId site, string name)
+    {
         var member = _context.Factory.GetOrCreateMember(_context.Factory.CreateIdentity(), _context.Factory.ObjectType,
-            "opaque-call:" + name, _context.Factory.BooleanType, true);
-        _builder.Call(block, _context.OpaqueCallSite(site, effects, name), null, member, null);
+            IrOpaqueCallSite.MemberName(name), _context.Factory.BooleanType, true);
+        _builder.Call(block, site, null, member, null);
     }
 
     // The block an exception that leaves the body reaches.
@@ -67,12 +85,13 @@ internal sealed partial class RoslynTotalProgramLowerer
         EmitAsyncCall(block, body, IrOpaqueCallEffects.All, AsyncFaultMember);
         // At a root the exception stays visible to the exception claims, which
         // state that the returned task never faults or is canceled with it.
-        if (_context.AdmitsAsync)
+        if (_context.AdmitsAsync && !_context.Target.ReturnsVoid)
         {
             _builder.ExceptionalExit(block, structural);
             return;
         }
-        // A detached task's fault is not the caller's: the call returns.
+        // A detached task's fault is not the caller's. An async void builder
+        // publishes the fault and notifies the context of completion here.
         Return(block, structural, _context.Result is { } result
             ? CSharpOperationSemantics.DefaultValue(_context.Factory, _context.Factory.GetVariableInfo(result).Type) : null);
     }
@@ -86,15 +105,6 @@ internal sealed partial class RoslynTotalProgramLowerer
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         EmitAsyncCall(block, site, IrOpaqueCallEffects.All & ~IrOpaqueCallEffects.Throws, AsyncResumeMember);
-    }
-
-    // `await foreach` and `await using` in an async body's own code. Their
-    // control-flow graph awaits MoveNextAsync and DisposeAsync explicitly.
-    private bool HasAsyncDisposal(IOperation body)
-    {
-        body = RepositoryParameterGuard.NotNull(body, nameof(body));
-        return IsAsyncBody && OwnNodes(body.Syntax).Any(static node => node is CommonForEachStatementSyntax { AwaitKeyword.RawKind: not 0 } or
-            UsingStatementSyntax { AwaitKeyword.RawKind: not 0 } or LocalDeclarationStatementSyntax { AwaitKeyword.RawKind: not 0 });
     }
 
     // Whether a body may suspend: it has an await of its own. A nested lambda
@@ -118,10 +128,9 @@ internal sealed partial class RoslynTotalProgramLowerer
     {
         invocation = RepositoryParameterGuard.NotNull(invocation, nameof(invocation));
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        if (_preserveSourceCall != null || _calls == null)
-        { return null; }
-        return ExactVirtualTarget(invocation.TargetMethod, invocation.Instance, baseCall: !invocation.IsVirtual) is { } exact
-            ? InlineSourceMember(invocation, exact, invocation.Instance, invocation.Arguments, block, depth, exactTarget: true, awaited: true)
-            : InlineSourceMember(invocation, invocation.TargetMethod, invocation.Instance, invocation.Arguments, block, depth, awaited: true);
+        return _preserveSourceCall != null || _calls == null ? null
+            : ExactVirtualTarget(invocation.TargetMethod, invocation.Instance, baseCall: !invocation.IsVirtual) is { } exact
+                ? InlineSourceMember(invocation, exact, invocation.Instance, invocation.Arguments, block, depth, exactTarget: true, awaited: true)
+                : InlineSourceMember(invocation, invocation.TargetMethod, invocation.Instance, invocation.Arguments, block, depth, awaited: true);
     }
 }

@@ -72,4 +72,33 @@ public sealed class LongFuzzHitArtifactRegressionTests
             Environment.SetEnvironmentVariable(LongFuzzSession.OutputVariable, previousOutput);
         }
     }
+
+    // The run log must be enough to reproduce a failure, without its files.
+    [Test]
+    public void TheEventLogCarriesTheSourceOfTheFirstFailuresOfEachKind()
+    {
+        using var output = new TempDirectory("longfuzz-hit-artifacts-");
+        var previousOutput = Environment.GetEnvironmentVariable(LongFuzzSession.OutputVariable);
+        try
+        {
+            Environment.SetEnvironmentVariable(LongFuzzSession.OutputVariable, output.FullName);
+            var session = new LongFuzzSession("contract-matrix", 0, 1);
+            session.RecordHit(new LongFuzzHit("RefutedNotObserved", LongFuzzHit.Warning, 1, "claim",
+                "", "", "", "", "public class Warned {}"));
+            for (var seed = 1; seed <= 4; seed++)
+            {
+                session.RecordHit(new LongFuzzHit("FalseProven", LongFuzzHit.Error, seed, "claim",
+                    "", "", "", "", "public class Failed" + seed + " {}"));
+            }
+
+            var log = File.ReadAllText(Path.Combine(output.FullName, "events.log"));
+            Assert.That(log, Does.Contain("public class Failed1 {}").And.Contain("public class Failed3 {}"));
+            Assert.That(log, Does.Not.Contain("public class Failed4 {}").And.Not.Contain("public class Warned {}"));
+            Assert.That(log, Does.Contain("::endgroup::"));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(LongFuzzSession.OutputVariable, previousOutput);
+        }
+    }
 }

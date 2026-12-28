@@ -9,6 +9,14 @@
     <ServerGarbageCollection>true</ServerGarbageCollection>
   </PropertyGroup>
   <ItemGroup>
+    <!-- One heap per core woke every collector thread of a 28-core machine for six
+         lowering threads. Eight heaps, not tied to cores, cut the processor time of a
+         sample of the audit by 26 percent and its wall time by 13 percent; six was worse
+         and twelve about the same. A machine with fewer cores gets as many heaps as it has. -->
+    <RuntimeHostConfigurationOption Include="System.GC.HeapCount" Value="8" />
+    <RuntimeHostConfigurationOption Include="System.GC.NoAffinitize" Value="true" />
+  </ItemGroup>
+  <ItemGroup>
     <Compile Include="..\..\eng\testing\RepositoryRoot.cs"
              Link="RepositoryRoot.cs" />
     <Compile Include="..\..\eng\scripts\SharpProof.JsonDefaults.cs"
@@ -31,6 +39,22 @@
       <EmbeddedResource Include="@(_SharpProofRuntimeFacade)" LogicalName="SharpProof.Gates.Audit.NetStandardRuntimeFacade" />
     </ItemGroup>
     <Error Condition="'@(_SharpProofRuntimeFacade->Count())' != '1'" Text="Exactly one SDK netstandard reference facade must be resolved." />
+  </Target>
+  <!-- Embed the netstandard2.0 contract attributes assembly so OSS audit
+       compilations across net472, netstandard1.x, and modern .NET resolve
+       against the embedded netstandard facades. -->
+  <Target Name="EmbedNetStandardContractAttributes" BeforeTargets="AssignTargetPaths" DependsOnTargets="ResolveProjectReferences">
+    <MSBuild Projects="..\..\src\SharpProof.Attributes\SharpProof.Attributes.csproj"
+             Targets="GetTargetPath"
+             BuildInParallel="$(BuildInParallel)"
+             Properties="Configuration=$(Configuration);Platform=$(Platform);TargetFramework=netstandard2.0">
+      <Output TaskParameter="TargetOutputs"
+              ItemName="_SharpProofNetStandardAttributesPath" />
+    </MSBuild>
+    <Error Condition="'@(_SharpProofNetStandardAttributesPath->Count())' != '1'" Text="Exactly one netstandard2.0 SharpProof.Attributes assembly must be resolved." />
+    <ItemGroup>
+      <EmbeddedResource Include="@(_SharpProofNetStandardAttributesPath)" LogicalName="SharpProof.Gates.Audit.NetStandardContractAttributes" />
+    </ItemGroup>
   </Target>
   <ItemGroup>
     <ProjectReference Include="..\..\src\SharpProof.Analyzer\SharpProof.Analyzer.csproj" />

@@ -57,6 +57,16 @@ internal sealed class TypeInitializerEffectTests
     [TestCase("private static readonly System.Collections.Concurrent.ConcurrentQueue<Era> Pool = new();")]
     [TestCase("private static readonly System.Collections.Generic.Dictionary<System.Type, int> Codes = new() { { typeof(int), 1 }, { typeof(Era), 2 } };")]
     [TestCase("private static readonly System.Collections.Generic.HashSet<System.Type> Scalars = new() { typeof(bool), typeof(string) };")]
+    [TestCase("private static readonly System.Text.Encoding Utf8 = System.Text.Encoding.UTF8;")]
+    [TestCase("private static readonly System.Text.UTF8Encoding Utf8 = new();")]
+    [TestCase("private static readonly System.Threading.Lock Guard = new();")]
+    [TestCase("private static readonly System.Globalization.CultureInfo Culture = System.Globalization.CultureInfo.InvariantCulture;")]
+    [TestCase("private static readonly System.TimeSpan Zero = System.TimeSpan.Zero;")]
+    [TestCase("private static readonly System.Threading.ThreadLocal<int> Local = new(() => 1);")]
+    [TestCase("private static readonly byte[] Buffer = System.GC.AllocateUninitializedArray<byte>(16);")]
+    [TestCase("private static readonly System.Collections.Generic.List<int> Empty = [];")]
+    [TestCase("private static readonly System.Collections.ObjectModel.ReadOnlyDictionary<int, int> Map = new(new System.Collections.Generic.Dictionary<int, int> { { 1, 2 } });")]
+    [TestCase("private static readonly System.Collections.Immutable.ImmutableHashSet<string> Names = System.Collections.Immutable.ImmutableHashSet.Create(System.StringComparer.Ordinal, \"a\");")]
     public async Task FreshValuesProvePurityAndCapabilities(string members)
     {
         System.ArgumentNullException.ThrowIfNull(members);
@@ -124,10 +134,50 @@ internal sealed class TypeInitializerEffectTests
         "private static readonly System.Type Key = typeof(BadLayout);")]
     // A synchronized getter takes a lock.
     [TestCase("private static readonly int[] Copy = LockedTable.Table;")]
+    [TestCase("private static readonly System.Globalization.CultureInfo Culture = System.Globalization.CultureInfo.CurrentCulture;")]
+    [TestCase("private static readonly System.Threading.ThreadLocal<int> Local = new((System.Func<int>)null);")]
+    [TestCase("private static readonly byte[] Buffer = System.GC.AllocateUninitializedArray<byte>(16, true);")]
     public async Task OtherInitializersLeavePurityUnknown(string members)
     {
         System.ArgumentNullException.ThrowIfNull(members);
         var purity = await VerifyAsync(members, "[EnforcePure]", NativeEffectSiteVerifier.VerifyPurityAsync);
+        Assert.That(purity.Outcome, Is.Null);
+        Assert.That(purity.Reason, Is.EqualTo(WorkerClaimReason.UnsupportedBody));
+    }
+
+    [Test]
+    public async Task TupleInitializerCanCallASourceConstructor()
+    {
+        const string source = """
+            using SharpProof.Attributes;
+            public static class Audit { public static int Writes; }
+            namespace System {
+                public struct ValueTuple<T, U> {
+                    public T Item1;
+                    public U Item2;
+                    public ValueTuple(T a, U b) { Item1 = a; Item2 = b; Audit.Writes++; }
+                }
+            }
+            public static class C {
+                static readonly (int, string) Pair = (1, "a");
+                static C() { }
+                [EnforcePure] public static int Target(int x) => x;
+            }
+            """;
+        using var image = new MemoryStream();
+        Assert.That(TestCompilation.Create("TupleInitializer", source).Emit(image).Success, Is.True);
+        image.Position = 0;
+        var runtime = new System.Runtime.Loader.AssemblyLoadContext("tuple-initializer", isCollectible: true);
+        try
+        {
+            var assembly = runtime.LoadFromStream(image);
+            var target = assembly.GetType("C")!.GetMethod("Target")!.CreateDelegate<Func<int, int>>();
+            Assert.That(target(1), Is.EqualTo(1));
+            Assert.That(assembly.GetType("Audit")!.GetField("Writes")!.GetValue(null), Is.EqualTo(1));
+        }
+        finally { runtime.Unload(); }
+        var purity = await NativeEffectSiteVerifier.VerifyPurityAsync(Prepare(source), new WorkerBudgets(),
+            TestContext.CurrentContext.CancellationToken);
         Assert.That(purity.Outcome, Is.Null);
         Assert.That(purity.Reason, Is.EqualTo(WorkerClaimReason.UnsupportedBody));
     }
@@ -224,6 +274,8 @@ internal sealed class TypeInitializerEffectTests
     [TestCase("private static readonly int[] Cache = new int[3]; private static int Helper(int x) { return x; } " +
         "private static class Nested { internal static int Twice(int x) { return Helper(x); } }",
         "public static int Target(int x) { return Nested.Twice(x); }")]
+    [TestCase("private static readonly System.Text.Encoding Utf8 = System.Text.Encoding.UTF8; private static class Nested { internal static int Helper(int x) { return x; } }",
+        "public static int Target(int x) { return Nested.Helper(x); }")]
     public async Task CalleeOutsideTheCallerTypeIsInlinedUnderFreshValueInitializers(string members, string body)
     {
         System.ArgumentNullException.ThrowIfNull(members);
@@ -282,7 +334,8 @@ internal sealed class TypeInitializerEffectTests
     private static CompilerCallablePreparation Prepare(string source)
     {
         System.ArgumentNullException.ThrowIfNull(source);
-        var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(source);
+        // The verdicts here depend on what framework initializers and bodies do.
+        var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(source, implementationReferences: true);
         CompilerManifestArtifactJson.DeserializePrepared(CompilerManifestArtifactJson.SerializeProducerValidated(artifact,
             cancellationToken: TestContext.CurrentContext.CancellationToken), out var preparations,
             cancellationToken: TestContext.CurrentContext.CancellationToken);

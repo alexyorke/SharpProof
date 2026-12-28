@@ -434,7 +434,14 @@ internal static class SarifProjection
 
     private static string DirectoryUri(string path)
     {
+#if NET8_0_OR_GREATER
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
+#else
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            throw new ArgumentException("Value cannot be empty or whitespace.", nameof(path));
+        }
+#endif
         var windowsPath = IsWindowsDriveAbsolute(path);
         var directory = windowsPath
             ? path.TrimEnd('/', '\\') + '\\'
@@ -471,7 +478,7 @@ internal static class SarifProjection
     private static bool IsWindowsDriveAbsolute(string path)
     {
         return path.Length >= 3 &&
-            char.IsAsciiLetter(path[0]) &&
+            path[0] is (>= 'A' and <= 'Z') or (>= 'a' and <= 'z') &&
             path[1] == ':' &&
             path[2] is '/' or '\\';
     }

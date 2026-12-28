@@ -23,11 +23,11 @@ See the [configuration reference](configuration.md) for each property.
 
 | Code | Meaning | What to do |
 | --- | --- | --- |
-| SPB010 | The .NET SDK version could not be determined | Build with the .NET SDK, or set `SharpProofProfile=off` |
-| SPB011 | The .NET SDK is older than 9.0.300 | Install a newer SDK, or set `SharpProofProfile=off` |
+| SPB010 | The .NET SDK version could not be determined on an unsupported MSBuild host | Build with .NET SDK 8.0.400+ or Full/Mono MSBuild 17.11+, or set `SharpProofProfile=off` |
+| SPB011 | The .NET SDK is older than 8.0.400 (Roslyn 4.11) | Install .NET SDK 8.0.400 or newer, use `SharpProofOutOfProcessCollector=true`, or set `SharpProofProfile=off` |
 | SPB012 | Verification is enabled but the `SharpProof.Verifier` package is missing | Reference `SharpProof`, which brings the verifier, or disable verification |
-| SPB020 | Verification is not supported on this build host. The message lists the detected SDK, MSBuild, and OS and process architectures | Use .NET SDK 10.0.100 or newer on a host in the [support matrix](preview-support.md). An x64 `dotnet` running under emulation on an ARM64 machine is rejected: install the native SDK |
-| SPB021 | The build host is musl Linux, such as Alpine | Build in a glibc-based image such as the default `mcr.microsoft.com/dotnet/sdk` tags |
+| SPB020 | Verification is not supported on this build host. The message lists the detected SDK, MSBuild, and OS and process architectures | Use .NET SDK 8.0.400 or newer (or Visual Studio 2022 17.11+ / 2026) on a host in the [support matrix](preview-support.md). An x64 `dotnet` running under emulation on an ARM64 machine is rejected: install the native SDK |
+| SPB021 | The build host is an unsupported `musl` Linux architecture or SDK | Use `musl` Linux (Alpine) on x64 or ARM64 with .NET SDK 8.0.400+, the pinned verify container, or advisory portable mode |
 
 On an unsupported host you can still run the analyzers without proofs:
 

@@ -56,6 +56,15 @@ internal sealed class MethodResourceBudget(
         }
     }
 
+    // Null when a counter cannot be read, which leaves the cost unreported.
+    internal long? TryMeasureResourceCount()
+    {
+        try
+        { return MeasuredResourceCount; }
+        catch (Exception exception) when (exception is InvalidOperationException or OverflowException)
+        { return null; }
+    }
+
     private long GetConsumedResourceCount()
     {
         var additional = _completedResourceCount;

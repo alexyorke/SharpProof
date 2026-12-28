@@ -58,6 +58,18 @@ internal sealed partial class WorkerTests
         Assert.That(WorkerProtocolJson.SerializeRequest(request), Is.EqualTo(originalRequestJson));
         Assert.That(WorkerProtocolJson.ValidateForRequest(published, WorkerProtocolJson.ComputeRequestHash(publishedRequest),
             snapshot.InputHash, snapshot.CompilerManifest.Manifest, publishedRequest, Launcher.Program.ExpectedVersions()).IsValid, Is.True);
+        // A stable publication member must not be one of the private inputs.
+        var aliasing = Arguments("aliasing");
+        Assert.That(Launcher.LauncherArguments.TryParse([
+            "verify", "--request", aliasing.PublishRequestPath!, "--result", privateResult,
+            "--compiler-manifest", originalManifestPath, "--verify-policy", "advisory", "--assumption-policy", "allow",
+            "--cache-enabled", "false", "--publish-request", aliasing.PublishRequestPath!,
+            "--publish-result", aliasing.PublishResultPath!,
+            "--publish-compiler-manifest", aliasing.PublishCompilerManifestPath!
+        ], out var aliased), Is.True);
+        Assert.ThrowsAsync<ArgumentException>((Func<Task>)(() => Launcher.Program.PublishOutputsAsync(aliased!, request,
+            snapshot.CompilerManifest, artifactBytes, snapshot.InputHash, Launcher.Program.ExpectedVersions(), actual,
+            TestContext.CurrentContext.CancellationToken)));
         var negativeRequest = WorkerProtocolJson.DeserializeRequest(originalRequestJson)
             ?? throw new AssertionException("The original actual request did not deserialize.");
         var negative = Arguments("rejected");

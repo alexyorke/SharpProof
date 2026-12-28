@@ -61,9 +61,9 @@ The compiler manifest (`compiler-manifest.json`) has its own 32 MiB cap (`Maximu
 
 The typed frontend's `MaximumRegionSteps` is 4096, enforced for region traversal, CFG/instruction work, and related construction. The passive VC builder also limits steps to 4096 and bounds construction work. These are internal bounds, not user-configurable proof budgets. Raising `MaximumRegionSteps` was measured across all 50 corpus repositories at 16384 and 32768 and not adopted: each gains more exact methods than 4096, but loses more methods that lower exactly on `origin/master` (115 and 51, against 11 at 4096), and more methods run into the 10-second audit limit. See [analyzer-audit.md](analyzer-audit.md) for the measurements.
 
-The cap stays at 4096. Raising it was measured on the OSS corpus and no tested cap was clean. At 32768 the losses are not monotonic: methods that lower exactly at 4096 report the budget exhausted at the larger cap, and the four losses at 32768 and above are all in ILSpy. The cause is the shared session allowance: a callee that falls back to opaque without hitting its own limit keeps the steps it spent, and only limit hits are refunded from a recovery pool of three times the cap. Three candidate changes were measured against 4096 and none was adopted: refunding every fallback (full corpus at 32768: +1,931 and −44), a recovery pool at 100 times the cap (+71 and −13 on two repositories), and both together (full corpus at 32768: +1,990 and −48, of which 29 losses are 10-second timeouts). The recovery bound of about four times the cap is pinned by `SourceCallBudgetRecoveryTests`. Evidence is recorded in [analyzer-audit.md](analyzer-audit.md).
+In the original cap sweep, some methods that lowered exactly at 4096 exhausted the larger budget. All four losses at 32768 and above were in ILSpy. See [analyzer-audit.md](analyzer-audit.md).
 
-A lowering that still ran out of work is repeated once more, after the retries that refuse the newer callee extensions, in a session that starts with eight times the work and gives back eight times as much (`RoslynProgramLowering.EnlargedBudget`). The larger lowering replaces the first only when it is exact, so a body that lowered exactly at 4096 cannot lose that, which is what raising the cap for every body did. The per-body instruction and block limits stay at 4096. Eight times is where the gain flattens: on abp, docusign-esign-csharp-client, elsa-core, litedb, newtonsoft-json, orleans, pdfsharpcore and semantic-kernel (214,335 methods) it made 2,922 more methods exact, none fewer, and the slowest method took 2.7 seconds; thirty-two times made 153 more exact and one method took 9.5 seconds. The remaining 4,978 to 5,131 of those 8,022 still run out of work.
+A body is lowered once, with eight times the work for itself and eight times for the callees expanded in it, drawn from separate pools. A callee whose expansion fails or does not fit gives its work back and runs as an unknown call where the eligibility rules allow one. All callee work, given back or not, is capped at four times the callees' pool. If the body overflows, or is inexact after an expansion that could have been an unknown call, it is lowered once more without those expansions. A body that overflowed and is still not exact is lowered a last time with no copies of callees that can run unexpanded. The per-body instruction and block limits stay at 4096. See [lowering with a per-call fallback](design/lowering-core.md).
 
 The portable analysis surface has its own bounded CFG and expression work. Its admission is separate from native worker admission; a bound in one pipeline does not define the other pipeline's supported language surface.
 
@@ -71,7 +71,7 @@ Natural loops can be admitted with checked invariants. Bounded witness search do
 
 ## String state across opaque calls
 
-String content and length are state. A non-interned string can change through `MemoryMarshal`, unsafe code, or reflection, so the analyzer does not hold a string's content or length fixed across an opaque call whose effects include `Writes`, including delegate invocation. A read of string equality or string length after such a call is fresh under that call's reach, so a claim that depends on it is not Proven from a value read before the call.
+String content and length are state. A non-interned string can change through `MemoryMarshal`, unsafe code, or reflection, so the analyzer does not hold a string's content or length fixed across an opaque call whose effects include `Writes`, including delegate invocation. The worker has no model of that state, so it declines the callable (`UnsupportedBody`) when a string observation can follow such a write, or when a postcondition observes a string in a body with one; [string observations across writes](design/string-observation-effects.md) records the rule.
 
 The rule is conservative. It assumes no interning, immutability, or alias freedom for strings, and it adds no trust premise. The cost is that string-heavy methods which call opaque writers lose exactness. Literal comparisons are not exempt. Calls that are not opaque keep their existing treatment. Regression tests: `StringStateAcrossUnknownCallTests` and `StringStateTrustedBoundaryTests` in `SharpProof.Worker.Tests`. The trusted-boundary test reproduces the unsound proof this rule closes: on the parent of the guard commit (6335469df), a trusted writer's literal comparison was proven, and master declines it.
 
@@ -83,9 +83,7 @@ This rests on one assumption about the host. `Regex`'s own type initializer read
 
 Matching is not modeled. `IsMatch`, `Match`, `Replace` and the rest stay opaque calls, so no claim is proven from what a pattern matches.
 
-Admitting such a type expands calls that were unknown before. A body that
-used this admission and is not exact is lowered again without it, so the
-admission does not make a body stop being exact.
+Admitting such a type expands calls that were unknown before. An expansion that fails runs as an unknown call where the rules allow one, but a callee with no unknown-call form can now use work that its caller needed.
 
 ## Output paths and concurrency
 

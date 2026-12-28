@@ -10,6 +10,9 @@ public sealed class AdvisoryLengthInequalityRegressionTests
     private const string Violation = "Call to 'Need' violates precondition 'value > 0'";
 
     [TestCase("if (items != null && items.Length < 1) return Need(items.Length); return 0;", Violation)]
+    [TestCase("if (items != null && 1 > items.Length) return Need(items.Length); return 0;", Violation)]
+    [TestCase("if (items != null && 0 >= items.Length) return Need(items.Length); return 0;", Violation)]
+    [TestCase("if (items != null && 0 != items.Length) return Need(items.Length); return 0;", null)]
     [TestCase("if (items != null && items.Length <= 0) return Need(items.Length); return 0;", Violation)]
     [TestCase("if (items != null && items.Length == 0) return Need(items.Length); return 0;", Violation)]
     [TestCase("if (items != null && items.Length > 0) return Need(items.Length); return 0;", null)]

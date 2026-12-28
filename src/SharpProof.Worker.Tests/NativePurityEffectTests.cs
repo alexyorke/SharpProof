@@ -227,8 +227,10 @@ internal sealed class NativePurityEffectTests
             .OfType<IrWriteInstruction>().Single().Region, Is.EqualTo(IrWriteRegion.Static));
     }
 
+    // The store goes to the object `cell` named before the right-hand side
+    // reassigned it, a write the caller can see.
     [Test]
-    public async Task FieldLocationCapturedAcrossConditionalRemainsUnknown()
+    public async Task FieldLocationCapturedAcrossConditionalIsStillAWrite()
     {
         var preparation = Prepare(CompilerTotalCallableArtifactTests.CreateArtifact("""
             using SharpProof.Attributes;
@@ -241,8 +243,8 @@ internal sealed class NativePurityEffectTests
             }
             """));
         var result = await NativeEffectSiteVerifier.VerifyPurityAsync(preparation, new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
-        Assert.That(result.Outcome, Is.Null);
-        Assert.That(result.Reason, Is.EqualTo(WorkerClaimReason.UnsupportedBody));
+        Assert.That(result.Outcome, Is.TypeOf<RefutedOutcome>(), result.Reason.ToString());
+        Assert.That(result.WriteWitness, Is.Not.Null);
     }
 
     [TestCase("cell != null", false)]
@@ -587,6 +589,7 @@ internal sealed class NativePurityEffectTests
     [TestCase("public static int State;", "_ = (object)State++; return x;")]
     [TestCase("public static int State;", "int ignored = State++; return x;")]
     [TestCase("public static int State;", "return State++ + x;")]
+    [TestCase("public static int State; public struct Wrapper { public static implicit operator Wrapper(int value) => default; }", "_ = (Wrapper)State++; return x;")]
     public async Task StaticFieldMutationsLowerAsStaticWrites(string members, string body)
     {
         System.ArgumentNullException.ThrowIfNull(body);
@@ -600,7 +603,7 @@ internal sealed class NativePurityEffectTests
     }
 
     [TestCase("public static volatile int State;", "State++; return x;")]
-    [TestCase("public static int State; public struct Wrapper { public static implicit operator Wrapper(int value) => default; }", "_ = (Wrapper)State++; return x;")]
+    [TestCase("public static int State;", "_ = (System.Index?)(int?)State++; return x;")]
     public async Task UnsupportedStaticFieldMutationSlicesRemainUnknown(string members, string body)
     {
         System.ArgumentNullException.ThrowIfNull(body);
@@ -698,6 +701,7 @@ internal sealed class NativePurityEffectTests
     [TestCase("int _ = 0; _ = cell.Value++;", "public int Value;")]
     [TestCase("_ = (long)cell.Value++;", "public int Value;")]
     [TestCase("cell.Value++;", "public byte Value;")]
+    [TestCase("cell.Value++;", "public int Value; static Cell() { }")]
     public async Task ValueObservingMutationsAreRefuted(string body, string field)
     {
         System.ArgumentNullException.ThrowIfNull(body);
@@ -708,7 +712,6 @@ internal sealed class NativePurityEffectTests
     }
 
     [TestCase("cell.Value++;", "public volatile int Value;")]
-    [TestCase("cell.Value++;", "public int Value; static Cell() { }")]
     public async Task OtherInstanceMutationShapesRemainClosed(string body, string field)
     {
         System.ArgumentNullException.ThrowIfNull(body);

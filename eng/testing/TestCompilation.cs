@@ -80,6 +80,23 @@ internal static class TestCompilation
             appendUniqueAssemblySuffix: false);
     }
 
+    // Compiles against the reference pack, as a real build does. Tests that need
+    // framework method bodies use the other overloads, whose references are the
+    // loaded implementation assemblies.
+    internal static CSharpCompilation CreateAgainstReferencePack(
+        string assemblyName,
+        ImmutableArray<(string FileName, string Source)> sources)
+    {
+        System.ArgumentNullException.ThrowIfNull(assemblyName);
+        if (sources.IsDefault)
+        { throw new ArgumentNullException(nameof(sources)); }
+        return CreateCore(
+            assemblyName,
+            sources,
+            appendUniqueAssemblySuffix: false,
+            referencePack: true);
+    }
+
     internal static void AssertNoErrors(Compilation compilation)
     {
         System.ArgumentNullException.ThrowIfNull(compilation);
@@ -102,7 +119,8 @@ internal static class TestCompilation
         bool allowUnsafe = false,
         OutputKind outputKind = OutputKind.DynamicallyLinkedLibrary,
         bool includeSharpProofReference = true,
-        bool appendUniqueAssemblySuffix = true)
+        bool appendUniqueAssemblySuffix = true,
+        bool referencePack = false)
     {
         System.ArgumentNullException.ThrowIfNull(assemblyName);
         System.ArgumentNullException.ThrowIfNull(sources);
@@ -117,13 +135,24 @@ internal static class TestCompilation
                 source.Source,
                 parseOptions,
                 source.FileName)),
-            includeSharpProofReference
-                ? TestMetadataReferences.WithSharpProof
-                : TestMetadataReferences.WithoutSharpProof,
+            referencePack
+                ? TestMetadataReferences.ReferencePackWithSharpProof
+                : includeSharpProofReference
+                    ? TestMetadataReferences.WithSharpProof
+                    : TestMetadataReferences.WithoutSharpProof,
             new CSharpCompilationOptions(
                 outputKind,
                 nullableContextOptions: NullableContextOptions.Enable,
-                allowUnsafe: allowUnsafe));
+                allowUnsafe: allowUnsafe,
+                // The .NET SDK suppresses these by default: SharpProof.Attributes
+                // targets an older runtime than the pack.
+                specificDiagnosticOptions: referencePack
+                    ?
+                    [
+                        new("CS1701", ReportDiagnostic.Suppress),
+                        new("CS1702", ReportDiagnostic.Suppress)
+                    ]
+                    : null));
         AssertNoErrors(compilation);
         return compilation;
     }

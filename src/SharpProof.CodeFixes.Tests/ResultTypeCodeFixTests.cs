@@ -13,6 +13,73 @@ namespace SharpProof.CodeFixes.Test;
 [TestFixture]
 public sealed class ResultTypeCodeFixTests
 {
+    [Test]
+    public async Task SharedBodyMustNotCaptureAConditionalLocalReturnType()
+    {
+        using var workspace = new AdhocWorkspace();
+        var document = CreateDocument(workspace, "true").WithText(SourceText.From("""
+            using SharpProof.Attributes;
+            #if !RELEASE
+            public class DebugResult {}
+            #endif
+            public class C {
+                public static object Run() {
+            #if !RELEASE
+                    DebugResult Local()
+            #else
+                    object Local()
+            #endif
+                    {
+                        Contract.Ensures(Contract.Result<object>() != null);
+                        return null;
+                    }
+                    return Local();
+                }
+            }
+            """));
+        var diagnostic = (await AnalyzeAsync(document)).Single(item => item.Id == "SP0024");
+        Assert.That(await GetFixesAsync(document, diagnostic), Is.Empty);
+    }
+
+    [Test]
+    public async Task SharedBodyMustNotCaptureAConditionalReturnType()
+    {
+        using var workspace = new AdhocWorkspace();
+        var document = CreateDocument(workspace, "true").WithText(SourceText.From("""
+            using SharpProof.Attributes;
+            #if !RELEASE
+            public class DebugResult {}
+            #endif
+            public class C {
+            #if !RELEASE
+                public static DebugResult Run()
+            #else
+                public static object Run()
+            #endif
+                {
+                    Contract.Ensures(Contract.Result<object>() != null);
+                    return null;
+                }
+            }
+            """));
+        var diagnostic = (await AnalyzeAsync(document)).Single(item => item.Id == "SP0024");
+        Assert.That(await GetFixesAsync(document, diagnostic), Is.Empty);
+    }
+
+    [TestCase("dynamic", "Contract.Result<int>()")]
+    [TestCase("dynamic[]", "Contract.Result<int[]>()[0]")]
+    public async Task ResultRepairMustKeepEnsuresStaticallyBound(string type, string expression)
+    {
+        ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(expression);
+        using var workspace = new AdhocWorkspace();
+        var document = CreateDocument(workspace, "true").WithText(SourceText.From(
+            "using SharpProof.Attributes; public static class Fixture { public static " + type +
+            " Run() { Contract.Ensures(" + expression + " > 0); return default; } }"));
+        var diagnostic = (await AnalyzeAsync(document)).Single(item => item.Id == "SP0024");
+        Assert.That(await GetFixesAsync(document, diagnostic), Is.Empty);
+    }
+
     [TestCase("Contract.Result<long>() >= 0", "Contract.Result<int>() >= 0")]
     [TestCase("Contract.Result<short>() >= 0", "Contract.Result<int>() >= 0")]
     public async Task FixUsesCallableReturnTypeAndRemovesUsageDiagnostic(string expression, string expected)
@@ -142,9 +209,39 @@ public sealed class ResultTypeCodeFixTests
     }
 
     [Test]
-    public void UsesRoslynBatchFixer()
+    public void SupportsRoslynBatchFixScopes()
     {
-        Assert.That(new ResultTypeCodeFixProvider().GetFixAllProvider(), Is.SameAs(WellKnownFixAllProviders.BatchFixer));
+        Assert.That(new ResultTypeCodeFixProvider().GetFixAllProvider().GetSupportedFixAllScopes(),
+            Is.EquivalentTo(WellKnownFixAllProviders.BatchFixer.GetSupportedFixAllScopes()));
+    }
+
+    [Test]
+    public async Task FixAllSkipsAResultWithNoApplicableCorrection()
+    {
+        using var workspace = new AdhocWorkspace();
+        var document = CreateDocument(workspace, "Contract.Result<string>() == \"\"");
+        var diagnostics = await AnalyzeAsync(document);
+        Assert.That(diagnostics, Has.Length.EqualTo(1));
+        var provider = new ResultTypeCodeFixProvider();
+        var action = await provider.GetFixAllProvider().GetFixAsync(new FixAllContext(
+            document, provider, FixAllScope.Document, "SharpProof.ResultReturnType", provider.FixableDiagnosticIds,
+            new DocumentDiagnostics(document.Id, diagnostics), TestContext.CurrentContext.CancellationToken));
+        Assert.That(action, Is.Null);
+    }
+
+    [Test]
+    public async Task FixAllDoesNotCombineIndividuallyValidReplacementsIntoInvalidCode()
+    {
+        using var workspace = new AdhocWorkspace();
+        var document = CreateDocument(workspace, "Contract.Result<string>() + Contract.Result<string>() == \"\"");
+        var diagnostics = await AnalyzeAsync(document);
+        Assert.That(diagnostics, Has.Length.EqualTo(2));
+        var provider = new ResultTypeCodeFixProvider();
+        var token = TestContext.CurrentContext.CancellationToken;
+        var action = await provider.GetFixAllProvider().GetFixAsync(new FixAllContext(
+            document, provider, FixAllScope.Document, "SharpProof.ResultReturnType", provider.FixableDiagnosticIds,
+            new DocumentDiagnostics(document.Id, diagnostics), token));
+        Assert.That(action, Is.Null);
     }
 
     [Test]

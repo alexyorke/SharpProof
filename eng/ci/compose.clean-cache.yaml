@@ -1,0 +1,24 @@
+# Each clean run gets fresh volumes. Docker releases their contents when the
+# last container detaches. Keep the HTTP and plugin caches off the writable
+# image layer too, so a full restore does not write its downloads twice to disk.
+services:
+  tooling:
+    environment:
+      NUGET_HTTP_CACHE_PATH: /home/sharpproof/.dotnet/nuget-http
+      NUGET_PLUGINS_CACHE_PATH: /home/sharpproof/.dotnet/nuget-plugins
+
+volumes:
+  sharpproof-nuget:
+    name: ${SHARPPROOF_CLEAN_NUGET_VOLUME}
+    driver: local
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: "size=${SHARPPROOF_RAM_NUGET_SIZE:-4g},uid=${SHARPPROOF_USER_UID:-1000},gid=${SHARPPROOF_USER_GID:-1000}"
+  sharpproof-dotnet-home:
+    name: ${SHARPPROOF_CLEAN_DOTNET_VOLUME}
+    driver: local
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: "size=${SHARPPROOF_RAM_DOTNET_SIZE:-2g},uid=${SHARPPROOF_USER_UID:-1000},gid=${SHARPPROOF_USER_GID:-1000}"

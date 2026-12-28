@@ -47,7 +47,7 @@ internal sealed class SmtNativeRunner : IDisposable
         {
             await _queryGate.WaitAsync(cancellationToken).ConfigureAwait(false);
             acquired = true;
-            return await Task.Factory.StartNew(() =>
+            var task = new Task<BackendCheckResult>(() =>
             {
                 lock (_gate)
                 {
@@ -96,8 +96,9 @@ internal sealed class SmtNativeRunner : IDisposable
                         return BackendCheckResult.Unknown(BackendFailureReason.InfrastructureFailure);
                     }
                 }
-            }, cancellationToken, TaskCreationOptions.LongRunning | TaskCreationOptions.DenyChildAttach,
-                TaskScheduler.Default).ConfigureAwait(false);
+            }, TaskCreationOptions.DenyChildAttach);
+            SmtNativeWorkerPool.Enqueue(task);
+            return await task.ConfigureAwait(false);
         }
         finally
         {
@@ -169,6 +170,54 @@ internal sealed class SmtNativeRunner : IDisposable
             finally
             {
                 _queryGate.Dispose();
+            }
+        }
+    }
+
+    private static class SmtNativeWorkerPool
+    {
+        private static readonly object Gate = new();
+        private static readonly Queue<Task> Queue = new();
+        private static int s_idleWorkers;
+
+        internal static void Enqueue(Task task)
+        {
+            task = RepositoryParameterGuard.NotNull(task, nameof(task));
+            lock (Gate)
+            {
+                Queue.Enqueue(task);
+                if (s_idleWorkers > 0)
+                {
+                    Monitor.Pulse(Gate);
+                    return;
+                }
+            }
+
+            var thread = new Thread(WorkerLoop)
+            {
+                IsBackground = true,
+                Name = "SharpProof.Smt.Native"
+            };
+            thread.Start();
+        }
+
+        private static void WorkerLoop()
+        {
+            while (true)
+            {
+                Task task;
+                lock (Gate)
+                {
+                    while (Queue.Count == 0)
+                    {
+                        s_idleWorkers++;
+                        Monitor.Wait(Gate);
+                        s_idleWorkers--;
+                    }
+                    task = Queue.Dequeue();
+                }
+
+                task.RunSynchronously();
             }
         }
     }

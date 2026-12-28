@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net7.0": {
+      "socks5.core": {
+        "type": "Project"
+      }
+    }
+  }
+}

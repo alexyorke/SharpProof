@@ -1,0 +1,573 @@
+using System.Collections.Immutable;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.FlowAnalysis;
+using NUnit.Framework;
+using SharpProof.Ir;
+
+namespace SharpProof.Frontend.Test;
+
+[TestFixture]
+public sealed class SourceAndFrameworkConstructionLoweringTests
+{
+    [TestCase("33", false)]
+    [TestCase("1 / Zero()", true)]
+    public void DirectConstructorRunsMemberInitializersBeforeItsBody(string property, bool throws)
+    {
+        ArgumentNullException.ThrowIfNull(property);
+        var source = "public sealed class C { int First = 11, Second = 22; public int Value { get; } = " + property +
+            "; int Last = 44; static int Zero() => 0; public C() { try { Last = 55; } catch { Last = 66; } } }";
+        var (context, lowered) = LowerConstructor(source, modelReceiver: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var factory = context.Factory;
+        var entry = context.Receiver!.Entry;
+        var receiver = factory.CreateReferenceValue(factory.GetVariableInfo(entry).Type, new object());
+        var inputs = ImmutableDictionary<IrVarId, IrValue>.Empty.Add(entry, receiver);
+        var writes = ImmutableArray.CreateBuilder<IrWriteInstruction>();
+        var replay = new IrProgramInterpreter(factory).Execute(lowered.Program, inputs, 1000,
+            new IrProgramReplayOptions(static _ => null) { WriteObserver = writes.Add }, TestContext.CurrentContext.CancellationToken);
+        Assert.That(replay.Status, Is.EqualTo(throws ? IrProgramExecutionStatus.Exception : IrProgramExecutionStatus.Returned));
+        Assert.That(replay.Exception?.Kind, Is.EqualTo(throws ? IrExceptionKind.DivideByZero : (IrExceptionKind?)null));
+        Assert.That(writes, Has.Count.EqualTo(throws ? 2 : 5));
+        Assert.That(writes.Select(write => factory.GetOperationInfo(write.Operation).SourceSpan!.Start), Is.Ordered);
+        Assert.That(writes.All(write => write.IsFieldStore && !IrWriteSites.IsObservable(factory, write)), Is.True);
+    }
+
+    [Test]
+    public void ImplicitStructChainZeroesFieldsBeforeItsSingleInitializerAndBody()
+    {
+        var (context, lowered) = LowerConstructor("""
+            public readonly struct C
+            {
+                private readonly int zero;
+                private readonly int value = 11;
+                public C(int n) : this() { value = value + zero + n; }
+            }
+            """, modelReceiver: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var factory = context.Factory;
+        var receiver = context.Receiver!.Entry;
+        var argument = context.Parameters.Single().Entry;
+        var instance = new object();
+        var inputs = ImmutableDictionary<IrVarId, IrValue>.Empty
+            .Add(receiver, factory.CreateReferenceValue(factory.GetVariableInfo(receiver).Type, instance))
+            .Add(argument, factory.CreateIntegerValue(factory.GetVariableInfo(argument).Type, 2));
+        var writes = ImmutableArray.CreateBuilder<IrWriteInstruction>();
+        var replay = new IrProgramInterpreter(factory).Execute(lowered.Program, inputs, 1000,
+            new IrProgramReplayOptions(static _ => null) { WriteObserver = writes.Add }, TestContext.CurrentContext.CancellationToken);
+        Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned), replay.Unsupported?.Detail);
+        Assert.That(writes, Has.Count.EqualTo(4));
+        Assert.That(writes.All(write => write.IsFieldStore && !IrWriteSites.IsObservable(factory, write)), Is.True);
+        Assert.That(replay.Heap!.Fields[(instance, writes[^1].Field!.Value)].Integer, Is.EqualTo(13));
+    }
+
+    [TestCase("11", "44", false, 5)]
+    [TestCase("11", "44", true, 6)]
+    [TestCase("1 / Zero()", "44", false, 0)]
+    [TestCase("11", "1 / Zero()", false, 2)]
+    [TestCase("11", "1 / Zero()", true, 2)]
+    public void DerivedConstructorRunsInitializersOnceBeforeBaseArguments(string initial, string argument, bool delegateFirst, int count)
+    {
+        ArgumentNullException.ThrowIfNull(initial);
+        ArgumentNullException.ThrowIfNull(argument);
+        var chain = delegateFirst ? "public C() : this(7) { last = 66; } private C(int n)" : "public C()";
+        var source = "public class Parent { int parent = 22; public Parent(int v) { parent = v; } } " +
+            "public sealed class C : Parent { int first = " + initial + "; int last = 33; static int Zero() => 0; " +
+            chain + " : base(" + argument + ") { last = 55; } }";
+        var (context, lowered) = LowerConstructor(source, modelReceiver: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var factory = context.Factory;
+        var entry = context.Receiver!.Entry;
+        var receiver = factory.CreateReferenceValue(factory.GetVariableInfo(entry).Type, new object());
+        var inputs = ImmutableDictionary<IrVarId, IrValue>.Empty.Add(entry, receiver);
+        var writes = ImmutableArray.CreateBuilder<IrWriteInstruction>();
+        var replay = new IrProgramInterpreter(factory).Execute(lowered.Program, inputs, 1000,
+            new IrProgramReplayOptions(static _ => null) { WriteObserver = writes.Add }, TestContext.CurrentContext.CancellationToken);
+        var fault = count < 5;
+        Assert.That(replay.Status, Is.EqualTo(fault ? IrProgramExecutionStatus.Exception : IrProgramExecutionStatus.Returned));
+        Assert.That(replay.Exception?.Kind, Is.EqualTo(fault ? IrExceptionKind.DivideByZero : (IrExceptionKind?)null));
+        var stores = writes.Where(write => write.IsFieldStore).ToArray();
+        Assert.That(stores, Has.Length.EqualTo(count));
+        var order = new[] { initial, "33", "22", "parent = v", "last = 55", "last = 66" };
+        Assert.That(stores.Select(write => factory.GetOperationInfo(write.Operation).SourceSpan!.Start),
+            Is.EqualTo(order.Take(count).Select(text => source.IndexOf(text, StringComparison.Ordinal))));
+    }
+
+    [TestCase("public class Parent { } public class C : Parent { int first = 1; public C() { } }", false)]
+    [TestCase("public class Parent { } public partial class C : Parent { int first = 1; } public partial class C { public C() { } }", true)]
+    [TestCase("public class C { int first = 1; public C() { } }", false)]
+    [TestCase("public readonly struct C { private readonly int first = 1; public C(int n) : this() { } }", false)]
+    [TestCase("public class C { int first = 1; public event System.Action E = () => { }; public C() { } }", true)]
+    [TestCase("public partial class C { int first = 1; } public partial class C { public C() { } }", true)]
+    public void DirectConstructorRequiresItsReceiverAndCompleteMemberInventory(string source, bool modelReceiver)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        Assert.That(LowerConstructor(source, modelReceiver).Lowered.IsExact, Is.False);
+    }
+
+    [TestCase("public Box() { }")]
+    [TestCase("public Box() : this(0) { } private Box(int n) { }")]
+    public void ExpandedConstructorRunsItsMemberInitializerOnlyOnce(string constructors)
+    {
+        ArgumentNullException.ThrowIfNull(constructors);
+        using var subject = TypedProgramSubject.Create("int Target() => new Box().Value;",
+            "public sealed class Box { public int Value = 43; " + constructors + " }");
+        var lowered = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var initializer = subject.Source.IndexOf("43", StringComparison.Ordinal);
+        var stores = lowered.Program.Blocks.SelectMany(static block => block.Instructions)
+            .OfType<IrWriteInstruction>()
+            .Where(write => subject.Factory.GetOperationInfo(write.Operation).SourceSpan?.Start == initializer);
+        Assert.That(stores, Has.Exactly(1).Items);
+        Assert.That(subject.Execute(lowered, []).ReturnValue!.Integer, Is.EqualTo(43));
+    }
+
+    [Test]
+    public void EscapingReceiverPreventsAnExactFreshConstructor()
+    {
+        var (context, lowered) = LowerConstructor(
+            "public sealed class C { int value = 1; public C() { Keep(this); value = 2; } static void Keep(C c) { } }",
+            modelReceiver: true);
+        var token = TestContext.CurrentContext.CancellationToken;
+        var syntax = context.Target.DeclaringSyntaxReferences.Single().GetSyntax(token);
+        var body = context.Compilation!.GetSemanticModel(syntax.SyntaxTree).GetOperation(syntax, token)!;
+        Assert.That(RoslynTotalProgramLowerer.KeepsConstructedReceiver(body, context.Compilation, 0, token), Is.False);
+        Assert.That(lowered.IsExact, Is.False);
+    }
+
+    private static (TotalLoweringContext Context, FrontendProgramLoweringResult Lowered) LowerConstructor(
+        string source, bool modelReceiver)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp13), "C.cs");
+        var compilation = CSharpCompilation.Create("Constructor", [tree], TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        Assert.That(compilation.GetDiagnostics().Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        var model = compilation.GetSemanticModel(tree);
+        var syntax = tree.GetRoot().DescendantNodes().OfType<ConstructorDeclarationSyntax>()
+            .Single(constructor => constructor.Identifier.ValueText == "C" && constructor.Modifiers.Any(SyntaxKind.PublicKeyword));
+        var target = model.GetDeclaredSymbol(syntax)!;
+        var token = TestContext.CurrentContext.CancellationToken;
+        var graph = SourceBodyGraphs.CreateGraph(syntax, target, model, token);
+        Assert.That(graph, Is.Not.Null);
+        var context = new TotalLoweringContext(new IrFactory(), target);
+        if (modelReceiver)
+        { context.ModelReceiver(); }
+        var lowered = RoslynProgramLowering.LowerCandidate(graph!, context, static _ => true, null, token, opaqueCalls: true);
+        return (context, lowered);
+    }
+
+    private const string SourceStructs = """
+        public struct MutableDouble { public double Total; public int Count; }
+        public struct MutableGeneric<T> { public T Value; public double Scale; }
+        public readonly record struct TypePair(System.Type Source, System.Type Destination);
+        public record struct MutableRecord(int Id, double Weight);
+        public struct PrimaryStruct(int x, double y) { public int X => x; public double Y => y; }
+        public readonly struct ReadonlyPrimaryModeled(int x) { public int X => x; }
+        public struct ModeledFallback { public int Value; public ModeledFallback(int x) { Value = (int)System.Math.Sin(x); } }
+        public struct ModeledFallbackWithIn { public int Value; public ModeledFallbackWithIn(in int x) { int[][]? a = null; Value = a == null ? x : 0; } }
+        public readonly struct GenericDeclared<T> { public T Item { get; } public GenericDeclared(T item) { Item = item; } }
+        public readonly struct StructWithParams { public double V { get; } public StructWithParams(double v, params string[] tags) { V = v; } }
+        public readonly struct StructWithIn { public double V { get; } public StructWithIn(in double v) { V = v; } }
+        public readonly struct StructWithRef { public double V { get; } public StructWithRef(ref double v) { V = v; } }
+        public readonly struct StructWithJagged { public double V { get; } public StructWithJagged(int[][] data) { V = data.Length; } }
+        public ref struct SafeRefStruct { private int _n; public SafeRefStruct(int[] items, int start) { _n = items.Length - start; } }
+        public ref struct RefStructWithIn { public RefStructWithIn(in int x) { } }
+        public ref struct RefStructWithRef { public RefStructWithRef(ref int x) { } }
+        public ref struct RefStructWithParams { public RefStructWithParams(params string[] items) { } }
+        public readonly struct Point
+        {
+            public readonly uint Value;
+            public Point(uint value) { Value = value; }
+            public static implicit operator Point(uint value) => new Point(value);
+        }
+        public struct PointSequence
+        {
+            private static readonly char[] Separators = new[] { ',', ' ' };
+            private readonly Point[] values;
+            public PointSequence(params Point[] points) { values = points; }
+        }
+        """;
+
+    [TestCase("MutableDouble Target() => new MutableDouble();", true)]
+    [TestCase("MutableDouble Target() => new();", true)]
+    [TestCase("MutableGeneric<string> Target() => new MutableGeneric<string>();", true)]
+    [TestCase("MutableGeneric<string> Target() => new();", true)]
+    [TestCase("System.Span<int> Target() => new System.Span<int>();", true)]
+    [TestCase("System.ReadOnlySpan<byte> Target() => new();", true)]
+    [TestCase("TypePair Target() => new TypePair();", true)]
+    public void ImplicitParameterlessStructCreationsEmitOnlyApproximationHavoc(string member, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member, SourceStructs, languageVersion: LanguageVersion.CSharp13);
+        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: false).IsExact, Is.False);
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+        if (admitted)
+        {
+            var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToImmutableArray();
+            Assert.That(instructions.OfType<IrCallInstruction>(), Is.Empty);
+            Assert.That(instructions.OfType<IrAllocationInstruction>(), Is.Empty);
+        }
+    }
+
+    [TestCase("string Target(char[] chars) => new string(chars);", true)]
+    [TestCase("string Target(char[] chars, int start, int len) => new string(chars, start, len);", true)]
+    [TestCase("string Target(char c, int count) => new string(c, count);", true)]
+    [TestCase("string Target(int count) => new string('\\uD800', count);", true)]
+    [TestCase("string Target(System.ReadOnlySpan<char> chars) => new string(chars);", true)]
+    [TestCase("string Target(char[] chars) => new(chars);", true)]
+    public void OpaqueStringConstructionsLowerWithoutDefiniteAllocation(string member, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member, languageVersion: LanguageVersion.CSharp13);
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+        var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToImmutableArray();
+        var call = instructions.OfType<IrCallInstruction>().Single();
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+        Assert.That(instructions.OfType<IrAllocationInstruction>(), Is.Empty);
+    }
+
+    [TestCase("unsafe string Target(char* p) => new string(p);")]
+    [TestCase("unsafe System.Span<byte> Target(byte* p, int n) => new System.Span<byte>(p, n);")]
+    [TestCase("unsafe System.ReadOnlySpan<byte> Target(byte* p, int n) => new System.ReadOnlySpan<byte>(p, n);")]
+    public void UnsafePointerConstructorsStayRefused(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        var source = "public static class Subject { public static " + member + " }";
+        var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp13), "unsafe.cs");
+        var compilation = CSharpCompilation.Create("UnsafeSubject", [tree], TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true));
+        Assert.That(compilation.GetDiagnostics().Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        var lowered = LowerMethod(compilation, tree, "Target");
+        Assert.That(lowered.IsExact, Is.False);
+    }
+
+    [TestCase("TypePair Target(System.Type a, System.Type b) => new TypePair(a, b);", true)]
+    [TestCase("TypePair Target(System.Type a, System.Type b) => new(a, b);", true)]
+    [TestCase("MutableRecord Target(int id, double w) => new MutableRecord(id, w);", true)]
+    [TestCase("PrimaryStruct Target(int x, double y) => new PrimaryStruct(x, y);", true)]
+    [TestCase("PrimaryStruct Target(int x, double y) => new(x, y);", true)]
+    [TestCase("ReadonlyPrimaryModeled Target(int x) => new ReadonlyPrimaryModeled(x);", true)]
+    [TestCase("ReadonlyPrimaryModeled Target(int x) => new(x);", true)]
+    [TestCase("ModeledFallbackWithIn Target(int x) => new ModeledFallbackWithIn(in x);", true)]
+    [TestCase("ModeledFallback Target(int x) => new ModeledFallback(x);", true)]
+    [TestCase("GenericDeclared<int> Target(int x) => new GenericDeclared<int>(x);", true)]
+    [TestCase("GenericDeclared<T> Target<T>(T x) => new(x);", true)]
+    [TestCase("StructWithParams Target(double v) => new StructWithParams(v);", true)]
+    [TestCase("StructWithParams Target(double v, string a, string b) => new StructWithParams(v, a, b);", true)]
+    [TestCase("StructWithIn Target(in double v) => new StructWithIn(in v);", true)]
+    [TestCase("StructWithIn Target(double v) => new StructWithIn(v + 1.0);", true)]
+    [TestCase("SafeRefStruct Target(int[] items) => new SafeRefStruct(items, 0);", true)]
+    [TestCase("SafeRefStruct Target(int[] items) => new(items, 0);", true)]
+    [TestCase("RefStructWithParams Target(string a, string b) => new RefStructWithParams(a, b);", true)]
+    [TestCase("StructWithRef Target(double v) => new StructWithRef(ref v);", false)]
+    [TestCase("StructWithJagged Target(int[][] d) => new StructWithJagged(d);", false)]
+    [TestCase("int Target(int x) { var r = new RefStructWithIn(in x); return x; }", false)]
+    [TestCase("int Target(int x) { var r = new RefStructWithRef(ref x); return x; }", false)]
+    [TestCase("ModeledFallbackWithIn Target(int x) { try { return new ModeledFallbackWithIn(in x); } catch { return default; } }", false)]
+    [TestCase("ModeledFallbackWithIn Target(int[] a) => new ModeledFallbackWithIn(in a[0]);", false)]
+    public void DeclaredSourceStructConstructorsLowerSoundly(string member, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member, SourceStructs, languageVersion: LanguageVersion.CSharp13);
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+        if (admitted)
+        {
+            var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToImmutableArray();
+            var call = instructions.OfType<IrCallInstruction>().Single();
+            Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+        }
+    }
+
+    [TestCase("PointSequence Target(Point value) => new PointSequence(value);", true)]
+    [TestCase("PointSequence Target() => new PointSequence(0x1F600);", true)]
+    [TestCase("PointSequence Target() => new PointSequence(0x1F600, 0x1F601);", true)]
+    [TestCase("PointSequence Target(uint value) => new PointSequence(value);", true)]
+    [TestCase("PointSequence Target(Point[] values) => new PointSequence(values);", false)]
+    public void StructConstructorWithPointArguments(string member, bool expanded)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member, SourceStructs, languageVersion: LanguageVersion.CSharp13);
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var calls = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>();
+        Assert.That(calls.Any(call => IrOpaqueCallSite.Effects(subject.Factory, call.Operation) == IrOpaqueCallEffects.All), Is.EqualTo(expanded));
+    }
+
+    [Test]
+    public void SourceStructWithEmptyParamsUsesArrayModelWhenProvided()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "StructWithParams Target(double v) => new StructWithParams(v);",
+            SourceStructs, languageVersion: LanguageVersion.CSharp13);
+        var withModel = subject.LowerSourceCalls(arrayModels: true, opaqueCalls: true);
+        Assert.That(withModel.IsExact, Is.True, withModel.Classification.Abstention.ToString());
+        Assert.That(withModel.Program.Blocks.SelectMany(static b => b.Instructions).OfType<IrAllocationInstruction>(), Is.Empty);
+
+        var withoutModel = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
+        Assert.That(withoutModel.IsExact, Is.True, withoutModel.Classification.Abstention.ToString());
+        Assert.That(withoutModel.Program.Blocks.SelectMany(static b => b.Instructions).OfType<IrAllocationInstruction>(), Is.Empty);
+    }
+
+    [Test]
+    public void SourceConstructorFallbackRefusesWhenCalleeHasPreconditions()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "GenericDeclared<int> Target(int x) => new GenericDeclared<int>(x);",
+            SourceStructs, languageVersion: LanguageVersion.CSharp13);
+        var lowered = RoslynProgramLowering.LowerCandidate(subject.Graph, subject.Context,
+            static _ => false, null, TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.False);
+    }
+
+    [TestCase("new System.AggregateException(\"outer\", a, b)", true)]
+    [TestCase("new System.AggregateException(\"outer\", a)", true)]
+    [TestCase("new System.AggregateException(innerExceptions: [a, b], message: \"outer\")", true)]
+    public void FrameworkParamsConstructorsLowerWithArgumentOrdering(string expression, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(expression);
+        using var subject = TypedProgramSubject.Create(
+            $"object Target(System.Exception a, System.Exception b) => {expression};",
+            languageVersion: LanguageVersion.CSharp13);
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+    }
+
+    [TestCase("object Target(in MetaTarget t) => new MetaOrder(\"id\", in t, true);", true, 1)]
+    [TestCase("object Target(MetaTarget t) => new MetaOrder(\"id\", t, true);", true, 1)]
+    [TestCase("object Target() => new MetaOrder(\"id\", new MetaTarget(1), false);", true, 1)]
+    [TestCase("object Target(in MetaTarget t) => new MetaRefReadOnlyOrder(in t);", true, 1)]
+    [TestCase("object Target(MetaTarget t) => new MetaRefReadOnlyOrder(in t);", true, 1)]
+    [TestCase("MetaInStruct Target(in int x) => new MetaInStruct(in x);", true, 0)]
+    [TestCase("object Target(string a, string b) => new MetaParams(\"head\", a, b);", true, 2)]
+    [TestCase("object Target() => new MetaParams(\"head\");", true, 1)]
+    [TestCase("object Target(string a) => new MetaParams(items: new[] { a }, head: \"h\");", true, 2)]
+    [TestCase("object Target() => new MetaParamsNamed(second: \"s\", first: \"f\");", true, 1)]
+    [TestCase("MetaParamsStruct Target() => new MetaParamsStruct(\"head\");", true, 0)]
+    [TestCase("MetaParamsStruct Target(string a, string b) => new MetaParamsStruct(\"head\", a, b);", true, 1)]
+    [TestCase("MetaSuppressor Target() => new MetaSuppressor();", true, 0)]
+    [TestCase("MetaSuppressor Target(System.ReadOnlySpan<byte> s) => new MetaSuppressor(s);", true, 0)]
+    [TestCase("object Target(MetaTarget t) { try { return new MetaOrder(\"id\", in t, true); } catch { return null!; } }", false, 0)]
+    [TestCase("object Target(MetaTarget[] arr) => new MetaOrder(\"id\", in arr[0], true);", false, 0)]
+    [TestCase("object Target(int x) => new MetaRefOrder(ref x);", false, 0)]
+    [TestCase("object Target(int x, int[][] bad) => new MetaInBadParam(in x, bad);", false, 0)]
+    [TestCase("int Target(int x) { var r = new MetaRefStructWithIn(in x); return x; }", false, 0)]
+    [TestCase("object Target(int a, int b) => new MetaParamsCollection(a, b);", false, 0)]
+    public void ReferencedMetadataConstructorsHandleInRefReadOnlyParamsAndRefStructs(string member, bool admitted, int expectedAllocations)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        const string externalSource = """
+            public readonly struct MetaTarget { public readonly int Code; public MetaTarget(int code) { Code = code; } }
+            public sealed class MetaOrder { public MetaOrder(string id, in MetaTarget target, bool queued) { } }
+            public sealed class MetaRefReadOnlyOrder { public MetaRefReadOnlyOrder(ref readonly MetaTarget target) { } }
+            public sealed class MetaRefOrder { public MetaRefOrder(ref int x) { x = 1; } }
+            public sealed class MetaInBadParam { public MetaInBadParam(in int x, int[][] bad) { } }
+            public readonly struct MetaInStruct { public MetaInStruct(in int x) { } }
+            public sealed class MetaParams { public MetaParams(string head, params string[] items) { } }
+            public sealed class MetaParamsNamed { public MetaParamsNamed(string first, string second, params string[] items) { } }
+            public readonly struct MetaParamsStruct { public MetaParamsStruct(string head, params string[] items) { } }
+            public sealed class MetaParamsCollection { public MetaParamsCollection(params System.Collections.Generic.IEnumerable<int> items) { } }
+            public ref struct MetaSuppressor { public MetaSuppressor() { } public MetaSuppressor(System.ReadOnlySpan<byte> data) { } }
+            public ref struct MetaRefStructWithIn { public MetaRefStructWithIn(in int x) { } }
+            """;
+        var externalRef = EmitReference("MetaCtorLib", externalSource);
+        var source = "public static class Subject { public static " + member + " }";
+        var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp13), "consumer.cs");
+        var compilation = CSharpCompilation.Create("MetaConsumer", [tree], TestMetadataReferences.Platform.Add(externalRef),
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        Assert.That(compilation.GetDiagnostics().Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        var lowered = LowerMethod(compilation, tree, "Target");
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+        if (admitted)
+        {
+            var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToImmutableArray();
+            Assert.That(instructions.OfType<IrAllocationInstruction>().Count(), Is.EqualTo(expectedAllocations));
+            Assert.That(instructions.OfType<IrCallInstruction>().Count(), Is.GreaterThanOrEqualTo(1));
+        }
+    }
+
+    [Test]
+    public void MetadataConstructorWithExplicitPreconditionRecordsAndChecksIt()
+    {
+        const string externalSource = """
+            public sealed class MetaGuarded
+            {
+                public MetaGuarded(int x) { }
+            }
+            """;
+        var externalRef = EmitReference("MetaGuardedLib", externalSource);
+        const string source = "public static class Subject { public static object Target(int x) => new MetaGuarded(x); }";
+        var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp13), "guarded.cs");
+        var compilation = CSharpCompilation.Create("MetaGuardedConsumer", [tree], TestMetadataReferences.Platform.Add(externalRef),
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single(static m => m.Identifier.ValueText == "Target");
+        var model = compilation.GetSemanticModel(tree);
+        var context = new TotalLoweringContext(new IrFactory(), (IMethodSymbol)model.GetDeclaredSymbol(syntax)!)
+        { AdmitsUnknownInitializerCalls = true, AdmitsReferenceParameters = true };
+        var graph = ControlFlowGraph.Create(syntax, model)!;
+        var lowered = RoslynProgramLowering.LowerCandidate(graph, context, static frame => frame.HasScalarSignature, null,
+            TestContext.CurrentContext.CancellationToken, opaqueCalls: true,
+            prepareMetadataCallee: frame =>
+            {
+                frame.SourceCallPreconditions = [new TotalSourcePrecondition(frame.Factory.Boolean(true), frame.Factory.Boolean(true),
+                    frame.Factory.CreateOperation("clause", new IrSourceSpan("meta.cs", 1, 1, 1, 2)))];
+                return true;
+            });
+        Assert.That(lowered.IsExact, Is.True);
+        Assert.That(lowered.CallPreconditions, Is.Not.Empty);
+    }
+
+    [TestCase("Outer", "CreateInner", true)]
+    [TestCase("Outer", "CreateDerivedInner", true)]
+    [TestCase("Outer", "CreateNestedStruct", true)]
+    [TestCase("SiblingA", "CreateSiblingB", true)]
+    [TestCase("Outer", "CreateInnerWithOwnStatic", true)]
+    [TestCase("Outer", "CreateInnerWithOwnFieldInit", false)]
+    [TestCase("Outer", "CreateDerivedFromLoudBase", false)]
+    [TestCase("GenericOuter", "CreateOtherInstantiation", false)]
+    [TestCase("ExternalCaller", "CallUncheckedBeforeFieldInitGetter", false)]
+    public void NestedTypesWithinCallerEnclosingTypeRespectTypeInitializationBoundaries(string typeName, string methodName, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(typeName);
+        ArgumentNullException.ThrowIfNull(methodName);
+        const string source = """
+            public class LoudBase
+            {
+                public static readonly System.DateTime Stamp = System.DateTime.Now;
+                public LoudBase() { }
+            }
+            public class Outer
+            {
+                public static readonly System.DateTime Started = System.DateTime.Now;
+                public sealed record Inner(int Value);
+                public sealed class DerivedInner : Outer { public DerivedInner(int x) { } }
+                public readonly record struct NestedState(int Value);
+                public sealed class InnerWithOwnStatic
+                {
+                    static InnerWithOwnStatic() { System.Console.WriteLine(); }
+                    public InnerWithOwnStatic(int x) { }
+                }
+                public sealed class InnerWithOwnFieldInit
+                {
+                    public static readonly System.DateTime Own = System.DateTime.Now;
+                    public InnerWithOwnFieldInit(int x) { }
+                }
+                public sealed class DerivedFromLoudBase : LoudBase
+                {
+                    public DerivedFromLoudBase(int x) { }
+                }
+                public object CreateInner(int x) => new Inner(x);
+                public object CreateDerivedInner(int x) => new DerivedInner(x);
+                public NestedState CreateNestedStruct(int x) => new NestedState(x);
+                public object CreateInnerWithOwnStatic(int x) => new InnerWithOwnStatic(x);
+                public object CreateInnerWithOwnFieldInit(int x) => new InnerWithOwnFieldInit(x);
+                public object CreateDerivedFromLoudBase(int x) => new DerivedFromLoudBase(x);
+                public object UncheckedProp => new Inner(1);
+            }
+            public sealed class SiblingHost
+            {
+                public static readonly System.DateTime Stamp = System.DateTime.Now;
+                public sealed class SiblingB(int x) { public int X => x; }
+                public sealed class SiblingA
+                {
+                    public object CreateSiblingB(int x) => new SiblingB(x);
+                }
+            }
+            public sealed class GenericOuter<T>
+            {
+                public static readonly System.DateTime Stamp = System.DateTime.Now;
+                public sealed class Inner(int x) { public int X => x; }
+                public object CreateOtherInstantiation(int x) => new GenericOuter<string>.Inner(x);
+            }
+            public static class ExternalCaller
+            {
+                public static object CallUncheckedBeforeFieldInitGetter(Outer o) => o.UncheckedProp;
+            }
+            """;
+        var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp13), "nested.cs");
+        var compilation = CSharpCompilation.Create("NestedSubject", [tree], TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        Assert.That(compilation.GetDiagnostics().Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
+            .Single(m => m.Identifier.ValueText == methodName &&
+                m.Ancestors().OfType<TypeDeclarationSyntax>().First().Identifier.ValueText == typeName);
+        var model = compilation.GetSemanticModel(tree);
+        var context = new TotalLoweringContext(new IrFactory(), (IMethodSymbol)model.GetDeclaredSymbol(syntax)!)
+        { AdmitsUnknownInitializerCalls = true };
+        var graph = ControlFlowGraph.Create(syntax, model)!;
+        var lowered = RoslynProgramLowering.LowerCandidate(graph, context, static frame => frame.HasScalarSignature, null,
+            TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+        if (methodName == "CreateInnerWithOwnStatic")
+        {
+            Assert.That(lowered.SourceInitializationEffectsComplete, Is.False);
+            var withoutUnknownInit = RoslynProgramLowering.LowerCandidate(graph,
+                new TotalLoweringContext(new IrFactory(), (IMethodSymbol)model.GetDeclaredSymbol(syntax)!),
+                static frame => frame.HasScalarSignature, null, TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
+            Assert.That(withoutUnknownInit.IsExact, Is.False);
+        }
+    }
+
+    [Test]
+    public void UnmodeledStructFieldReadAbstainsWhenReceiverDoesNotLower()
+    {
+        var metadata = EmitReference("ExternalUnmodeledReceiver", """
+            public struct UnmodeledBox
+            {
+                public int Value;
+                public object? Payload;
+                public UnmodeledBox(ref int value)
+                {
+                    Value = value;
+                    Payload = null;
+                }
+            }
+            """);
+        var tree = CSharpSyntaxTree.ParseText("""
+            public static class Caller
+            {
+                public static int Read(int flag) => new UnmodeledBox(ref flag).Value;
+            }
+            """, new CSharpParseOptions(LanguageVersion.CSharp13), "Caller.cs");
+        var compilation = CSharpCompilation.Create("CallerAssembly", [tree], [.. TestMetadataReferences.Platform, metadata],
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var lowered = LowerMethod(compilation, tree, "Read");
+        Assert.That(lowered.IsExact, Is.False);
+    }
+
+    private static PortableExecutableReference EmitReference(string assemblyName, string source)
+    {
+        var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp13), assemblyName + ".cs");
+        var compilation = CSharpCompilation.Create(assemblyName, [tree], TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        Assert.That(compilation.GetDiagnostics().Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        using var image = new MemoryStream();
+        var emitted = compilation.Emit(image);
+        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+        return MetadataReference.CreateFromImage(image.ToArray());
+    }
+
+    private static FrontendProgramLoweringResult LowerMethod(CSharpCompilation compilation, SyntaxTree tree, string methodName)
+    {
+        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
+            .Single(m => m.Identifier.ValueText == methodName);
+        var model = compilation.GetSemanticModel(tree);
+        var context = new TotalLoweringContext(new IrFactory(), (IMethodSymbol)model.GetDeclaredSymbol(syntax)!)
+        { AdmitsUnknownInitializerCalls = true, AdmitsReferenceParameters = true };
+        var graph = ControlFlowGraph.Create(syntax, model)!;
+        return RoslynProgramLowering.LowerCandidate(graph, context, static frame => frame.HasScalarSignature, null,
+            TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
+    }
+
+    private static FrontendProgramLoweringResult LowerClaim(TypedProgramSubject subject)
+    {
+        var context = new TotalLoweringContext(subject.Factory, subject.Context.Target)
+        { AdmitsUnknownInitializerCalls = true, AdmitsReferenceParameters = true };
+        return RoslynProgramLowering.LowerCandidate(subject.Graph, context, static frame => frame.HasScalarSignature, null,
+            TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
+    }
+}

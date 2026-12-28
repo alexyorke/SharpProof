@@ -160,7 +160,11 @@ internal static class CompilerManifestArtifactJson
 
     private static void EnsureWithinByteLimit(string json)
     {
-        var length = Encoding.UTF8.GetByteCount(json);
+        EnsureWithinByteLimit(Encoding.UTF8.GetByteCount(json));
+    }
+
+    private static void EnsureWithinByteLimit(int length)
+    {
         if (length > CompilerManifestArtifactFile.MaximumBytes)
         {
             throw new JsonException(string.Format(
@@ -188,14 +192,21 @@ internal static class CompilerManifestArtifactJson
         json = ArgumentNullGuard.NotNull(json, nameof(json));
         cancellationToken.ThrowIfCancellationRequested();
         EnsureWithinByteLimit(json);
-        using var document = JsonDocument.Parse(
-            json,
-            new JsonDocumentOptions { MaxDepth = WorkerProtocolJson.MaximumJsonDepth });
-        RequireCompatibilityProperties(document.RootElement, cancellationToken);
-        cancellationToken.ThrowIfCancellationRequested();
+        return DeserializePrepared(
+            Encoding.UTF8.GetBytes(json).AsSpan(),
+            out callables,
+            cancellationToken);
+    }
 
+    internal static CompilerManifestArtifact DeserializePrepared(
+        ReadOnlySpan<byte> utf8Json,
+        out ImmutableArray<CompilerCallablePreparation> callables,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        EnsureWithinByteLimit(utf8Json.Length);
         var artifact = JsonSerializer.Deserialize<CompilerManifestArtifact>(
-            document.RootElement, WorkerProtocolJson.SharedOptions) ??
+            utf8Json, WorkerProtocolJson.SharedOptions) ??
             throw new JsonException("A compiler manifest artifact is required.");
         cancellationToken.ThrowIfCancellationRequested();
         try
@@ -324,40 +335,6 @@ internal static class CompilerManifestArtifactJson
         } &&
         WorkerProtocolJson.IsDefined(value.Features, WorkerFeatureSet.Unspecified) &&
         WorkerProtocolJson.ValidateManifest(value.Manifest).IsValid;
-    }
-
-    private static void RequireCompatibilityProperties(
-        JsonElement root,
-        CancellationToken cancellationToken)
-    {
-        RequireProperty(root, "specificationPackIds");
-        RequireProperty(root, "specificationPackCatalogVersion");
-        RequireProperty(root, "specificationPackCatalogSha256");
-        RequireProperty(root, "compilation");
-        cancellationToken.ThrowIfCancellationRequested();
-        if (!root.TryGetProperty("compilerDiagnostics", out var diagnostics) ||
-            diagnostics.ValueKind != JsonValueKind.Array)
-        {
-            return;
-        }
-
-        foreach (var diagnostic in diagnostics.EnumerateArray())
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            RequireProperty(diagnostic, "isSource");
-        }
-    }
-
-    private static JsonElement RequireProperty(JsonElement element, string name)
-    {
-        if (element.ValueKind != JsonValueKind.Object ||
-            !element.TryGetProperty(name, out var value))
-        {
-            throw new JsonException(
-                "The compiler manifest is missing '" + name + "'.");
-        }
-
-        return value;
     }
 
     private static bool HasValidDiagnosticShapes(

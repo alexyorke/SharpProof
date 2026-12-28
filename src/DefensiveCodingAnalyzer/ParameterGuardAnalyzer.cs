@@ -28,29 +28,75 @@ public sealed class ParameterGuardAnalyzer : DiagnosticAnalyzer
         context = RepositoryParameterGuard.NotNull(context, nameof(context));
         context.EnableConcurrentExecution();
         context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
-        context.RegisterSyntaxNodeAction(Analyze,
-            SyntaxKind.MethodDeclaration,
-            SyntaxKind.ConstructorDeclaration,
-            SyntaxKind.OperatorDeclaration,
-            SyntaxKind.ConversionOperatorDeclaration,
-            SyntaxKind.ClassDeclaration,
-            SyntaxKind.StructDeclaration,
-            SyntaxKind.RecordDeclaration,
-            SyntaxKind.RecordStructDeclaration);
+        context.RegisterCompilationStartAction(static compilationContext =>
+        {
+            // Test methods and test helpers receive runner-owned or test-authored
+            // inputs, and an anonymous function's inputs come from the enclosing
+            // callable that created it. Neither is an entry point to validate.
+            if (TestProjects.Contains(compilationContext.Options))
+            {
+                return;
+            }
+
+            var cancellationTokenType = compilationContext.Compilation.GetTypeByMetadataName("System.Threading.CancellationToken");
+            compilationContext.RegisterSyntaxNodeAction(
+                nodeContext => Analyze(nodeContext, cancellationTokenType),
+                SyntaxKind.MethodDeclaration,
+                SyntaxKind.ConstructorDeclaration,
+                SyntaxKind.OperatorDeclaration,
+                SyntaxKind.ConversionOperatorDeclaration,
+                SyntaxKind.ClassDeclaration,
+                SyntaxKind.StructDeclaration,
+                SyntaxKind.RecordDeclaration,
+                SyntaxKind.RecordStructDeclaration);
+        });
     }
 
-    private static void Analyze(SyntaxNodeAnalysisContext context)
+    private sealed class CallableScanState(SyntaxNode body)
     {
-        // Test methods and test helpers receive runner-owned or test-authored
-        // inputs, and an anonymous function's inputs come from the enclosing
-        // callable that created it. Neither is an entry point to validate.
-        if (TestProjects.Contains(context.Options) ||
-            IsPrivateMethod(context.Node) ||
-            !TryGetCallable(context.Node, out var parameters, out var body))
+        private HashSet<string>? _localNames;
+
+        private Dictionary<SyntaxNode, ImmutableHashSet<ISymbol>>? _writesByScope;
+        public Dictionary<SyntaxNode, ImmutableHashSet<ISymbol>> WritesByScope => _writesByScope ??= [];
+
+        public bool MayBeLocalOrParameter(string identifierName, string parameterName)
+        {
+            if (string.Equals(identifierName, parameterName, StringComparison.Ordinal))
+            {
+                return true;
+            }
+
+            if (_localNames is null)
+            {
+                var names = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var node in body.DescendantNodesAndSelf())
+                {
+                    if (node is VariableDeclaratorSyntax declarator)
+                    {
+                        names.Add(declarator.Identifier.ValueText);
+                    }
+                    else if (node is SingleVariableDesignationSyntax designation)
+                    {
+                        names.Add(designation.Identifier.ValueText);
+                    }
+                }
+                _localNames = names;
+            }
+
+            return _localNames.Contains(identifierName);
+        }
+    }
+
+    private static void Analyze(SyntaxNodeAnalysisContext context, INamedTypeSymbol? cancellationTokenType)
+    {
+        if (IsPrivateMethod(context.Node) ||
+            !TryGetCallable(context.Node, out var parameters, out var body) ||
+            parameters.Count == 0)
         {
             return;
         }
 
+        var state = new CallableScanState(body);
         foreach (var parameter in parameters)
         {
             context.CancellationToken.ThrowIfCancellationRequested();
@@ -64,30 +110,28 @@ public sealed class ParameterGuardAnalyzer : DiagnosticAnalyzer
 
             // Neither Boolean value nor a CancellationToken state is invalid
             // on its own. Rejecting one would change the callable's contract.
-            if (AcceptsEveryNullableReferenceValue(body, symbol, context.SemanticModel, context.CancellationToken) ||
-                AcceptsEveryNullableValue(body, symbol, context.SemanticModel, context.CancellationToken) ||
-                symbol.Type.SpecialType == SpecialType.System_Boolean ||
+            if (symbol.Type.SpecialType == SpecialType.System_Boolean ||
+                SymbolEqualityComparer.Default.Equals(symbol.Type, cancellationTokenType) ||
                 AcceptsEveryIntrinsicStructValue(symbol.Type) ||
                 AcceptsEveryZeroStateValue(symbol.Type) ||
-                AcceptsEveryUnusedValue(body, symbol, context.SemanticModel, context.CancellationToken) ||
+                HasTotalDomainReason(parameter) ||
                 AcceptsEveryProjectionValue(body, symbol, context.SemanticModel, context.CancellationToken) ||
-                SymbolEqualityComparer.Default.Equals(
-                    symbol.Type,
-                    context.Compilation.GetTypeByMetadataName("System.Threading.CancellationToken")) ||
-                HasTotalDomainReason(parameter))
+                AcceptsEveryNullableReferenceValue(body, symbol, context.SemanticModel, state, context.CancellationToken) ||
+                AcceptsEveryNullableValue(body, symbol, context.SemanticModel, state, context.CancellationToken) ||
+                AcceptsEveryUnusedValue(body, symbol, context.SemanticModel, context.CancellationToken))
             {
                 continue;
             }
 
-            if (HasGuard(body, symbol, context.SemanticModel, context.CancellationToken) ||
-                HasStateValidation(body, symbol, context.SemanticModel, context.CancellationToken) ||
-                IsNullPredicateValidation(body, symbol, context.SemanticModel, context.CancellationToken) ||
-                IsValuePredicateValidation(body, symbol, context.SemanticModel, context.CancellationToken))
+            if (HasGuard(body, symbol, context.SemanticModel, state, context.CancellationToken) ||
+                HasStateValidation(body, symbol, context.SemanticModel, state, context.CancellationToken) ||
+                IsNullPredicateValidation(body, symbol, context.SemanticModel, state, context.CancellationToken) ||
+                IsValuePredicateValidation(body, symbol, context.SemanticModel, state, context.CancellationToken))
             {
                 continue;
             }
 
-            if (AcceptsEveryNumericValue(body, symbol, context.SemanticModel, context.CancellationToken))
+            if (AcceptsEveryNumericValue(body, symbol, context.SemanticModel, state, context.CancellationToken))
             {
                 continue;
             }
@@ -112,32 +156,32 @@ public sealed class ParameterGuardAnalyzer : DiagnosticAnalyzer
 
     private static bool TryGetCallable(
         SyntaxNode node,
-        out ImmutableArray<ParameterSyntax> parameters,
+        out SeparatedSyntaxList<ParameterSyntax> parameters,
         out SyntaxNode body)
     {
-        parameters = [];
+        parameters = default;
         body = null!;
         switch (node)
         {
             case MethodDeclarationSyntax method when ((SyntaxNode?)method.Body ?? method.ExpressionBody) is { } methodBody:
-                parameters = method.ParameterList.Parameters.ToImmutableArray();
+                parameters = method.ParameterList.Parameters;
                 body = methodBody;
                 return true;
             case ConstructorDeclarationSyntax constructor when ((SyntaxNode?)constructor.Body ?? constructor.ExpressionBody) is not null:
-                parameters = constructor.ParameterList.Parameters.ToImmutableArray();
+                parameters = constructor.ParameterList.Parameters;
                 body = constructor;
                 return true;
             case OperatorDeclarationSyntax operation when ((SyntaxNode?)operation.Body ?? operation.ExpressionBody) is { } operationBody:
-                parameters = operation.ParameterList.Parameters.ToImmutableArray();
+                parameters = operation.ParameterList.Parameters;
                 body = operationBody;
                 return true;
             case ConversionOperatorDeclarationSyntax conversion
                 when ((SyntaxNode?)conversion.Body ?? conversion.ExpressionBody) is { } conversionBody:
-                parameters = conversion.ParameterList.Parameters.ToImmutableArray();
+                parameters = conversion.ParameterList.Parameters;
                 body = conversionBody;
                 return true;
             case TypeDeclarationSyntax type when type.ParameterList is { } primary:
-                parameters = primary.Parameters.ToImmutableArray();
+                parameters = primary.Parameters;
                 body = type;
                 return true;
             default:
@@ -149,57 +193,65 @@ public sealed class ParameterGuardAnalyzer : DiagnosticAnalyzer
         SyntaxNode body,
         IParameterSymbol parameter,
         SemanticModel model,
+        CallableScanState state,
         CancellationToken cancellationToken)
     {
         foreach (var node in body.DescendantNodesAndSelf(node =>
             ReferenceEquals(node, body) || DescendIntoCallable(node)))
         {
             cancellationToken.ThrowIfCancellationRequested();
+            // Check for a rejecting branch before binding identifiers or tracing aliases.
             if (node is IfStatementSyntax condition &&
-                Mentions(condition.Condition, parameter, model, cancellationToken) &&
                 (Rejects(condition.Statement) ||
-                 condition.Else is { Statement: { } alternative } && Rejects(alternative)))
+                 condition.Else is { Statement: { } alternative } && Rejects(alternative)) &&
+                Mentions(condition.Condition, parameter, model, state, cancellationToken))
             {
                 return true;
             }
 
-            if (node is InvocationExpressionSyntax invocation &&
-                IsValidationCall(invocation.Expression) &&
-                (invocation.ArgumentList.Arguments.Any(argument =>
-                    Mentions(argument.Expression, parameter, model, cancellationToken)) ||
-                 invocation.Expression is MemberAccessExpressionSyntax validation &&
-                    Mentions(validation.Expression, parameter, model, cancellationToken)))
+            if (node is InvocationExpressionSyntax invocation && IsValidationCall(invocation.Expression))
             {
-                return true;
+                foreach (var argument in invocation.ArgumentList.Arguments)
+                {
+                    if (Mentions(argument.Expression, parameter, model, state, cancellationToken))
+                    {
+                        return true;
+                    }
+                }
+                if (invocation.Expression is MemberAccessExpressionSyntax validation &&
+                    Mentions(validation.Expression, parameter, model, state, cancellationToken))
+                {
+                    return true;
+                }
             }
 
             if (node is BinaryExpressionSyntax coalesce &&
                 coalesce.IsKind(SyntaxKind.CoalesceExpression) &&
                 coalesce.Right is ThrowExpressionSyntax &&
-                Mentions(coalesce.Left, parameter, model, cancellationToken))
+                Mentions(coalesce.Left, parameter, model, state, cancellationToken))
             {
                 return true;
             }
 
             if (node is SwitchExpressionSyntax selection &&
-                Mentions(selection.GoverningExpression, parameter, model, cancellationToken) &&
-                selection.Arms.Any(static arm => RejectsExpression(arm.Expression)))
+                selection.Arms.Any(static arm => RejectsExpression(arm.Expression)) &&
+                Mentions(selection.GoverningExpression, parameter, model, state, cancellationToken))
             {
                 return true;
             }
 
             if (node is SwitchStatementSyntax switchStatement &&
-                Mentions(switchStatement.Expression, parameter, model, cancellationToken) &&
                 switchStatement.Sections.Any(static section =>
-                    section.Statements.LastOrDefault() is { } last && Rejects(last)))
+                    section.Statements.LastOrDefault() is { } last && Rejects(last)) &&
+                Mentions(switchStatement.Expression, parameter, model, state, cancellationToken))
             {
                 return true;
             }
 
             if (node is ConditionalExpressionSyntax conditional &&
-                Mentions(conditional.Condition, parameter, model, cancellationToken) &&
                 (RejectsExpression(conditional.WhenTrue) ||
-                 RejectsExpression(conditional.WhenFalse)))
+                 RejectsExpression(conditional.WhenFalse)) &&
+                Mentions(conditional.Condition, parameter, model, state, cancellationToken))
             {
                 return true;
             }
@@ -212,6 +264,7 @@ public sealed class ParameterGuardAnalyzer : DiagnosticAnalyzer
         SyntaxNode body,
         IParameterSymbol parameter,
         SemanticModel model,
+        CallableScanState state,
         CancellationToken cancellationToken)
     {
         var nullable = parameter.Type.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T;
@@ -234,7 +287,7 @@ public sealed class ParameterGuardAnalyzer : DiagnosticAnalyzer
             .Any(condition => condition.DescendantNodesAndSelf().OfType<MemberAccessExpressionSyntax>()
                 .Any(member => (nullable && member.Name.Identifier.ValueText == "HasValue" ||
                     array && member.Name.Identifier.ValueText is "IsDefault" or "IsDefaultOrEmpty") &&
-                    Mentions(member.Expression, parameter, model, cancellationToken)));
+                    Mentions(member.Expression, parameter, model, state, cancellationToken)));
     }
     private static bool RejectsExpression(ExpressionSyntax expression)
     {
@@ -247,6 +300,7 @@ public sealed class ParameterGuardAnalyzer : DiagnosticAnalyzer
         SyntaxNode body,
         IParameterSymbol parameter,
         SemanticModel model,
+        CallableScanState state,
         CancellationToken cancellationToken)
     {
         if (!parameter.Type.IsValueType)
@@ -255,26 +309,27 @@ public sealed class ParameterGuardAnalyzer : DiagnosticAnalyzer
         }
 
         return ReturnedBooleanExpressions(body, model, cancellationToken).Any(expression =>
-            Mentions(expression, parameter, model, cancellationToken));
+            Mentions(expression, parameter, model, state, cancellationToken));
     }
     private static bool IsNullPredicateValidation(
         SyntaxNode body,
         IParameterSymbol parameter,
         SemanticModel model,
+        CallableScanState state,
         CancellationToken cancellationToken)
     {
         return ReturnedBooleanExpressions(body, model, cancellationToken).Any(expression =>
             expression.DescendantNodesAndSelf().Any(node =>
                 node is IsPatternExpressionSyntax pattern &&
                     IsNullPattern(pattern.Pattern) &&
-                    Mentions(pattern.Expression, parameter, model, cancellationToken) ||
+                    Mentions(pattern.Expression, parameter, model, state, cancellationToken) ||
                 node is BinaryExpressionSyntax comparison &&
                     (comparison.IsKind(SyntaxKind.EqualsExpression) ||
                      comparison.IsKind(SyntaxKind.NotEqualsExpression)) &&
                     (comparison.Left.IsKind(SyntaxKind.NullLiteralExpression) &&
-                        Mentions(comparison.Right, parameter, model, cancellationToken) ||
+                        Mentions(comparison.Right, parameter, model, state, cancellationToken) ||
                      comparison.Right.IsKind(SyntaxKind.NullLiteralExpression) &&
-                        Mentions(comparison.Left, parameter, model, cancellationToken))));
+                        Mentions(comparison.Left, parameter, model, state, cancellationToken))));
     }
 
     private static IEnumerable<ExpressionSyntax> ReturnedBooleanExpressions(
@@ -285,7 +340,6 @@ public sealed class ParameterGuardAnalyzer : DiagnosticAnalyzer
         IEnumerable<ExpressionSyntax> expressions = body switch
         {
             ArrowExpressionClauseSyntax arrow => [arrow.Expression],
-            ExpressionSyntax direct => [direct],
             BlockSyntax block => block.DescendantNodes(DescendIntoCallable)
                 .OfType<ReturnStatementSyntax>()
                 .Select(static statement => statement.Expression)
@@ -326,6 +380,7 @@ public sealed class ParameterGuardAnalyzer : DiagnosticAnalyzer
         SyntaxNode body,
         IParameterSymbol parameter,
         SemanticModel model,
+        CallableScanState state,
         CancellationToken cancellationToken)
     {
         if ((!parameter.Type.IsReferenceType && parameter.Type.TypeKind != TypeKind.TypeParameter) ||
@@ -335,7 +390,6 @@ public sealed class ParameterGuardAnalyzer : DiagnosticAnalyzer
         }
 
         var aliases = new Dictionary<ISymbol, bool>(SymbolEqualityComparer.Default);
-        var writesByScope = new Dictionary<SyntaxNode, ImmutableHashSet<ISymbol>>();
         // A nullable reference explicitly admits null. The compiler checks
         // dereferences; a suppression operator opts out of that check and
         // therefore still needs a visible runtime guard.
@@ -344,7 +398,7 @@ public sealed class ParameterGuardAnalyzer : DiagnosticAnalyzer
             .Where(static expression =>
                 expression.IsKind(SyntaxKind.SuppressNullableWarningExpression))
             .Any(expression => IsDereferenceReceiver(expression) &&
-                MentionsThroughAliasesWithoutNestedCallables(expression.Operand, parameter, model, aliases, writesByScope, cancellationToken));
+                MentionsThroughAliasesWithoutNestedCallables(expression.Operand, parameter, model, aliases, state, cancellationToken));
     }
     private static bool IsDereferenceReceiver(ExpressionSyntax expression)
     {
@@ -362,6 +416,7 @@ public sealed class ParameterGuardAnalyzer : DiagnosticAnalyzer
         SyntaxNode body,
         IParameterSymbol parameter,
         SemanticModel model,
+        CallableScanState state,
         CancellationToken cancellationToken)
     {
         if (parameter.Type.OriginalDefinition.SpecialType != SpecialType.System_Nullable_T || HasDeclaredInputConstraint(parameter))
@@ -375,14 +430,15 @@ public sealed class ParameterGuardAnalyzer : DiagnosticAnalyzer
             node is MemberAccessExpressionSyntax member &&
                 member.Name.Identifier.ValueText == "Value" &&
                 model.GetSymbolInfo(member, cancellationToken).Symbol is IPropertySymbol { ContainingType.OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } &&
-                Mentions(member.Expression, parameter, model, cancellationToken) ||
+                Mentions(member.Expression, parameter, model, state, cancellationToken) ||
             node is CastExpressionSyntax cast &&
-                Mentions(cast.Expression, parameter, model, cancellationToken));
+                Mentions(cast.Expression, parameter, model, state, cancellationToken));
     }
     private static bool AcceptsEveryNumericValue(
         SyntaxNode body,
         IParameterSymbol parameter,
         SemanticModel model,
+        CallableScanState state,
         CancellationToken cancellationToken)
     {
         if (!IsNumericPrimitive(parameter.Type) || parameter.GetAttributes().Length != 0)
@@ -391,11 +447,11 @@ public sealed class ParameterGuardAnalyzer : DiagnosticAnalyzer
         }
 
         var aliases = new Dictionary<ISymbol, bool>(SymbolEqualityComparer.Default);
-        var writesByScope = new Dictionary<SyntaxNode, ImmutableHashSet<ISymbol>>();
         foreach (var identifier in body.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>())
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (!MentionsThroughAliasesWithoutNestedCallables(identifier, parameter, model, aliases, writesByScope, cancellationToken))
+            if (!state.MayBeLocalOrParameter(identifier.Identifier.ValueText, parameter.Name) ||
+                !IsParameterValueAlias(identifier, parameter, model, aliases, state.WritesByScope, cancellationToken))
             {
                 continue;
             }
@@ -409,7 +465,7 @@ public sealed class ParameterGuardAnalyzer : DiagnosticAnalyzer
                     node is ArgumentSyntax { Parent: BracketedArgumentListSyntax } ||
                     node is BinaryExpressionSyntax binary &&
                         (binary.IsKind(SyntaxKind.DivideExpression) || binary.IsKind(SyntaxKind.ModuloExpression)) &&
-                        !HasSafeDivisor(binary, parameter, model, cancellationToken) ||
+                        !HasSafeDivisor(binary, parameter, model, state, cancellationToken) ||
                     node is MemberAccessExpressionSyntax member && member.Name.Identifier.ValueText == "Value")
                 {
                     return false;
@@ -424,9 +480,9 @@ public sealed class ParameterGuardAnalyzer : DiagnosticAnalyzer
         return true;
     }
 
-    private static bool HasSafeDivisor(BinaryExpressionSyntax division, IParameterSymbol parameter, SemanticModel model, CancellationToken cancellationToken)
+    private static bool HasSafeDivisor(BinaryExpressionSyntax division, IParameterSymbol parameter, SemanticModel model, CallableScanState state, CancellationToken cancellationToken)
     {
-        if (parameter.Type.Name == "BigInteger" && !Mentions(division.Right, parameter, model, cancellationToken))
+        if (parameter.Type.Name == "BigInteger" && !Mentions(division.Right, parameter, model, state, cancellationToken))
         {
             return true;
         }
@@ -465,17 +521,23 @@ public sealed class ParameterGuardAnalyzer : DiagnosticAnalyzer
     private static bool HasTotalDomainReason(ParameterSyntax parameter)
     {
         const string marker = "/* SPINT001: all values valid - ";
-        var source = parameter.ToFullString();
-        var start = source.IndexOf(marker, StringComparison.Ordinal);
-        if (start < 0)
+        foreach (var trivia in parameter.DescendantTrivia(descendIntoTrivia: false))
         {
-            return false;
+            if (!trivia.IsKind(SyntaxKind.MultiLineCommentTrivia))
+            {
+                continue;
+            }
+
+            var text = trivia.ToString();
+            if (text.StartsWith(marker, StringComparison.Ordinal) &&
+                text.EndsWith("*/", StringComparison.Ordinal) &&
+                !string.IsNullOrWhiteSpace(text.Substring(marker.Length, text.Length - marker.Length - 2)))
+            {
+                return true;
+            }
         }
 
-        var reasonStart = start + marker.Length;
-        var end = source.IndexOf("*/", reasonStart, StringComparison.Ordinal);
-        return end > reasonStart &&
-            !string.IsNullOrWhiteSpace(source.Substring(reasonStart, end - reasonStart));
+        return false;
     }
     private static bool AcceptsEveryProjectionValue(
         SyntaxNode body,
@@ -491,7 +553,6 @@ public sealed class ParameterGuardAnalyzer : DiagnosticAnalyzer
         ExpressionSyntax? expression = body switch
         {
             ArrowExpressionClauseSyntax arrow => arrow.Expression,
-            ExpressionSyntax direct => direct,
             BlockSyntax { Statements.Count: 1 } block when block.Statements[0] is ReturnStatementSyntax result => result.Expression,
             _ => null
         };
@@ -536,7 +597,9 @@ public sealed class ParameterGuardAnalyzer : DiagnosticAnalyzer
     {
         return body is not TypeDeclarationSyntax && parameter.Type.IsValueType &&
             parameter.Type.Name is not ("ScopedIrId" or "SpecId" or "SpecVarId") && parameter.GetAttributes().Length == 0 &&
-            !Mentions(body, parameter, model, cancellationToken);
+            !body.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>().Any(identifier =>
+                string.Equals(identifier.Identifier.ValueText, parameter.Name, StringComparison.Ordinal) &&
+                SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(identifier, cancellationToken).Symbol, parameter));
     }
     private static bool AcceptsEveryZeroStateValue(ITypeSymbol type)
     {
@@ -615,12 +678,13 @@ public sealed class ParameterGuardAnalyzer : DiagnosticAnalyzer
         IParameterSymbol parameter,
         SemanticModel model,
         Dictionary<ISymbol, bool> aliases,
-        Dictionary<SyntaxNode, ImmutableHashSet<ISymbol>> writesByScope,
+        CallableScanState state,
         CancellationToken cancellationToken)
     {
         return expression.DescendantNodesAndSelf(DescendIntoCallable).OfType<IdentifierNameSyntax>()
-            .Any(identifier => IsParameterValueAlias(identifier, parameter, model,
-                aliases, writesByScope, cancellationToken));
+            .Any(identifier =>
+                state.MayBeLocalOrParameter(identifier.Identifier.ValueText, parameter.Name) &&
+                IsParameterValueAlias(identifier, parameter, model, aliases, state.WritesByScope, cancellationToken));
     }
 
     private static bool IsParameterValueAlias(ExpressionSyntax expression, IParameterSymbol parameter,
@@ -735,12 +799,6 @@ public sealed class ParameterGuardAnalyzer : DiagnosticAnalyzer
             case IDeclarationExpressionOperation declaration:
                 AddWrittenLocals(declaration.Expression, writes);
                 break;
-            case IConversionOperation conversion:
-                AddWrittenLocals(conversion.Operand, writes);
-                break;
-            case IParenthesizedOperation parentheses:
-                AddWrittenLocals(parentheses.Operand, writes);
-                break;
         }
     }
 
@@ -748,56 +806,59 @@ public sealed class ParameterGuardAnalyzer : DiagnosticAnalyzer
         SyntaxNode expression,
         IParameterSymbol parameter,
         SemanticModel model,
-        CancellationToken cancellationToken)
+        CallableScanState state,
+        CancellationToken cancellationToken,
+        HashSet<ISymbol>? visited = null)
     {
-        return MentionsCore(expression, parameter, model, ImmutableHashSet.CreateBuilder<ISymbol>(SymbolEqualityComparer.Default), cancellationToken);
-    }
+        // Most guard arguments are a single identifier. Only a local alias
+        // needs a visited set, shared with its initializer to break cycles.
+        if (expression is IdentifierNameSyntax name)
+        {
+            return CheckIdentifier(name);
+        }
+        foreach (var node in expression.DescendantNodes())
+        {
+            if (node is IdentifierNameSyntax identifier && CheckIdentifier(identifier))
+            {
+                return true;
+            }
+        }
+        return false;
 
-    private static bool MentionsCore(
-        SyntaxNode expression,
-        IParameterSymbol parameter,
-        SemanticModel model,
-        ImmutableHashSet<ISymbol>.Builder visited,
-        CancellationToken cancellationToken)
-    {
-        foreach (var identifier in expression.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>())
+        bool CheckIdentifier(IdentifierNameSyntax identifier)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            if (!state.MayBeLocalOrParameter(identifier.Identifier.ValueText, parameter.Name))
+            {
+                return false;
+            }
+
             var symbol = model.GetSymbolInfo(identifier, cancellationToken).Symbol;
             if (SymbolEqualityComparer.Default.Equals(symbol, parameter))
             {
                 return true;
             }
 
-            if (symbol is not ILocalSymbol local || !visited.Add(local))
+            if (symbol is not ILocalSymbol local ||
+                !(visited ??= new HashSet<ISymbol>(SymbolEqualityComparer.Default)).Add(local) ||
+                IsValueAliasReassigned(local, model, state.WritesByScope, cancellationToken))
             {
-                continue;
+                return false;
             }
 
             foreach (var reference in local.DeclaringSyntaxReferences)
             {
-                if (reference.GetSyntax(cancellationToken) is not VariableDeclaratorSyntax { Initializer.Value: { } initializer } declaration)
+                if (reference.GetSyntax(cancellationToken) is not VariableDeclaratorSyntax { Initializer.Value: { } initializer })
                 {
                     continue;
                 }
 
-                var scope = declaration.Ancestors().FirstOrDefault(static node => node is BaseMethodDeclarationSyntax or LocalFunctionStatementSyntax or AnonymousFunctionExpressionSyntax);
-                if (scope is null || scope.DescendantNodes().OfType<IdentifierNameSyntax>().Any(use =>
-                    (use.Parent is AssignmentExpressionSyntax assignment && ReferenceEquals(assignment.Left, use) ||
-                     use.Parent is PrefixUnaryExpressionSyntax prefix && (prefix.IsKind(SyntaxKind.PreIncrementExpression) || prefix.IsKind(SyntaxKind.PreDecrementExpression)) ||
-                     use.Parent is PostfixUnaryExpressionSyntax postfix && (postfix.IsKind(SyntaxKind.PostIncrementExpression) || postfix.IsKind(SyntaxKind.PostDecrementExpression)) ||
-                     use.Parent is ArgumentSyntax argument && argument.RefKindKeyword.RawKind != 0) &&
-                    SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(use, cancellationToken).Symbol, local)))
-                {
-                    continue;
-                }
-
-                if (MentionsCore(initializer, parameter, model, visited, cancellationToken))
+                if (Mentions(initializer, parameter, model, state, cancellationToken, visited))
                 {
                     return true;
                 }
             }
+            return false;
         }
-        return false;
     }
 }

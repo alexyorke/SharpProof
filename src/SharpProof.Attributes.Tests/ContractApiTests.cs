@@ -130,12 +130,17 @@ internal sealed class ContractApiTests
             (Action)(static () => _ = Contract.Result<int>()));
         var oldException = Assert.Throws<InvalidOperationException>(
             (Action)(static () => _ = Contract.Old(1)));
+        var valueAtReturnException = Assert.Throws<InvalidOperationException>(
+            (Action)(static () => _ = Contract.ValueAtReturn(out int _)));
 
         Assert.That(
             resultException!.Message,
             Does.Contain("Contract.Ensures"));
         Assert.That(
             oldException!.Message,
+            Does.Contain("Contract.Ensures"));
+        Assert.That(
+            valueAtReturnException!.Message,
             Does.Contain("Contract.Ensures"));
     }
 

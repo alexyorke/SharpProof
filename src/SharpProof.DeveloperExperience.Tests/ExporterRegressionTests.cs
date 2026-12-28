@@ -41,6 +41,9 @@ public sealed class ExporterRegressionTests
     }
 
     [TestCase("(value > 0) && Contract.Result<int>() > Limit")]
+    [TestCase("(Contract.Result<int>() != value)")]
+    [TestCase("checked((Contract.Result<int>() + 1 > value))")]
+    [TestCase("unchecked(Contract.Result<int>() + int.MaxValue > value)")]
     [TestCase("checked(Contract.Result<int>() + 1) > value")]
     [TestCase("unchecked(Contract.Result<int>() + int.MaxValue) > value")]
     [TestCase("(byte)Contract.Result<int>() == (byte)value")]
@@ -48,6 +51,8 @@ public sealed class ExporterRegressionTests
     [TestCase("~Contract.Result<int>() == -value")]
     [TestCase("Contract.Result<int>() == (value > 0 ? 1 : 2)")]
     [TestCase("Contract.Result<int>() == Marker")]
+    [TestCase("Contract.Result<int>() != default(int)")]
+    [TestCase("Contract.Result<int>() != default")]
     [TestCase("Contract.Result<int>() == Contract.Old(value)")]
     [TestCase("(bool)(Contract.Result<int>() > value)")]
     public void ScalarRewritingProducesACompilableBooleanAssertion(string condition)

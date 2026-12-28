@@ -29,6 +29,10 @@ public sealed class TotalClaimResultTests
         Assert.That(WorkerProtocolJson.AreValidModel([model]), Is.True);
         var roundTrip = JsonSerializer.Deserialize<WorkerModelValue>(JsonSerializer.Serialize(model, WorkerProtocolJson.Options), WorkerProtocolJson.Options)!;
         Assert.That(roundTrip.Value, Is.EqualTo(expected));
+        if (value == "\n\t\0")
+        {
+            Assert.That(SharpProof.Worker.Launcher.LauncherPresentation.FormatModelValue(model), Is.EqualTo("\"\\n\\t\\0\""));
+        }
     }
 
     [TestCase("full-ulong")]
@@ -91,7 +95,7 @@ public sealed class TotalClaimResultTests
                 ? WorkerVacuityKind.ContradictoryPreconditions : WorkerVacuityKind.NoModeledNormalReturn));
         }
         var preparation = project.Snapshot.Callables.Single();
-        var coverageReason = WorkerResultAssembler.ProjectCallableReasons([result]).Reason;
+        var coverageReason = WorkerResultAssembler.ProjectCallableReason([result]);
         var callable = new WorkerCallableResult
         {
             CallableId = preparation.Entry.CallableId,

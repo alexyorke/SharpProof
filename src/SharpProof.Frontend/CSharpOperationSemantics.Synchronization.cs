@@ -5,13 +5,12 @@ internal static partial class CSharpOperationSemantics
     // Whether the call is Monitor.Enter or Exit on an object. A Monitor that is not in the assembly that
     // defines object, as against reference assemblies, is one only if the caller admits that identity,
     // which a retry without the lock statements of a callee does not.
-    internal static bool IsMonitorAttempt(IInvocationOperation invocation, Func<bool> admitFrameworkIdentity)
+    internal static bool IsMonitorAttempt(IInvocationOperation invocation)
     {
         ArgumentNullGuard.NotNull(invocation, nameof(invocation));
-        ArgumentNullGuard.NotNull(admitFrameworkIdentity, nameof(admitFrameworkIdentity));
         return IsMonitorShape(invocation) &&
             (SharesAssemblyWithObject(invocation) ||
-                IsFrameworkMonitorAssembly(invocation.TargetMethod.ContainingType.ContainingAssembly.Identity) && admitFrameworkIdentity());
+                IsFrameworkMonitorAssembly(invocation.TargetMethod.ContainingType.ContainingAssembly.Identity));
     }
 
     private static bool SharesAssemblyWithObject(IInvocationOperation invocation)
@@ -42,14 +41,11 @@ internal static partial class CSharpOperationSemantics
     // target. These are the framework assemblies that declare it, by name and public key token.
     private static bool IsFrameworkMonitorAssembly(AssemblyIdentity identity)
     {
-        return identity.Name switch
+        return new (string Name, byte[] Token)[]
         {
-            "System.Private.CoreLib" => identity.PublicKeyToken.SequenceEqual(CoreLibToken),
-            "mscorlib" => identity.PublicKeyToken.SequenceEqual(EcmaToken),
-            "System.Threading" => identity.PublicKeyToken.SequenceEqual(MicrosoftToken),
-            "netstandard" => identity.PublicKeyToken.SequenceEqual(NetStandardToken),
-            _ => false
-        };
+            ("System.Private.CoreLib", CoreLibToken), ("mscorlib", EcmaToken),
+            ("System.Threading", MicrosoftToken), ("netstandard", NetStandardToken)
+        }.Any(known => identity.Name == known.Name && identity.PublicKeyToken.SequenceEqual(known.Token));
     }
 
     // An interceptor replaces the bound call at run time, so the lowering
@@ -60,12 +56,14 @@ internal static partial class CSharpOperationSemantics
         ArgumentNullGuard.NotNull(operation, nameof(operation));
         if (operation is not IInvocationOperation { Syntax: Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax syntax })
         { return false; }
-        if (compilation == null || !compilation.SyntaxTrees.Contains(syntax.SyntaxTree))
+        if (compilation == null || !compilation.ContainsSyntaxTree(syntax.SyntaxTree))
         {
             return syntax.SyntaxTree.Options.Features.Keys.Any(static feature =>
                 feature.StartsWith("Interceptors", StringComparison.Ordinal));
         }
+#pragma warning disable RSEXPERIMENTAL002
         return Microsoft.CodeAnalysis.CSharp.CSharpExtensions.GetInterceptorMethod(
             Host.CompilationModelProvider.GetSemanticModel(compilation, syntax.SyntaxTree), syntax) != null;
+#pragma warning restore RSEXPERIMENTAL002
     }
 }

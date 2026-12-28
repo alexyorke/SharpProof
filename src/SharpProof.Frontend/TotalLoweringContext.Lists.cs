@@ -6,7 +6,7 @@ internal static partial class CSharpOperationSemantics
     {
         symbol = RepositoryParameterGuard.NotNull(symbol, nameof(symbol));
         var method = symbol as IMethodSymbol ?? (symbol as IPropertySymbol)?.GetMethod;
-        return method != null && IsFrameworkCollectionMember(method) && symbol.OriginalDefinition.GetDocumentationCommentId() is
+        return method is { ContainingType.Name: "List" or "IList" or "ICollection" } && IsFrameworkCollectionMember(method) && symbol.OriginalDefinition.GetDocumentationCommentId() is
             "M:System.Collections.Generic.List`1.#ctor" or "M:System.Collections.Generic.List`1.Add(`0)" or
             "M:System.Collections.Generic.List`1.Insert(System.Int32,`0)" or "M:System.Collections.Generic.IList`1.Insert(System.Int32,`0)" or
             "M:System.Collections.Generic.List`1.GetRange(System.Int32,System.Int32)" or
@@ -42,8 +42,8 @@ internal static partial class CSharpOperationSemantics
 
 internal sealed partial class TotalLoweringContext
 {
-    private readonly ImmutableHashSet<ISymbol>.Builder _exactLists = ImmutableHashSet.CreateBuilder<ISymbol>(SymbolEqualityComparer.Default);
-    private readonly ImmutableHashSet<CaptureId>.Builder _exactListCaptures = ImmutableHashSet.CreateBuilder<CaptureId>();
+    private HashSet<ISymbol>? _exactLists;
+    private HashSet<CaptureId>? _exactListCaptures;
 
     internal void TrackFreshLists(ControlFlowGraph graph)
     {
@@ -64,10 +64,11 @@ internal sealed partial class TotalLoweringContext
     internal void SpecializeListParameter(IParameterSymbol parameter)
     {
         parameter = RepositoryParameterGuard.NotNull(parameter, nameof(parameter));
-        _exactLists.Add(parameter);
+        HasCallerSpecialization = true;
+        (_exactLists ??= new HashSet<ISymbol>(SymbolEqualityComparer.Default)).Add(parameter);
     }
 
-    private static bool IsKnownList(IOperation operation, ImmutableHashSet<ISymbol>.Builder symbols, ImmutableHashSet<CaptureId>.Builder captures)
+    private static bool IsKnownList(IOperation operation, HashSet<ISymbol>? symbols, HashSet<CaptureId>? captures)
     {
         while (true)
         {
@@ -80,8 +81,8 @@ internal sealed partial class TotalLoweringContext
             { break; }
         }
         return CSharpOperationSemantics.IsEmptyListCreation(operation) || IsListRangeAllocation(operation) ||
-            Symbol(operation) is { } symbol && symbols.Contains(symbol) ||
-            operation is IFlowCaptureReferenceOperation capture && captures.Contains(capture.Id);
+            symbols != null && Symbol(operation) is { } symbol && symbols.Contains(symbol) ||
+            captures != null && operation is IFlowCaptureReferenceOperation capture && captures.Contains(capture.Id);
     }
 
     private static bool IsListRangeAllocation(IOperation operation)

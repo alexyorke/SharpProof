@@ -1,7 +1,6 @@
 using System.Collections.Immutable;
 using System.Reflection;
 using System.Runtime.InteropServices;
-using System.Security.Cryptography;
 using System.Text.Json;
 
 namespace SharpProof.Host;
@@ -33,7 +32,7 @@ internal static class ContainerContract
     public static ContainerContractInfo ValidateRequired()
     {
         return SelectHost(OperatingSystem.IsMacOS(), MacOsHostContract.Current.ValidateRequired,
-            () => ValidateHostRequired(OperatingSystem.IsWindows(), OperatingSystem.IsLinux(),
+            () => ValidateHostRequired(OperatingSystem.IsWindows(), OperatingSystem.IsLinux(), OperatingSystem.IsFreeBSD(),
                 RuntimeInformation.OSArchitecture, RuntimeInformation.ProcessArchitecture))();
     }
 
@@ -47,14 +46,27 @@ internal static class ContainerContract
     internal static ContainerContractInfo ValidateHostRequired(
         bool isWindows, bool isLinux, Architecture osArchitecture, Architecture processArchitecture)
     {
+        return ValidateHostRequired(isWindows, isLinux, isFreeBsd: false, osArchitecture, processArchitecture);
+    }
+
+    internal static ContainerContractInfo ValidateHostRequired(
+        bool isWindows, bool isLinux, bool isFreeBsd, Architecture osArchitecture, Architecture processArchitecture)
+    {
         if (isWindows)
         {
-            if (osArchitecture != processArchitecture || osArchitecture is not (Architecture.X64 or Architecture.Arm64))
+            var matchingArch = osArchitecture == processArchitecture &&
+                osArchitecture is Architecture.X64 or Architecture.Arm64 or Architecture.X86;
+            var wow64X86 = osArchitecture == Architecture.X64 && processArchitecture == Architecture.X86;
+            if (!matchingArch && !wow64X86)
             {
                 throw new PlatformNotSupportedException(
-                    "SharpProof native Windows verification requires matching x64 or ARM64 host and process architecture.");
+                    "SharpProof native Windows verification requires matching x64, ARM64, or x86 host and process architecture (or x86 on x64).");
             }
             return ValidateWindowsRequired(processArchitecture);
+        }
+        if (isFreeBsd)
+        {
+            return new FreeBsdHostContract(isFreeBsd, osArchitecture, processArchitecture).ValidateRequired();
         }
         if (isLinux && IsNativeLinuxHost())
         {
@@ -172,16 +184,17 @@ internal static class ContainerContract
 
     internal static ContainerContractInfo ValidateWindowsRequired(Architecture architecture)
     {
-        var rid = architecture switch
+        var (rid, propertyName) = architecture switch
         {
-            Architecture.X64 => "win-x64",
-            Architecture.Arm64 => "win-arm64",
-            _ => throw new PlatformNotSupportedException("SharpProof native Windows verification requires an x64 or ARM64 process.")
+            Architecture.X64 => ("win-x64", "windows"),
+            Architecture.Arm64 => ("win-arm64", "windowsArm64"),
+            Architecture.X86 => ("win-x86", "windowsX86"),
+            _ => throw new PlatformNotSupportedException("SharpProof native Windows verification requires an x64, ARM64, or x86 process.")
         };
         using var document = ReadEmbeddedToolchain();
         var toolchain = document.RootElement;
         var z3 = toolchain.GetProperty("z3");
-        var windows = z3.GetProperty(architecture == Architecture.Arm64 ? "windowsArm64" : "windows");
+        var windows = z3.GetProperty(propertyName);
         return new ContainerContractInfo(
             RequireInteger(toolchain, "containerContractVersion"),
             rid,
@@ -212,8 +225,9 @@ internal static class ContainerContract
         {
             return LinuxHostContract.Current.ResolveZ3LibraryRequired();
         }
-        return SelectHost(OperatingSystem.IsMacOS(),
-            MacOsHostContract.Current.ResolveZ3LibraryRequired, ResolveContainerZ3LibraryRequired)();
+        return SelectHost(OperatingSystem.IsMacOS(), MacOsHostContract.Current.ResolveZ3LibraryRequired,
+            SelectHost(OperatingSystem.IsFreeBSD(), FreeBsdHostContract.Current.ResolveZ3LibraryRequired,
+                ResolveContainerZ3LibraryRequired))();
     }
 
     private static string ResolveContainerZ3LibraryRequired()
@@ -229,8 +243,9 @@ internal static class ContainerContract
         {
             return LinuxHostContract.Current.GetZ3LibrarySha256Required();
         }
-        return SelectHost(OperatingSystem.IsMacOS(),
-            MacOsHostContract.Current.GetZ3LibrarySha256Required, GetContainerZ3LibrarySha256Required)();
+        return SelectHost(OperatingSystem.IsMacOS(), MacOsHostContract.Current.GetZ3LibrarySha256Required,
+            SelectHost(OperatingSystem.IsFreeBSD(), FreeBsdHostContract.Current.GetZ3LibrarySha256Required,
+                GetContainerZ3LibrarySha256Required))();
     }
 
     private static string GetContainerZ3LibrarySha256Required()
@@ -246,8 +261,9 @@ internal static class ContainerContract
         {
             return LinuxHostContract.Current.LoadZ3LibraryRequired();
         }
-        return SelectHost(OperatingSystem.IsMacOS(),
-            MacOsHostContract.Current.LoadZ3LibraryRequired, LoadContainerZ3LibraryRequired)();
+        return SelectHost(OperatingSystem.IsMacOS(), MacOsHostContract.Current.LoadZ3LibraryRequired,
+            SelectHost(OperatingSystem.IsFreeBSD(), FreeBsdHostContract.Current.LoadZ3LibraryRequired,
+                LoadContainerZ3LibraryRequired))();
     }
 
     private static IntPtr LoadContainerZ3LibraryRequired()
@@ -305,51 +321,12 @@ internal static class ContainerContract
         }
         var library = ResolveZ3LibraryPath(contract, OperatingSystem.IsWindows(),
             typeof(ContainerContract).Assembly.Location, nativeRoot);
-        FileStream? stream = null;
-        try
-        {
-            stream = new FileStream(
-                library,
-                FileMode.Open,
-                FileAccess.Read,
-                FileShare.Read,
-                bufferSize: 4096,
-                options: FileOptions.SequentialScan);
-            if (stream.Length != contract.Z3LibraryBytes)
-            {
-                throw new InvalidDataException(
-                    "The SharpProof Z3 native payload is missing or has the wrong size.");
-            }
-            var digest = Convert.ToHexString(SHA256.HashData(stream));
-            if (!string.Equals(
-                    digest,
-                    contract.Z3LibrarySha256.ToUpperInvariant(),
-                    StringComparison.Ordinal))
-            {
-                throw new InvalidDataException(
-                    "The SharpProof Z3 native payload has the wrong SHA-256 digest.");
-            }
-            stream.Position = 0;
-            var verifiedStream = stream;
-            stream = null;
-            return verifiedStream;
-        }
-        catch (FileNotFoundException exception)
-        {
-            throw new InvalidDataException(
-                "The SharpProof Z3 native payload is missing or has the wrong size.",
-                exception);
-        }
-        catch (DirectoryNotFoundException exception)
-        {
-            throw new InvalidDataException(
-                "The SharpProof Z3 native payload is missing or has the wrong size.",
-                exception);
-        }
-        finally
-        {
-            stream?.Dispose();
-        }
+        return NativePayloadCache.OpenVerifiedNativeLibrary(
+            library,
+            contract.Z3LibraryBytes,
+            contract.Z3LibrarySha256,
+            missingMessage: "The SharpProof Z3 native payload is missing or has the wrong size.",
+            digestMismatchMessage: "The SharpProof Z3 native payload has the wrong SHA-256 digest.");
     }
 
     internal static string ResolveZ3LibraryPath(
@@ -360,9 +337,9 @@ internal static class ContainerContract
         System.ArgumentNullException.ThrowIfNull(contract);
         if (isWindows)
         {
-            if (contract.Platform is not ("win-x64" or "win-arm64"))
+            if (contract.Platform is not ("win-x64" or "win-arm64" or "win-x86"))
             {
-                throw new InvalidDataException("The Windows native payload requires a validated Windows x64 or ARM64 runtime identifier.");
+                throw new InvalidDataException("The Windows native payload requires a validated Windows x64, ARM64, or x86 runtime identifier.");
             }
             return PublicationLease.CanonicalMember(Path.Combine(Path.GetDirectoryName(assemblyLocation)!,
                 "..", "native", contract.Platform, "libz3.dll"));

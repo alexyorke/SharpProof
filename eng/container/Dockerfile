@@ -12,6 +12,24 @@ RUN mkdir -p /opt/microsoft/powershell/7 \
     && rm /tmp/powershell.tar.gz
 FROM ${DOTNET_MINIMUM_SDK_IMAGE} AS minimum-sdk
 FROM ${DOTNET_MINIMUM_FRAMEWORK_IMAGE} AS minimum-framework
+FROM node:26-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214 AS node
+FROM rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 AS actionlint
+FROM ghcr.io/zizmorcore/zizmor:1.33.1@sha256:ecd3ffe6158de1322e05a044ed43749bee12b1dccb7e1a7859bc6ac4b2a1c516 AS zizmor
+FROM lycheeverse/lychee:0.24.2@sha256:e2d19e57cf6ab037026f20b8e449a1f30d9d7f81eef4194763aab2eab20bd28d AS lychee
+# Build the pinned npm lint dependencies and ApiCompat tool in a dedicated stage
+# so BuildKit runs them in parallel with the Z3 cross-builds and keeps install
+# caches out of the final toolchain layers.
+FROM ${DOTNET_SDK_IMAGE} AS lint-tools
+COPY --from=node /usr/local/bin/node /usr/local/bin/node
+COPY --from=node /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/npm
+COPY eng/lint/package.json eng/lint/package-lock.json /opt/sharpproof/lint/
+# Every download is pinned: npm by its lockfile, ApiCompat by this checksum.
+ADD --checksum=sha256:f14e10285c48c1b3a84eb5d5ecac18cad02b9d7ad1b0a8ebd575821af96df757 https://api.nuget.org/v3-flatcontainer/microsoft.dotnet.apicompat.tool/10.0.405/microsoft.dotnet.apicompat.tool.10.0.405.nupkg /tmp/lint-tools/
+RUN export HOME=/tmp/lint-home DOTNET_CLI_HOME=/tmp/lint-dotnet NUGET_PACKAGES=/tmp/lint-nuget \
+    && /usr/local/bin/node /usr/local/lib/node_modules/npm/bin/npm-cli.js ci --prefix /opt/sharpproof/lint --ignore-scripts --no-audit --no-fund \
+    && printf '<configuration><packageSources><clear /><add key="pinned" value="/tmp/lint-tools" /></packageSources></configuration>' > /tmp/lint-tools/nuget.config \
+    && dotnet tool install Microsoft.DotNet.ApiCompat.Tool --version 10.0.405 --tool-path /opt/sharpproof/tools --configfile /tmp/lint-tools/nuget.config \
+    && rm -rf /tmp/lint-tools /tmp/lint-home /tmp/lint-dotnet /tmp/lint-nuget
 # The API inventory needs one reviewed reference pack, not a whole SDK image.
 # Its NuGet package holds the SDK-installed pack files byte for byte; only the
 # analyzers, data, and ref folders are installed, omitting packaging metadata.
@@ -41,6 +59,54 @@ RUN mkdir -p /archives /output \
     && /bin/bash /opt/sharpproof-windows-cross/build.sh \
     && python3 /opt/sharpproof-windows-cross/verify-output.py \
         /opt/sharpproof-windows-cross/toolchain.json /output /payload
+
+FROM ${DOTNET_SDK_IMAGE} AS musl-native
+ARG TARGETOS
+ARG TARGETARCH
+RUN test "${TARGETOS}" = "linux" && test "${TARGETARCH}" = "amd64" \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends cmake ninja-build python3 xz-utils curl binutils \
+    && rm -rf /var/lib/apt/lists/*
+COPY eng/container/musl-native/ /opt/sharpproof-musl-cross/
+COPY eng/container/toolchain.json /opt/sharpproof-musl-cross/toolchain.json
+# Build unmodified Z3 4.12.2 for Alpine/musl x64 and ARM64 using pinned Zig 0.13.0.
+RUN mkdir -p /archives /output \
+    && curl --fail --location --retry 3 \
+        https://ziglang.org/download/0.13.0/zig-linux-x86_64-0.13.0.tar.xz \
+        --output /archives/zig-linux-x86_64-0.13.0.tar.xz \
+    && curl --fail --location --retry 3 \
+        https://github.com/Z3Prover/z3/archive/z3-4.12.2.tar.gz \
+        --output /archives/z3-4.12.2.tar.gz \
+    && /bin/bash /opt/sharpproof-musl-cross/build.sh \
+    && python3 /opt/sharpproof-musl-cross/verify-output.py \
+        /opt/sharpproof-musl-cross/toolchain.json /output /payload
+
+FROM ${DOTNET_SDK_IMAGE} AS freebsd-native
+ARG TARGETOS
+ARG TARGETARCH
+RUN test "${TARGETOS}" = "linux" && test "${TARGETARCH}" = "amd64" \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends cmake ninja-build python3 xz-utils curl binutils \
+    && rm -rf /var/lib/apt/lists/*
+COPY eng/container/freebsd-native/ /opt/sharpproof-freebsd-cross/
+COPY eng/container/toolchain.json /opt/sharpproof-freebsd-cross/toolchain.json
+# Build unmodified Z3 4.12.2 for FreeBSD x64 and ARM64 using pinned LLVM and FreeBSD 14.4-RELEASE base sysroots.
+RUN mkdir -p /archives /output \
+    && curl --fail --location --retry 3 \
+        https://github.com/mstorsjo/llvm-mingw/releases/download/20261006/llvm-mingw-20261006-ucrt-ubuntu-22.04-x86_64.tar.xz \
+        --output /archives/llvm-mingw-20261006-ucrt-ubuntu-22.04-x86_64.tar.xz \
+    && curl --fail --location --retry 3 \
+        https://github.com/Z3Prover/z3/archive/z3-4.12.2.tar.gz \
+        --output /archives/z3-4.12.2.tar.gz \
+    && curl --fail --location --retry 3 \
+        https://download.freebsd.org/releases/amd64/14.4-RELEASE/base.txz \
+        --output /archives/freebsd-14.4-amd64-base.txz \
+    && curl --fail --location --retry 3 \
+        https://download.freebsd.org/releases/arm64/14.4-RELEASE/base.txz \
+        --output /archives/freebsd-14.4-arm64-base.txz \
+    && /bin/bash /opt/sharpproof-freebsd-cross/build.sh \
+    && python3 /opt/sharpproof-freebsd-cross/verify-output.py \
+        /opt/sharpproof-freebsd-cross/toolchain.json /output /payload
 
 FROM ${DOTNET_SDK_IMAGE} AS toolchain
 ARG TARGETOS
@@ -91,13 +157,17 @@ COPY eng/container/Install-ScriptTools.ps1 /opt/sharpproof/Install-ScriptTools.p
 # that never answered is skipped for the remaining packages. When no source
 # serves a package, every source is tried again after a pause, so a brief DNS
 # or network outage does not fail the build.
-RUN pwsh -NoLogo -NoProfile -Command '$packages = @(@("x/xz-utils", "xz-utils_5.6.1+really5.4.5-1ubuntu0.4_amd64.deb", "18ef3c30308990626cfbda8b6336ef6ef5a412d1991bdad0cdaa226fd2041ffe"), @("b/brotli", "libbrotli1_1.1.0-2ubuntu0.1_amd64.deb", "70b188a86d81f30d7510aab30e25d638ed5037dded6691af1533952b71ac61de"), @("a/apt", "libapt-pkg6.0t64_2.8.4ubuntu0.1_amd64.deb", "a50f3e68a793f90b05f44a4b5f2f59f3ec7687e39b5d8bbd1da44c84671fa3d6"), @("a/apt", "apt_2.8.4ubuntu0.1_amd64.deb", "ad2ea7f107f250ba88b0bfdba31812a341e3247589647aa2b03b9dc4e8abf8ed"), @("p/pcre2", "libpcre2-8-0_10.42-4ubuntu2.2_amd64.deb", "f41da7cb7e979d6b037ea92650c72ec8ec532ec3c93aa8d5b997207de56695ea"), @("g/glibc", "libc6_2.39-0ubuntu8.13_amd64.deb", "e6fe66bfd5bbb40043020611458689937464965f928832128bb952deb6c4e37f"), @("g/glibc", "libc-bin_2.39-0ubuntu8.13_amd64.deb", "12b06e00f91375635149b5f6a20da4bb85da6f916a57128dbb429653764fb18b")); New-Item -ItemType Directory -Path /tmp/packages | Out-Null; $unreachable = @{}; foreach ($package in $packages) { $pool, $file, $sha256 = $package; $path = "/tmp/packages/$file"; $sources = @("https://snapshot.ubuntu.com/ubuntu/20261210T000000Z/pool/main/$pool/$file", "http://archive.ubuntu.com/ubuntu/pool/main/$pool/$file", "http://security.ubuntu.com/ubuntu/pool/main/$pool/$file"); $verified = $false; for ($attempt = 1; -not $verified -and $attempt -le 4; $attempt++) { if ($attempt -gt 1) { $unreachable.Clear(); Start-Sleep -Seconds 30 }; foreach ($source in $sources) { $sourceHost = ([uri]$source).Host; if ($unreachable.ContainsKey($sourceHost)) { continue }; try { Invoke-WebRequest -Uri $source -OutFile $path -MaximumRetryCount 2 -RetryIntervalSec 5 -ConnectionTimeoutSeconds 30 -OperationTimeoutSeconds 120; if ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ieq $sha256) { $verified = $true; break }; Write-Warning "Checksum mismatch from ${source}" } catch { Write-Warning "Download failed from ${source}: $_"; if ($null -eq $_.Exception.Response) { $unreachable[$sourceHost] = $true } } } }; if (-not $verified) { throw "No source served the reviewed package $file." } }'     && dpkg --install /tmp/packages/*.deb && rm -rf /tmp/packages
+RUN pwsh -NoLogo -NoProfile -Command '$packages = @(@("x/xz-utils", "xz-utils_5.6.1+really5.4.5-1ubuntu0.4_amd64.deb", "18ef3c30308990626cfbda8b6336ef6ef5a412d1991bdad0cdaa226fd2041ffe"), @("b/brotli", "libbrotli1_1.1.0-2ubuntu0.1_amd64.deb", "70b188a86d81f30d7510aab30e25d638ed5037dded6691af1533952b71ac61de"), @("a/apt", "libapt-pkg6.0t64_2.8.4ubuntu0.1_amd64.deb", "a50f3e68a793f90b05f44a4b5f2f59f3ec7687e39b5d8bbd1da44c84671fa3d6"), @("a/apt", "apt_2.8.4ubuntu0.1_amd64.deb", "ad2ea7f107f250ba88b0bfdba31812a341e3247589647aa2b03b9dc4e8abf8ed"), @("p/pcre2", "libpcre2-8-0_10.42-4ubuntu2.2_amd64.deb", "f41da7cb7e979d6b037ea92650c72ec8ec532ec3c93aa8d5b997207de56695ea"), @("g/glibc", "libc6_2.39-0ubuntu8.13_amd64.deb", "e6fe66bfd5bbb40043020611458689937464965f928832128bb952deb6c4e37f"), @("g/glibc", "libc-bin_2.39-0ubuntu8.13_amd64.deb", "12b06e00f91375635149b5f6a20da4bb85da6f916a57128dbb429653764fb18b"), @("s/shadow", "login_4.13+dfsg1-4ubuntu3.4_amd64.deb", "6b746d6b5a1181d3b966edcaa7c7fa7cdeda5049153ba6f41cfeedae973616b0"), @("s/shadow", "passwd_4.13+dfsg1-4ubuntu3.4_amd64.deb", "58a25490f051a4e0d40407d908d619c60c0dfecf23fa6bc1fb8af3c93227a892")); New-Item -ItemType Directory -Path /tmp/packages | Out-Null; $unreachable = @{}; foreach ($package in $packages) { $pool, $file, $sha256 = $package; $path = "/tmp/packages/$file"; $sources = @("https://snapshot.ubuntu.com/ubuntu/20261218T000000Z/pool/main/$pool/$file", "http://archive.ubuntu.com/ubuntu/pool/main/$pool/$file", "http://security.ubuntu.com/ubuntu/pool/main/$pool/$file"); $verified = $false; for ($attempt = 1; -not $verified -and $attempt -le 4; $attempt++) { if ($attempt -gt 1) { $unreachable.Clear(); Start-Sleep -Seconds 30 }; foreach ($source in $sources) { $sourceHost = ([uri]$source).Host; if ($unreachable.ContainsKey($sourceHost)) { continue }; try { Invoke-WebRequest -Uri $source -OutFile $path -MaximumRetryCount 2 -RetryIntervalSec 5 -ConnectionTimeoutSeconds 30 -OperationTimeoutSeconds 120; if ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ieq $sha256) { $verified = $true; break }; Write-Warning "Checksum mismatch from ${source}" } catch { Write-Warning "Download failed from ${source}: $_"; if ($null -eq $_.Exception.Response) { $unreachable[$sourceHost] = $true } } } }; if (-not $verified) { throw "No source served the reviewed package $file." } }'     && dpkg --install /tmp/packages/*.deb && rm -rf /tmp/packages
 RUN pwsh -NoLogo -NoProfile -File /opt/sharpproof/Install-ScriptTools.ps1 \
         -CatalogPath /opt/sharpproof/toolchain.json
 
 COPY eng/container/Prepare-NativePayload.ps1 /opt/sharpproof/Prepare-NativePayload.ps1
-COPY --from=windows-native /payload/ /opt/sharpproof/windows-native/
-RUN pwsh -NoLogo -NoProfile -File /opt/sharpproof/Prepare-NativePayload.ps1 \
+# The cross-built payloads are only mounted while they are copied into the native
+# root, so the image holds each library once.
+RUN --mount=type=bind,from=windows-native,source=/payload,target=/opt/sharpproof/windows-native \
+    --mount=type=bind,from=musl-native,source=/payload,target=/opt/sharpproof/musl-native \
+    --mount=type=bind,from=freebsd-native,source=/payload,target=/opt/sharpproof/freebsd-native \
+    pwsh -NoLogo -NoProfile -File /opt/sharpproof/Prepare-NativePayload.ps1 \
         -CatalogPath /opt/sharpproof/toolchain.json \
         -DestinationRoot /opt/sharpproof/native
 
@@ -107,9 +177,30 @@ RUN pwsh -NoLogo -NoProfile -File /opt/sharpproof/New-ContainerContract.ps1 \
         -OutputPath "${SHARPPROOF_CONTAINER_CONTRACT}"
 
 COPY --chmod=0755 eng/container/entrypoint.sh /usr/local/bin/sharpproof-container
+COPY --chmod=0755 eng/container/lease-exec.sh /usr/local/bin/sharpproof-lease-exec
 COPY --chmod=0755 eng/container/dev-command.sh /usr/local/bin/sp
 COPY --chmod=0755 eng/container/dev-init.sh /usr/local/bin/sharpproof-dev-init
 COPY --chmod=0755 eng/container/loop-command.sh /usr/local/bin/sharpproof-loop
+COPY --chmod=0755 eng/container/hybrid-command.sh /usr/local/bin/sharpproof-hybrid
+
+COPY --from=node /usr/local/bin/node /usr/local/bin/node
+COPY --from=actionlint /usr/local/bin/actionlint /usr/local/bin/actionlint
+COPY --from=zizmor /usr/bin/zizmor /usr/local/bin/zizmor
+COPY --from=lychee /usr/local/bin/lychee /usr/local/bin/lychee
+COPY --from=lint-tools /opt/sharpproof/lint /opt/sharpproof/lint
+COPY --from=lint-tools /opt/sharpproof/tools /opt/sharpproof/tools
+ENV PATH="/opt/sharpproof/lint/node_modules/.bin:/opt/sharpproof/tools:${PATH}"
+RUN node --version \
+    && actionlint -version \
+    && zizmor --version \
+    && lychee --version \
+    && cspell --version \
+    && apicompat --version
+
+COPY eng/container/Dockerfile /opt/sharpproof/Dockerfile
+COPY eng/container/New-ToolingFingerprint.ps1 /opt/sharpproof/New-ToolingFingerprint.ps1
+RUN pwsh -NoLogo -NoProfile -File /opt/sharpproof/New-ToolingFingerprint.ps1 \
+        -OutputPath /opt/sharpproof/tooling-fingerprint.json
 
 ENV HOME=/home/sharpproof \
     DOTNET_CLI_HOME=/home/sharpproof/.dotnet \
@@ -126,13 +217,25 @@ RUN if id ubuntu >/dev/null 2>&1; then userdel ubuntu; fi \
         /home/sharpproof/.nuget \
         /home/sharpproof/.nuget/NuGet \
         /home/sharpproof/.nuget/packages \
+        /home/sharpproof/.nuget/packages/.scratch \
         /home/sharpproof/.dotnet \
+        /run/sharpproof-leases \
         /workspace/SharpProof
 ENV SHARPPROOF_REPO_ROOT=/workspace/SharpProof
 WORKDIR /workspace/SharpProof
 USER sharpproof
 ENTRYPOINT ["/usr/local/bin/sharpproof-container"]
 CMD ["dev"]
+
+# ./ci.sh image saves freshly compiled payloads for later builds from these.
+FROM scratch AS windows-native-export
+COPY --from=windows-native /payload/ /payload/
+
+FROM scratch AS musl-native-export
+COPY --from=musl-native /payload/ /payload/
+
+FROM scratch AS freebsd-native-export
+COPY --from=freebsd-native /payload/ /payload/
 
 FROM toolchain AS consumer
 ARG SHARPPROOF_PACKAGE_VERSION

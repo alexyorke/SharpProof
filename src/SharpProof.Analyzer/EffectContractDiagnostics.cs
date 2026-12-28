@@ -91,7 +91,7 @@ internal static class EffectContractDiagnostics
         ArgumentNullGuard.NotNull(location, nameof(location));
         return [.. EffectClaimDeclarations.Declare(method, session.Semantics, cancellationToken)
             .Select(static claim => new EffectClaimEvaluation(claim.Kind, claim.Attributes,
-                claim.Outcome, claim.Reason, claim.Certainty, claim.Evidence, null,
+                claim.Outcome, claim.Certainty, claim.Evidence,
                 claim.Constraint, null, Location.None, []))];
     }
 
@@ -149,6 +149,17 @@ internal static class EffectContractDiagnostics
             reportDiagnostic(Diagnostic.Create(GeneratedDiagnosticDescriptors.SelectedAnalysisIncompleteRule, location,
                 method.Name, "Advisory:EntryInitialization:" + entryGap));
         }
+        // A builder or opaque await can throw without an explicit throw site
+        // in the body. In particular, async void delivers an escaping fault
+        // through the synchronization context instead of an exceptional exit.
+        else if (method is { IsAsync: true, MethodKind: MethodKind.AnonymousFunction } &&
+            reported.Any(static evaluation => evaluation.Outcome != EffectEvaluationOutcome.Proven && evaluation.Diagnostic == null &&
+                evaluation.Kind is EffectEvaluationContractKind.DoesNotThrow or EffectEvaluationContractKind.AllowedExceptions or EffectEvaluationContractKind.EffectContract) &&
+            analysis.Sites.Any(static site => site.Kind == AdvisoryEffectSiteKind.Call && (site.Effects & IrOpaqueCallEffects.Throws) != 0))
+        {
+            reportDiagnostic(Diagnostic.Create(GeneratedDiagnosticDescriptors.SelectedAnalysisIncompleteRule, location,
+                method.Name, "Advisory:AsyncExceptionEffects"));
+        }
         return reported;
 
         EffectClaimEvaluation Report(EffectClaimEvaluation evaluation, string subject, string detail)
@@ -191,10 +202,10 @@ internal static class EffectContractDiagnostics
     private static string? EntryEffectGap(CSharpCompilation compilation, IMethodSymbol method, AdvisoryEffectAnalysis analysis,
         bool admitFreshValues, CancellationToken cancellationToken)
     {
-        if (!analysis.SourceInitializationEffectsComplete || analysis.SourceInitializationAllocates && !admitFreshValues)
-        { return "CalleeTypeInitializer"; }
-        var gap = EntryInitialization.FindEffectGap(compilation, method.ContainingType, cancellationToken, admitFreshValues);
-        return gap == EntryInitializationGap.None ? null : gap.ToString();
+        var calleeGap = !analysis.SourceInitializationEffectsComplete || analysis.SourceInitializationAllocates && !admitFreshValues;
+        var gap = calleeGap ? EntryInitializationGap.None
+            : EntryInitialization.FindEffectGap(compilation, method.ContainingType, cancellationToken, admitFreshValues);
+        return calleeGap ? "CalleeTypeInitializer" : gap == EntryInitializationGap.None ? null : gap.ToString();
     }
 
     private static string SiteText(Location location)

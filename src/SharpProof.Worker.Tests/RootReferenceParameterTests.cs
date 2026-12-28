@@ -14,10 +14,11 @@ public sealed class RootReferenceParameterTests
     private const string Types = """
         using SharpProof.Attributes;
         public struct Opaque<T> { public int Field; }
-        public struct Cell { public int Number; public readonly int Peek(System.Action a) { a(); return Number; } }
+        public struct Cell { public int Number; public Cell(int number) { Number = number; } public readonly int Peek(System.Action a) { a(); return Number; } }
         public static class S
         {
             public static int F;
+            public static bool TryCell(int x, out Cell cell) { if (x > 0) { cell = new Cell(x); return true; } cell = default; return false; }
             public static void Bump(ref int x) { x = x + 1; }
             public static int Split(ref int a, ref int b) { a = 0; b = 1; return 1 / (a - 1); }
             public static bool TryHalf(int x, out int half) { half = x / 2; return x % 2 == 0; }
@@ -64,6 +65,17 @@ public sealed class RootReferenceParameterTests
     [TestCase("[DoesNotThrow] public static int M(ref Cell x) { return x.Number; }")]
     [TestCase("[DoesNotThrow] public static int M(ref Cell x, Cell y) { x = y; return x.Number; }")]
     [TestCase("[DoesNotThrow] public static int M(ref Cell x) { x = default; return 1 / (x.Number + 1); }")]
+    // An out modeled struct is the same storage, assigned before any read.
+    [TestCase("[DoesNotThrow] public static void M(out Cell x) { x = default; }")]
+    [TestCase("[DoesNotThrow] public static void M(out Cell x, Cell y) { x = y; }")]
+    [TestCase("[DoesNotThrow] public static int M(out Cell x) { x = default; return 1 / (x.Number + 1); }")]
+    [TestCase("[DoesNotThrow] public static int M(int v, out Cell x) { x = new Cell(v); return v; }")]
+    [TestCase("[DoesNotThrow] public static void M(int v, out Cell x) { S.TryCell(v, out x); }")]
+    [TestCase("[DoesNotThrow] public static int M(in int x, bool b) { if (x != 1) return 0; return 1 / x.CompareTo(b ? 0 : -1); }")]
+    [TestCase("[DoesNotThrow] public static void M(out int? x) { x = null; }")]
+    [TestCase("[DoesNotThrow] public static int M(ref int? x) { x = 1; return 1 / (x.HasValue ? 1 : 0); }")]
+    [TestCase("[DoesNotThrow] public static int M(in int? x) { return x.GetValueOrDefault(); }")]
+    [TestCase("[DoesNotThrow] public static int M(ref int? x) { x = 1; return x.GetValueOrDefault((x = null) ?? 2); }")]
     public async Task ReferenceParametersAreModeled(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
@@ -79,11 +91,56 @@ public sealed class RootReferenceParameterTests
     [TestCase("[DoesNotThrow] public static int M(ref Cell x, System.Action a) { x = default; a(); return 1 / (x.Number + 1); }")]
     [TestCase("[DoesNotThrow] public static int M(ref Cell x, System.Action a) { x = default; return 1 / (x.Peek(a) + 1); }")]
     [TestCase("[DoesNotThrow] public static void M(ref Cell x) { x.Number = 1; }")]
+    // The argument write forgets memory. The nullable wrapper stays non-null
+    // but the verifier can lose the payload stored in it.
+    [TestCase("[DoesNotThrow] public static int M(ref int? x) { x = 1; return 1 / x.GetValueOrDefault(); }")]
+    [TestCase("[DoesNotThrow] public static int M(ref int? x, ref int? y) { x = 1; y = null; return 1 / x.GetValueOrDefault(); }")]
+    [TestCase("[DoesNotThrow] public static int M(ref int? x, ref int? y) { x = 1; try { y = null; throw new System.Exception(); } catch { return 1 / x.GetValueOrDefault(); } }")]
+    [TestCase("[DoesNotThrow] public static int M(in int? x, ref int? y) { if (x != 1) return 0; y = null; return 1 / x.GetValueOrDefault(); }")]
+    [TestCase("[DoesNotThrow] public static int M(in int? x, ref int? y) { if (x != 1) return 0; return 1 / x.GetValueOrDefault((y = null) ?? 0); }")]
+    [TestCase("[DoesNotThrow] public static int M(ref int? x, int?[] a) { x = 1; if (a != null && a.Length > 0) a[0] = null; return 1 / x.GetValueOrDefault(); }")]
+    [TestCase("[DoesNotThrow] public static int M(ref int? x, System.Action f) { x = 1; f(); return 1 / x.GetValueOrDefault(); }")]
+    [TestCase("[DoesNotThrow] public static int M(ref int? x, ref int? y) { x = 1; return 1 / x.GetValueOrDefault((y = null) ?? 0); }")]
+    [TestCase("[EnforcePure] public static void M(out int? x) { x = null; }")]
+    [TestCase("[EnforcePure] public static void M(ref int? x) { x++; }")]
     public async Task ModeledReferenceStoresAreNotProven(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
         var result = await ResultAsync(member);
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
+    // The same for an out struct, on either exit. These bodies lower: the
+    // solver finds a candidate failure that replay cannot confirm or does.
+    [TestCase("[DoesNotThrow] public static int M(out Cell x, ref int n) { n = 1; x = default; return 1 / n; }")]
+    [TestCase("[DoesNotThrow] public static int M(out Cell x, out Cell y) { x = new Cell(1); y = default; return 1 / x.Number; }")]
+    [TestCase("[DoesNotThrow] public static int M(out Cell x, ref Cell y) { x = new Cell(1); y = default; return 1 / x.Number; }")]
+    [TestCase("[DoesNotThrow] public static int M(out Cell x, Cell[] a) { x = new Cell(1); if (a != null && a.Length > 0) { a[0] = default; } return 1 / x.Number; }")]
+    [TestCase("[DoesNotThrow] public static int M(out Cell x, System.Action a) { x = new Cell(1); a(); return 1 / x.Number; }")]
+    [TestCase("[EnforcePure] public static void M(out Cell x) { x = default; }")]
+    [TestCase("[EnforcePure] public static void M(int v, out Cell x) { S.TryCell(v, out x); }")]
+    public async Task ModeledOutStoresAreNotProven(string member)
+    {
+        System.ArgumentNullException.ThrowIfNull(member);
+        var result = await ResultAsync(member);
+        Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+        Assert.That(result.Reason, Is.Not.EqualTo(WorkerClaimReason.UnsupportedCallable), "the member must lower");
+    }
+
+    // A store into one field, or a member called on the storage, is not
+    // modeled. No postcondition of a method with an out struct is checked.
+    [TestCase("[DoesNotThrow] public static void M(out Cell x) { x = default; x.Number = 1; }")]
+    [TestCase("[DoesNotThrow] public static int M(out Cell x) { x = default; x.Number = -1; return 1 / (x.Number + 1); }")]
+    [TestCase("[DoesNotThrow] public static void M(out Cell x) { x.Number = 1; }")]
+    [TestCase("[DoesNotThrow] public static int M(out Cell x, System.Action a) { x = new Cell(1); return 1 / x.Peek(a); }")]
+    [TestCase("public static void M(out Cell x) { Contract.Ensures(Contract.ValueAtReturn(out x).Number == 1); x = new Cell(1); }")]
+    [TestCase("public static void M(out Cell x) { Contract.Ensures(Contract.ValueAtReturn(out x).Number == 2); x = new Cell(1); }")]
+    [TestCase("public static int M(out Cell x) { Contract.Ensures(Contract.Result<int>() == 0); x = default; return 1; }")]
+    public async Task UnmodeledOutStructUsesAreNotProven(string member)
+    {
+        System.ArgumentNullException.ThrowIfNull(member);
+        var result = await ResultAsync(member);
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.Reason.ToString());
     }
 
     // M(ref v, ref v, a) makes x five; M(ref S.F, a) does the same through a
@@ -113,6 +170,13 @@ public sealed class RootReferenceParameterTests
     [TestCase("[DoesNotThrow] public static int M(ref int x, int[] a) { S.Through(ref x); return a != null && a.Length == 1 ? a[x] : 0; }")]
     [TestCase("[EnforcePure] public static void M(ref int x) { S.Twice(ref x); }")]
     [TestCase("[EnforcePure] public static bool M(int x, out int half) { half = x / 2; return x % 2 == 0; }")]
+    // A framework call that writes the root's own by-reference parameter is an
+    // unknown call: it forgets the parameter and every other one.
+    [TestCase("[EnforcePure] public static bool M(System.Collections.Generic.Dictionary<string, int> d, string k, out int v) { return d.TryGetValue(k, out v); }")]
+    [TestCase("[EnforcePure] public static void M(ref int x) { System.Threading.Interlocked.Increment(ref x); }")]
+    [TestCase("public static int M(ref int x, ref int y) { Contract.Ensures(Contract.Result<int>() == 0); x = 0; System.Threading.Interlocked.Exchange(ref y, 5); return x; }")]
+    [TestCase("static int s; [EnforcePure] public static void M() { System.Threading.Interlocked.Increment(ref s); }")]
+    [TestCase("[DoesNotThrow] public static int M(in int x, ref int y, bool b) { if (x != 1) return 0; return 1 / x.CompareTo(b ? (y = 0) : -1); }")]
     public async Task CallerVisibleStoresAreNotProven(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
@@ -120,8 +184,22 @@ public sealed class RootReferenceParameterTests
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
+    [Test]
+    public async Task ReadonlyComparableReceiverObservesAnAliasedArgumentStore()
+    {
+        static int Compare(in int x, ref int y)
+        { return 1 / x.CompareTo(y = 0); }
+        var input = 1;
+        Assert.Throws<DivideByZeroException>(new Action(() => { _ = Compare(in input, ref input); }));
+        const string member = "[DoesNotThrow] public static int M(in int x, ref int y) { if (x != 1) return 0; return 1 / x.CompareTo(y = 0); }";
+        var result = await ResultAsync(member);
+        Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
     [TestCase("[DoesNotThrow] public static int M(int a, out int q) { q = 10 / a; return q; }")]
     [TestCase("[DoesNotThrow] public static void M(ref int[] a) { a = new int[1]; a[1] = 0; }")]
+    // The callee writes a zero cell under one branch.
+    [TestCase("[DoesNotThrow] public static int M(int v, out Cell x) { S.TryCell(v, out x); return 10 / x.Number; }")]
     public async Task FaultsAfterReferenceStoresAreRefuted(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);

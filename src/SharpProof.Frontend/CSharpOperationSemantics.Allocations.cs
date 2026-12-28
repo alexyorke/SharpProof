@@ -27,10 +27,28 @@ internal static partial class CSharpOperationSemantics
                 creation.Initializer.ElementValues.All(IsConstantArrayElement));
     }
 
-    // An initializer of a bool, integer or enum array whose elements are not
-    // all constants: C# allocates the array, then evaluates and stores each
-    // element in order. No element is a reference, so a store cannot let an
-    // object escape into the array.
+    // Validate the shape before allocating. Only numeric elements may need
+    // evaluation, since reference-valued stores could escape their contents.
+    internal static bool IsSupportedRectangularArrayInitializer(IArrayCreationOperation creation)
+    {
+        creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
+        if (creation is not { Type: IArrayTypeSymbol { Rank: 2 } array, DimensionSizes.Length: 2, Initializer: { } initializer } ||
+            !IsReferenceDomain(array) ||
+            creation.DimensionSizes[0].ConstantValue is not { HasValue: true, Value: int rows } ||
+            creation.DimensionSizes[1].ConstantValue is not { HasValue: true, Value: int columns } ||
+            rows != initializer.ElementValues.Length || columns < 0 ||
+            (long)rows * columns > 0x7FEFFFFF / (array.ElementType.SpecialType == SpecialType.System_Decimal ? 16 : 8))
+        { return false; }
+        var numeric = IsScalar(array.ElementType) || IsFloatingPoint(array.ElementType);
+        return initializer.ElementValues.All(row =>
+            row is IArrayInitializerOperation values && values.ElementValues.Length == columns &&
+            values.ElementValues.All(element => SymbolEqualityComparer.Default.Equals(element.Type, array.ElementType) &&
+                (numeric || IsConstantArrayElement(element))));
+    }
+
+    // C# allocates the array, then evaluates and stores each element in order.
+    // Booleans, integers and enums have modeled values. Other stores record
+    // effects only. No element can carry an object reference.
     internal static bool IsSupportedElementwiseArrayInitializer(IArrayCreationOperation creation)
     {
         creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
@@ -40,7 +58,51 @@ internal static partial class CSharpOperationSemantics
             length == initializer.ElementValues.Length && IsElementwiseArray(array, initializer.ElementValues);
     }
 
-    // The same for a collection expression without spreads, such as `[a, b]`.
+    // An initializer of an array of class, interface, delegate, string or object
+    // elements whose elements are not all constants: C# allocates the array,
+    // then evaluates each element and stores it, in order. The array is exactly
+    // the declared array type, so a store cannot be refused by array
+    // covariance. Reads of its elements stay approximations.
+    internal static bool IsSupportedReferenceArrayInitializer(IArrayCreationOperation creation)
+    {
+        creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
+        return creation is { Type: IArrayTypeSymbol array, DimensionSizes.Length: 1, Initializer: { } initializer } &&
+            creation.DimensionSizes[0].Type?.SpecialType == SpecialType.System_Int32 &&
+            creation.DimensionSizes[0].ConstantValue is { HasValue: true, Value: int length } &&
+            length == initializer.ElementValues.Length && IsReferenceElementArray(array, initializer.ElementValues);
+    }
+
+    // An initializer of an array of struct or type-parameter elements whose
+    // elements are not all constants. Nullable elements are not included.
+    internal static bool IsSupportedValueArrayInitializer(IArrayCreationOperation creation)
+    {
+        creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
+        return creation is { Type: IArrayTypeSymbol { IsSZArray: true } array, DimensionSizes.Length: 1, Initializer: { } initializer } &&
+            creation.DimensionSizes[0].Type?.SpecialType == SpecialType.System_Int32 &&
+            creation.DimensionSizes[0].ConstantValue is { HasValue: true, Value: int length } &&
+            length == initializer.ElementValues.Length && IsReferenceDomain(array) &&
+            (array.ElementType is ITypeParameterSymbol { IsReferenceType: false } ||
+                array.ElementType.TypeKind == TypeKind.Struct && array.ElementType.OriginalDefinition.SpecialType != SpecialType.System_Nullable_T);
+    }
+
+    // The same for a collection expression without spreads, such as `[a, b]`,
+    // of such an array.
+    internal static bool IsSupportedReferenceArrayCollection(ICollectionExpressionOperation collection)
+    {
+        collection = RepositoryParameterGuard.NotNull(collection, nameof(collection));
+        return collection.Type is IArrayTypeSymbol array && collection.ConstructMethod == null &&
+            !collection.Elements.IsEmpty && IsReferenceElementArray(array, collection.Elements);
+    }
+
+    private static bool IsReferenceElementArray(IArrayTypeSymbol array, ImmutableArray<IOperation> elements)
+    {
+        return array.IsSZArray && IsReferenceDomain(array.ElementType) && IsReferenceDomain(array) &&
+            elements.All(element => element is not ISpreadOperation &&
+                SymbolEqualityComparer.Default.Equals(element.Type, array.ElementType));
+    }
+
+    // The same for a collection expression without spreads, such as `[a, b]`,
+    // including nullable values whose underlying type is unmanaged.
     internal static bool IsSupportedElementwiseArrayCollection(ICollectionExpressionOperation collection)
     {
         collection = RepositoryParameterGuard.NotNull(collection, nameof(collection));
@@ -50,9 +112,31 @@ internal static partial class CSharpOperationSemantics
 
     private static bool IsElementwiseArray(IArrayTypeSymbol array, ImmutableArray<IOperation> elements)
     {
-        return array.IsSZArray && IsScalar(array.ElementType) && IsReferenceDomain(array) &&
+        return array.IsSZArray &&
+            (IsScalar(array.ElementType) || IsFloatingPoint(array.ElementType) ||
+                array.ElementType.SpecialType == SpecialType.System_DateTime ||
+                GetNullableUnderlyingType(array.ElementType) is { IsUnmanagedType: true }) &&
+            IsReferenceDomain(array) &&
             elements.All(element => element is not ISpreadOperation &&
                 SymbolEqualityComparer.Default.Equals(element.Type, array.ElementType));
+    }
+
+    // Use an upper bound on element storage for the allocation limit. A nullable
+    // value may need a presence flag and padding up to the alignment of its value.
+    internal static bool TryGetRectangularArrayElementWidth(ITypeSymbol element, out int bytes)
+    {
+        element = RepositoryParameterGuard.NotNull(element, nameof(element));
+        var underlying = GetNullableUnderlyingType(element);
+        var value = underlying ?? element;
+        if (!value.IsReferenceType && !IsScalar(value) && !IsFloatingPoint(value))
+        {
+            bytes = 0;
+            return false;
+        }
+        bytes = value.SpecialType == SpecialType.System_Decimal ? 16 : 8;
+        if (underlying != null)
+        { bytes += 8; }
+        return true;
     }
 
     // An empty collection expression `[]` whose target is a class with a
@@ -82,6 +166,30 @@ internal static partial class CSharpOperationSemantics
             ? constructor : EmptyCollectionConstructor(operation);
     }
 
+    // The element type of the array an empty collection expression `[]` evaluates to, or null for any other operation. The
+    // compiler returns the cached empty array of the element type, `Array.Empty<T>()`, for an array
+    // target and for IEnumerable<T>, IReadOnlyCollection<T> and IReadOnlyList<T>, which hold an array
+    // (EmptyCollectionRuntimeTests runs it). ICollection<T> and IList<T> hold a fresh List<T> and stay
+    // with the operations the model does not lower. Its identity conversion to the same type is the
+    // expression.
+    internal static ITypeSymbol? EmptyCollectionElement(IOperation operation)
+    {
+        operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
+        if (operation is IConversionOperation { OperatorMethod: null, IsTryCast: false, Operand: ICollectionExpressionOperation converted } conversion &&
+            !conversion.Conversion.IsUserDefined && SymbolEqualityComparer.Default.Equals(conversion.Type, converted.Type))
+        { operation = converted; }
+        if (operation is not ICollectionExpressionOperation { Elements.IsEmpty: true, ConstructMethod: null, Type: { } target })
+        { return null; }
+        return target switch
+        {
+            IArrayTypeSymbol { IsSZArray: true } array => array.ElementType,
+            INamedTypeSymbol { TypeKind: TypeKind.Interface, TypeArguments.Length: 1 } named when named.OriginalDefinition.SpecialType is
+                SpecialType.System_Collections_Generic_IEnumerable_T or SpecialType.System_Collections_Generic_IReadOnlyCollection_T or
+                SpecialType.System_Collections_Generic_IReadOnlyList_T => named.TypeArguments[0],
+            _ => null
+        };
+    }
+
     internal static bool IsSupportedConstantArrayCollection(ICollectionExpressionOperation collection)
     {
         collection = RepositoryParameterGuard.NotNull(collection, nameof(collection));
@@ -107,6 +215,44 @@ internal static partial class CSharpOperationSemantics
             Type.SpecialType: SpecialType.System_String,
             LeftOperand.Type.SpecialType: SpecialType.System_String,
             RightOperand.Type.SpecialType: SpecialType.System_String
+        };
+    }
+
+    // The operand a concatenation formats: one that is not a string, seen
+    // through the conversion to object the binder adds. Null for a string or a
+    // null operand.
+    internal static IOperation? FormattedConcatenationOperand(IOperation operation)
+    {
+        operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
+        var operand = operation is IConversionOperation
+        {
+            OperatorMethod: null, IsImplicit: true, Type.SpecialType: SpecialType.System_Object
+        } boxed ? boxed.Operand : operation;
+        return operand.Type is null or { SpecialType: SpecialType.System_String } ? null : operand;
+    }
+
+    // A string `+`, over strings or with one operand the compiler formats.
+    internal static bool IsEmittedConcatenation(IOperation operation)
+    {
+        operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
+        if (operation is not IBinaryOperation
+            {
+                OperatorKind: BinaryOperatorKind.Add, OperatorMethod: null, IsLifted: false,
+                Type.SpecialType: SpecialType.System_String
+            } binary)
+        { return false; }
+        return IsStringConcatenation(binary) ||
+            binary.LeftOperand.Type?.SpecialType == SpecialType.System_String && FormattedConcatenationOperand(binary.RightOperand) != null ||
+            binary.RightOperand.Type?.SpecialType == SpecialType.System_String && FormattedConcatenationOperand(binary.LeftOperand) != null;
+    }
+
+    internal static bool IsStringAppend(ICompoundAssignmentOperation operation)
+    {
+        operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
+        return operation is
+        {
+            OperatorKind: BinaryOperatorKind.Add, OperatorMethod: null, IsLifted: false,
+            Type.SpecialType: SpecialType.System_String, Target.Type.SpecialType: SpecialType.System_String
         };
     }
 
@@ -169,7 +315,7 @@ internal static partial class CSharpOperationSemantics
     internal static bool IsSplicedConcatenation(IOperation operation)
     {
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
-        return IsStringConcatenation(operation) ||
+        return IsEmittedConcatenation(operation) ||
             operation is IInterpolatedStringOperation interpolated && StringOnlyInterpolationOperands(interpolated) is { IsDefault: false };
     }
 
@@ -209,27 +355,35 @@ internal static partial class CSharpOperationSemantics
         return allocates;
     }
 
-    // A class constructor that runs exactly its own body: the class derives
-    // from object, has no instance member initializers or primary
-    // constructor, and the constructor chains to no other constructor.
-    internal static bool IsPlainConstructor(IMethodSymbol constructor, CancellationToken cancellationToken)
+    // A declaration with no instance initializers outside the body graph.
+    // A graph caller can also run a source base call in that graph. The
+    // ordinary plain-constructor check still requires a direct object base.
+    internal static bool IsPlainConstructor(IMethodSymbol constructor, CancellationToken cancellationToken, bool allowSourceBase = false)
     {
         constructor = RepositoryParameterGuard.NotNull(constructor, nameof(constructor));
-        return IsDirectObjectConstructor(constructor, false, cancellationToken) && !ChainsToThis(constructor, cancellationToken);
+        return IsDirectObjectConstructor(constructor, false, cancellationToken, allowSourceBase) && !ChainsToThis(constructor, cancellationToken);
     }
 
-    internal static bool IsDirectObjectConstructor(IMethodSymbol constructor, bool includeInitializers, CancellationToken cancellationToken)
+    internal static bool IsDirectObjectConstructor(IMethodSymbol constructor, bool includeInitializers, CancellationToken cancellationToken,
+        bool allowSourceBase = false)
     {
         if (constructor is not { MethodKind: MethodKind.Constructor, IsStatic: false } ||
-            constructor.ContainingType is not { TypeKind: TypeKind.Class, IsRecord: false } and not { TypeKind: TypeKind.Struct } ||
+            constructor.ContainingType is not { TypeKind: TypeKind.Class } and not { TypeKind: TypeKind.Struct } ||
             constructor.ContainingType is { TypeKind: TypeKind.Struct } && !IsModeledStruct(constructor.ContainingType))
         { return false; }
         var type = constructor.ContainingType;
-        // A class whose base is a source class runs that class's constructor
-        // first. Only a caller that runs instance initializers itself can run
-        // the chain in C#'s order, so only it admits one.
+        // A declared, non-copy record constructor with an object base runs
+        // like an ordinary class constructor. Keep synthesized constructors,
+        // constructor chains and instance initializers outside this path.
+        if (type.IsRecord &&
+            (constructor.IsImplicitlyDeclared || type.BaseType?.SpecialType != SpecialType.System_Object ||
+             !HasSourceBaseChain(type, cancellationToken) || ChainsToThis(constructor, cancellationToken) ||
+             constructor.Parameters.Length == 1 && SymbolEqualityComparer.Default.Equals(constructor.Parameters[0].Type, type)))
+        { return false; }
+        // The body graph includes the base constructor call. A caller that
+        // cannot run this class's initializers must still reject them below.
         var sourceBase = type.TypeKind == TypeKind.Class && type.BaseType?.SpecialType != SpecialType.System_Object;
-        if (sourceBase && (!includeInitializers || !HasSourceBaseChain(type, cancellationToken)))
+        if (sourceBase && (!includeInitializers && !allowSourceBase || !HasSourceBaseChain(type, cancellationToken)))
         { return false; }
         // `: this(arguments)` runs another constructor of the same type on the
         // same object first, and `: base(arguments)` one of a source base
@@ -246,22 +400,40 @@ internal static partial class CSharpOperationSemantics
         foreach (var reference in type.DeclaringSyntaxReferences)
         {
             if (reference.GetSyntax(cancellationToken) is not Microsoft.CodeAnalysis.CSharp.Syntax.TypeDeclarationSyntax declaration ||
-                declaration.ParameterList != null || !includeInitializers && declaration.Members.Any(static member => member switch
-                {
-                    Microsoft.CodeAnalysis.CSharp.Syntax.FieldDeclarationSyntax field => !IsStatic(field.Modifiers) &&
-                        field.Declaration.Variables.Any(static variable => variable is null ? throw new System.ArgumentNullException(nameof(variable)) : (variable.Initializer != null)),
-                    Microsoft.CodeAnalysis.CSharp.Syntax.PropertyDeclarationSyntax property => !IsStatic(property.Modifiers) &&
-                        property.Initializer != null,
-                    Microsoft.CodeAnalysis.CSharp.Syntax.EventFieldDeclarationSyntax eventField => !IsStatic(eventField.Modifiers) &&
-                        eventField.Declaration.Variables.Any(static variable => variable is null ? throw new System.ArgumentNullException(nameof(variable)) : (variable.Initializer != null)),
-                    _ => false
-                }))
+                declaration.ParameterList != null || (!includeInitializers || type.IsRecord) && HasInstanceMemberInitializer(declaration.Members))
             { return false; }
         }
         return true;
 
-        static bool IsStatic(SyntaxTokenList modifiers)
-        { return modifiers.Any(static modifier => modifier.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.StaticKeyword)); }
+        static bool HasInstanceMemberInitializer(SyntaxList<Microsoft.CodeAnalysis.CSharp.Syntax.MemberDeclarationSyntax> members)
+        {
+            foreach (var member in members)
+            {
+                switch (member)
+                {
+                    case Microsoft.CodeAnalysis.CSharp.Syntax.FieldDeclarationSyntax field
+                        when !field.Modifiers.Any(Microsoft.CodeAnalysis.CSharp.SyntaxKind.StaticKeyword):
+                        foreach (var variable in field.Declaration.Variables)
+                        {
+                            if (variable.Initializer != null)
+                            { return true; }
+                        }
+                        break;
+                    case Microsoft.CodeAnalysis.CSharp.Syntax.PropertyDeclarationSyntax property
+                        when !property.Modifiers.Any(Microsoft.CodeAnalysis.CSharp.SyntaxKind.StaticKeyword) && property.Initializer != null:
+                        return true;
+                    case Microsoft.CodeAnalysis.CSharp.Syntax.EventFieldDeclarationSyntax eventField
+                        when !eventField.Modifiers.Any(Microsoft.CodeAnalysis.CSharp.SyntaxKind.StaticKeyword):
+                        foreach (var variable in eventField.Declaration.Variables)
+                        {
+                            if (variable.Initializer != null)
+                            { return true; }
+                        }
+                        break;
+                }
+            }
+            return false;
+        }
     }
 
     // Every base class of a class down to object is a class declared in the
@@ -435,6 +607,106 @@ internal static partial class CSharpOperationSemantics
             creation.Constructor.DeclaringSyntaxReferences.Length == 0;
     }
 
+    // A struct marked with [InterpolatedStringHandler] (such as
+    // StringBuilder.AppendInterpolatedStringHandler).
+    internal static bool IsInterpolatedStringHandler(ITypeSymbol? type)
+    {
+        return type is INamedTypeSymbol { TypeKind: TypeKind.Struct } named &&
+            named.GetAttributes().Any(static attribute => attribute.AttributeClass is
+            {
+                MetadataName: "InterpolatedStringHandlerAttribute",
+                ContainingNamespace:
+                {
+                    Name: "CompilerServices",
+                    ContainingNamespace: { Name: "Runtime", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } }
+                }
+            });
+    }
+
+    // `new S(arguments)` of a struct that comes from metadata: the framework's
+    // `DateTime`, `KeyValuePair<,>` and `ValueTask<T>`, or a metadata ref struct
+    // whose constructor takes only by-value value-domain parameters (such as
+    // `Span<T>(T[])`, `ReadOnlySpan<T>(T[], int, int)`,
+    // `ExecutionContextSuppressor()` or an interpolated string handler). A ref
+    // struct constructor with `ref`, `in`, `out` or pointer parameters stays
+    // closed so it cannot alias caller locals or raw memory, and a nullable has
+    // its own model.
+    internal static bool IsOpaqueStructCreation(IObjectCreationOperation creation)
+    {
+        creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
+        return creation is { Type: { IsValueType: true, TypeKind: TypeKind.Struct } type, Constructor: { } constructor } &&
+            (!type.IsRefLikeType || IsInterpolatedStringHandler(type) ||
+                constructor.Parameters.All(static parameter => parameter.RefKind == RefKind.None && IsValueDomain(parameter.Type))) &&
+            constructor.DeclaringSyntaxReferences.IsEmpty && type.DeclaringSyntaxReferences.IsEmpty && IsOpaqueDomain(type) &&
+            type.OriginalDefinition.SpecialType != SpecialType.System_Nullable_T;
+    }
+
+    // `new S()` for a struct without a declared parameterless constructor emits
+    // only `initobj S`: it zeroes the value, runs no user code or type
+    // initializer, allocates nothing and never throws, like `default(S)`.
+    // Modeled structs use `null` in `InlineSourceConstruction`, and
+    // `Nullable<T>` has its own model.
+    internal static bool IsImplicitDefaultStructCreation(IObjectCreationOperation creation)
+    {
+        creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
+        return creation is
+        {
+            Type: { IsValueType: true, TypeKind: TypeKind.Struct } type,
+            Constructor.IsImplicitlyDeclared: true,
+            Arguments.IsEmpty: true
+        } && creation.Initializer is not { Initializers.IsEmpty: false } &&
+            IsOpaqueDomain(type) && !IsModeledStruct(type) &&
+            type.OriginalDefinition.SpecialType != SpecialType.System_Nullable_T;
+    }
+
+    // `new string(...)` with by-value, value-domain parameters (excluding raw
+    // pointer overloads): may return `string.Empty` without allocating or
+    // allocate a fresh string, and may throw.
+    internal static bool IsOpaqueStringCreation(IObjectCreationOperation creation)
+    {
+        creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
+        return creation is
+        {
+            Type.SpecialType: SpecialType.System_String,
+            Initializer: null,
+            Constructor: { DeclaringSyntaxReferences.IsEmpty: true } constructor
+        } && constructor.Parameters.All(static parameter => parameter.RefKind == RefKind.None && IsValueDomain(parameter.Type));
+    }
+
+    // A target-typed `new(...)` of a non-modeled struct other than
+    // `Nullable<T>`: unwraps the identity conversion so the inner creation
+    // lowers through the struct creation paths.
+    internal static bool IsTargetTypedStructCreation(IConversionOperation conversion)
+    {
+        conversion = RepositoryParameterGuard.NotNull(conversion, nameof(conversion));
+        return conversion is { OperatorMethod: null, Operand: IObjectCreationOperation { Type: { IsValueType: true, TypeKind: TypeKind.Struct } type } } &&
+            IsOpaqueDomain(type) && !IsModeledStruct(type) &&
+            type.OriginalDefinition.SpecialType != SpecialType.System_Nullable_T &&
+            IsTargetTypedCreation(conversion);
+    }
+
+    // `new S(arguments)` of a source struct that the IR does not model: one
+    // of its fields has a type the IR has no value for, or it is generic. Its
+    // declared constructor cannot be inlined, because a store into such a
+    // struct is not modeled, so it is an unknown call that builds an unknown
+    // value, as for a struct from metadata.
+    internal static bool IsUnmodeledStructConstruction(IObjectCreationOperation creation)
+    {
+        creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
+        return creation is { Type: { } type, Constructor: { } constructor } &&
+            !constructor.DeclaringSyntaxReferences.IsEmpty && constructor.Parameters.All(static parameter => parameter.RefKind == RefKind.None) &&
+            creation.Arguments.All(static argument => argument.ArgumentKind != ArgumentKind.ParamArray) &&
+            IsUnmodeledSourceStruct(type);
+    }
+
+    internal static bool IsUnmodeledSourceStruct(ITypeSymbol type)
+    {
+        type = RepositoryParameterGuard.NotNull(type, nameof(type));
+        return type is { IsValueType: true, IsRefLikeType: false, TypeKind: TypeKind.Struct } &&
+            !type.DeclaringSyntaxReferences.IsEmpty && IsOpaqueDomain(type) && !IsModeledStruct(type) &&
+            type.OriginalDefinition.SpecialType != SpecialType.System_Nullable_T;
+    }
+
     internal static bool IsExplicitDelegateCreation(IDelegateCreationOperation creation)
     {
         // Explicit construction creates a fresh delegate. Method-group and
@@ -446,18 +718,91 @@ internal static partial class CSharpOperationSemantics
             {
                 Method: { MethodKind: MethodKind.Ordinary, Arity: 0, ContainingType.Arity: 0 }
             } target &&
-            (target is { Instance: null, Method.IsStatic: true } ||
+            (target is { Instance: null, Method: { IsStatic: true, IsAbstract: false, IsVirtual: false } } &&
+                IsUnboundMethodGroup(creation, target.Method) ||
                 target is { Instance.Type.IsReferenceType: true, Method: { IsStatic: false, IsVirtual: false, IsOverride: false, IsAbstract: false } });
     }
 
-    internal static TotalScalarRule DelegateReceiver(IrFactory factory, IrTerm receiver, IrTerm? mayCheckNull = null)
+    // A closed extension group has one fewer parameter than its static target.
+    // Roslyn's CFG omits its receiver even for an explicit delegate constructor.
+    private static bool IsUnboundMethodGroup(IDelegateCreationOperation creation, IMethodSymbol method)
+    {
+        return !method.IsExtensionMethod || creation.Type is INamedTypeSymbol delegateType &&
+            delegateType.DelegateInvokeMethod?.Parameters.Length == method.Parameters.Length;
+    }
+
+    internal static IOperation? ClosedExtensionReceiver(IDelegateCreationOperation creation, Compilation? compilation)
+    {
+        creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
+        if (compilation == null || creation.Type is not INamedTypeSymbol { DelegateInvokeMethod: { } invoke } ||
+            creation.Target is not IMethodReferenceOperation
+            {
+                Instance: null, Method: { IsExtensionMethod: true, IsStatic: true, IsExtern: false, ReducedFrom: null } method
+            } reference || method.Parameters.Length != invoke.Parameters.Length + 1 ||
+            method.Parameters[0] is not { RefKind: RefKind.None, Type.IsReferenceType: true } ||
+            !compilation.ContainsSyntaxTree(reference.Syntax.SyntaxTree))
+        { return null; }
+
+        var model = Frontend.Host.CompilationModelProvider.GetSemanticModel(compilation, reference.Syntax.SyntaxTree);
+        // Recover the bound receiver from the original operation. Only admit
+        // expressions that can be evaluated without a separate CFG branch.
+        return model.GetOperation(reference.Syntax) is IMethodReferenceOperation { Instance: { } receiver } original &&
+            SymbolEqualityComparer.Default.Equals(method, original.Method) && IsReferenceDomain(receiver.Type) &&
+            receiver is IParameterReferenceOperation or ILocalReferenceOperation or IInstanceReferenceOperation or
+                IFieldReferenceOperation or IPropertyReferenceOperation or IInvocationOperation or
+                IConversionOperation { ConstantValue: { HasValue: true, Value: null } }
+            ? receiver : null;
+    }
+
+    // A conversion of `M`, `this.M` or `value.M` to a delegate, explicit or not,
+    // for an ordinary non-dispatched instance method, generic or not, of the
+    // compilation or not, on a receiver of a reference type. The compiler
+    // builds a new delegate over the receiver each time, as it does for
+    // `new D(value.M)`, and the delegate constructor rejects a null receiver.
+    internal static bool IsInstanceMethodGroupConversion(IDelegateCreationOperation creation)
+    {
+        creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
+        return creation.Type is INamedTypeSymbol { TypeKind: TypeKind.Delegate } &&
+            creation.Target is IMethodReferenceOperation
+            {
+                Instance: { Type: { IsReferenceType: true } receiverType } receiver,
+                Method: { MethodKind: MethodKind.Ordinary, IsStatic: false, IsExtern: false, IsAbstract: false, IsVirtual: false, IsOverride: false }
+            } &&
+            (receiver is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } ||
+                receiverType.TypeKind is TypeKind.Class or TypeKind.Array or TypeKind.TypeParameter);
+    }
+
+    // A direct conversion of a static method group or static local function to
+    // a delegate. The target is an ordinary static method (including static
+    // abstract or static virtual interface members) or a static local function,
+    // generic or not, of the compilation or of another assembly, and the
+    // conversion names no receiver. An extension method is admitted only
+    // unbound: `value.Method` closes the delegate over the value, and the control
+    // flow graph's method reference no longer shows it. The compiler may reuse a
+    // delegate that an earlier evaluation cached, so the conversion's value is an
+    // unknown reference that this evaluation may have allocated. The method's
+    // body runs only when the delegate is invoked.
+    internal static bool IsStaticMethodGroupConversion(IDelegateCreationOperation creation)
+    {
+        creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
+        return !IsExplicitDelegateCreation(creation) &&
+            creation.Type is INamedTypeSymbol { TypeKind: TypeKind.Delegate } &&
+            creation.Target is IMethodReferenceOperation
+            {
+                Instance: null,
+                Method: { MethodKind: MethodKind.Ordinary or MethodKind.LocalFunction, IsStatic: true, IsExtern: false, ReducedFrom: null } method
+            } &&
+            IsUnboundMethodGroup(creation, method);
+    }
+
+    internal static TotalScalarRule DelegateReceiver(IrFactory factory, IrTerm receiver, IrExceptionKind exception, IrTerm? mayCheckNull = null)
     {
         factory = RepositoryParameterGuard.NotNull(factory, nameof(factory));
         receiver = RepositoryParameterGuard.NotNull(receiver, nameof(receiver));
         var isNull = factory.Binary(IrBinaryOperator.Equal, receiver, factory.Null(receiver.Type));
         var fails = mayCheckNull == null ? isNull : factory.Binary(IrBinaryOperator.AndAlso, isNull, mayCheckNull);
         return new(receiver,
-            [new(IrExceptionKind.Argument, fails)],
+            [new(exception, fails)],
             FrontendSubsetClassification.Exact);
     }
 
@@ -466,10 +811,33 @@ internal static partial class CSharpOperationSemantics
         creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
         if (compilation == null)
         { return false; }
-        var model = Frontend.Host.CompilationModelProvider.GetSemanticModel(compilation, creation.Syntax.SyntaxTree);
         SyntaxNode value = creation.Syntax;
         while (value.Parent is Microsoft.CodeAnalysis.CSharp.Syntax.ParenthesizedExpressionSyntax parenthesized)
         { value = parenthesized; }
+        return IsDropped(value, compilation);
+    }
+
+    // Whether the compiler may leave out a boxing conversion, because what
+    // it feeds is never read: `_ = (object)x;` or `var b = (object)x == null;`
+    // with an unread `b` emits no `box`. The expressions climbed here are
+    // those that only pass on or compare the box.
+    internal static bool BoxMayBeErased(IOperation boxing, Compilation? compilation)
+    {
+        boxing = RepositoryParameterGuard.NotNull(boxing, nameof(boxing));
+        SyntaxNode value = boxing.Syntax;
+        while (value.Parent is Microsoft.CodeAnalysis.CSharp.Syntax.ParenthesizedExpressionSyntax or
+                Microsoft.CodeAnalysis.CSharp.Syntax.CastExpressionSyntax or
+                Microsoft.CodeAnalysis.CSharp.Syntax.BinaryExpressionSyntax or
+                Microsoft.CodeAnalysis.CSharp.Syntax.IsPatternExpressionSyntax ||
+            value.Parent is Microsoft.CodeAnalysis.CSharp.Syntax.ConditionalExpressionSyntax conditional && conditional.Condition != value)
+        { value = value.Parent; }
+        return compilation != null && boxing is IConversionOperation && IsDropped(value, compilation);
+    }
+
+    // Whether this value is only discarded or stored where nothing reads it.
+    private static bool IsDropped(SyntaxNode value, Compilation compilation)
+    {
+        var model = Frontend.Host.CompilationModelProvider.GetSemanticModel(compilation, value.SyntaxTree);
         ILocalSymbol? local = null;
         if (value.Parent is Microsoft.CodeAnalysis.CSharp.Syntax.AssignmentExpressionSyntax assignment &&
             assignment.Right == value && assignment.Parent is Microsoft.CodeAnalysis.CSharp.Syntax.ExpressionStatementSyntax &&

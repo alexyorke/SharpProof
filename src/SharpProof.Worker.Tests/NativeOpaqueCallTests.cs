@@ -192,11 +192,13 @@ internal sealed class NativeOpaqueCallTests
 
     [TestCase("var ignored = time.ToBinary(); return value;", WorkerClaimOutcome.Proven)]
     [TestCase("var copy = time; var ignored = copy.AddTicks(1).Ticks; return value;", WorkerClaimOutcome.Proven)]
-    [TestCase("var created = new System.DateTime(1); return value;", WorkerClaimOutcome.Unknown)]
+    [TestCase("var created = new System.DateTime(1); return value;", WorkerClaimOutcome.Proven)]
+    [TestCase("var created = new System.DateTime(1); return created.Ticks == 1 ? value : value + 1;", WorkerClaimOutcome.Unknown)]
     public async Task StructValuesAreOpaque(string body, WorkerClaimOutcome outcome)
     {
         // Only opaque calls read a struct, so mutation through `this` is
-        // unobservable; constructing one stays unsupported.
+        // unobservable. Constructing one is an unknown call that builds an
+        // unknown value, and nothing it holds is known.
         System.ArgumentNullException.ThrowIfNull(body);
         var preparation = Prepare("public static int Target(System.DateTime time, int value) { " +
             "Contract.Ensures(Contract.Result<int>() == value); " + body + " }");

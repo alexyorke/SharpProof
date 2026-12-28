@@ -7,12 +7,14 @@ namespace SharpProof.Frontend;
 
 internal static partial class CSharpOperationSemantics
 {
-    // An omitted optional argument of a modeled nullable type takes the default
-    // null. Roslyn gives that default no constant value, unlike an explicit null.
-    internal static bool IsOmittedNullableDefault(IArgumentOperation argument)
+    // An omitted optional argument of a struct or type-parameter type takes its
+    // type's default, which lowers as an explicit `default(T)` does. Roslyn
+    // gives that default no constant value.
+    internal static bool IsOmittedOpaqueDefault(IArgumentOperation argument)
     {
+        argument = RepositoryParameterGuard.NotNull(argument, nameof(argument));
         return argument.ArgumentKind == ArgumentKind.DefaultValue && argument.Value is IDefaultValueOperation &&
-            ModeledNullableUnderlying(argument.Value.Type) is not null;
+            IsOpaqueDomain(argument.Value.Type);
     }
 
     // Nullable<T> over a scalar (bool, an integer or an enum) or a modeled
@@ -65,14 +67,14 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return new(Not(isNull), _factory.Conditional(isNull, CSharpOperationSemantics.DefaultValue(_factory, read.Type), read));
     }
 
-    // `T -> T?` or `S? -> T?`, possibly converting an integer on the way.
-    private bool IsNullableConversion(IConversionOperation conversion, out ITypeSymbol target)
+    // `T -> T?` or `S? -> T?`, possibly converting an integer (or enum in an opaque body) on the way.
+    private bool IsNullableConversion(IConversionOperation conversion, out ITypeSymbol target, bool allowEnums = false)
     {
         target = null!;
         if (conversion is not { OperatorMethod: null, IsTryCast: false, Conversion: { Exists: true, IsNullable: true, IsUserDefined: false } } ||
             CSharpOperationSemantics.ModeledNullableUnderlying(conversion.Type) is not { } underlying ||
             (CSharpOperationSemantics.ModeledNullableUnderlying(conversion.Operand.Type) ?? conversion.Operand.Type) is not { } source ||
-            !CanCarry(source, underlying) ||
+            !CanCarry(source, underlying, allowEnums) ||
             !SymbolEqualityComparer.Default.Equals(source, underlying) && ConversionChecked(conversion) == null)
         { return false; }
         target = underlying;
@@ -87,10 +89,11 @@ internal sealed partial class RoslynTotalExpressionLowerer
     }
 
     // Decided from types alone, before any operand is lowered.
-    private static bool CanCarry(ITypeSymbol source, ITypeSymbol target)
+    private static bool CanCarry(ITypeSymbol source, ITypeSymbol target, bool allowEnums = false)
     {
         return SymbolEqualityComparer.Default.Equals(source, target) ||
-            CSharpOperationSemantics.IsLiftedArithmeticType(source) && CSharpOperationSemantics.IsLiftedArithmeticType(target);
+            (CSharpOperationSemantics.IsLiftedArithmeticType(source) || allowEnums && CSharpOperationSemantics.IsEnum(source)) &&
+            (CSharpOperationSemantics.IsLiftedArithmeticType(target) || allowEnums && CSharpOperationSemantics.IsEnum(target));
     }
 
     // `null` or `default` reaching a T? through built-in conversions only:
@@ -104,6 +107,14 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 conversion.Operand.ConstantValue is { HasValue: true, Value: null } && IsNullLiteral(conversion.Operand);
     }
 
+    // The operand of a conversion to its own type, which keeps the value.
+    private static IOperation? IdentityOperand(IOperation operation)
+    {
+        return operation is IConversionOperation { OperatorMethod: null, IsTryCast: false, Conversion: { IsImplicit: true, IsUserDefined: false } } identity &&
+            SymbolEqualityComparer.Default.Equals(identity.Operand.Type, identity.Type)
+            ? identity.Operand : null;
+    }
+
     // The value a nullable conversion carries over: the operand itself, or an
     // integer conversion of it, which in a checked context faults on overflow.
     // hasValue guards the faults: an empty operand converts to an empty T?.
@@ -111,11 +122,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
     {
         if (SymbolEqualityComparer.Default.Equals(source, target))
         { return new(value, [], FrontendSubsetClassification.Exact); }
-        if (!CanCarry(source, target))
-        { return null; }
-        if (ConversionChecked(conversion) is not { } isChecked)
-        { return null; }
-        var rule = CSharpOperationSemantics.ConvertInteger(_factory, value, _context.Type(target), isChecked);
+        // IsNullableConversion admits another pair only between integers with a known overflow context.
+        var rule = CSharpOperationSemantics.ConvertInteger(_factory, value, _context.Type(target), ConversionChecked(conversion)!.Value);
         return rule.Classification.IsExact
             ? new(rule.Value, [.. rule.Throws.Select(fault => new TotalThrow(fault.Kind, And(hasValue, fault.Condition)))], FrontendSubsetClassification.Exact)
             : null;
@@ -126,15 +134,14 @@ internal sealed partial class RoslynTotalExpressionLowerer
     private (NullableParts Parts, TotalBodyValue Lowered)? BodyParts(IOperation operation, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        if (CSharpOperationSemantics.ModeledNullableUnderlying(operation.Type) is not { } underlying)
-        { return null; }
+        var underlying = CSharpOperationSemantics.ModeledNullableUnderlying(operation.Type);
+        var identity = IdentityOperand(operation);
+        if (underlying == null || identity != null)
+        { return underlying == null ? null : BodyParts(identity!, block, depth + 1); }
         var none = new NullableParts(_factory.Boolean(false), CSharpOperationSemantics.DefaultValue(_factory, _context.Type(underlying)));
-        if (operation is IConversionOperation { OperatorMethod: null, IsTryCast: false, Conversion: { IsImplicit: true, IsUserDefined: false } } identity &&
-            SymbolEqualityComparer.Default.Equals(identity.Operand.Type, identity.Type))
-        { return BodyParts(identity.Operand, block, depth + 1); }
         if (IsNullLiteral(operation))
         { return (none, new(_factory.Null(_context.Type(operation.Type)), block, FrontendSubsetClassification.Exact)); }
-        if (operation is IConversionOperation conversion && IsNullableConversion(conversion, out var target))
+        if (operation is IConversionOperation conversion && IsNullableConversion(conversion, out var target, AllowOpaqueCalls))
         {
             if (CSharpOperationSemantics.ModeledNullableUnderlying(conversion.Operand.Type) is { } liftedSource)
             {
@@ -145,14 +152,16 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 var checkedLifted = ApplyRule(conversion, widened, inner.Lowered.Continuation);
                 return (new(inner.Parts.HasValue, checkedLifted.Value), checkedLifted);
             }
-            if (conversion.Operand.Type is not { } source)
-            { return null; }
             var operand = LowerBodyValue(conversion.Operand, block, depth + 1);
-            if (!operand.Classification.IsExact)
-            { return (none, operand); }
-            if (CarriedValue(conversion, source, target, operand.Value, _factory.Boolean(true)) is not { } carried)
-            { return null; }
-            var checkedOperand = ApplyRule(conversion, carried, operand.Continuation);
+            // IsNullableConversion requires a typed operand.
+            var carried = operand.Classification.IsExact
+                ? CarriedValue(conversion, conversion.Operand.Type!, target, operand.Value, _factory.Boolean(true))
+                : null;
+            if (carried is not { } admitted)
+            {
+                return operand.Classification.IsExact ? null : (none, operand);
+            }
+            var checkedOperand = ApplyRule(conversion, admitted, operand.Continuation);
             return (new(_factory.Boolean(true), checkedOperand.Value), checkedOperand);
         }
         var reference = LowerBodyValue(operation, block, depth + 1);
@@ -193,14 +202,12 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var join = _builder.CreateBlock("nullable:join");
         _builder.Branch(block, site, hasValue, present, absent);
         var computed = compute(present);
-        if (!computed.Classification.IsExact)
-        { return Approximate(operation, computed.Continuation, computed.Classification.Abstention); }
         var wrapped = WrapNullable(operation, nullable, computed.Value, computed.Continuation);
         _builder.Assign(wrapped.Continuation, site, result, wrapped.Value);
         _builder.Goto(wrapped.Continuation, site, join);
         _builder.Assign(absent, site, result, _factory.Null(type));
         _builder.Goto(absent, site, join);
-        return new(_factory.Variable(result), join, FrontendSubsetClassification.Exact);
+        return new(_factory.Variable(result), join, computed.Classification);
     }
 
     // `x.Value` or `(T)x`: without a value the getter builds an
@@ -209,119 +216,237 @@ internal sealed partial class RoslynTotalExpressionLowerer
     private TotalBodyValue RequireNullableValue(IOperation operation, ITypeSymbol nullable, NullableParts parts, IrBlockId block)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        if (parts.HasValue is IrBooleanTerm { Value: true })
-        { return Capture(operation, new(parts.Value, block, FrontendSubsetClassification.Exact)); }
-        if (nullable.GetMembers("Value").OfType<IPropertySymbol>().FirstOrDefault()?.GetMethod is not { } getter)
-        { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
+        // A Nullable<T> without a Value getter is not one this can model.
+        var present = parts.HasValue is IrBooleanTerm { Value: true };
+        var getter = nullable.GetMembers("Value").OfType<IPropertySymbol>().FirstOrDefault()?.GetMethod;
+        if (present || getter == null)
+        {
+            return present ? Capture(operation, new(parts.Value, block, FrontendSubsetClassification.Exact))
+                : Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind);
+        }
         var site = _context.Site(operation);
         var absent = _builder!.CreateBlock("nullable:no-value");
-        var present = _builder.CreateBlock("nullable:value");
-        _builder.Branch(block, site, parts.HasValue, present, absent);
+        var held = _builder.CreateBlock("nullable:value");
+        _builder.Branch(block, site, parts.HasValue, held, absent);
         // A call skeleton holds source calls only, as for exception constructors.
         var fault = ShadowCallSkeleton ? absent : EmitOpaqueCall(operation, getter, [], absent, null, IrOpaqueCallEffects.All).Continuation;
         _builder.Throw(fault, site, IrExceptionKind.Unknown, ExceptionTarget?.Invoke(IrExceptionKind.Unknown, site) ?? _exceptionalExit);
-        return Capture(operation, new(parts.Value, present, FrontendSubsetClassification.Exact));
+        return Capture(operation, new(parts.Value, held, FrontendSubsetClassification.Exact));
     }
 
+    private TotalBodyValue UnknownNullableResult(IOperation operation, IOperation input, IrBlockId block, int depth)
+    {
+        operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
+        input = RepositoryParameterGuard.NotNull(input, nameof(input));
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        var operand = LowerBodyValue(input, block, depth + 1);
+        if (!operand.Classification.IsExact)
+        { return Approximate(operation, operand.Continuation, operand.Classification.Abstention); }
+        var result = _context.Temporary(_context.Type(operation.Type));
+        _builder!.Havoc(operand.Continuation, _context.Site(operation), IrHavocKind.Variables, IrHavocOrigin.Approximation, result);
+        return new(_factory.Variable(result), operand.Continuation, FrontendSubsetClassification.Exact);
+    }
+
+    // `x is T v`, `x is { } v`, and their top-level negations (`x is not { } v`,
+    // `x is not T v`) bind v to the value; unmatched, v keeps T's default, which
+    // is the value read then. A closure's copy of the variable would not see the store.
+    private TotalBodyValue NullablePatternValue(IOperation operation, IIsPatternOperation isPattern, ITypeSymbol nullable, ITypeSymbol underlying,
+        NullableParts parts, IrBlockId current, int depth)
+    {
+        var negated = isPattern.Pattern is INegatedPatternOperation;
+        var core = isPattern.Pattern is INegatedPatternOperation not ? not.Pattern : isPattern.Pattern;
+        var declared = core switch
+        {
+            IDeclarationPatternOperation declaration => declaration.DeclaredSymbol as ILocalSymbol,
+            IRecursivePatternOperation recursive => recursive.DeclaredSymbol as ILocalSymbol,
+            _ => null
+        };
+        var canBind = declared == null || declared.RefKind == RefKind.None &&
+            RootClosure?.Captures.Contains(declared, SymbolEqualityComparer.Default) != true;
+        if (canBind && core is IRecursivePatternOperation propertyPattern && IsRecursivePatternCandidate(underlying, propertyPattern))
+        {
+            return CompleteRecursivePattern(operation, isPattern, propertyPattern, null, underlying, parts.Value, current, depth, parts.HasValue);
+        }
+        var inner = NullablePattern(core, nullable, underlying, parts, depth + 1, top: true);
+        var matched = inner == null ? null : negated ? Not(inner) : inner;
+        if (matched == null || !canBind)
+        { return Approximate(operation, current, FrontendAbstention.UnsupportedOperationKind); }
+        if (declared != null)
+        {
+            var mutation = _builder!.Assign(current, _context.Site(operation), _context.Variable(declared), parts.Value);
+            _builder.Write(current, mutation.Operation, IrWriteRegion.Local);
+        }
+        return Capture(operation, new(matched, current, FrontendSubsetClassification.Exact));
+    }
+
+    private TotalBodyValue UnknownNullablePattern(IOperation operation, IIsPatternOperation pattern, IOperation input, INamedTypeSymbol nullable,
+        IrBlockId block, int depth)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        var operand = LowerBodyValue(input, block, depth + 1);
+        if (!operand.Classification.IsExact)
+        { return Approximate(operation, operand.Continuation, operand.Classification.Abstention); }
+        var parts = UnknownNullableParts(operation, nullable.TypeArguments[0], operand.Continuation);
+        return NullablePatternValue(operation, pattern, nullable, nullable.TypeArguments[0], parts, operand.Continuation, depth);
+    }
+
+    private NullableParts UnknownNullableParts(IOperation operation, ITypeSymbol underlying, IrBlockId block)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        var hasValue = _context.Temporary(_factory.BooleanType);
+        var value = _context.Temporary(_context.Type(underlying));
+        // One approximated temporary for each fact, as the compiler artifact admits.
+        _builder!.Havoc(block, _context.Site(operation), IrHavocKind.Variables, IrHavocOrigin.Approximation, hasValue);
+        _builder.Havoc(block, _context.Site(operation), IrHavocKind.Variables, IrHavocOrigin.Approximation, value);
+        return new(_factory.Variable(hasValue), _factory.Variable(value));
+    }
+
+    // NullableBody sees every operation, so it captures nothing: a lambda over its
+    // parameters would allocate their closure on each call, whatever the operation.
     private TotalBodyValue? NullableBody(IOperation operation, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         switch (operation)
         {
+            case IConversionOperation
+            {
+                IsTryCast: false,
+                Conversion: { Exists: true, IsUserDefined: true },
+                Type.IsReferenceType: true,
+                OperatorMethod:
+                {
+                    MethodKind: MethodKind.Conversion,
+                    IsStatic: true,
+                    IsVirtual: false,
+                    IsAbstract: false,
+                    ReturnsByRef: false,
+                    ReturnsByRefReadonly: false,
+                    Parameters.Length: 1
+                } method
+            } conversion when AllowOpaqueCalls && !ShadowCallSkeleton &&
+                CompilerIdentityBridge.GetNullableUnderlyingType(conversion.Operand.Type) is { } source &&
+                method.Parameters[0].RefKind == RefKind.None && CSharpOperationSemantics.IsValueDomain(source) &&
+                SymbolEqualityComparer.Default.Equals(method.Parameters[0].Type, source) &&
+                SymbolEqualityComparer.Default.Equals(method.ReturnType, conversion.Type):
+                return LiftedReferenceConversion(conversion, method, source, block, depth);
             // A conversion to its own type, such as the one a target-typed `?:` puts over
             // its flow capture, keeps the value.
             case IConversionOperation { OperatorMethod: null, IsTryCast: false, Conversion: { IsImplicit: true, IsUserDefined: false } } identity when
-                CSharpOperationSemantics.ModeledNullableUnderlying(operation.Type) is { } &&
+                (CSharpOperationSemantics.ModeledNullableUnderlying(operation.Type) is { } ||
+                    AllowOpaqueCalls && identity.Operand is IObjectCreationOperation &&
+                    CompilerIdentityBridge.GetNullableUnderlyingType(operation.Type) != null) &&
                 SymbolEqualityComparer.Default.Equals(identity.Operand.Type, identity.Type):
                 return LowerBodyValue(identity.Operand, block, depth + 1);
+            case IObjectCreationOperation { Constructor.ContainingType.OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } creation when
+                creation.Initializer is not { Initializers.IsEmpty: false } &&
+                CompilerIdentityBridge.GetNullableUnderlyingType(creation.Type) is { } element:
+                return CreateNullable(creation, element, block, depth);
+            // In `int? n = new();` Roslyn reports a target-typed conversion
+            // from a default int. The result is a present zero.
+            case IConversionOperation
+            {
+                OperatorMethod: null, IsTryCast: false, Conversion: { IsImplicit: true, IsUserDefined: false },
+                Operand: IObjectCreationOperation { Arguments.IsEmpty: true, Constructor.IsImplicitlyDeclared: true, Initializer: null, Type: { } scalar }
+            } when CSharpOperationSemantics.IsScalar(scalar) &&
+                SymbolEqualityComparer.Default.Equals(scalar, CSharpOperationSemantics.ModeledNullableUnderlying(operation.Type)):
+                return WrapNullable(operation, operation.Type!, CSharpOperationSemantics.DefaultValue(_factory, _context.Type(scalar)), block);
             case IDefaultValueOperation or IConversionOperation when
                 CSharpOperationSemantics.ModeledNullableUnderlying(operation.Type) is { } && IsNullLiteral(operation):
                 return new(_factory.Null(_context.Type(operation.Type)), block, FrontendSubsetClassification.Exact);
+            case IConversionOperation when AllowOpaqueCalls &&
+                CompilerIdentityBridge.GetNullableUnderlyingType(operation.Type) != null &&
+                CSharpOperationSemantics.ModeledNullableUnderlying(operation.Type) == null &&
+                IsNullLiteral(operation):
+                return new(Unknown(operation, block, _context.Type(operation.Type)), block, FrontendSubsetClassification.Exact);
             case IConversionOperation conversion when CSharpOperationSemantics.ModeledNullableUnderlying(operation.Type) is { } &&
-                IsNullableConversion(conversion, out _):
+                IsNullableConversion(conversion, out _, AllowOpaqueCalls):
                 {
-                    if (BodyParts(operation, block, depth) is not { } converted)
-                    { return null; }
-                    if (!converted.Lowered.Classification.IsExact)
-                    { return Approximate(operation, converted.Lowered.Continuation, converted.Lowered.Classification.Abstention); }
+                    var lowered = BodyParts(operation, block, depth);
+                    if (lowered is not { Lowered.Classification.IsExact: true } converted)
+                    { return lowered is { } failed ? Approximate(operation, failed.Lowered.Continuation, failed.Lowered.Classification.Abstention) : null; }
                     var parts = converted.Parts;
                     return MaterializeNullable(operation, operation.Type!, parts.HasValue,
                         current => new(parts.Value, current, FrontendSubsetClassification.Exact), converted.Lowered.Continuation);
                 }
-            // `(T)x` unwraps, then converts an integer value as `(U)x.Value` would.
+            // Wrapping a struct in its own nullable type (implicit or explicit) runs no user code.
+            // Evaluate the operand once, even when the value is opaque.
+            case IConversionOperation
+            {
+                OperatorMethod: null, IsTryCast: false, Conversion: { Exists: true, IsNullable: true, IsUserDefined: false },
+                Type: INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable,
+                Operand.Type: INamedTypeSymbol { TypeKind: TypeKind.Struct } source
+            } wrap when AllowOpaqueCalls && CSharpOperationSemantics.ModeledNullableUnderlying(nullable) == null &&
+                SymbolEqualityComparer.Default.Equals(source, nullable.TypeArguments[0]):
+                return UnknownNullableResult(operation, wrap.Operand, block, depth);
+            // `(T)x` unwraps, then converts an integer (or enum in an opaque body) value as `(U)x.Value` would.
             case IConversionOperation
             {
                 OperatorMethod: null, IsTryCast: false, Conversion: { Exists: true, IsNullable: true, IsUserDefined: false }
             } unwrap when CSharpOperationSemantics.ModeledNullableUnderlying(unwrap.Operand.Type) is { } underlying &&
                 unwrap.Type is { } unwrapped && CSharpOperationSemantics.ModeledNullableUnderlying(unwrapped) == null &&
-                CanCarry(underlying, unwrapped) &&
+                CanCarry(underlying, unwrapped, AllowOpaqueCalls) &&
                 (SymbolEqualityComparer.Default.Equals(underlying, unwrapped) || ConversionChecked(unwrap) != null):
-                return WithParts(operation, unwrap.Operand, block, depth, (parts, current) =>
-                {
-                    var value = RequireNullableValue(operation, unwrap.Operand.Type!, parts, current);
-                    return SymbolEqualityComparer.Default.Equals(underlying, unwrapped) || !value.Classification.IsExact ? value
-                        : ApplyRule(operation, CSharpOperationSemantics.ConvertInteger(_factory, value.Value, _context.Type(unwrapped), ConversionChecked(unwrap)!.Value),
-                            value.Continuation);
-                });
+                return UnwrapNullable(operation, unwrap, underlying, unwrapped, block, depth);
+            case IConversionOperation
+            {
+                OperatorMethod: null, IsTryCast: false, Conversion: { Exists: true, IsNullable: true, IsUserDefined: false }
+            } opaqueNullableConversion when AllowOpaqueCalls &&
+                OpaqueNullableConversion(opaqueNullableConversion, block, depth) is { } convertedOpaqueNullable:
+                return convertedOpaqueNullable;
             // The `??=` null test on a T? is a call of the HasValue getter, not a property read.
             case IInvocationOperation { Instance: { } hasValueInstance, TargetMethod.Name: "get_HasValue", Arguments.Length: 0 } hasValueCall when
                 hasValueCall.TargetMethod.ContainingType?.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T &&
                 CSharpOperationSemantics.ModeledNullableUnderlying(hasValueInstance.Type) is { }:
-                return WithParts(operation, hasValueInstance, block, depth, (parts, current) =>
-                    Capture(operation, new(parts.HasValue, current, FrontendSubsetClassification.Exact)));
+                return NullableHasValue(operation, hasValueInstance, block, depth);
             case IPropertyReferenceOperation { Instance: { } instance, Property.Name: "HasValue" or "Value" } property when
                 CSharpOperationSemantics.ModeledNullableUnderlying(instance.Type) is { }:
-                return WithParts(operation, instance, block, depth, (parts, current) => property.Property.Name == "HasValue"
-                    ? Capture(operation, new(parts.HasValue, current, FrontendSubsetClassification.Exact))
-                    : RequireNullableValue(operation, instance.Type!, parts, current));
+                return NullableProperty(operation, property, instance, block, depth);
+            case IPropertyReferenceOperation { Instance: { } instance, Property.Name: "Value" } when AllowOpaqueCalls &&
+                CompilerIdentityBridge.GetNullableUnderlyingType(instance.Type) is { SpecialType: SpecialType.System_IntPtr or SpecialType.System_UIntPtr } native:
+                {
+                    var operand = LowerBodyValue(instance, block, depth + 1);
+                    if (!operand.Classification.IsExact)
+                    { return Approximate(operation, operand.Continuation, operand.Classification.Abstention); }
+                    var parts = UnknownNullableParts(operation, native, operand.Continuation);
+                    return RequireNullableValue(operation, instance.Type!, parts, operand.Continuation);
+                }
             case IInvocationOperation { Instance: { } instance, TargetMethod.Name: "GetValueOrDefault" } invocation when
                 CSharpOperationSemantics.ModeledNullableUnderlying(instance.Type) is { } && invocation.Arguments.Length <= 1:
-                return WithParts(operation, instance, block, depth, (parts, current) =>
-                {
-                    if (invocation.Arguments.IsEmpty)
-                    { return Capture(operation, new(parts.Value, current, FrontendSubsetClassification.Exact)); }
-                    var fallback = LowerBodyValue(invocation.Arguments[0].Value, current, depth + 1);
-                    if (!fallback.Classification.IsExact)
-                    { return Approximate(operation, fallback.Continuation, fallback.Classification.Abstention); }
-                    var self = AfterArgument(invocation, parts, fallback.Continuation, depth);
-                    return Capture(operation, new(_factory.Conditional(self.Parts.HasValue, self.Parts.Value, fallback.Value), self.Block,
-                        FrontendSubsetClassification.Exact));
-                });
+                return NullableValueOrDefault(operation, invocation, instance, block, depth);
             // Roslyn's null test for `??` and `?.` runs no code.
             case IIsNullOperation { Operand: var tested } when CSharpOperationSemantics.ModeledNullableUnderlying(tested.Type) is { }:
-                return WithParts(operation, tested, block, depth, (parts, current) =>
-                    new(Not(parts.HasValue), current, FrontendSubsetClassification.Exact));
+                return NullableIsNull(operation, tested, block, depth);
+            // For any other nullable struct the operand still runs once.
+            // Either branch may run, including a fallback with effects.
+            case IIsNullOperation { Operand: { Type: INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } } opaque }
+                when AllowOpaqueCalls:
+                return UnknownNullableResult(operation, opaque, block, depth);
             case IIsPatternOperation { Value: var input } isPattern when CSharpOperationSemantics.ModeledNullableUnderlying(input.Type) is { } underlying:
-                return WithParts(operation, input, block, depth, (parts, current) =>
-                {
-                    if (NullablePattern(isPattern.Pattern, input.Type!, underlying, parts, depth + 1, top: true) is not { } matched)
-                    { return Approximate(operation, current, FrontendAbstention.UnsupportedOperationKind); }
-                    // `x is T v` binds v to the value; unmatched, v keeps T's default, which is the value read then.
-                    // A closure's copy of the variable would not see the store.
-                    if (isPattern.Pattern is IDeclarationPatternOperation { DeclaredSymbol: ILocalSymbol declared })
-                    {
-                        if (RootClosure?.Captures.Contains(declared, SymbolEqualityComparer.Default) == true || declared.RefKind != RefKind.None)
-                        { return Approximate(operation, current, FrontendAbstention.UnsupportedOperationKind); }
-                        var mutation = _builder!.Assign(current, _context.Site(operation), _context.Variable(declared), parts.Value);
-                        _builder.Write(current, mutation.Operation, IrWriteRegion.Local);
-                    }
-                    return Capture(operation, new(matched, current, FrontendSubsetClassification.Exact));
-                });
+                return NullableIsPattern(operation, isPattern, input, underlying, block, depth);
+            // Any other nullable struct has no modeled parts: whether it has a value, and the value a pattern binds, are
+            // unknown, and the input still runs once.
+            case IIsPatternOperation { Value: { Type: INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T, TypeArguments.Length: 1 } unknownNullable } unknownInput } unknownPattern
+                when AllowOpaqueCalls && CSharpOperationSemantics.ModeledNullableUnderlying(unknownNullable) == null:
+                return UnknownNullablePattern(operation, unknownPattern, unknownInput, unknownNullable, block, depth);
+            case IBinaryOperation { OperatorKind: BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals, Type.SpecialType: SpecialType.System_Boolean } nullCheck
+                when (nullCheck.IsLifted || nullCheck.OperatorMethod == null && AllowOpaqueCalls &&
+                        CSharpOperationSemantics.ModeledNullableUnderlying(nullCheck.LeftOperand.Type) == null &&
+                        CSharpOperationSemantics.ModeledNullableUnderlying(nullCheck.RightOperand.Type) == null) &&
+                    (IsNullLiteral(nullCheck.LeftOperand) || IsNullLiteral(nullCheck.RightOperand)):
+                return LiftedNullCheck(nullCheck, block, depth);
             case IBinaryOperation { IsLifted: true, OperatorMethod: null } binary:
                 return LiftedBinary(binary, block, depth);
+            case IBinaryOperation { IsLifted: true, OperatorMethod: { } liftedOperator } liftedBinary when AllowOpaqueCalls:
+                return EmitLiftedMetadataOperator(liftedBinary, liftedOperator, [liftedBinary.LeftOperand, liftedBinary.RightOperand], block, depth);
             case IUnaryOperation { IsLifted: true, OperatorMethod: null } unary:
                 return LiftedUnary(unary, block, depth);
+            case IUnaryOperation { IsLifted: true, OperatorMethod: { } liftedUnaryOperator } liftedUnary when AllowOpaqueCalls:
+                return EmitLiftedMetadataOperator(liftedUnary, liftedUnaryOperator, [liftedUnary.Operand], block, depth);
             // `n++`, `--n`: an empty variable stays empty.
             case IIncrementOrDecrementOperation { IsLifted: true, OperatorMethod: null } increment when
                 CSharpOperationSemantics.ModeledNullableUnderlying(increment.Target.Type) is { } stepped &&
                 (CSharpOperationSemantics.IsLiftedArithmeticType(stepped) || CSharpOperationSemantics.IsWideEnum(stepped)):
-                return LiftedStore(operation, increment.Target, null, block, depth, current =>
-                {
-                    var parts = ReferenceParts(increment.Target.Type!, current);
-                    return (parts.HasValue, CSharpOperationSemantics.IntegerArithmetic(_factory,
-                        increment.Kind == OperationKind.Increment ? IrBinaryOperator.Add : IrBinaryOperator.Subtract,
-                        parts.Value, _factory.Integer(parts.Value.Type, 1L), increment.IsChecked));
-                }, returnsOld: increment.IsPostfix);
+                return LiftedIncrement(operation, increment, block, depth);
             // `n += x`: the target is read, then x is evaluated, then the lifted operator applies.
             case ICompoundAssignmentOperation { IsLifted: true, OperatorMethod: null } compound when
                 CSharpOperationSemantics.ModeledNullableUnderlying(compound.Target.Type) is { } targetType &&
@@ -332,15 +457,122 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 return LiftedStore(operation, compound.Target, compound, block, depth, null, returnsOld: false);
             case IConversionOperation { OperatorMethod: null, IsTryCast: false, Conversion: { Exists: true, IsUserDefined: false }, Type.SpecialType: SpecialType.System_Object } boxing when
                 CSharpOperationSemantics.ModeledNullableUnderlying(boxing.Operand.Type) is { } boxed && IsBoxableValue(boxed):
-                return WithParts(operation, boxing.Operand, block, depth, (parts, current) => BoxNullable(operation, parts, current, boxed));
+                return BoxedNullable(operation, boxing.Operand, boxed, block, depth);
             case IInvocationOperation { Instance: { } instance, Arguments.Length: <= 1 } member when
                 CSharpOperationSemantics.ModeledNullableUnderlying(instance.Type) is { } underlying && CSharpOperationSemantics.IsScalar(underlying) &&
                 member.TargetMethod.ContainingType.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T &&
                 NullableMember(member, underlying) is { } shape:
-                return WithParts(operation, instance, block, depth, (parts, current) => shape(parts, current));
+                return WithParts(operation, instance, block, depth, shape);
             default:
                 return null;
         }
+    }
+
+    // The parameterless form has no value. The single-argument constructor
+    // evaluates its argument once, including any conversion to T, and wraps
+    // that value without running a user constructor on Nullable<T>.
+    private TotalBodyValue? CreateNullable(IObjectCreationOperation creation, ITypeSymbol element, IrBlockId block, int depth)
+    {
+        creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
+        element = RepositoryParameterGuard.NotNull(element, nameof(element));
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        var modeled = CSharpOperationSemantics.ModeledNullableUnderlying(creation.Type) != null;
+        var empty = creation.Arguments.IsEmpty && creation.Constructor is { IsImplicitlyDeclared: true, Parameters.IsEmpty: true };
+        if (!modeled && !AllowOpaqueCalls || !empty &&
+            (creation.Arguments.Length != 1 ||
+                creation.Arguments[0] is not { ArgumentKind: ArgumentKind.Explicit, Parameter.RefKind: RefKind.None } argument ||
+                !SymbolEqualityComparer.Default.Equals(argument.Value.Type, element)))
+        { return null; }
+        if (empty)
+        {
+            var type = _context.Type(creation.Type);
+            return new(modeled ? _factory.Null(type) : Unknown(creation, block, type), block, FrontendSubsetClassification.Exact);
+        }
+        var operand = creation.Arguments[0].Value;
+        if (!modeled)
+        { return UnknownNullableResult(creation, operand, block, depth); }
+        var value = LowerBodyValue(operand, block, depth + 1);
+        return value.Classification.IsExact
+            ? WrapNullable(creation, creation.Type!, value.Value, value.Continuation)
+            : Approximate(creation, value.Continuation, value.Classification.Abstention);
+    }
+
+    private TotalBodyValue? UnwrapNullable(IOperation operation, IConversionOperation unwrap, ITypeSymbol underlying, ITypeSymbol unwrapped,
+        IrBlockId block, int depth)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        return WithParts(operation, unwrap.Operand, block, depth, (parts, current) =>
+        {
+            var value = RequireNullableValue(operation, unwrap.Operand.Type!, parts, current);
+            return SymbolEqualityComparer.Default.Equals(underlying, unwrapped) || !value.Classification.IsExact ? value
+                : ApplyRule(operation, CSharpOperationSemantics.ConvertInteger(_factory, value.Value, _context.Type(unwrapped), ConversionChecked(unwrap)!.Value),
+                    value.Continuation);
+        });
+    }
+
+    private TotalBodyValue? NullableHasValue(IOperation operation, IOperation instance, IrBlockId block, int depth)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        return WithParts(operation, instance, block, depth, (parts, current) =>
+            Capture(operation, new(parts.HasValue, current, FrontendSubsetClassification.Exact)));
+    }
+
+    private TotalBodyValue? NullableProperty(IOperation operation, IPropertyReferenceOperation property, IOperation instance, IrBlockId block, int depth)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        return WithParts(operation, instance, block, depth, (parts, current) => property.Property.Name == "HasValue"
+            ? Capture(operation, new(parts.HasValue, current, FrontendSubsetClassification.Exact))
+            : RequireNullableValue(operation, instance.Type!, parts, current));
+    }
+
+    private TotalBodyValue? NullableValueOrDefault(IOperation operation, IInvocationOperation invocation, IOperation instance, IrBlockId block,
+        int depth)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        return WithParts(operation, instance, block, depth, (parts, current) =>
+        {
+            if (invocation.Arguments.IsEmpty)
+            { return Capture(operation, new(parts.Value, current, FrontendSubsetClassification.Exact)); }
+            var fallback = LowerBodyValue(invocation.Arguments[0].Value, current, depth + 1);
+            if (!fallback.Classification.IsExact)
+            { return Approximate(operation, fallback.Continuation, fallback.Classification.Abstention); }
+            var self = AfterArgument(invocation, parts, fallback.Continuation, depth);
+            return Capture(operation, new(_factory.Conditional(self.Parts.HasValue, self.Parts.Value, fallback.Value), self.Block,
+                FrontendSubsetClassification.Exact));
+        });
+    }
+
+    private TotalBodyValue? NullableIsNull(IOperation operation, IOperation tested, IrBlockId block, int depth)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        return WithParts(operation, tested, block, depth, (parts, current) =>
+            new(Not(parts.HasValue), current, FrontendSubsetClassification.Exact));
+    }
+
+    private TotalBodyValue? NullableIsPattern(IOperation operation, IIsPatternOperation isPattern, IOperation input, ITypeSymbol underlying,
+        IrBlockId block, int depth)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        return WithParts(operation, input, block, depth, (parts, current) =>
+            NullablePatternValue(operation, isPattern, input.Type!, underlying, parts, current, depth));
+    }
+
+    private TotalBodyValue? LiftedIncrement(IOperation operation, IIncrementOrDecrementOperation increment, IrBlockId block, int depth)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        return LiftedStore(operation, increment.Target, null, block, depth, current =>
+        {
+            var parts = ReferenceParts(increment.Target.Type!, current);
+            return (parts.HasValue, CSharpOperationSemantics.IntegerArithmetic(_factory,
+                increment.Kind == OperationKind.Increment ? IrBinaryOperator.Add : IrBinaryOperator.Subtract,
+                parts.Value, _factory.Integer(parts.Value.Type, 1L), increment.IsChecked));
+        }, returnsOld: increment.IsPostfix);
+    }
+
+    private TotalBodyValue? BoxedNullable(IOperation operation, IOperation operand, ITypeSymbol boxed, IrBlockId block, int depth)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        return WithParts(operation, operand, block, depth, (parts, current) => BoxNullable(operation, parts, current, boxed));
     }
 
     // Reads a T? local or parameter, computes its new value and stores it:
@@ -367,23 +599,23 @@ internal sealed partial class RoslynTotalExpressionLowerer
         TotalScalarRule rule;
         if (compound != null)
         {
-            if (BodyParts(compound.Value, block, depth + 1) is not { } right)
-            { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
-            if (!right.Lowered.Classification.IsExact)
-            { return Approximate(operation, right.Lowered.Continuation, right.Lowered.Classification.Abstention); }
+            var lowered = BodyParts(compound.Value, block, depth + 1);
+            if (lowered is not { Lowered.Classification.IsExact: true } right)
+            {
+                return Approximate(operation, lowered?.Lowered.Continuation ?? block,
+                    lowered?.Lowered.Classification.Abstention ?? FrontendAbstention.UnsupportedOperationKind);
+            }
             block = right.Lowered.Continuation;
             (hasValue, rule) = LiftedValue(compound.OperatorKind, compound.IsChecked, ReferenceParts(nullable, _factory.Variable(old)), right.Parts);
         }
         else
         { (hasValue, rule) = RepositoryParameterGuard.NotNull(step, nameof(step))(_factory.Variable(old)); }
-        if (!rule.Classification.IsExact)
-        { return Approximate(operation, block, rule.Classification.Abstention); }
-        var updated = MaterializeNullable(operation, nullable, hasValue, present => ApplyRule(operation, rule, present), block);
-        if (!updated.Classification.IsExact)
-        { return updated; }
+        var updated = rule.Classification.IsExact
+            ? MaterializeNullable(operation, nullable, hasValue, present => ApplyRule(operation, rule, present), block)
+            : Approximate(operation, block, rule.Classification.Abstention);
         var mutation = _builder.Assign(updated.Continuation, site, variable, _context.BridgeValue(updated.Value, _factory.GetVariableInfo(variable).Type));
         _builder.Write(updated.Continuation, mutation.Operation, IrWriteRegion.Local);
-        return new(returnsOld ? _factory.Variable(old) : updated.Value, updated.Continuation, FrontendSubsetClassification.Exact);
+        return new(returnsOld ? _factory.Variable(old) : updated.Value, updated.Continuation, updated.Classification);
     }
 
     // Boxing a T? yields null when it has no value, and otherwise a fresh box
@@ -424,9 +656,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
                         boxing.Operand.Type is not { IsValueType: true } boxedType)
                     {
                         // Any other object: equal when it is a box of exactly T holding the value.
-                        if (!IsReferenceInput(argument.Type) || !IsBoxableValue(underlying))
-                        { return null; }
-                        return (parts, current) =>
+                        return !IsReferenceInput(argument.Type) || !IsBoxableValue(underlying) ? null : (parts, current) =>
                         {
                             var other = LowerBodyValue(argument, current, 1);
                             if (!other.Classification.IsExact)
@@ -458,10 +688,12 @@ internal sealed partial class RoslynTotalExpressionLowerer
                     { return null; }
                     return (parts, current) =>
                     {
-                        if (BodyParts(boxing.Operand, current, 1) is not { } other)
-                        { return Approximate(member, current, FrontendAbstention.UnsupportedOperationKind); }
-                        if (!other.Lowered.Classification.IsExact)
-                        { return Approximate(member, other.Lowered.Continuation, other.Lowered.Classification.Abstention); }
+                        var lowered = BodyParts(boxing.Operand, current, 1);
+                        if (lowered is not { Lowered.Classification.IsExact: true } other)
+                        {
+                            return Approximate(member, lowered?.Lowered.Continuation ?? current,
+                                lowered?.Lowered.Classification.Abstention ?? FrontendAbstention.UnsupportedOperationKind);
+                        }
                         var box = BoxNullable(boxing, other.Parts, other.Lowered.Continuation, underlying);
                         var self = AfterArgument(member, parts, box.Continuation, 1);
                         return LiftedComparison(BinaryOperatorKind.Equals, self.Parts, other.Parts) is { } equal
@@ -478,8 +710,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
                         : CSharpOperationSemantics.ConvertInteger(_factory, parts.Value, _factory.IntegerType, false).Value;
                     return Capture(member, new(_factory.Conditional(parts.HasValue, hash, _factory.Integer(0)), current, FrontendSubsetClassification.Exact));
                 };
-            case "ToString" when member.Arguments.IsEmpty:
-                return (parts, current) => NullableToString(member, underlying, parts, current);
+            case "ToString" when member.Arguments.IsEmpty && FormattedToString(underlying, _context.Compilation) is { } format:
+                return (parts, current) => NullableToString(member, underlying, format, parts, current);
             default:
                 return null;
         }
@@ -509,8 +741,9 @@ internal sealed partial class RoslynTotalExpressionLowerer
     }
 
     // "" without a value; "True" or "False" for bool; otherwise the value's
-    // ToString, which formats through the current culture: an unknown call.
-    private TotalBodyValue NullableToString(IInvocationOperation operation, ITypeSymbol underlying, NullableParts parts, IrBlockId block)
+    // ToString, which may use the current culture: an unknown call. Enums
+    // inherit the parameterless method from System.Enum.
+    private TotalBodyValue NullableToString(IInvocationOperation operation, ITypeSymbol underlying, IMethodSymbol format, NullableParts parts, IrBlockId block)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         var empty = _factory.String(string.Empty);
@@ -519,8 +752,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
             return Capture(operation, new(_factory.Conditional(parts.HasValue,
                 _factory.Conditional(parts.Value, _factory.String("True"), _factory.String("False")), empty), block, FrontendSubsetClassification.Exact));
         }
-        if (underlying.GetMembers("ToString").OfType<IMethodSymbol>().FirstOrDefault(method => method.Parameters.IsEmpty && !method.IsStatic) is not { } format)
-        { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
         var site = _context.Site(operation);
         var result = _context.Temporary(empty.Type);
         var present = _builder!.CreateBlock("nullable:format");
@@ -548,9 +779,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         use = RepositoryParameterGuard.NotNull(use, nameof(use));
-        if (BodyParts(operand, block, depth + 1) is not { } lowered)
-        { return null; }
-        return lowered.Lowered.Classification.IsExact ? use(lowered.Parts, lowered.Lowered.Continuation)
+        return BodyParts(operand, block, depth + 1) is not { } lowered ? null
+            : lowered.Lowered.Classification.IsExact ? use(lowered.Parts, lowered.Lowered.Continuation)
             : Approximate(operation, lowered.Lowered.Continuation, lowered.Lowered.Classification.Abstention);
     }
 
@@ -566,18 +796,174 @@ internal sealed partial class RoslynTotalExpressionLowerer
     {
         var rule = CSharpOperationSemantics.ApplyBinaryScalar(_factory,
             kind == BinaryOperatorKind.NotEquals ? BinaryOperatorKind.Equals : kind, false, left.Value, right.Value);
-        if (!rule.Classification.IsExact || !rule.Throws.IsEmpty)
-        { return null; }
+        var usable = rule.Classification.IsExact && rule.Throws.IsEmpty;
         var both = And(left.HasValue, right.HasValue);
-        if (IsComparison(kind))
-        { return And(both, rule.Value); }
+        if (!usable || IsComparison(kind))
+        { return usable ? And(both, rule.Value) : null; }
         var equal = Or(And(Not(left.HasValue), Not(right.HasValue)), And(both, rule.Value));
         return kind == BinaryOperatorKind.Equals ? equal : Not(equal);
+    }
+
+    private static bool IsNumericOrEnum(ITypeSymbol type)
+    {
+        return CSharpOperationSemantics.IsFloatingPoint(type) ||
+            CSharpOperationSemantics.IsLiftedArithmeticType(type) ||
+            CSharpOperationSemantics.IsEnum(type);
+    }
+
+    // Lifted built-in conversions involving floating-point/decimal types, and
+    // unwrapping an opaque Nullable<S> to S (or numeric/enum target).
+    private TotalBodyValue? OpaqueNullableConversion(IConversionOperation conversion, IrBlockId block, int depth)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        var sourceNullable = CompilerIdentityBridge.GetNullableUnderlyingType(conversion.Operand.Type);
+        var targetNullable = CompilerIdentityBridge.GetNullableUnderlyingType(conversion.Type);
+        var sourceBase = sourceNullable ?? conversion.Operand.Type!;
+        var targetBase = targetNullable ?? conversion.Type!;
+        var sameBase = SymbolEqualityComparer.Default.Equals(sourceBase, targetBase);
+        var getter = targetNullable == null
+            ? conversion.Operand.Type!.GetMembers("Value").OfType<IPropertySymbol>().FirstOrDefault()?.GetMethod
+            : null;
+        var checkedContext = sameBase ? false : ConversionChecked(conversion);
+        if (!sameBase && (!IsNumericOrEnum(sourceBase) || !IsNumericOrEnum(targetBase) || checkedContext == null) ||
+            targetNullable == null && getter == null)
+        { return null; }
+        var isChecked = checkedContext!.Value;
+        var operand = LowerBodyValue(conversion.Operand, block, depth + 1);
+        if (!operand.Classification.IsExact)
+        { return Approximate(conversion, operand.Continuation, operand.Classification.Abstention); }
+        var current = operand.Continuation;
+        if (getter != null)
+        {
+            // Unwrapping an opaque Nullable<S> faults via Nullable<S>.get_Value when empty.
+            var site = _context.Site(conversion);
+            var absent = _builder!.CreateBlock("nullable:no-value");
+            var held = _builder.CreateBlock("nullable:value");
+            _builder.Branch(current, site, Unknown(conversion, current), held, absent);
+            var fault = EmitOpaqueCall(conversion, getter, [], absent, null, IrOpaqueCallEffects.All).Continuation;
+            _builder.Throw(fault, site, IrExceptionKind.Unknown, ExceptionTarget?.Invoke(IrExceptionKind.Unknown, site) ?? _exceptionalExit);
+            current = held;
+        }
+        if (!sameBase && CSharpOperationSemantics.ConversionMayOverflow(sourceBase, targetBase, isChecked))
+        {
+            current = ApplyRule(conversion, new TotalScalarRule(_factory.Boolean(true),
+                [new(IrExceptionKind.Overflow, Unknown(conversion, current))],
+                FrontendSubsetClassification.Exact), current).Continuation;
+        }
+        return Capture(conversion, new(Unknown(conversion, current, _context.Type(conversion.Type)), current, FrontendSubsetClassification.Exact));
+    }
+
+    // A conversion from T? to a reference returns null for an empty input.
+    // Only the present branch calls the conversion from T.
+    private TotalBodyValue? LiftedReferenceConversion(IConversionOperation operation, IMethodSymbol method, ITypeSymbol source,
+        IrBlockId block, int depth)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        if (IsSharpProofApi(method.ContainingNamespace) || !CSharpOperationSemantics.IsReferenceDomain(operation.Type) ||
+            !method.DeclaringSyntaxReferences.IsEmpty &&
+                (TypeInitializationFree?.Invoke(method.ContainingType) != true || HasNoPreconditions?.Invoke(method, _context) != true))
+        { return null; }
+        var operand = LowerBodyValue(operation.Operand, block, depth + 1);
+        if (!operand.Classification.IsExact)
+        { return Approximate(operation, operand.Continuation, operand.Classification.Abstention); }
+        var parts = CSharpOperationSemantics.ModeledNullableUnderlying(operation.Operand.Type) != null
+            ? ReferenceParts(operation.Operand.Type!, operand.Value)
+            : UnknownNullableParts(operation, source, operand.Continuation);
+        var site = _context.Site(operation);
+        var result = _context.Temporary(_context.Type(operation.Type));
+        var present = _builder!.CreateBlock("nullable:conversion");
+        var absent = _builder.CreateBlock("nullable:conversion-null");
+        var join = _builder.CreateBlock("nullable:conversion-join");
+        _builder.Branch(operand.Continuation, site, parts.HasValue, present, absent);
+        var called = EmitOpaqueCall(operation, method, [parts.Value], present, null, IrOpaqueCallEffects.All);
+        _builder.Assign(called.Continuation, site, result, called.Value);
+        _builder.Goto(called.Continuation, site, join);
+        _builder.Assign(absent, site, result, _factory.Null(called.Value.Type));
+        _builder.Goto(absent, site, join);
+        return new(_factory.Variable(result), join, FrontendSubsetClassification.Exact);
+    }
+
+    // A lifted user-defined operator declared in another assembly: evaluate
+    // operands left to right, then branch on whether both (or the) operand has
+    // a value to invoke the underlying metadata operator with its effects.
+    private TotalBodyValue? EmitLiftedMetadataOperator(IOperation operation, IMethodSymbol method,
+        ImmutableArray<IOperation> operands, IrBlockId block, int depth)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        if (operation is IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.ConditionalOr } ||
+            method.MethodKind != MethodKind.UserDefinedOperator || !method.IsStatic || method.IsAbstract || method.IsVirtual ||
+            !method.DeclaringSyntaxReferences.IsEmpty || IsSharpProofApi(method.ContainingNamespace) ||
+            method.ReturnsByRef || method.ReturnsByRefReadonly || method.Parameters.Length != operands.Length ||
+            method.Parameters.Any(parameter => parameter.RefKind != RefKind.None || !CSharpOperationSemantics.IsValueDomain(parameter.Type)) ||
+            !CSharpOperationSemantics.IsValueDomain(method.ReturnType) ||
+            !CSharpOperationSemantics.IsValueDomain(operation.Type) ||
+            MetadataCallee?.Invoke(method) != null)
+        { return null; }
+        foreach (var operand in operands)
+        {
+            var lowered = LowerBodyValue(CSharpOperationSemantics.OpaqueArgument(operand), block, depth + 1);
+            if (!lowered.Classification.IsExact)
+            { return Approximate(operation, lowered.Continuation, lowered.Classification.Abstention); }
+            block = lowered.Continuation;
+        }
+        var site = _context.Site(operation);
+        var present = _builder!.CreateBlock("nullable:lifted-call");
+        var absent = _builder.CreateBlock("nullable:lifted-null");
+        var join = _builder.CreateBlock("nullable:lifted-join");
+        _builder.Branch(block, site, Unknown(operation, block), present, absent);
+        var arguments = ImmutableArray.CreateBuilder<IrTerm>(method.Parameters.Length);
+        foreach (var parameter in method.Parameters)
+        { arguments.Add(Unknown(operation, present, _context.Type(parameter.Type))); }
+        var called = EmitOpaqueCall(operation, method, arguments.MoveToImmutable(), present, null,
+            OpaqueEffects?.Invoke(method) ?? IrOpaqueCallEffects.All);
+        _builder.Goto(called.Continuation, site, join);
+        _builder.Goto(absent, site, join);
+        return Capture(operation, new(Unknown(operation, join, _context.Type(operation.Type)), join, FrontendSubsetClassification.Exact));
+    }
+
+    // C# spec §12.14.8: comparing any Nullable<T> with the null literal tests
+    // HasValue directly and never invokes a user-defined operator == / !=.
+    private TotalBodyValue? LiftedNullCheck(IBinaryOperation binary, IrBlockId block, int depth)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        var tested = IsNullLiteral(binary.LeftOperand) ? binary.RightOperand : binary.LeftOperand;
+        if (CSharpOperationSemantics.ModeledNullableUnderlying(tested.Type) != null)
+        {
+            return WithParts(binary, tested, block, depth, (parts, current) =>
+                Capture(binary, new(binary.OperatorKind == BinaryOperatorKind.Equals ? Not(parts.HasValue) : parts.HasValue,
+                    current, FrontendSubsetClassification.Exact)));
+        }
+        return AllowOpaqueCalls && CompilerIdentityBridge.GetNullableUnderlyingType(tested.Type) != null
+            ? UnknownNullableResult(binary, tested, block, depth)
+            : null;
     }
 
     private TotalBodyValue? LiftedBinary(IBinaryOperation binary, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        if (AllowOpaqueCalls &&
+            CompilerIdentityBridge.GetNullableUnderlyingType(binary.LeftOperand.Type) is { } leftFloat &&
+            CompilerIdentityBridge.GetNullableUnderlyingType(binary.RightOperand.Type) is { } rightFloat &&
+            CSharpOperationSemantics.IsFloatingPoint(leftFloat) && leftFloat.SpecialType == rightFloat.SpecialType &&
+            binary.OperatorKind is BinaryOperatorKind.Add or BinaryOperatorKind.Subtract or BinaryOperatorKind.Multiply or
+                BinaryOperatorKind.Divide or BinaryOperatorKind.Remainder or BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals or
+                BinaryOperatorKind.LessThan or BinaryOperatorKind.LessThanOrEqual or BinaryOperatorKind.GreaterThan or
+                BinaryOperatorKind.GreaterThanOrEqual)
+        {
+            var leftOp = LowerBodyValue(binary.LeftOperand, block, depth + 1);
+            if (!leftOp.Classification.IsExact)
+            { return Approximate(binary, leftOp.Continuation, leftOp.Classification.Abstention); }
+            var rightOp = LowerBodyValue(binary.RightOperand, leftOp.Continuation, depth + 1);
+            if (!rightOp.Classification.IsExact)
+            { return Approximate(binary, rightOp.Continuation, rightOp.Classification.Abstention); }
+            var after = rightOp.Continuation;
+            if (leftFloat.SpecialType == SpecialType.System_Decimal)
+            {
+                return ApplyRule(binary, DecimalRule(binary, _context.Type(binary.Type),
+                    CSharpOperationSemantics.DecimalFaults(binary.OperatorKind, binary.RightOperand), after), after);
+            }
+            return Capture(binary, new(Unknown(binary, after, _context.Type(binary.Type)), after, FrontendSubsetClassification.Exact));
+        }
         if (CSharpOperationSemantics.ModeledNullableUnderlying(binary.LeftOperand.Type) is not { } leftType ||
             CSharpOperationSemantics.ModeledNullableUnderlying(binary.RightOperand.Type) is not { } rightType ||
             !CSharpOperationSemantics.IsScalar(leftType) || !CSharpOperationSemantics.IsScalar(rightType))
@@ -587,14 +973,18 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 IsComparison(binary.OperatorKind) && leftType.SpecialType == SpecialType.System_Boolean
             : LiftedShape(binary.OperatorKind, leftType, rightType, CSharpOperationSemantics.ModeledNullableUnderlying(binary.Type)) == LiftedKind.None)
         { return null; }
-        if (BodyParts(binary.LeftOperand, block, depth + 1) is not { } left)
-        { return null; }
-        if (!left.Lowered.Classification.IsExact)
-        { return Approximate(binary, left.Lowered.Continuation, left.Lowered.Classification.Abstention); }
-        if (BodyParts(binary.RightOperand, left.Lowered.Continuation, depth + 1) is not { } right)
-        { return null; }
-        if (!right.Lowered.Classification.IsExact)
-        { return Approximate(binary, right.Lowered.Continuation, right.Lowered.Classification.Abstention); }
+        var leftLowered = BodyParts(binary.LeftOperand, block, depth + 1);
+        if (leftLowered is not { Lowered.Classification.IsExact: true } left)
+        {
+            return leftLowered is { } failedLeft ? Approximate(binary, failedLeft.Lowered.Continuation,
+                failedLeft.Lowered.Classification.Abstention) : null;
+        }
+        var rightLowered = BodyParts(binary.RightOperand, left.Lowered.Continuation, depth + 1);
+        if (rightLowered is not { Lowered.Classification.IsExact: true } right)
+        {
+            return rightLowered is { } failedRight ? Approximate(binary, failedRight.Lowered.Continuation,
+                failedRight.Lowered.Classification.Abstention) : null;
+        }
         var current = right.Lowered.Continuation;
         if (comparison)
         {
@@ -603,10 +993,10 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 : Approximate(binary, current, FrontendAbstention.UnsupportedOperationKind);
         }
         var (hasValue, rule) = LiftedValue(binary.OperatorKind, binary.IsChecked, left.Parts, right.Parts);
-        if (!rule.Classification.IsExact)
-        { return Approximate(binary, current, rule.Classification.Abstention); }
         // An integer operator runs, and may fault, only when both have a value.
-        return MaterializeNullable(binary, binary.Type!, hasValue, present => ApplyRule(binary, rule, present), current);
+        return rule.Classification.IsExact
+            ? MaterializeNullable(binary, binary.Type!, hasValue, present => ApplyRule(binary, rule, present), current)
+            : Approximate(binary, current, rule.Classification.Abstention);
     }
 
     private enum LiftedKind
@@ -620,13 +1010,11 @@ internal sealed partial class RoslynTotalExpressionLowerer
     // wide enum addition and subtraction, and the bool? operators & | ^.
     private static LiftedKind LiftedShape(BinaryOperatorKind kind, ITypeSymbol left, ITypeSymbol right, ITypeSymbol? result)
     {
-        if (result == null)
-        { return LiftedKind.None; }
         if (left.SpecialType == SpecialType.System_Boolean && right.SpecialType == SpecialType.System_Boolean &&
-            result.SpecialType == SpecialType.System_Boolean)
+            result?.SpecialType == SpecialType.System_Boolean)
         { return kind is BinaryOperatorKind.And or BinaryOperatorKind.Or or BinaryOperatorKind.ExclusiveOr ? LiftedKind.Boolean : LiftedKind.None; }
         if (CSharpOperationSemantics.IsWideEnumArithmetic(kind, left, right))
-        { return CSharpOperationSemantics.IsScalar(result) ? LiftedKind.Integer : LiftedKind.None; }
+        { return result != null && CSharpOperationSemantics.IsScalar(result) ? LiftedKind.Integer : LiftedKind.None; }
         // Bitwise operators on two values of one enum type act on the underlying integers.
         if (CSharpOperationSemantics.IsEnum(left) && SymbolEqualityComparer.Default.Equals(left, right) &&
             SymbolEqualityComparer.Default.Equals(left, result))
@@ -655,22 +1043,26 @@ internal sealed partial class RoslynTotalExpressionLowerer
     private TotalBodyValue? LiftedUnary(IUnaryOperation unary, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        if (AllowOpaqueCalls && unary.OperatorKind is UnaryOperatorKind.Plus or UnaryOperatorKind.Minus &&
+            CompilerIdentityBridge.GetNullableUnderlyingType(unary.Operand.Type) is { } floatOperand &&
+            CSharpOperationSemantics.IsFloatingPoint(floatOperand) &&
+            CompilerIdentityBridge.GetNullableUnderlyingType(unary.Type)?.SpecialType == floatOperand.SpecialType)
+        { return UnknownNullableResult(unary, unary.Operand, block, depth); }
         if (CSharpOperationSemantics.ModeledNullableUnderlying(unary.Operand.Type) is not { } operandType ||
             CSharpOperationSemantics.ModeledNullableUnderlying(unary.Type) is not { } resultType ||
             !(unary.OperatorKind == UnaryOperatorKind.Not && operandType.SpecialType == SpecialType.System_Boolean ||
                 unary.OperatorKind is UnaryOperatorKind.Minus or UnaryOperatorKind.Plus or UnaryOperatorKind.BitwiseNegation &&
                 CSharpOperationSemantics.IsLiftedArithmeticType(operandType) && CSharpOperationSemantics.IsLiftedArithmeticType(resultType)))
         { return null; }
-        if (BodyParts(unary.Operand, block, depth + 1) is not { } operand)
-        { return null; }
-        if (!operand.Lowered.Classification.IsExact)
-        { return Approximate(unary, operand.Lowered.Continuation, operand.Lowered.Classification.Abstention); }
+        var lowered = BodyParts(unary.Operand, block, depth + 1);
+        if (lowered is not { Lowered.Classification.IsExact: true } operand)
+        { return lowered is { } failed ? Approximate(unary, failed.Lowered.Continuation, failed.Lowered.Classification.Abstention) : null; }
         var rule = CSharpOperationSemantics.ApplyUnaryScalar(_factory, unary.OperatorKind, unary.IsChecked, operand.Parts.Value,
             _context.Type(resultType));
-        if (!rule.Classification.IsExact)
-        { return Approximate(unary, operand.Lowered.Continuation, rule.Classification.Abstention); }
-        return MaterializeNullable(unary, unary.Type!, operand.Parts.HasValue, present => ApplyRule(unary, rule, present),
-            operand.Lowered.Continuation);
+        return rule.Classification.IsExact
+            ? MaterializeNullable(unary, unary.Type!, operand.Parts.HasValue, present => ApplyRule(unary, rule, present),
+                operand.Lowered.Continuation)
+            : Approximate(unary, operand.Lowered.Continuation, rule.Classification.Abstention);
     }
 
     // A pattern over a T? input: null, a constant or relational test of the
@@ -687,9 +1079,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
             return CSharpOperationSemantics.IsScalar(underlying) && BuiltInPattern(pattern, underlying, parts.Value, depth + 1) is { } narrowed
                 ? And(parts.HasValue, narrowed) : null;
         }
-        if (!SymbolEqualityComparer.Default.Equals(pattern.InputType, nullable))
-        { return null; }
-        switch (pattern)
+        // Any other input type falls to the refusal below.
+        switch (SymbolEqualityComparer.Default.Equals(pattern.InputType, nullable) ? pattern : null)
         {
             case IDiscardPatternOperation:
                 return _factory.Boolean(true);
@@ -712,6 +1103,10 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 return parts.HasValue;
             case IDeclarationPatternOperation declaration when top || declaration.DeclaredSymbol == null:
                 return SymbolEqualityComparer.Default.Equals(declaration.MatchedType, underlying) ? parts.HasValue : null;
+            // `{ }`: the value is present.
+            case IRecursivePatternOperation { DeconstructSymbol: null, DeconstructionSubpatterns.IsEmpty: true, PropertySubpatterns.IsEmpty: true } present
+                when top || present.DeclaredSymbol == null:
+                return SymbolEqualityComparer.Default.Equals(present.NarrowedType, underlying) ? parts.HasValue : null;
             case INegatedPatternOperation negated:
                 return NullablePattern(negated.Pattern, nullable, underlying, parts, depth + 1) is { } inner ? Not(inner) : null;
             case IBinaryPatternOperation { OperatorKind: BinaryOperatorKind.And or BinaryOperatorKind.Or } combined:
@@ -730,15 +1125,14 @@ internal sealed partial class RoslynTotalExpressionLowerer
 
     private (NullableParts Parts, GuardedExpression Lowered)? ClauseParts(IOperation operation, TotalParameterState state, int depth)
     {
-        if (CSharpOperationSemantics.ModeledNullableUnderlying(operation.Type) is not { } underlying)
-        { return null; }
+        var underlying = CSharpOperationSemantics.ModeledNullableUnderlying(operation.Type);
+        var identity = IdentityOperand(operation);
+        if (underlying == null || identity != null)
+        { return underlying == null ? null : ClauseParts(identity!, state, depth + 1); }
         var none = new NullableParts(_factory.Boolean(false), CSharpOperationSemantics.DefaultValue(_factory, _context.Type(underlying)));
-        if (operation is IConversionOperation { OperatorMethod: null, IsTryCast: false, Conversion: { IsImplicit: true, IsUserDefined: false } } identity &&
-            SymbolEqualityComparer.Default.Equals(identity.Operand.Type, identity.Type))
-        { return ClauseParts(identity.Operand, state, depth + 1); }
         if (IsNullLiteral(operation))
         { return (none, Exact(_factory.Boolean(true))); }
-        if (operation is IConversionOperation conversion && IsNullableConversion(conversion, out var target))
+        if (operation is IConversionOperation conversion && IsNullableConversion(conversion, out var target, AllowOpaqueCalls))
         {
             if (CSharpOperationSemantics.ModeledNullableUnderlying(conversion.Operand.Type) is { } liftedSource)
             {
@@ -748,12 +1142,10 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 { return null; }
                 return (new(inner.Parts.HasValue, widened.Value), WithFaults(inner.Lowered, widened));
             }
-            if (conversion.Operand.Type is not { } source)
-            { return null; }
             var operand = LowerClause(conversion.Operand, state, depth + 1);
             if (!operand.Classification.IsExact)
             { return (none, operand); }
-            return CarriedValue(conversion, source, target, operand.Value, _factory.Boolean(true)) is { } carried
+            return CarriedValue(conversion, conversion.Operand.Type!, target, operand.Value, _factory.Boolean(true)) is { } carried
                 ? (new(_factory.Boolean(true), carried.Value), WithFaults(operand, carried)) : null;
         }
         // Lifted arithmetic: it faults only when both operands have a value.
@@ -764,12 +1156,11 @@ internal sealed partial class RoslynTotalExpressionLowerer
         {
             if (ClauseParts(binary.LeftOperand, state, depth + 1) is not { } left || ClauseParts(binary.RightOperand, state, depth + 1) is not { } right)
             { return null; }
-            var classification = First([left.Lowered.Classification, right.Lowered.Classification]);
+            // Parts are well typed even when an operand did not lower, so the rule can be built first.
+            var (both, rule) = LiftedValue(binary.OperatorKind, binary.IsChecked, left.Parts, right.Parts);
+            var classification = First([left.Lowered.Classification, right.Lowered.Classification, rule.Classification]);
             if (!classification.IsExact)
             { return (none, Failed(operation, classification.Abstention)); }
-            var (both, rule) = LiftedValue(binary.OperatorKind, binary.IsChecked, left.Parts, right.Parts);
-            if (!rule.Classification.IsExact)
-            { return (none, Failed(operation, rule.Classification.Abstention)); }
             IrTerm safe = And(left.Lowered.SafeCondition, right.Lowered.SafeCondition);
             foreach (var fault in rule.Throws)
             { safe = And(safe, Or(Not(both), Not(fault.Condition))); }

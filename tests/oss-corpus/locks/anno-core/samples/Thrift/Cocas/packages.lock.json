@@ -1,0 +1,345 @@
+{
+  "version": 1,
+  "dependencies": {
+    ".NETFramework,Version=v4.6.1": {
+      "Microsoft.NETFramework.ReferenceAssemblies": {
+        "type": "Direct",
+        "requested": "[1.0.3, )",
+        "resolved": "1.0.3",
+        "contentHash": "vUc9Npcs14QsyOD01tnv/m8sQUnGTGOw1BCmKcv77LBJY7OxhJ+zJF7UD/sCL3lYNFuqmQEVlkfS4Quif6FyYg==",
+        "dependencies": {
+          "Microsoft.NETFramework.ReferenceAssemblies.net461": "1.0.3"
+        }
+      },
+      "Microsoft.SourceLink.GitHub": {
+        "type": "Direct",
+        "requested": "[1.1.1, )",
+        "resolved": "1.1.1",
+        "contentHash": "IaJGnOv/M7UQjRJks7B6p7pbPnOwisYGOIzqCz5ilGFTApZ3ktOR+6zJ12ZRPInulBmdAf1SrGdDG2MU8g6XTw==",
+        "dependencies": {
+          "Microsoft.Build.Tasks.Git": "1.1.1",
+          "Microsoft.SourceLink.Common": "1.1.1"
+        }
+      },
+      "Autofac": {
+        "type": "Transitive",
+        "resolved": "5.2.0",
+        "contentHash": "V8dBH0dsv75uDzl7Sw+HkhKDPUw2eXnlMjcSVMH+tLo2s67MpTKGyDj1pDcpR+IF2u4YRs0s3/x7R88YJzIWvg==",
+        "dependencies": {
+          "Microsoft.Bcl.AsyncInterfaces": "1.1.0"
+        }
+      },
+      "LiteDB": {
+        "type": "Transitive",
+        "resolved": "5.0.10",
+        "contentHash": "x70WuqMDuP75dajqSLvO+AnI/BbwS6da+ukTO7rueV7VoXoQ5CRA9FV4r7cOS4OUr2NS1Up7LDIutjCxQycRvg=="
+      },
+      "Microsoft.Bcl.AsyncInterfaces": {
+        "type": "Transitive",
+        "resolved": "1.1.0",
+        "contentHash": "1Am6l4Vpn3/K32daEqZI+FFr96OlZkgwK2LcT3pZ2zWubR5zTPW3/FkO1Rat9kb7oQOa4rxgl9LJHc5tspCWfg==",
+        "dependencies": {
+          "System.Threading.Tasks.Extensions": "4.5.2"
+        }
+      },
+      "Microsoft.Build.Tasks.Git": {
+        "type": "Transitive",
+        "resolved": "1.1.1",
+        "contentHash": "AT3HlgTjsqHnWpBHSNeR0KxbLZD7bztlZVj7I8vgeYG9SYqbeFGh0TM/KVtC6fg53nrWHl3VfZFvb5BiQFcY6Q=="
+      },
+      "Microsoft.CSharp": {
+        "type": "Transitive",
+        "resolved": "4.7.0",
+        "contentHash": "pTj+D3uJWyN3My70i2Hqo+OXixq3Os2D1nJ2x92FFo6sk8fYS1m1WLNTs0Dc1uPaViH0YvEEwvzddQ7y4rhXmA=="
+      },
+      "Microsoft.NETFramework.ReferenceAssemblies.net461": {
+        "type": "Transitive",
+        "resolved": "1.0.3",
+        "contentHash": "AmOJZwCqnOCNp6PPcf9joyogScWLtwy0M1WkqfEQ0M9nYwyDD7EX9ZjscKS5iYnyvteX7kzSKFCKt9I9dXA6mA=="
+      },
+      "Microsoft.SourceLink.Common": {
+        "type": "Transitive",
+        "resolved": "1.1.1",
+        "contentHash": "WMcGpWKrmJmzrNeuaEb23bEMnbtR/vLmvZtkAP5qWu7vQsY59GqfRJd65sFpBszbd2k/bQ8cs8eWawQKAabkVg=="
+      },
+      "Newtonsoft.Json": {
+        "type": "Transitive",
+        "resolved": "13.0.1",
+        "contentHash": "ppPFpBcvxdsfUonNcvITKqLl3bqxWbDCZIzDWHzjpdAHRFfZe0Dw9HmA0+za13IdyrgJwpkDTDA9fHaxOrt20A=="
+      },
+      "System.ComponentModel.Annotations": {
+        "type": "Transitive",
+        "resolved": "5.0.0",
+        "contentHash": "dMkqfy2el8A8/I76n2Hi1oBFEbG1SfxD2l5nhwXV3XjlnOmwxJlQbYpJH4W51odnU9sARCSAgv7S3CyAFMkpYg=="
+      },
+      "System.Runtime.CompilerServices.Unsafe": {
+        "type": "Transitive",
+        "resolved": "4.5.2",
+        "contentHash": "wprSFgext8cwqymChhrBLu62LMg/1u92bU+VOwyfBimSPVFXtsNqEWC92Pf9ofzJFlk4IHmJA75EDJn1b2goAQ=="
+      },
+      "System.Threading.Tasks.Extensions": {
+        "type": "Transitive",
+        "resolved": "4.5.2",
+        "contentHash": "BG/TNxDFv0svAzx8OiMXDlsHfGw623BZ8tCXw4YLhDFDvDhNUEV58jKYMGRnkbJNm7c3JNNJDiN7JBMzxRBR2w==",
+        "dependencies": {
+          "System.Runtime.CompilerServices.Unsafe": "4.5.2"
+        }
+      },
+      "anno.const": {
+        "type": "Project"
+      },
+      "anno.cronnet": {
+        "type": "Project"
+      },
+      "anno.enginedata": {
+        "type": "Project",
+        "dependencies": {
+          "Anno.CronNET": "[2.2.0.2, )",
+          "Anno.Loader": "[2.2.0.2, )",
+          "Anno.Log": "[2.2.0.2, )",
+          "Microsoft.CSharp": "[4.7.0, )",
+          "Newtonsoft.Json": "[13.0.1, )",
+          "System.ComponentModel.Annotations": "[5.0.0, )"
+        }
+      },
+      "anno.loader": {
+        "type": "Project",
+        "dependencies": {
+          "Anno.Const": "[2.2.0.2, )",
+          "Autofac": "[5.2.0, )"
+        }
+      },
+      "anno.log": {
+        "type": "Project",
+        "dependencies": {
+          "Anno.Const": "[2.2.0.2, )",
+          "Newtonsoft.Json": "[13.0.1, )"
+        }
+      },
+      "anno.plugs.dlockservice": {
+        "type": "Project",
+        "dependencies": {
+          "Anno.EngineData": "[2.2.0.2, )"
+        }
+      },
+      "anno.plugs.helloworldservice": {
+        "type": "Project",
+        "dependencies": {
+          "Anno.EngineData": "[2.2.0.2, )",
+          "HelloWorldDto": "[2.2.0.2, )",
+          "Microsoft.CSharp": "[4.7.0, )"
+        }
+      },
+      "anno.plugs.soeasyservice": {
+        "type": "Project",
+        "dependencies": {
+          "Anno.EngineData": "[2.2.0.2, )",
+          "HelloWorldDto": "[2.2.0.2, )",
+          "SoEasy.Application": "[2.2.0.2, )"
+        }
+      },
+      "anno.rpc.center": {
+        "type": "Project",
+        "dependencies": {
+          "Anno.Log": "[2.2.0.2, )",
+          "Anno.Rpc.Client": "[2.2.0.2, )",
+          "LiteDB": "[5.0.10, )"
+        }
+      },
+      "anno.rpc.client": {
+        "type": "Project",
+        "dependencies": {
+          "Anno.CronNET": "[2.2.0.2, )",
+          "Anno.Log": "[2.2.0.2, )",
+          "Newtonsoft.Json": "[13.0.1, )"
+        }
+      },
+      "anno.rpc.server": {
+        "type": "Project",
+        "dependencies": {
+          "Anno.EngineData": "[2.2.0.2, )",
+          "Anno.Rpc.Client": "[2.2.0.2, )"
+        }
+      },
+      "helloworlddto": {
+        "type": "Project"
+      },
+      "soeasy.application": {
+        "type": "Project",
+        "dependencies": {
+          "Anno.EngineData": "[2.2.0.2, )"
+        }
+      }
+    },
+    "net7.0": {
+      "Microsoft.SourceLink.GitHub": {
+        "type": "Direct",
+        "requested": "[1.1.1, )",
+        "resolved": "1.1.1",
+        "contentHash": "IaJGnOv/M7UQjRJks7B6p7pbPnOwisYGOIzqCz5ilGFTApZ3ktOR+6zJ12ZRPInulBmdAf1SrGdDG2MU8g6XTw==",
+        "dependencies": {
+          "Microsoft.Build.Tasks.Git": "1.1.1",
+          "Microsoft.SourceLink.Common": "1.1.1"
+        }
+      },
+      "Autofac": {
+        "type": "Transitive",
+        "resolved": "6.1.0",
+        "contentHash": "22aXncFDye08TsXHobcxAoZFBeaJ9nrAxGzk9YHLLaIkYO7aeAA0Sz7Mii9qsfB76S1gdhebqMv8QsnknJMT/w==",
+        "dependencies": {
+          "System.Diagnostics.DiagnosticSource": "4.7.1"
+        }
+      },
+      "Autofac.Extensions.DependencyInjection": {
+        "type": "Transitive",
+        "resolved": "7.1.0",
+        "contentHash": "nm6rZREZ9tjdKXu9cmT69zHkZODagjCPlRRCOhiS1VqFFis9LQnMl18L4OYr8yfCW1WAQkFDD2CNaK/kF5Eqeg==",
+        "dependencies": {
+          "Autofac": "6.0.0",
+          "Microsoft.Extensions.DependencyInjection.Abstractions": "2.1.0"
+        }
+      },
+      "LiteDB": {
+        "type": "Transitive",
+        "resolved": "5.0.10",
+        "contentHash": "x70WuqMDuP75dajqSLvO+AnI/BbwS6da+ukTO7rueV7VoXoQ5CRA9FV4r7cOS4OUr2NS1Up7LDIutjCxQycRvg=="
+      },
+      "Microsoft.Build.Tasks.Git": {
+        "type": "Transitive",
+        "resolved": "1.1.1",
+        "contentHash": "AT3HlgTjsqHnWpBHSNeR0KxbLZD7bztlZVj7I8vgeYG9SYqbeFGh0TM/KVtC6fg53nrWHl3VfZFvb5BiQFcY6Q=="
+      },
+      "Microsoft.CSharp": {
+        "type": "Transitive",
+        "resolved": "4.7.0",
+        "contentHash": "pTj+D3uJWyN3My70i2Hqo+OXixq3Os2D1nJ2x92FFo6sk8fYS1m1WLNTs0Dc1uPaViH0YvEEwvzddQ7y4rhXmA=="
+      },
+      "Microsoft.Extensions.DependencyInjection": {
+        "type": "Transitive",
+        "resolved": "6.0.0",
+        "contentHash": "k6PWQMuoBDGGHOQTtyois2u4AwyVcIwL2LaSLlTZQm2CYcJ1pxbt6jfAnpWmzENA/wfrYRI/X9DTLoUkE4AsLw==",
+        "dependencies": {
+          "Microsoft.Extensions.DependencyInjection.Abstractions": "6.0.0",
+          "System.Runtime.CompilerServices.Unsafe": "6.0.0"
+        }
+      },
+      "Microsoft.Extensions.DependencyInjection.Abstractions": {
+        "type": "Transitive",
+        "resolved": "6.0.0",
+        "contentHash": "xlzi2IYREJH3/m6+lUrQlujzX8wDitm4QGnUu6kUXTQAWPuZY8i+ticFJbzfqaetLA6KR/rO6Ew/HuYD+bxifg=="
+      },
+      "Microsoft.SourceLink.Common": {
+        "type": "Transitive",
+        "resolved": "1.1.1",
+        "contentHash": "WMcGpWKrmJmzrNeuaEb23bEMnbtR/vLmvZtkAP5qWu7vQsY59GqfRJd65sFpBszbd2k/bQ8cs8eWawQKAabkVg=="
+      },
+      "Newtonsoft.Json": {
+        "type": "Transitive",
+        "resolved": "13.0.1",
+        "contentHash": "ppPFpBcvxdsfUonNcvITKqLl3bqxWbDCZIzDWHzjpdAHRFfZe0Dw9HmA0+za13IdyrgJwpkDTDA9fHaxOrt20A=="
+      },
+      "System.ComponentModel.Annotations": {
+        "type": "Transitive",
+        "resolved": "5.0.0",
+        "contentHash": "dMkqfy2el8A8/I76n2Hi1oBFEbG1SfxD2l5nhwXV3XjlnOmwxJlQbYpJH4W51odnU9sARCSAgv7S3CyAFMkpYg=="
+      },
+      "System.Diagnostics.DiagnosticSource": {
+        "type": "Transitive",
+        "resolved": "4.7.1",
+        "contentHash": "j81Lovt90PDAq8kLpaJfJKV/rWdWuEk6jfV+MBkee33vzYLEUsy4gXK8laa9V2nZlLM9VM9yA/OOQxxPEJKAMw=="
+      },
+      "System.Runtime.CompilerServices.Unsafe": {
+        "type": "Transitive",
+        "resolved": "6.0.0",
+        "contentHash": "/iUeP3tq1S0XdNNoMz5C9twLSrM/TH+qElHkXWaPvuNOt+99G75NrV0OS2EqHx5wMN7popYjpc8oTjC1y16DLg=="
+      },
+      "anno.const": {
+        "type": "Project"
+      },
+      "anno.cronnet": {
+        "type": "Project"
+      },
+      "anno.enginedata": {
+        "type": "Project",
+        "dependencies": {
+          "Anno.CronNET": "[2.2.0.2, )",
+          "Anno.Loader": "[2.2.0.2, )",
+          "Anno.Log": "[2.2.0.2, )",
+          "Microsoft.CSharp": "[4.7.0, )",
+          "Newtonsoft.Json": "[13.0.1, )",
+          "System.ComponentModel.Annotations": "[5.0.0, )"
+        }
+      },
+      "anno.loader": {
+        "type": "Project",
+        "dependencies": {
+          "Anno.Const": "[2.2.0.2, )",
+          "Autofac": "[6.1.0, )",
+          "Autofac.Extensions.DependencyInjection": "[7.1.0, )",
+          "Microsoft.Extensions.DependencyInjection": "[6.0.0, )"
+        }
+      },
+      "anno.log": {
+        "type": "Project",
+        "dependencies": {
+          "Anno.Const": "[2.2.0.2, )",
+          "Newtonsoft.Json": "[13.0.1, )"
+        }
+      },
+      "anno.plugs.dlockservice": {
+        "type": "Project",
+        "dependencies": {
+          "Anno.EngineData": "[2.2.0.2, )"
+        }
+      },
+      "anno.plugs.helloworldservice": {
+        "type": "Project",
+        "dependencies": {
+          "Anno.EngineData": "[2.2.0.2, )",
+          "HelloWorldDto": "[2.2.0.2, )",
+          "Microsoft.CSharp": "[4.7.0, )"
+        }
+      },
+      "anno.plugs.soeasyservice": {
+        "type": "Project",
+        "dependencies": {
+          "Anno.EngineData": "[2.2.0.2, )",
+          "HelloWorldDto": "[2.2.0.2, )",
+          "SoEasy.Application": "[2.2.0.2, )"
+        }
+      },
+      "anno.rpc.center": {
+        "type": "Project",
+        "dependencies": {
+          "Anno.Log": "[2.2.0.2, )",
+          "Anno.Rpc.Client": "[2.2.0.2, )",
+          "LiteDB": "[5.0.10, )"
+        }
+      },
+      "anno.rpc.client": {
+        "type": "Project",
+        "dependencies": {
+          "Anno.CronNET": "[2.2.0.2, )",
+          "Anno.Log": "[2.2.0.2, )",
+          "Newtonsoft.Json": "[13.0.1, )"
+        }
+      },
+      "anno.rpc.server": {
+        "type": "Project",
+        "dependencies": {
+          "Anno.EngineData": "[2.2.0.2, )",
+          "Anno.Rpc.Client": "[2.2.0.2, )"
+        }
+      },
+      "helloworlddto": {
+        "type": "Project"
+      },
+      "soeasy.application": {
+        "type": "Project",
+        "dependencies": {
+          "Anno.EngineData": "[2.2.0.2, )"
+        }
+      }
+    }
+  }
+}

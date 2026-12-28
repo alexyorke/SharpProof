@@ -66,6 +66,7 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
     private readonly List<Run> _active = [];
     private int _steps = MaximumSteps;
     private int _depth;
+    private int _structWrites;
     private int _runs;
 
     // A value no operation may inspect: a floating-point, decimal or
@@ -122,6 +123,7 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
         internal object? Instance { get; } = instance;
         internal Dictionary<ISymbol, object?> Variables { get; } = new(SymbolEqualityComparer.Default);
         internal Dictionary<CaptureId, object?> Captures { get; } = [];
+        internal Dictionary<CaptureId, IOperation> CaptureTargets { get; } = [];
     }
 
     internal InitializationEffect Classify(INamedTypeSymbol type)
@@ -246,12 +248,12 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
             }
             foreach (var reference in member.DeclaringSyntaxReferences)
             {
-                var clause = reference.GetSyntax(cancellationToken) switch
-                {
-                    VariableDeclaratorSyntax variable => (SyntaxNode?)variable.Initializer,
-                    PropertyDeclarationSyntax property => property.Initializer,
-                    _ => null
-                };
+                var syntax = reference.GetSyntax(cancellationToken);
+                if (syntax is PropertyDeclarationSyntax partial && partial.Modifiers.Any(SyntaxKind.PartialKeyword))
+                { return false; }
+                var clause = syntax is VariableDeclaratorSyntax variable
+                    ? (SyntaxNode?)variable.Initializer
+                    : (syntax as PropertyDeclarationSyntax)?.Initializer;
                 // A backing field and its property share a declaration.
                 if (clause != null && !initializers.Contains(clause))
                 { initializers.Add(clause); }
@@ -276,12 +278,11 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
 
     private ControlFlowGraph? Graph(SyntaxNode node)
     {
-        try
-        {
-            return ControlFlowGraph.Create(node, Host.CompilationModelProvider.GetSemanticModel(_compilation, node.SyntaxTree), cancellationToken);
-        }
-        catch (ArgumentException)
-        { return null; }
+        var model = Host.CompilationModelProvider.GetSemanticModel(_compilation, node.SyntaxTree);
+        // Only a root operation has its own graph; Create refuses any other.
+        return model.GetOperation(node, cancellationToken) is { Parent: null }
+            ? ControlFlowGraph.Create(node, model, cancellationToken)
+            : null;
     }
 
     // Runs a graph to its exit. Any exception region, throw or rethrow gives up.
@@ -305,7 +306,10 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
             ControlFlowBranch? branch;
             if (block.ConditionalSuccessor is { } conditional && block.BranchValue != null)
             {
-                if (!Evaluate(block.BranchValue, frame, out var condition) || condition is not bool taken)
+                // Roslyn can split the arguments of an omitted conditional call
+                // across blocks. Running even its branch test can mutate locals.
+                if (_emission.IsElided(block.BranchValue) ||
+                    !Evaluate(block.BranchValue, frame, out var condition) || condition is not bool taken)
                 { return false; }
                 branch = taken == (block.ConditionKind == ControlFlowConditionKind.WhenTrue) ? conditional : block.FallThroughSuccessor;
             }
@@ -333,10 +337,24 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
 
     private bool Statement(IOperation operation, Frame frame)
     {
+        // A collection initializer has no invocation syntax linking an
+        // implicit Add to arguments already evaluated in preceding blocks.
+        // Do not retain their effects when the compiler can omit the call.
+        var expression = operation is IExpressionStatementOperation wrapper ? wrapper.Operation : operation;
+        if (expression is IInvocationOperation { IsImplicit: true, TargetMethod.Name: "Add" } add &&
+            _emission.IsInvocationElided(add))
+        { return false; }
         switch (operation)
         {
             case IFlowCaptureOperation capture:
-                if (!Evaluate(capture.Value, frame, out var captured))
+                if (IsCapturableStoreTarget(capture.Value))
+                {
+                    frame.CaptureTargets[capture.Id] = capture.Value;
+                    if (Evaluate(capture.Value, frame, out var targetValue))
+                    { frame.Captures[capture.Id] = targetValue; }
+                    return true;
+                }
+                if (_emission.IsElided(capture.Value) || !Evaluate(capture.Value, frame, out var captured))
                 { return false; }
                 frame.Captures[capture.Id] = captured;
                 return true;
@@ -347,6 +365,14 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
             default:
                 return _emission.IsElided(operation) || Evaluate(operation, frame, out _);
         }
+    }
+
+    private static bool IsCapturableStoreTarget(IOperation target)
+    {
+        return target is ILocalReferenceOperation { Local.RefKind: RefKind.None } or
+            IParameterReferenceOperation { Parameter.RefKind: RefKind.None } or
+            IFieldReferenceOperation { Instance: null or IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } } or
+            IPropertyReferenceOperation { Arguments.IsEmpty: true, Instance: null or IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } };
     }
 
     private bool Evaluate(IOperation operation, Frame frame, out object? value)
@@ -361,10 +387,10 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
             case IFlowCaptureReferenceOperation reference:
                 return frame.Captures.TryGetValue(reference.Id, out value);
             case IIsNullOperation test:
-                if (!Evaluate(test.Operand, frame, out var tested) || tested is StructValue or Opaque || test.Operand.Type is { IsValueType: true })
-                { return false; }
+                var known = Evaluate(test.Operand, frame, out var tested);
                 value = tested == null;
-                return true;
+                // A value type is never null here; refuse rather than guess.
+                return known && tested is not (StructValue or Opaque) && test.Operand.Type is not { IsValueType: true };
             case ILocalReferenceOperation { Local.RefKind: RefKind.None } local:
                 return frame.Variables.TryGetValue(local.Local, out value);
             case IParameterReferenceOperation parameter:
@@ -417,10 +443,8 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
     private static bool Constant(ITypeSymbol? type, object? constant, out object? value)
     {
         value = null;
-        if (constant == null)
-        { return type is null or { IsReferenceType: true }; }
-        if (type == null)
-        { return false; }
+        if (constant == null || type == null)
+        { return constant == null && type is null or { IsReferenceType: true }; }
         var special = Underlying(type).SpecialType;
         switch (special)
         {
@@ -477,9 +501,9 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
             int v => v,
             uint v => v,
             long v => v,
-            ulong v => v,
             char v => v,
-            _ => throw new ArgumentException("Not an integral value.", nameof(value))
+            // Only ulong is left.
+            _ => (ulong)value
         };
     }
 
@@ -597,7 +621,8 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
         if (conversion.OperatorMethod is { } method)
         { return UserConversion(method, operand, source, target, out value); }
         var kind = conversion.GetConversion();
-        if (kind.IsIdentity)
+        if (kind.IsIdentity || kind.IsObjectCreation && conversion.Operand is IObjectCreationOperation &&
+            SymbolEqualityComparer.Default.Equals(conversion.Type, conversion.Operand.Type))
         {
             value = operand;
             return true;
@@ -647,9 +672,12 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
         { return Call(method, null, [operand], out value); }
         if (operand == null)
         { return false; }
-        // Integral into BigInteger, decimal or a 128-bit integer is exact.
+        // Only the checked conversion to UInt128 can overflow for these
+        // integral operands. Its unchecked counterpart wraps negative values.
         if (IsIntegralValue(operand) && (IsBigInteger(target) || IsWideInteger(target) || target.SpecialType == SpecialType.System_Decimal))
         {
+            if (target.Name == "UInt128" && method.Name == WellKnownMemberNames.CheckedExplicitConversionName && ToBig(operand).Sign < 0)
+            { return false; }
             Current.Allocates |= IsBigInteger(target);
             value = IsBigInteger(target) ? ToBig(operand) : new Opaque(target);
             return true;
@@ -683,22 +711,32 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
     private bool Binary(IBinaryOperation binary, Frame frame, out object? value)
     {
         value = null;
-        if (binary.OperatorKind is BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.ConditionalOr)
-        { return false; }
-        if (!Evaluate(binary.LeftOperand, frame, out var left) || !Evaluate(binary.RightOperand, frame, out var right))
+        object? right = null;
+        if (binary.OperatorKind is BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.ConditionalOr ||
+            !Evaluate(binary.LeftOperand, frame, out var left) || !Evaluate(binary.RightOperand, frame, out right) ||
+            binary.OperatorMethod == null && binary.Type == null)
         { return false; }
         if (binary.OperatorMethod is { } method)
         {
             if (!IsLibrary(method.ContainingType))
             { return Call(method, null, [left, right], out value); }
+            if (left is BigInteger shifted && right is int shift && binary.OperatorKind == BinaryOperatorKind.LeftShift &&
+                IsBigInteger(method.ContainingType))
+            {
+                if (shift < 0 || shift > MaximumBigIntegerBytes * 8 ||
+                    shifted.ToByteArray().Length + (shift + 7) / 8 > MaximumBigIntegerBytes)
+                { return false; }
+                Current.Allocates = true;
+                value = shifted << shift;
+                return true;
+            }
             if (left is not BigInteger l || right is not BigInteger r || !BigBinary(binary.OperatorKind, l, r, out value))
             { return false; }
             // A BigInteger result past the inline range is heap-backed.
             Current.Allocates |= value is BigInteger;
             return true;
         }
-        if (binary.Type is not { } type)
-        { return false; }
+        var type = binary.Type!;
         // Floating-point arithmetic never throws: it rounds, overflows to an
         // infinity or yields NaN. Its result can only be stored.
         if (IsFloating(type) && left is Opaque && right is Opaque && binary.LeftOperand.Type is { } leftType && IsFloating(leftType) &&
@@ -711,19 +749,18 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
         }
         if (left is bool a && right is bool b)
         {
-            value = binary.OperatorKind switch
-            {
-                BinaryOperatorKind.And => a & b,
-                BinaryOperatorKind.Or => a | b,
-                BinaryOperatorKind.ExclusiveOr or BinaryOperatorKind.NotEquals => a ^ b,
-                BinaryOperatorKind.Equals => a == b,
-                _ => null
-            };
+            var kind = binary.OperatorKind;
+            value = kind == BinaryOperatorKind.And ? a & b
+                : kind == BinaryOperatorKind.Or ? a | b
+                : kind is BinaryOperatorKind.ExclusiveOr or BinaryOperatorKind.NotEquals ? a ^ b
+                : kind == BinaryOperatorKind.Equals ? a == b
+                : (object?)null;
             return value != null;
         }
         if (binary.OperatorKind is BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals &&
             binary.LeftOperand.Type is { IsReferenceType: true } && binary.RightOperand.Type is { IsReferenceType: true } &&
-            left is null or ObjectValue or ArrayValue && right is null or ObjectValue or ArrayValue)
+            left is null or ObjectValue or ArrayValue or string && right is null or ObjectValue or ArrayValue or string &&
+            (left is not string || right is not string))
         {
             value = ReferenceEquals(left, right) == (binary.OperatorKind == BinaryOperatorKind.Equals);
             return true;
@@ -796,7 +833,8 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
             case BinaryOperatorKind.ExclusiveOr:
                 result = x ^ y;
                 return true;
-            case BinaryOperatorKind.LeftShift or BinaryOperatorKind.RightShift or BinaryOperatorKind.UnsignedRightShift:
+            // Only the shifts are left; anything else is refused at the end.
+            default:
                 var count = (int)(y & (bits - 1));
                 // A shift never overflows; the caller wraps the result.
                 if (kind == BinaryOperatorKind.LeftShift)
@@ -807,9 +845,7 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
                 if (kind == BinaryOperatorKind.UnsignedRightShift && x.Sign < 0)
                 { x += BigInteger.One << bits; }
                 result = x >> count;
-                return true;
-            default:
-                return false;
+                return kind is BinaryOperatorKind.RightShift or BinaryOperatorKind.UnsignedRightShift;
         }
     }
 
@@ -852,12 +888,9 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
             if (operand is not BigInteger big)
             { return false; }
             Current.Allocates = true;
-            value = unary.OperatorKind switch
-            {
-                UnaryOperatorKind.Minus => -big,
-                UnaryOperatorKind.Plus => big,
-                _ => null
-            };
+            value = unary.OperatorKind == UnaryOperatorKind.Minus ? -big
+                : unary.OperatorKind == UnaryOperatorKind.Plus ? big
+                : (object?)null;
             return value != null;
         }
         if (operand is bool flag)
@@ -874,13 +907,11 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
         if (operand == null || !IsIntegralValue(operand) || unary.Type is not { } type || !IsIntegral(type))
         { return false; }
         var x = ToBig(operand);
-        return unary.OperatorKind switch
-        {
-            UnaryOperatorKind.Plus => FromBig(x, type, isChecked: false, out value),
-            UnaryOperatorKind.Minus => FromBig(-x, type, unary.IsChecked, out value),
-            UnaryOperatorKind.BitwiseNegation => FromBig(-x - 1, type, isChecked: false, out value),
-            _ => false
-        };
+        return unary.OperatorKind == UnaryOperatorKind.Plus
+            ? FromBig(x, type, isChecked: false, out value)
+            : unary.OperatorKind == UnaryOperatorKind.Minus
+                ? FromBig(-x, type, unary.IsChecked, out value)
+                : unary.OperatorKind == UnaryOperatorKind.BitwiseNegation && FromBig(-x - 1, type, isChecked: false, out value);
     }
 
     private bool Compound(ICompoundAssignmentOperation compound, Frame frame, out object? value)
@@ -945,9 +976,14 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
     {
         value = null;
         var field = reference.Field.OriginalDefinition;
-        if (field.HasConstantValue)
-        { return Constant(field.Type, field.ConstantValue, out value); }
-        if (field.IsVolatile || field.IsFixedSizeBuffer)
+        if (field is { IsStatic: true, Name: "Empty" } &&
+            CSharpOperationSemantics.IsBoundFrameworkType(field.ContainingType, "System.String", _compilation))
+        {
+            value = string.Empty;
+            return true;
+        }
+        // A constant's read has a constant value, so it never gets here.
+        if (field.HasConstantValue || field.IsVolatile || field.IsFixedSizeBuffer)
         { return false; }
         if (field.IsStatic)
         { return ReadStatic(field, out value); }
@@ -972,10 +1008,31 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
     {
         value = null;
         var property = reference.Property;
+        if (property is { IsStatic: false, IsIndexer: true, ContainingType.SpecialType: SpecialType.System_String } &&
+            reference.Arguments.Length == 1 && reference.Instance != null && IsLibrary(property.ContainingType))
+        {
+            if (!Evaluate(reference.Instance, frame, out var target) || target is not string indexed ||
+                reference.Arguments[0] is not { ArgumentKind: ArgumentKind.Explicit, Parameter.RefKind: RefKind.None } arg ||
+                !Evaluate(arg.Value, frame, out var rawIndex) || rawIndex == null || !IsIntegralValue(rawIndex))
+            { return false; }
+            var index = ToBig(rawIndex);
+            if (index.Sign < 0 || index >= indexed.Length)
+            { return false; }
+            value = indexed[(int)index];
+            return true;
+        }
         if (!reference.Arguments.IsEmpty)
         { return false; }
         if (IsLibrary(property.ContainingType))
         {
+            // A string's length is fixed once constructed.
+            if (property is { IsStatic: false, Name: "Length", ContainingType.SpecialType: SpecialType.System_String })
+            {
+                if (reference.Instance == null || !Evaluate(reference.Instance, frame, out var text) || text is not string str)
+                { return false; }
+                value = str.Length;
+                return true;
+            }
             // An array's length is fixed when it is made.
             if (property is { IsStatic: false, Name: "Length", ContainingType.SpecialType: SpecialType.System_Array })
             {
@@ -986,13 +1043,10 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
             }
             if (!property.IsStatic || !IsBigInteger(property.ContainingType))
             { return false; }
-            value = property.Name switch
-            {
-                "Zero" => BigInteger.Zero,
-                "One" => BigInteger.One,
-                "MinusOne" => BigInteger.MinusOne,
-                _ => null
-            };
+            value = property.Name == "Zero" ? BigInteger.Zero
+                : property.Name == "One" ? BigInteger.One
+                : property.Name == "MinusOne" ? BigInteger.MinusOne
+                : (object?)null;
             return value != null;
         }
         if (BackingField(property) is { } backing)
@@ -1012,10 +1066,10 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
             }
             return false;
         }
-        if (property.GetMethod is not { } getter)
-        { return false; }
+        var getter = property.GetMethod;
         object? receiver = null;
-        if (!property.IsStatic && (reference.Instance == null || !Evaluate(reference.Instance, frame, out receiver)))
+        if (getter == null ||
+            !property.IsStatic && (reference.Instance == null || !Evaluate(reference.Instance, frame, out receiver)))
         { return false; }
         return Call(getter, receiver, [], out value);
     }
@@ -1029,7 +1083,8 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
             property.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken) is not PropertyDeclarationSyntax
             {
                 ExpressionBody: null, AccessorList: { } accessors
-            } || accessors.Accessors.Any(static accessor => accessor.Body != null || accessor.ExpressionBody != null) ||
+            } declaration || declaration.Modifiers.Any(SyntaxKind.PartialKeyword) ||
+            accessors.Accessors.Any(static accessor => accessor.Body != null || accessor.ExpressionBody != null) ||
             // A synchronized accessor also takes a lock.
             property.GetMethod is { } getter && CSharpOperationSemantics.HasSynchronizedEntry(getter) ||
             property.SetMethod is { } setter && CSharpOperationSemantics.HasSynchronizedEntry(setter))
@@ -1053,6 +1108,9 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
     {
         switch (target)
         {
+            case IFlowCaptureReferenceOperation captured:
+                return frame.CaptureTargets.TryGetValue(captured.Id, out var storedTarget) &&
+                    Store(storedTarget, value, frame);
             case ILocalReferenceOperation { Local.RefKind: RefKind.None } local:
                 frame.Variables[local.Local] = value;
                 return true;
@@ -1063,8 +1121,6 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
                 return StoreField(field.Field.OriginalDefinition, field.Instance, value, frame);
             case IPropertyReferenceOperation { Arguments.IsEmpty: true } property when BackingField(property.Property) is { } backing:
                 return StoreField(backing, property.Instance, value, frame);
-            case IArrayElementReferenceOperation element:
-                return Element(element, frame, out var array, out var index) && StoreAt(target, array, index, value, frame);
             default:
                 return false;
         }
@@ -1097,13 +1153,16 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
 
     private bool StoreAt(IOperation target, ArrayValue? array, int index, object? value, Frame frame)
     {
+        if (value is StructValue)
+        { _structWrites++; }
         if (array == null)
         { return Store(target, value, frame); }
         if (array.Run != Current.Id ||
             // A covariant array store checks the element's runtime type: a
             // sealed element type takes null or exactly that type.
-            array.ElementType.IsReferenceType && array.ElementType.SpecialType != SpecialType.System_String &&
+            array.ElementType.IsReferenceType &&
             !(array.ElementType is INamedTypeSymbol { IsSealed: true } sealedType && (value is null ||
+                value is string && sealedType.SpecialType == SpecialType.System_String ||
                 value is ObjectValue stored && SymbolEqualityComparer.Default.Equals(stored.Type.OriginalDefinition, sealedType.OriginalDefinition))))
         { return false; }
         array.Items[index] = value;
@@ -1173,18 +1232,28 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
             {
                 if (method.ContainingType.SpecialType == SpecialType.System_Object)
                 { return invocation.Arguments.IsEmpty; }
-                return frame.Method is { MethodKind: MethodKind.Constructor } current &&
-                    SymbolEqualityComparer.Default.Equals(method.ContainingType.OriginalDefinition, current.ContainingType.OriginalDefinition) &&
-                    Arguments(invocation.Arguments, frame, out var chained) && Construct(method, frame.Instance, chained);
+                var sameOwner = frame.Method is { MethodKind: MethodKind.Constructor } current &&
+                    SymbolEqualityComparer.Default.Equals(method.ContainingType.OriginalDefinition, current.ContainingType.OriginalDefinition);
+                if (!sameOwner && !SymbolEqualityComparer.Default.Equals(method.ContainingType.OriginalDefinition, Current.Type) &&
+                    Initialize(method.ContainingType) == null)
+                { return false; }
+                return Arguments(invocation.Arguments, frame, out var chained) && Construct(method, frame.Instance, chained);
             }
             if (!Evaluate(invocation.Instance, frame, out receiver))
             { return false; }
         }
-        if (!Arguments(invocation.Arguments, frame, out var arguments))
+        // A struct variable is passed by address. A later argument can
+        // replace that storage before the call reads it. The interpreter
+        // holds a copy, so decline when that copy may have become stale.
+        var writes = _structWrites;
+        if (!Arguments(invocation.Arguments, frame, out var arguments) ||
+            receiver is StructValue && _structWrites != writes)
         { return false; }
-        // Rounding, the absolute value and the square root of a double never
-        // throw and read no state; the result can only be stored.
-        if (IsFloatingMath(method) && arguments.Length == 1 && arguments[0] is Opaque)
+        // Rounding, the absolute value, the square root and ScaleB of a double
+        // never throw and read no state; the result can only be stored.
+        if (IsFloatingMath(method) &&
+            (arguments.Length == 1 && arguments[0] is Opaque ||
+                arguments.Length == 2 && arguments[0] is Opaque && arguments[1] is int))
         {
             value = new Opaque(method.ReturnType);
             return true;
@@ -1197,11 +1266,18 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
     // reference declares one too, declared in the assembly of System.Object.
     private bool IsFloatingMath(IMethodSymbol method)
     {
-        return method is
+        var signature = method is
         {
             IsStatic: true, Name: "Ceiling" or "Floor" or "Truncate" or "Round" or "Abs" or "Sqrt",
             ReturnType.SpecialType: SpecialType.System_Double, Parameters.Length: 1
-        } && method.Parameters[0] is { Type.SpecialType: SpecialType.System_Double, RefKind: RefKind.None } &&
+        } && method.Parameters[0] is { Type.SpecialType: SpecialType.System_Double, RefKind: RefKind.None } ||
+            method is
+            {
+                IsStatic: true, Name: "ScaleB",
+                ReturnType.SpecialType: SpecialType.System_Double, Parameters.Length: 2
+            } && method.Parameters[0] is { Type.SpecialType: SpecialType.System_Double, RefKind: RefKind.None } &&
+                method.Parameters[1] is { Type.SpecialType: SpecialType.System_Int32, RefKind: RefKind.None };
+        return signature &&
             _compilation.GetTypeByMetadataName("System.Math") is { } math &&
             SymbolEqualityComparer.Default.Equals(method.ContainingType.OriginalDefinition, math) &&
             SymbolEqualityComparer.Default.Equals(math.ContainingAssembly, _compilation.GetSpecialType(SpecialType.System_Object).ContainingAssembly);
@@ -1231,7 +1307,8 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
             method.MethodKind is not (MethodKind.Ordinary or MethodKind.PropertyGet or MethodKind.UserDefinedOperator or MethodKind.Conversion) ||
             method.Parameters.Length != arguments.Length || method.Parameters.Any(static parameter => parameter.RefKind != RefKind.None) ||
             method.ReturnsByRef || method.ReturnsByRefReadonly || !IsSource(method.ContainingType) ||
-            method.IsStatic != (receiver == null) || method.DeclaringSyntaxReferences.Length != 1 ||
+            method.IsStatic != (receiver == null) || receiver is not (null or StructValue or ObjectValue) ||
+            method.DeclaringSyntaxReferences.Length != 1 ||
             CSharpOperationSemantics.HasSynchronizedEntry(method))
         { return false; }
         // A call into another type may run its initializer first.
@@ -1250,8 +1327,6 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
             { return false; }
             receiver = structure.Copy();
         }
-        else if (receiver != null && receiver is not ObjectValue)
-        { return false; }
         var declaration = method.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken);
         if (declaration.DescendantNodes().Any(static node => node is YieldStatementSyntax) ||
             Graph(declaration) is not { } graph)
@@ -1288,8 +1363,10 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
             value = new ObjectValue(type, Current.Id);
             return true;
         }
-        if (type.IsGenericType || !IsSource(type) || type.IsAbstract || type.IsRecord ||
-            type.TypeKind == TypeKind.Class && type.BaseType?.SpecialType != SpecialType.System_Object ||
+        if (type.TypeKind is not (TypeKind.Struct or TypeKind.Class) ||
+            type.IsGenericType || !IsSource(type) || type.IsAbstract || type.IsRecord ||
+            type.TypeKind == TypeKind.Class && type.BaseType?.SpecialType != SpecialType.System_Object &&
+                !CSharpOperationSemantics.HasSourceBaseChain(type, cancellationToken) ||
             // The finalizer of every constructed instance runs later.
             type.GetMembers().Any(static member => member is IMethodSymbol { MethodKind: MethodKind.Destructor }) ||
             !SymbolEqualityComparer.Default.Equals(type.OriginalDefinition, Current.Type) && Initialize(type) == null)
@@ -1308,22 +1385,23 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
                 return arguments.Length == 0 && !HasInstanceInitializers(type);
             }
         }
-        else if (type.TypeKind == TypeKind.Class)
+        else
         {
             Current.Allocates = true;
             var target = new ObjectValue(type, Current.Id);
-            foreach (var field in type.GetMembers().OfType<IFieldSymbol>().Where(static field => !field.IsStatic && !field.IsConst))
+            for (INamedTypeSymbol? level = type; level != null && level.SpecialType != SpecialType.System_Object; level = level.BaseType)
             {
-                if (field.IsFixedSizeBuffer || !CSharpOperationSemantics.HasIndependentFieldStorage(field))
-                { return false; }
-                target.Fields[field] = DefaultOf(field.Type, out var ok);
-                if (!ok)
-                { return false; }
+                foreach (var field in level.GetMembers().OfType<IFieldSymbol>().Where(static field => !field.IsStatic && !field.IsConst))
+                {
+                    if (field.IsFixedSizeBuffer || !CSharpOperationSemantics.HasIndependentFieldStorage(field))
+                    { return false; }
+                    target.Fields[field] = DefaultOf(field.Type, out var ok);
+                    if (!ok)
+                    { return false; }
+                }
             }
             instance = target;
         }
-        else
-        { return false; }
         if (!Construct(constructor, instance, arguments))
         { return false; }
         value = instance;
@@ -1347,10 +1425,32 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
             constructor.Parameters.Length != arguments.Length || constructor.Parameters.Any(static parameter => parameter.RefKind != RefKind.None) ||
             _depth >= MaximumDepth)
         { return false; }
+        _depth++;
+        try
+        { return RunConstructor(constructor, instance, arguments); }
+        finally
+        { _depth--; }
+    }
+
+    private bool RunConstructor(IMethodSymbol constructor, object instance, object?[] arguments)
+    {
         var type = constructor.ContainingType;
         Current.Runs.Add(constructor);
         if (constructor.IsImplicitlyDeclared)
-        { return arguments.Length == 0 && RunInstanceInitializers(type, instance); }
+        {
+            if (arguments.Length != 0 || !RunInstanceInitializers(type, instance))
+            { return false; }
+            if (type.TypeKind == TypeKind.Class && type.BaseType?.SpecialType != SpecialType.System_Object)
+            {
+                if (!CSharpOperationSemantics.TryImplicitBaseConstructor(type, cancellationToken, out var implicitBase) || implicitBase == null)
+                { return false; }
+                if (!SymbolEqualityComparer.Default.Equals(implicitBase.ContainingType.OriginalDefinition, Current.Type) &&
+                    Initialize(implicitBase.ContainingType) == null)
+                { return false; }
+                return Construct(implicitBase, instance, []);
+            }
+            return true;
+        }
         if (constructor.DeclaringSyntaxReferences.Length != 1 ||
             constructor.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken) is not ConstructorDeclarationSyntax declaration ||
             Graph(declaration) is not { } graph)
@@ -1361,11 +1461,7 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
         var frame = new Frame(constructor, instance);
         for (var index = 0; index < arguments.Length; index++)
         { frame.Variables[constructor.Parameters[index]] = arguments[index]; }
-        _depth++;
-        try
-        { return Execute(graph, frame, out _); }
-        finally
-        { _depth--; }
+        return Execute(graph, frame, out _);
     }
 
     private bool RunInstanceInitializers(INamedTypeSymbol type, object? instance)
@@ -1379,7 +1475,10 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
             { return false; }
             foreach (var reference in member.DeclaringSyntaxReferences)
             {
-                var clause = reference.GetSyntax(cancellationToken) switch
+                var syntax = reference.GetSyntax(cancellationToken);
+                if (syntax is PropertyDeclarationSyntax partial && partial.Modifiers.Any(SyntaxKind.PartialKeyword))
+                { return false; }
+                var clause = syntax switch
                 {
                     VariableDeclaratorSyntax variable => (SyntaxNode?)variable.Initializer,
                     PropertyDeclarationSyntax property => property.Initializer,
@@ -1403,6 +1502,7 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
     {
         value = null;
         if (array.Type is not IArrayTypeSymbol { Rank: 1 } type || array.DimensionSizes.Length != 1 ||
+            !TypeInitialization.CanLoadArrayElement(_compilation, type.ElementType, cancellationToken) ||
             !Evaluate(array.DimensionSizes[0], frame, out var size) || size == null || !IsIntegralValue(size))
         { return false; }
         var length = ToBig(size);

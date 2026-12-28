@@ -20,11 +20,12 @@ internal static class IrBlockOrder
         spend = RepositoryParameterGuard.NotNull(spend, nameof(spend));
 
         var blockCapacity = program.Blocks.Length;
-        var states = Enumerable.Repeat((byte)0, blockCapacity).ToImmutableArray().ToBuilder();
-        var pending = ImmutableStack<(IrBlockId Block, bool Exit)>.Empty;
-        var result = ImmutableArray.CreateBuilder<IrBlockId>();
-        pending = pending.Push((program.Entry, false));
-        while (!pending.IsEmpty)
+        var states = ImmutableArray.CreateBuilder<byte>(blockCapacity);
+        states.Count = blockCapacity;
+        var pending = new Stack<(IrBlockId Block, bool Exit)>();
+        var result = ImmutableArray.CreateBuilder<IrBlockId>(blockCapacity);
+        pending.Push((program.Entry, false));
+        while (pending.Count != 0)
         {
             if (!spend(1))
             {
@@ -32,8 +33,7 @@ internal static class IrBlockOrder
                 return default;
             }
 
-            var frame = pending.Peek();
-            pending = pending.Pop();
+            var frame = pending.Pop();
             if (frame.Exit)
             {
                 states[frame.Block.Value] = 2;
@@ -56,18 +56,25 @@ internal static class IrBlockOrder
             }
 
             states[frame.Block.Value] = 1;
-            pending = pending.Push((frame.Block, true));
-            pending = block.Terminator switch
+            pending.Push((frame.Block, true));
+            switch (block.Terminator)
             {
-                IrBranchInstruction branch => pending.Push((branch.WhenFalse, false)).Push((branch.WhenTrue, false)),
-                IrGotoInstruction go => pending.Push((go.Target, false)),
-                IrThrowInstruction thrown => pending.Push((thrown.Target, false)),
-                _ => pending
-            };
+                case IrBranchInstruction branch:
+                    pending.Push((branch.WhenFalse, false));
+                    pending.Push((branch.WhenTrue, false));
+                    break;
+                case IrGotoInstruction go:
+                    pending.Push((go.Target, false));
+                    break;
+                case IrThrowInstruction thrown:
+                    pending.Push((thrown.Target, false));
+                    break;
+            }
         }
 
         failure = IrAcyclicOrderFailure.None;
-        return result.ToImmutable().Reverse().ToImmutableArray();
+        result.Reverse();
+        return result.ToImmutable();
     }
 
 }

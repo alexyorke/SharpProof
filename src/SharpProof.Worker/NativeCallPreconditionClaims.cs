@@ -78,7 +78,7 @@ internal static class NativeCallPreconditionClaims
                 WorkerEffectEvidenceCertainty.Unspecified, projectAssumptions: false);
             return proven with
             {
-                ProofCore = [.. check.Core.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)],
+                ProofCore = [.. check.Core.Distinct(StringComparer.Ordinal).OrderBy(static item => item, StringComparer.Ordinal)],
                 Assumptions = CallableClaimResultAssembler.MarkAssumptionsUsed(target, NativeEffectClaims.UsedAssumptions(target, check))
             };
         }
@@ -89,11 +89,11 @@ internal static class NativeCallPreconditionClaims
         var total = target.Total!;
         if (!total.EffectsCompleteAtEntry)
         { return Unknown(target, claimId, WorkerClaimReason.CounterexampleNotReplayable); }
-        if (CallableClaimResultAssembler.ProjectModel(total, check.EntryModel) is not { } model)
-        { return Unknown(target, claimId, WorkerClaimReason.MalformedBackendResult); }
-        return CallableClaimResultAssembler.Create(target, claimId, WorkerClaimOutcome.Refuted, WorkerClaimReason.None,
-            WorkerEffectEvidenceCertainty.Unspecified) with
-        { Model = model };
+        return CallableClaimResultAssembler.ProjectModel(total, check.EntryModel) is not { } model
+            ? Unknown(target, claimId, WorkerClaimReason.MalformedBackendResult)
+            : CallableClaimResultAssembler.Create(target, claimId, WorkerClaimOutcome.Refuted, WorkerClaimReason.None,
+                WorkerEffectEvidenceCertainty.Unspecified) with
+            { Model = model };
     }
 
     private static WorkerClaimResult Unknown(CompilerCallablePreparation target, string claimId, WorkerClaimReason reason)

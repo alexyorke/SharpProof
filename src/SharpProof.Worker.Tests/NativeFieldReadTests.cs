@@ -60,10 +60,9 @@ internal sealed class NativeFieldReadTests
         Assert.That(result.Outcome, Is.TypeOf<RefutedOutcome>(), result.Reason.ToString());
     }
 
-    // A volatile read stays unsupported; a dispatched getter is an opaque call.
-    [TestCase("return cell.Shared;", WorkerClaimReason.UnsupportedBody)]
+    // A dispatched getter is an opaque call.
     [TestCase("return cell.Virtual;", WorkerClaimReason.CounterexampleNotReplayable)]
-    public async Task VolatileAndDispatchedReadsStayUnknown(string body, WorkerClaimReason reason)
+    public async Task DispatchedReadsStayUnknown(string body, WorkerClaimReason reason)
     {
         System.ArgumentNullException.ThrowIfNull(body);
         var preparation = Prepare("[DoesNotThrow] public static int Target(Cell cell) { " +

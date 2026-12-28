@@ -4,8 +4,24 @@ namespace SharpProof.CompilerCollector;
 // preserved and does not suppress exact typed candidate evidence.
 internal static class CompilerTotalCallableLowerer
 {
+    internal static Dictionary<SyntaxTree, string> BuildDocumentMap(CSharpCompilation compilation,
+        ImmutableArray<CompilerSyntaxTreeSnapshot> capturedTrees)
+    {
+        compilation = RepositoryParameterGuard.NotNull(compilation, nameof(compilation));
+        RepositoryParameterGuard.ThrowIfMissing(capturedTrees.IsDefault, nameof(capturedTrees));
+        var trees = compilation.SyntaxTrees;
+        var documents = new Dictionary<SyntaxTree, string>(trees.Length);
+        for (var ordinal = 0; ordinal < trees.Length; ordinal++)
+        {
+            var tree = trees[ordinal] ?? throw new ArgumentNullException(nameof(compilation));
+            documents.Add(tree, capturedTrees[ordinal].Path);
+        }
+        return documents;
+    }
+
     internal static CompilerTotalEntryPreparation? PrepareEntry(CSharpCompilation compilation,
-        ManifestCallableTarget target, ImmutableArray<CompilerSyntaxTreeSnapshot> capturedTrees, CancellationToken cancellationToken)
+        ManifestCallableTarget target, ImmutableArray<CompilerSyntaxTreeSnapshot> capturedTrees, CancellationToken cancellationToken,
+        Dictionary<SyntaxTree, string>? documents = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         compilation = RepositoryParameterGuard.NotNull(compilation, nameof(compilation));
@@ -15,10 +31,11 @@ internal static class CompilerTotalCallableLowerer
             target.Method.Parameters.Length > CompilerArtifactLimits.MaximumInstructions)
         { return null; }
         RequireCapturedTrees(compilation, capturedTrees);
-        var documents = ImmutableDictionaryCapture.Create(compilation.SyntaxTrees.Select((tree, ordinal) => ((ordinal < 0) ? throw new System.ArgumentException("Value must be initialized.", nameof(ordinal)) : (tree is null ? throw new System.ArgumentNullException(nameof(tree)) : ((Tree: tree, Path: capturedTrees[ordinal].Path)))))
-            , static item => item.Tree, static item => item.Path);
-        var context = new TotalLoweringContext(new IrFactory(), target.Method, tree => documents[tree]) { AdmitsAsync = true };
+        var documentMap = documents ?? BuildDocumentMap(compilation, capturedTrees);
+        var factory = new IrFactory(singleThreaded: true);
+        var context = new TotalLoweringContext(factory, target.Method, tree => documentMap[tree]) { AdmitsAsync = true };
         context.ModelReceiver();
+        context.ModelExtensionReceiver();
         if (target.Method.IsAsync && ResourceForkJoinPlan.TryCreate(target.Method, compilation, cancellationToken) != null)
         {
             // An owned scalar entry for resource projection only. This does not
@@ -32,6 +49,7 @@ internal static class CompilerTotalCallableLowerer
                 target.Entry.Assumptions.Any(assumption => assumption.Kind != WorkerAssumptionKind.TrustedBoundary &&
                     !(assumption.Kind == WorkerAssumptionKind.UserAssume && runtimeAssumptions.Contains(assumption.Id))))
             { return null; }
+            factory.EnableThreadSafety();
             return new(target.Entry.CallableId, context.Factory,
                 [.. context.Inputs.Select(static parameter => new CompilerTotalParameter(parameter.Entry, parameter.Current, parameter.PreState))], []);
         }
@@ -42,6 +60,7 @@ internal static class CompilerTotalCallableLowerer
         if (!binding.IsSuccess || binding.Clauses.Length > CompilerArtifactLimits.MaximumInstructions ||
             binding.Clauses.Length != preconditions.Length)
         { return null; }
+        factory.EnableThreadSafety();
         return new(target.Entry.CallableId, context.Factory,
             [.. context.Inputs.Select(parameter => new CompilerTotalParameter(parameter.Entry, parameter.Current, parameter.PreState))],
             [.. binding.Clauses.Select((clause, ordinal) => ((ordinal < 0) ? throw new System.ArgumentException("Value must be initialized.", nameof(ordinal)) : (clause is null ? throw new System.ArgumentNullException(nameof(clause)) : (new CompilerTotalClause(CompilerContractKind.Requires,
@@ -53,7 +72,7 @@ internal static class CompilerTotalCallableLowerer
         ManifestCallableTarget target, ImmutableArray<CompilerSyntaxTreeSnapshot> capturedTrees,
         ImmutableArray<CompilerReferenceSnapshot>? capturedReferences, CompilerSpecificationPackConfiguration specificationPackAuthority,
         CancellationToken cancellationToken, Action<WorkerDiagnosticContext>? reportDiagnostic = null,
-        CompilerContractExports? contractExports = null)
+        CompilerContractExports? contractExports = null, Dictionary<SyntaxTree, string>? documents = null)
     {
         specificationPackAuthority = RepositoryParameterGuard.NotNull(specificationPackAuthority, nameof(specificationPackAuthority));
         cancellationToken.ThrowIfCancellationRequested();
@@ -61,18 +80,18 @@ internal static class CompilerTotalCallableLowerer
         target = RepositoryParameterGuard.NotNull(target, nameof(target));
         RepositoryParameterGuard.ThrowIfMissing(capturedTrees.IsDefault, nameof(capturedTrees));
         RepositoryParameterGuard.ThrowIfMissing(capturedReferences is { IsDefault: true }, nameof(capturedReferences));
-        if (!TotalSourceCallSession.IsBodyDeclaration(target.Declaration) || target.SemanticModel == null ||
+        if (!SourceBodyGraphs.IsBodyDeclaration(target.Declaration) || target.SemanticModel == null ||
             target.Method.Parameters.Length > CompilerArtifactLimits.MaximumInstructions)
         { return null; }
         var declaration = target.Declaration!;
         var autoAccessor = TotalBodyLowering.AutoAccessor(declaration);
         RequireCapturedTrees(compilation, capturedTrees);
-        var documents = ImmutableDictionaryCapture.Create(compilation.SyntaxTrees.Select((tree, ordinal) => ((ordinal < 0) ? throw new System.ArgumentException("Value must be initialized.", nameof(ordinal)) : (tree is null ? throw new System.ArgumentNullException(nameof(tree)) : ((Tree: tree, Path: capturedTrees[ordinal].Path)))))
-            , static item => item.Tree, static item => item.Path);
+        var documentMap = documents ?? BuildDocumentMap(compilation, capturedTrees);
         // A configured async join has its own resource projection (PrepareEntry).
         if (target.Method.IsAsync && ResourceForkJoinPlan.TryCreate(target.Method, compilation, cancellationToken) != null)
         { return null; }
-        var context = new TotalLoweringContext(new IrFactory(), target.Method, tree => documents[tree])
+        var factory = new IrFactory(singleThreaded: true);
+        var context = new TotalLoweringContext(factory, target.Method, tree => documentMap[tree])
         {
             AdmitsAsync = true,
             CaptureCallFrames = true,
@@ -82,12 +101,19 @@ internal static class CompilerTotalCallableLowerer
             CaptureResourceLoopEntries = target.EffectClaims.Any(claim => claim.HasValidConstraint && claim.Entry.EffectContractKind == WorkerEffectContractKind.ResourceUpperBound)
         };
         context.ModelReceiver();
+        context.ModelExtensionReceiver();
+        if (target.Method.ReturnsByRefReadonly && target.Claims.IsEmpty && !target.EffectClaims.IsEmpty &&
+            target.EffectClaims.All(static claim => claim.Entry.EffectContractKind != WorkerEffectContractKind.ResourceUpperBound))
+        {
+            context.ProjectReadOnlyFieldAddress(declaration, target.SemanticModel, cancellationToken);
+        }
         // An auto-property accessor has no body to carry contract clauses.
         var binding = autoAccessor != null ? new TotalContractBindingResult([], ContractBindingFailure.None, context.Origin)
             : new TotalContractBinder(compilation, context.Factory).BindTotal(context,
                 cancellationToken: cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
-        if (!binding.IsSuccess || binding.Clauses.Length > CompilerArtifactLimits.MaximumInstructions)
+        if (!binding.IsSuccess || binding.Clauses.Length > CompilerArtifactLimits.MaximumInstructions ||
+            context.ProjectsReadOnlyFieldAddress && !binding.Clauses.IsEmpty)
         { return null; }
         var ensures = binding.Clauses.Where(clause => clause.Kind == BoundContractKind.Ensures).ToImmutableArray();
         // A postcondition on an overridable method is a contract for every
@@ -114,7 +140,7 @@ internal static class CompilerTotalCallableLowerer
                 claim.Entry.Evidence != CompilerLoweringWireMappings.ToWorkerEvidence(ensures[ordinal].Evidence) ||
                 claim.Entry.Ordinal != ordinal || syntax == null || span == null ||
                 syntax.SpanStart != span.Start || syntax.Span.Length != span.Length ||
-                !documents.TryGetValue(syntax.SyntaxTree, out var clauseDocument) || clauseDocument != span.Document)
+                !documentMap.TryGetValue(syntax.SyntaxTree, out var clauseDocument) || clauseDocument != span.Document)
             { return null; }
         }
         ControlFlowGraph? graph = null;
@@ -123,7 +149,7 @@ internal static class CompilerTotalCallableLowerer
         { lowering = RoslynProgramLowering.LowerAutoAccessor(context, autoAccessor); }
         else
         {
-            graph = TotalSourceCallSession.CreateGraph(declaration, target.Method, target.SemanticModel, cancellationToken);
+            graph = SourceBodyGraphs.CreateGraph(declaration, target.Method, target.SemanticModel, cancellationToken);
             lowering = graph == null ? null : LowerBody(compilation, graph, context, capturedReferences, specificationPackAuthority,
                 cancellationToken, opaqueCalls: true, metadataCallees: true, contractExports: contractExports);
         }
@@ -146,7 +172,7 @@ internal static class CompilerTotalCallableLowerer
         {
             var abstention = lowering.Abstentions[0];
             var source = context.Factory.GetOperationInfo(abstention.Operation).SourceSpan;
-            var tree = source == null ? null : documents.FirstOrDefault(pair => pair.Value == source.Document).Key;
+            var tree = source == null ? null : documentMap.FirstOrDefault(pair => pair.Value == source.Document).Key;
             if (source != null && tree != null)
             {
                 var location = Location.Create(tree, new Microsoft.CodeAnalysis.Text.TextSpan(source.Start, source.Length));
@@ -156,12 +182,12 @@ internal static class CompilerTotalCallableLowerer
         var program = lowering.Program;
         // The artifact admits MaximumInstructions instructions in total, not only blocks.
         // A body it cannot hold abstains here; otherwise the codec rejects the whole manifest.
-        if (program.Blocks.Sum(block => block.Instructions.Length) > CompilerArtifactLimits.MaximumInstructions)
-        { return null; }
+        var overfull = program.Blocks.Sum(block => block.Instructions.Length) > CompilerArtifactLimits.MaximumInstructions;
         var isBodyAbstraction = false;
-        if (!lowering.IsExact || lowering.Program.Blocks.Length > CompilerArtifactLimits.MaximumInstructions)
+        if (overfull || !lowering.IsExact || lowering.Program.Blocks.Length > CompilerArtifactLimits.MaximumInstructions)
         {
-            if (lowering.ConstructionLimitExceeded || graph == null || graph.Blocks.Length > CompilerArtifactLimits.MaximumInstructions ||
+            if (context.ProjectsReadOnlyFieldAddress || overfull || lowering.ConstructionLimitExceeded || graph == null ||
+                graph.Blocks.Length > CompilerArtifactLimits.MaximumInstructions ||
                 graph.Blocks.Sum(block => block.Operations.Length) > CompilerArtifactLimits.MaximumInstructions ||
                 binding.Clauses.Any(clause => clause.Kind == BoundContractKind.Assume) ||
                 context.Receiver is { } receiver && binding.Clauses.Any(clause => IrTraversal.CollectVariables([clause.Value, clause.SafeCondition])
@@ -217,6 +243,7 @@ internal static class CompilerTotalCallableLowerer
         var userAssumptionOrdinal = 0;
         ImmutableArray<TotalInputBinding> inputs = isBodyAbstraction
             ? [.. context.Parameters.Select(parameter => parameter.Input)] : context.Inputs;
+        factory.EnableThreadSafety();
         return new(target.Entry.CallableId, program,
             [.. inputs.Select(parameter => new CompilerTotalParameter(parameter.Entry, parameter.Current, parameter.PreState))],
             context.Result,
@@ -355,6 +382,7 @@ internal static class CompilerTotalCallableLowerer
             .ToImmutableHashSet(StringComparer.Ordinal);
         // Use producer-owned paths instead of caller-supplied reporting metadata.
         var authoritativeTrees = CompilerCompilationCapture.CaptureTrees(compilation, cancellationToken).ToImmutableArray();
+        var authoritativeDocuments = BuildDocumentMap(compilation, authoritativeTrees);
         var initializationFree = CreateShadowInitializationPredicate(compilation, cancellationToken);
         foreach (var owner in inventory.Owners.OrderBy(static owner => owner.CallableId, StringComparer.Ordinal))
         {
@@ -362,7 +390,7 @@ internal static class CompilerTotalCallableLowerer
             if (published.Contains(owner.CallableId) || !owner.DiscoveryComplete)
             { continue; }
             var treeOrdinal = trees.IndexOf(owner.Declaration.SyntaxTree);
-            var body = PrepareShadow(compilation, owner, authoritativeTrees, capturedReferences,
+            var body = PrepareShadow(compilation, owner, authoritativeDocuments, capturedReferences,
                 specificationPackAuthority, initializationFree, cancellationToken, out var reason, enableMetadataRequires);
             if (body == null)
             { gaps.Add(new(treeOrdinal, owner.Declaration.SpanStart, owner.Declaration.Span.Length, reason)); }
@@ -375,11 +403,10 @@ internal static class CompilerTotalCallableLowerer
     }
 
     private static CompilerTotalCallablePreparation? PrepareShadow(CSharpCompilation compilation,
-        CompilerPotentialCallOwner owner, ImmutableArray<CompilerSyntaxTreeSnapshot> capturedTrees,
+        CompilerPotentialCallOwner owner, Dictionary<SyntaxTree, string> documents,
         ImmutableArray<CompilerReferenceSnapshot>? capturedReferences, CompilerSpecificationPackConfiguration specificationPackAuthority,
         Func<INamedTypeSymbol, bool> initializationFree, CancellationToken cancellationToken, out string reason, bool enableMetadataRequires = false)
     {
-        RepositoryParameterGuard.ThrowIfInvalid(capturedTrees.IsDefault, nameof(capturedTrees));
         cancellationToken.ThrowIfCancellationRequested();
         reason = "UnsupportedBody";
         if (owner.Method.Parameters.Length > CompilerArtifactLimits.MaximumInstructions ||
@@ -390,9 +417,8 @@ internal static class CompilerTotalCallableLowerer
         { return null; }
         if (!initializationFree(owner.Method.ContainingType))
         { reason = "UnsupportedEntryInitialization"; return null; }
-        var documents = ImmutableDictionaryCapture.Create(compilation.SyntaxTrees.Select((tree, ordinal) => ((ordinal < 0) ? throw new System.ArgumentException("Value must be initialized.", nameof(ordinal)) : (tree is null ? throw new System.ArgumentNullException(nameof(tree)) : ((Tree: tree, Path: capturedTrees[ordinal].Path)))))
-            , static item => item.Tree, static item => item.Path);
-        var context = new TotalLoweringContext(new IrFactory(), owner.Method, tree => documents[tree]) { CaptureShadowCallAncestry = true };
+        var factory = new IrFactory(singleThreaded: true);
+        var context = new TotalLoweringContext(factory, owner.Method, tree => documents[tree]) { CaptureShadowCallAncestry = true };
         var binding = new TotalContractBinder(compilation, context.Factory).BindTotal(context,
             cancellationToken: cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
@@ -412,6 +438,7 @@ internal static class CompilerTotalCallableLowerer
         {
             cancellationToken.ThrowIfCancellationRequested();
         }
+        factory.EnableThreadSafety();
         return new(owner.CallableId, lowering.Program,
             [.. context.Parameters.Select(parameter => new CompilerTotalParameter(parameter.Entry, parameter.Current, parameter.PreState))],
             context.Result, [], false)
@@ -463,7 +490,7 @@ internal static class CompilerTotalCallableLowerer
     private static Func<INamedTypeSymbol, bool> CreateShadowInitializationPredicate(
         CSharpCompilation compilation, CancellationToken cancellationToken)
     {
-        var types = ImmutableDictionary.CreateBuilder<INamedTypeSymbol, bool>(SymbolEqualityComparer.Default);
+        var types = new Dictionary<INamedTypeSymbol, bool>(SymbolEqualityComparer.Default);
         bool? moduleSafe = null;
         return type =>
         {
@@ -474,7 +501,7 @@ internal static class CompilerTotalCallableLowerer
             if (!types.TryGetValue(type, out var typeSafe))
             {
                 typeSafe = EntryInitialization.HasNoEffectTypeInitialization(compilation, type, cancellationToken);
-                types.AddUnique(type, typeSafe);
+                types.Add(type, typeSafe);
             }
             if (!typeSafe)
             { return false; }
@@ -497,8 +524,8 @@ internal static class CompilerTotalCallableLowerer
     // initializer code cannot supply a complete exception constraint row.
     private sealed class ExceptionEntryInitialization(CSharpCompilation compilation, CancellationToken cancellationToken)
     {
-        private readonly ImmutableDictionary<INamedTypeSymbol, bool>.Builder _checked = (compilation is null ? throw new System.ArgumentNullException(nameof(compilation)) : ImmutableDictionary.CreateBuilder<INamedTypeSymbol, bool>(SymbolEqualityComparer.Default));
-        private readonly ImmutableHashSet<INamedTypeSymbol>.Builder _active = ImmutableHashSet.CreateBuilder<INamedTypeSymbol>(SymbolEqualityComparer.Default);
+        private readonly Dictionary<INamedTypeSymbol, bool> _checked = (compilation is null ? throw new System.ArgumentNullException(nameof(compilation)) : new Dictionary<INamedTypeSymbol, bool>(SymbolEqualityComparer.Default));
+        private readonly HashSet<INamedTypeSymbol> _active = new(SymbolEqualityComparer.Default);
         private int _remaining = CompilerArtifactLimits.MaximumInstructions;
 
         // An initializer the evaluator ran to completion never throws, except
@@ -663,6 +690,11 @@ internal static class CompilerTotalCallableLowerer
     private static ImmutableArray<CompilerTotalExceptionConstraint> ExceptionConstraints(CSharpCompilation compilation,
         ManifestCallableTarget target, CancellationToken cancellationToken)
     {
+        // Async void delivers faults through the ambient context, whose
+        // builder callbacks can also fail. The body's exception exits do
+        // not describe either the call's exceptions or eventual delivery.
+        if (target.Method.IsAsync && target.Method.ReturnsVoid)
+        { return []; }
         bool? initializationSafe = null;
         var core = compilation.GetSpecialType(SpecialType.System_Object).ContainingAssembly;
         return CompilerExceptionConstraintEvidence.Project(core, EligibleClaims());
@@ -704,21 +736,34 @@ internal static class CompilerTotalCallableLowerer
         TotalIlBody body, CancellationToken cancellationToken)
     {
         var binding = new TotalContractBinder(compilation, frame.Factory).BindTotalMetadataRequires(frame, cancellationToken);
-        if (!CompilerTotalIlBodyProvider.TryPairMetadataRequires(binding.Clauses,
-            body.ParameterAttributes, cancellationToken, out var paired))
-        { return false; }
-        var clauses = ImmutableArray.CreateBuilder<TotalMetadataPrecondition>();
-        for (var ordinal = 0; ordinal < binding.Clauses.Length; ordinal++)
+        var clauses = PairedPreconditions(frame, binding.Clauses, body.Image, body.ParameterAttributes, cancellationToken);
+        if (clauses is { } paired)
+        { frame.MetadataCallPreconditions = paired; }
+        return clauses != null;
+    }
+
+    // Each clause with the image row that carries it, or null when any of them cannot be paired and digested.
+    private static ImmutableArray<TotalMetadataPrecondition>? PairedPreconditions(TotalLoweringContext frame,
+        ImmutableArray<BoundTotalMetadataRequires> clauses, TotalMetadataImage? image,
+        ImmutableArray<TotalIlClosedAttribute> evidence, CancellationToken cancellationToken)
+    {
+        var result = ImmutableArray.CreateBuilder<TotalMetadataPrecondition>(clauses.Length);
+        var complete = false;
+        if (image != null && CompilerTotalIlBodyProvider.TryPairMetadataRequires(clauses, evidence, cancellationToken, out var paired))
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            if (!CompilerTotalCallableArtifactCodec.TryGetMetadataEvidenceDigest(MetadataOrigin(body.Image, paired[ordinal]), out var digest))
-            { return false; }
-            var bound = binding.Clauses[ordinal];
-            clauses.Add(new(bound.Value, bound.SafeCondition, frame.Factory.CreateOperation("metadata Requires"),
-                body.Image, paired[ordinal], digest));
+            for (var ordinal = 0; ordinal < clauses.Length; ordinal++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (CompilerTotalCallableArtifactCodec.TryGetMetadataEvidenceDigest(MetadataOrigin(image, paired[ordinal]), out var digest))
+                {
+                    var bound = clauses[ordinal];
+                    result.Add(new(bound.Value, bound.SafeCondition, frame.Factory.CreateOperation("metadata Requires"),
+                        image, paired[ordinal], digest));
+                }
+            }
+            complete = result.Count == clauses.Length;
         }
-        frame.MetadataCallPreconditions = clauses.ToImmutable();
-        return true;
+        return complete ? result.ToImmutable() : null;
     }
 
     // The checked clauses of a callee in another assembly: the Requires of a
@@ -738,27 +783,15 @@ internal static class CompilerTotalCallableLowerer
         if (!companion.IsSuccess)
         { return false; }
         var attributes = binder.BindTotalMetadataRequires(frame, cancellationToken);
-        if (!attributes.IsSuccess)
+        var image = !attributes.IsSuccess || attributes.Clauses.IsEmpty ? null : images.ResolveParameterAttributes(frame.Target, cancellationToken);
+        var clauses = !attributes.IsSuccess ? null
+            : attributes.Clauses.IsEmpty ? ImmutableArray<TotalMetadataPrecondition>.Empty
+            : PairedPreconditions(frame, attributes.Clauses, image, image?.ParameterAttributes ?? default, cancellationToken);
+        if (clauses == null)
         { return false; }
-        var clauses = ImmutableArray.CreateBuilder<TotalMetadataPrecondition>(attributes.Clauses.Length);
-        if (!attributes.Clauses.IsEmpty)
-        {
-            if (images.ResolveParameterAttributes(frame.Target, cancellationToken) is not { } image ||
-                !CompilerTotalIlBodyProvider.TryPairMetadataRequires(attributes.Clauses, image.ParameterAttributes, cancellationToken, out var paired))
-            { return false; }
-            for (var ordinal = 0; ordinal < attributes.Clauses.Length; ordinal++)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                if (!CompilerTotalCallableArtifactCodec.TryGetMetadataEvidenceDigest(MetadataOrigin(image, paired[ordinal]), out var digest))
-                { return false; }
-                var bound = attributes.Clauses[ordinal];
-                clauses.Add(new(bound.Value, bound.SafeCondition, frame.Factory.CreateOperation("metadata Requires"),
-                    image, paired[ordinal], digest));
-            }
-        }
         frame.SourceCallPreconditions = [.. companion.Clauses.Where(static clause => clause.Kind == BoundContractKind.Requires)
             .Select(static clause => new TotalSourcePrecondition(clause.Value, clause.SafeCondition, clause.SourceOperation))];
-        frame.MetadataCallPreconditions = clauses.MoveToImmutable();
+        frame.MetadataCallPreconditions = clauses.Value;
         frame.ExportedCallPreconditions = exported;
         return true;
     }

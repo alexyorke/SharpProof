@@ -23,9 +23,8 @@ internal static class CompilerTotalCallableArtifactCodec
         { return null; }
         var artifact = EncodeCore(preparation.Program.Factory, preparation.Program, preparation.Parameters, preparation.Result,
             preparation.Clauses, preparation.IsBodyAbstraction, preparation.CallPreconditions, cancellationToken);
-        if (!artifact.Graph!.Terms.All(term => SupportedTermEvidence(artifact.Graph, term)))
-        { return null; }
-        return artifact with
+        // A program with a term the worker cannot read has no artifact.
+        return !artifact.Graph!.Terms.All(term => SupportedTermEvidence(artifact.Graph, term)) ? null : artifact with
         {
             EffectsCompleteAtEntry = preparation.EffectsCompleteAtEntry,
             EntryConstructsFreshValues = preparation.EntryConstructsFreshValues,
@@ -50,9 +49,8 @@ internal static class CompilerTotalCallableArtifactCodec
         if (preparation == null)
         { return null; }
         var artifact = EncodeCore(preparation.Factory, null, preparation.Parameters, null, preparation.Clauses, false, default, cancellationToken);
-        if (!artifact.Graph!.Terms.All(term => SupportedTermEvidence(artifact.Graph, term)))
-        { return null; }
-        return artifact with { HasReceiver = preparation.HasReceiver };
+        return !artifact.Graph!.Terms.All(term => SupportedTermEvidence(artifact.Graph, term))
+            ? null : artifact with { HasReceiver = preparation.HasReceiver };
     }
 
     // Opaque values are owned instance field reads or immutable framework
@@ -92,7 +90,7 @@ internal static class CompilerTotalCallableArtifactCodec
                 (term.Kind != IrTermKind.Cast || graph.Types[graph.Terms[term.A].Type].Kind == IrTypeKind.Integer ||
                     graph.Types[term.Type] is { Kind: IrTypeKind.Reference, Name: "object" } &&
                     graph.Types[graph.Terms[term.A].Type].Kind is IrTypeKind.Reference or IrTypeKind.String or IrTypeKind.Sequence ||
-                    graph.Types[term.Type].Kind == IrTypeKind.Reference &&
+                    graph.Types[term.Type].Kind is IrTypeKind.Reference or IrTypeKind.String &&
                     graph.Types[graph.Terms[term.A].Type].Kind == IrTypeKind.Reference) &&
                 (term.Kind != IrTermKind.Binary || graph.Types[graph.Terms[term.B].Type].Kind != IrTypeKind.String ||
                     (IrBinaryOperator)term.A is IrBinaryOperator.Equal or IrBinaryOperator.NotEqual or IrBinaryOperator.StringConcat or
@@ -314,12 +312,12 @@ internal static class CompilerTotalCallableArtifactCodec
                 "The Total graph contains unsupported term evidence.");
         }
         var identities = ImmutableHashSet.CreateBuilder<IrVarId>();
-        IrVarId Variable(int index, string name)
+        IrVarId Variable(int index, string name, int arrayDepth = 2)
         {
             Require(index >= 0 && index < decoded.Variables.Length, "A Total canonical role has an invalid index.");
             var variable = decoded.Variables[index];
             var info = factory.GetVariableInfo(variable);
-            Require(!identities.Contains(variable) && factory.GetString(info.Name) == name && Scalar(factory, info.Type),
+            Require(!identities.Contains(variable) && factory.GetString(info.Name) == name && Scalar(factory, info.Type, arrayDepth),
                 "Total canonical roles must be distinct, scalar, and in declaration order.");
             identities.Add(variable);
             return variable;
@@ -358,6 +356,8 @@ internal static class CompilerTotalCallableArtifactCodec
             previousPair = pair;
         }
         IrVarId? result = artifact.Result == -1 ? null : Variable(artifact.Result, "result");
+        if (result is { } returned && !Scalar(factory, factory.GetVariableInfo(returned).Type, arrayDepth: 1))
+        { Require(decoded.Program?.HasFreshArrayResult(returned) == true, "A jagged result must be a fresh array allocation."); }
         var entryVariables = parameters.Select(parameter => parameter.Entry).ToImmutableHashSet();
         var currentVariables = parameters.Select(parameter => parameter.Current).ToImmutableHashSet();
         var postconditions = claims.Where(claim => claim.Kind == WorkerClaimKind.Postcondition).ToImmutableArray();
@@ -673,22 +673,21 @@ internal static class CompilerTotalCallableArtifactCodec
         return constraints.ToImmutable();
     }
 
-    private static bool Scalar(IrFactory factory, IrTypeId type)
+    private static bool Scalar(IrFactory factory, IrTypeId type, int arrayDepth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(type.IsDefault, nameof(type));
         var info = factory.GetTypeInfo(type);
         return info.Kind == IrTypeKind.Boolean || info.Kind == IrTypeKind.Integer && info.Width is 8 or 16 or 32 or 64 ||
             info.Kind == IrTypeKind.Reference || type == factory.StringType || info.Kind == IrTypeKind.Sequence &&
-                info.ElementType is { } element && (factory.GetTypeInfo(element).Kind is IrTypeKind.Boolean or IrTypeKind.Integer or IrTypeKind.Reference ||
-                    element == factory.StringType);
+                arrayDepth > 0 && info.ElementType is { } element && Scalar(factory, element, arrayDepth - 1);
     }
 
-    private static bool SupportedType(PortableIrGraph graph, int index)
+    private static bool SupportedType(PortableIrGraph graph, int index, int arrayDepth = 2)
     {
         RepositoryParameterGuard.RequireInitialized(index < 0, nameof(index), "Value must be initialized.");
         var type = graph.Types[index];
         return type.Kind == IrTypeKind.Reference || type.Kind == IrTypeKind.String && type.Name == "string" ||
-            type.Kind == IrTypeKind.Sequence && graph.Types[type.Element].Kind != IrTypeKind.Sequence && SupportedType(graph, type.Element) ||
+            type.Kind == IrTypeKind.Sequence && arrayDepth > 0 && SupportedType(graph, type.Element, arrayDepth - 1) ||
             type.Kind == IrTypeKind.Boolean ||
             type.Kind == IrTypeKind.Integer && type.Width is 8 or 16 or 32 or 64;
     }
@@ -780,6 +779,9 @@ internal static class CompilerTotalCallableArtifactCodec
     {
         if (instruction is IrHavocInstruction havoc)
         {
+            // Forgetting all memory, which only makes facts unknown.
+            if (havoc.HavocKind == IrHavocKind.Memory)
+            { return havoc.Origin == IrHavocOrigin.Approximation && havoc.Variables.IsEmpty; }
             // One approximated temporary: a delegate-emission choice or an
             // unmodeled heap value. Parameters and result storage stay exact.
             return havoc.HavocKind == IrHavocKind.Variables && havoc.Origin == IrHavocOrigin.Approximation &&

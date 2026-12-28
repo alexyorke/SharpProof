@@ -31,11 +31,7 @@ public sealed class IncompleteLoweringSiteTests
         Assert.That(lowering.IsExact, Is.False);
         var abstention = lowering.Abstentions.Single();
         Assert.That(abstention.Reason, Is.EqualTo(FrontendAbstention.UnsupportedControlFlow));
-        var description = factory.GetOperationInfo(abstention.Operation).Description;
-        Assert.That(description, Is.Not.Null);
-        var text = factory.GetString(description!.Value);
-        Assert.That(text, Does.StartWith(RoslynTotalProgramLowerer.IncompleteSitePrefix));
         // The member that threw.
-        Assert.That(text.Substring(RoslynTotalProgramLowerer.IncompleteSitePrefix.Length), Does.Match("^[A-Za-z_][A-Za-z0-9_]*$"));
+        Assert.That(IrOperationSites.IncompleteSite(factory, abstention.Operation), Does.Match("^[A-Za-z_][A-Za-z0-9_]*$"));
     }
 }

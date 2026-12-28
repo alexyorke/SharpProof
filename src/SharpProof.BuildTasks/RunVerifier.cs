@@ -47,6 +47,8 @@ public sealed class RunVerifier : Microsoft.Build.Utilities.Task,
 
     public int TerminationGraceMilliseconds { get; set; } = WorkerLauncherDefaults.TerminationGraceMilliseconds;
 
+    public string NativeCacheDirectory { get; set; } = string.Empty;
+
     // Kill latency decides whether the grace wait expires, so tests replace this to report an abandoned process
     // without racing the operating system.
     internal System.Func<Process, int, bool> WaitForExitAfterTermination { get; set; } =
@@ -90,6 +92,21 @@ public sealed class RunVerifier : Microsoft.Build.Utilities.Task,
                 CreateNoWindow = true
             };
             TrustedChildEnvironment.Apply(process.StartInfo, executable);
+            if (!string.IsNullOrWhiteSpace(NativeCacheDirectory))
+            {
+                try
+                {
+                    process.StartInfo.Environment[HostEnvironmentVariables.NativeCacheDir] =
+                        NativeStagingDirectory.ValidateRootPath(NativeCacheDirectory);
+                }
+                catch (ArgumentException exception)
+                {
+                    ExitCode = InvalidInputExitCode;
+                    Log.LogMessage(MessageImportance.High, "SharpProof native cache directory is invalid: {0}: {1}",
+                        exception.GetType().Name, exception.Message);
+                    return true;
+                }
+            }
             var childArguments = Arguments.Select(argument => argument.ItemSpec).ToArray();
             VerificationPublication? publication;
             try
@@ -99,7 +116,7 @@ public sealed class RunVerifier : Microsoft.Build.Utilities.Task,
             catch (ArgumentException exception)
             {
                 ExitCode = InvalidInputExitCode;
-                Log.LogMessage(MessageImportance.High, "SharpProof launcher input is invalid: {0}: {1}",
+                Log.LogMessage(MessageImportance.High, BuildTaskResources.GetString(nameof(BuildTaskResources.RunVerifier_InvalidInput)),
                     exception.GetType().Name, exception.Message);
                 return true;
             }
@@ -137,14 +154,14 @@ public sealed class RunVerifier : Microsoft.Build.Utilities.Task,
             {
                 Log.LogMessage(
                     MessageImportance.High,
-                    "SharpProof verifier did not exit after termination; the process was abandoned.");
+                    BuildTaskResources.GetString(nameof(BuildTaskResources.RunVerifier_ProcessAbandoned)));
             }
             if (!System.Threading.Tasks.Task.WaitAll(
                     [standardOutput, standardError], OutputDrainMilliseconds))
             {
                 Log.LogMessage(
                     MessageImportance.High,
-                    "SharpProof verifier left a descendant holding its output; output was discarded.");
+                    BuildTaskResources.GetString(nameof(BuildTaskResources.RunVerifier_OutputDiscarded)));
                 readers.Cancel();
                 _ = System.Threading.Tasks.Task.WaitAll([standardOutput, standardError], OutputDrainMilliseconds);
             }
@@ -180,7 +197,7 @@ public sealed class RunVerifier : Microsoft.Build.Utilities.Task,
                 catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
                 {
                     ExitCode = PublicationFailureExitCode;
-                    Log.LogMessage(MessageImportance.High, "SharpProof worker result could not be published.");
+                    Log.LogMessage(MessageImportance.High, BuildTaskResources.GetString(nameof(BuildTaskResources.RunVerifier_PublicationFailed)));
                 }
             }
         }
@@ -200,7 +217,7 @@ public sealed class RunVerifier : Microsoft.Build.Utilities.Task,
             ExitCode = -1;
             Log.LogMessage(
                 MessageImportance.High,
-                "SharpProof verifier launch failed: {0}: {1}",
+                BuildTaskResources.GetString(nameof(BuildTaskResources.RunVerifier_LaunchFailed)),
                 exception.GetType().Name,
                 exception.Message);
         }
@@ -236,8 +253,19 @@ public sealed class RunVerifier : Microsoft.Build.Utilities.Task,
         int projectWallTimeMilliseconds,
         int terminationGraceMilliseconds)
     {
+#if NET8_0_OR_GREATER
         ArgumentOutOfRangeException.ThrowIfLessThan(projectWallTimeMilliseconds, 1);
         ArgumentOutOfRangeException.ThrowIfLessThan(terminationGraceMilliseconds, 1);
+#else
+        if (projectWallTimeMilliseconds < 1)
+        {
+            throw new ArgumentOutOfRangeException(nameof(projectWallTimeMilliseconds));
+        }
+        if (terminationGraceMilliseconds < 1)
+        {
+            throw new ArgumentOutOfRangeException(nameof(terminationGraceMilliseconds));
+        }
+#endif
         return checked(
             projectWallTimeMilliseconds +
             terminationGraceMilliseconds +
@@ -433,7 +461,8 @@ public sealed class RunVerifier : Microsoft.Build.Utilities.Task,
     {
         System.ArgumentNullException.ThrowIfNull(code);
         return code.Length == 6 && code.StartsWith("SP", StringComparison.Ordinal) &&
-            code.AsSpan(2).IndexOfAnyExceptInRange('0', '9') < 0
+            code[2] is >= '0' and <= '9' && code[3] is >= '0' and <= '9' &&
+            code[4] is >= '0' and <= '9' && code[5] is >= '0' and <= '9'
             ? string.Concat(
                 "https://github.com/alexyorke/SharpProof/blob/master/docs/diagnostic-examples.md#sp", code.AsSpan(2))
             : string.Empty;

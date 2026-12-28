@@ -80,6 +80,36 @@ public sealed class SourceTypeSubstitutionTests
         Assert.That(CompilerIdentityBridge.SameRuntimeType(nested.SpecializeSourceType(target.Parameters[0].Type)!, expected), Is.True);
         Assert.That(nested.Compilation, Is.Null);
     }
+
+    // Frames share their mappings, but an array a frame mapped before its type
+    // parameter got a meaning keeps its element, and no other frame's changes.
+    [Test]
+    public void FramesShareTypeMappingsUntilTheySpecialize()
+    {
+        var tree = CSharpSyntaxTree.ParseText("public class Box { public static void Target<T>(T[] values) { } }");
+        var compilation = CSharpCompilation.Create("SharedTypeMappings", [tree], TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var target = (IMethodSymbol)compilation.GetSemanticModel(tree).GetDeclaredSymbol(tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single())!;
+        var array = target.Parameters[0].Type;
+        var concrete = compilation.GetSpecialType(SpecialType.System_Int32);
+        var factory = new IrFactory();
+        var caller = new RoslynTypeMapper(factory);
+        var open = caller.GetTypeId(array);
+        var used = new RoslynTypeMapper(factory, caller);
+        var unused = new RoslynTypeMapper(factory, caller);
+        Assert.That(used.GetTypeId(array), Is.EqualTo(open));
+        used.TypeSpecializer = Specialize;
+        unused.TypeSpecializer = Specialize;
+        unused.TypeSpecializer = Specialize;
+        Assert.That(used.GetTypeId(array), Is.EqualTo(open));
+        Assert.That(factory.GetTypeInfo(unused.GetTypeId(array)).ElementType, Is.EqualTo(factory.IntegerType));
+        Assert.That(caller.GetTypeId(array), Is.EqualTo(open));
+        Assert.That(new RoslynTypeMapper(factory, unused).GetTypeId(array), Is.EqualTo(open));
+
+        ITypeSymbol? Specialize(ITypeSymbol? type)
+        { return SymbolEqualityComparer.Default.Equals(type, target.TypeParameters[0]) ? concrete : type; }
+    }
+
     [Test]
     public void NullableReceiverElementSpecializationPreservesTheSourceFrame()
     {

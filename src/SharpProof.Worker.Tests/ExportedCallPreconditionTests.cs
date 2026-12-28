@@ -314,6 +314,70 @@ public sealed class ExportedCallPreconditionTests
     }
 
     [Test]
+    public async Task BinaryOperatorChecksExportedRequiresAtItsUse()
+    {
+        using var directory = new TempDirectory("sharpproof-exported-operator-");
+        var library = Build(directory, """
+            using SharpProof.Attributes;
+            public sealed class Scale {
+                public static int operator *(Scale scale, int n) {
+                    Contract.Requires(n > 0);
+                    return n;
+                }
+            }
+            """);
+        var source = Consumer("public static int Caller(Scale scale) => scale * 0;");
+        var artifact = Artifact(source, library);
+        var (claim, result) = CallClaims(await Verify(artifact), "Consumer.Caller").Single();
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted));
+        Assert.That(claim.CallPrecondition!.ExportedBy, Is.EqualTo("RemoteLibrary"));
+        Assert.That(source.Substring(claim.Location.Start, claim.Location.Length), Is.EqualTo("scale * 0"));
+        Assert.That(artifact.Manifest.UncheckedCallSites, Is.Zero);
+    }
+
+    // `+=` calls the operator without a binary expression for a claim to sit on.
+    [Test]
+    public void CompoundAssignmentThroughAnExportedOperatorIsCounted()
+    {
+        using var directory = new TempDirectory("sharpproof-exported-compound-");
+        var library = Build(directory, """
+            using SharpProof.Attributes;
+            public sealed class Scale {
+                public static Scale operator *(Scale scale, int n) {
+                    Contract.Requires(n > 0);
+                    return scale;
+                }
+            }
+            """);
+        var artifact = Artifact(Consumer("public static void Caller(Scale scale) { scale *= 0; }"), library);
+        Assert.That(artifact.Manifest.UncheckedCallSites, Is.EqualTo(1));
+    }
+
+    [Test]
+    public void IncompleteOperatorExportLeavesItsAttributeUnchecked()
+    {
+        using var directory = new TempDirectory("sharpproof-incomplete-operator-");
+        var library = Build(directory, """
+            using SharpProof.Attributes;
+            public sealed class Scale {
+                private int limit = 10;
+                public static int operator *(Scale scale, [Positive] int n) {
+                    Contract.Requires(n < scale.limit);
+                    return n;
+                }
+                public static int operator *(Scale scale, long n) => 0;
+            }
+            """);
+        var source = Consumer("""
+            public static int Caller(Scale scale) => scale * 0;
+            public static int Other(Scale scale) => scale * 0L;
+            """);
+        var artifact = Artifact(source, library);
+        Assert.That(Targets(artifact), Is.Empty);
+        Assert.That(artifact.Manifest.UncheckedCallSites, Is.EqualTo(1));
+    }
+
+    [Test]
     public async Task ExportedClausesFollowClosedAttributes()
     {
         using var directory = new TempDirectory("sharpproof-exported-call-");
@@ -545,13 +609,13 @@ public sealed class ExportedCallPreconditionTests
 
     // Two exports for one assembly are ambiguous, so neither is trusted.
     // A call is found by the callee's name: through a conditional access, an indexer, a property setter.
-    [TestCase("public static int Caller(Bag bag) { return bag?.Add(0) ?? 0; }", 1)]
-    [TestCase("public static int Caller(Bag bag) { return bag[-1]; }", 1)]
-    [TestCase("public static int Caller(Bag bag) { bag.Capacity = 0; return 0; }", 1)]
-    [TestCase("public static int Caller(Bag bag) { return bag[1] + bag.Add(1); }", 2)]
-    // The name alone is not a call: a method group is not checked, and is not counted as a call site either.
-    [TestCase("public static int Caller() { System.Func<int, int> make = Bag.Make; return make(0); }", 0)]
-    public async Task ACallFoundThroughItsNameHasItsPreconditionChecked(string caller, int clauses)
+    [TestCase("public static int Caller(Bag bag) { return bag?.Add(0) ?? 0; }", 1, 0)]
+    [TestCase("public static int Caller(Bag bag) { return bag[-1]; }", 1, 0)]
+    [TestCase("public static int Caller(Bag bag) { bag.Capacity = 0; return 0; }", 1, 0)]
+    [TestCase("public static int Caller(Bag bag) { return bag[1] + bag.Add(1); }", 2, 0)]
+    // A method group is not a call, so no claim checks it; the delegate may be invoked, so it is counted.
+    [TestCase("public static int Caller() { System.Func<int, int> make = Bag.Make; return make(0); }", 0, 1)]
+    public async Task ACallFoundThroughItsNameHasItsPreconditionChecked(string caller, int clauses, int notChecked)
     {
         System.ArgumentNullException.ThrowIfNull(caller);
         using var directory = new TempDirectory("sharpproof-exported-call-");
@@ -560,7 +624,7 @@ public sealed class ExportedCallPreconditionTests
         using (Assert.EnterMultipleScope())
         {
             Assert.That(claims, Has.Length.EqualTo(clauses), () => string.Join("; ", claims.Select(static row => row.Result.Outcome + "/" + row.Result.Reason)));
-            Assert.That(artifact.Manifest.UncheckedCallSites, Is.Zero);
+            Assert.That(artifact.Manifest.UncheckedCallSites, Is.EqualTo(notChecked));
         }
     }
 

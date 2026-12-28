@@ -1037,6 +1037,28 @@ internal sealed class IrKernelTests
     }
 
     [Test]
+    public void DirectStringIdentityDoesNotDependOnReusingAConcatenationTerm()
+    {
+        var factory = new IrFactory();
+        var input = factory.CreateVariable("input", factory.StringType);
+        var interpreter = new IrInterpreter(factory);
+        var values = global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty
+            .Add(input, factory.CreateStringValue("a"));
+        var text = factory.Binary(IrBinaryOperator.StringConcat, factory.Variable(input), factory.String("b"));
+        var literal = factory.String("ab");
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(interpreter.Evaluate(factory.Binary(IrBinaryOperator.Equal, text, text), values).Status,
+                Is.EqualTo(IrEvaluationStatus.Unsupported));
+            Assert.That(interpreter.Evaluate(factory.Binary(IrBinaryOperator.NotEqual, literal, text), values).Status,
+                Is.EqualTo(IrEvaluationStatus.Unsupported));
+            Assert.That(interpreter.Evaluate(factory.Binary(IrBinaryOperator.StringEquals, text, literal), values).Value!.Boolean, Is.True);
+            Assert.That(interpreter.Evaluate(factory.Binary(IrBinaryOperator.NotEqual, text, factory.String("c")), values).Value!.Boolean, Is.True);
+            Assert.That(interpreter.Evaluate(factory.Binary(IrBinaryOperator.Equal, text, factory.Null(factory.StringType)), values).Value!.Boolean, Is.False);
+        }
+    }
+
+    [Test]
     public void ComputedStringIdentityRemainsUnknownAcrossEvaluations()
     {
         var factory = new IrFactory();

@@ -145,6 +145,22 @@ public sealed class CallPreconditionClaimTests
     }
 
     [Test]
+    public async Task CallInALoopUnderBodyAssumptionsReportsThem()
+    {
+        var response = await Verify(Subject("""
+            public static int Caller(int n, int step) {
+                Contract.Assume(step > 0); Contract.Assume(step < 10);
+                var total = 0;
+                for (var i = 0; i < n; i++) { if (i < 100) { total = F(i + step); } }
+                return total;
+            }
+            """));
+        var (_, result) = SingleCallClaim(response, "Subject.Caller");
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+        Assert.That(result.Assumptions.Count(static assumption => assumption.Used), Is.EqualTo(2));
+    }
+
+    [Test]
     public async Task ViolationInALoopIsRefuted()
     {
         var response = await Verify(Subject("""
@@ -221,12 +237,14 @@ public sealed class CallPreconditionClaimTests
         Assert.That(SingleCallClaim(response, "C.Caller").Result.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted));
     }
 
-    [Test]
-    public async Task CompanionClauseIsAnObligation()
+    [TestCase("public static int F(int x) => x;")]
+    [TestCase("[System.Runtime.InteropServices.DllImport(\"unused\")] public static extern int F(int x);")]
+    public async Task CompanionClauseIsAnObligation(string declaration)
     {
-        var response = await Verify("""
+        ArgumentNullException.ThrowIfNull(declaration);
+        var response = await Verify($$"""
             using SharpProof.Attributes;
-            public static class Target { public static int F(int x) => x; }
+            public static class Target { {{declaration}} }
             [ContractFor(typeof(Target))]
             public static class TargetContracts {
                 public static int F(int x) { Contract.Requires(x > 0); return 0; }
@@ -529,11 +547,169 @@ public sealed class CallPreconditionClaimTests
     [TestCase("public static System.Func<int> Caller() { return () => F(-1); }", 1, TestName = "Lambda")]
     [TestCase("public static async System.Threading.Tasks.Task<int> Caller() { await System.Threading.Tasks.Task.Yield(); return F(1); }", 0, TestName = "AsyncCaller")]
     [TestCase("public static int First() { return F(1); } public static System.Func<int> Second() { return () => F(1) + F(2); }", 2, TestName = "CheckedAndUnchecked")]
+    [TestCase("public static System.Func<int, int> Caller() { return F; }", 1, TestName = "MethodGroup")]
+    [TestCase("public static System.Func<int, int> Caller() { return new System.Func<int, int>(Subject.F); }", 1, TestName = "ExplicitDelegate")]
+    [TestCase("public static int G<T>(int x) { Contract.Requires(x > 0); return x; } public static System.Func<int, int> Caller() { return G<string>; }", 1, TestName = "GenericMethodGroup")]
+    [TestCase("public static string Caller() { return nameof(F); }", 0, TestName = "NameOf")]
+    [TestCase("public static System.Func<int, int> Caller() { var x = F(1); return F; }", 1, TestName = "CheckedCallBesideAMethodGroup")]
     public void SummaryCountsVisibleCallsNoClaimChecks(string members, int expected)
     {
         System.ArgumentNullException.ThrowIfNull(members);
         var (_, artifact) = Census(Subject(members));
         Assert.That(artifact.Manifest.UncheckedCallSites, Is.EqualTo(expected));
+    }
+
+    [TestCase("public sealed class N { public int V; public static N operator -(N a) { Contract.Requires(a.V > 0); return a; } }",
+        "var r = -new N();", TestName = "UnaryOperator")]
+    [TestCase("public sealed class N { public int V; public static N operator +(N a, N b) { Contract.Requires(b.V > 0); return a; } }",
+        "var r = new N() + new N();", TestName = "BinaryOperator")]
+    [TestCase("public sealed class N { public int V; public static N operator ++(N a) { Contract.Requires(a.V > 0); return a; } }",
+        "var n = new N(); n++;", TestName = "Increment")]
+    [TestCase("public sealed class N { public int V; public static N operator +(N a, int b) { Contract.Requires(b > 0); return a; } }",
+        "var n = new N(); n += -1;", TestName = "CompoundAssignment")]
+    [TestCase("public sealed class N { public int V; public static bool operator true(N a) { Contract.Requires(a.V > 0); return true; } public static bool operator false(N a) => false; }",
+        "if (new N()) { }", TestName = "TrueOperator")]
+    [TestCase("public sealed class N { public int V; public static implicit operator N(int x) { Contract.Requires(x > 0); return new N(); } }",
+        "N n = -1;", TestName = "ImplicitConversion")]
+    [TestCase("public sealed class D : System.IDisposable { public int V; public void Dispose() { Contract.Requires(V > 0); } }",
+        "using (var d = new D()) { }", TestName = "UsingStatement")]
+    [TestCase("public sealed class D : System.IDisposable { public int V; public void Dispose() { Contract.Requires(V > 0); } }",
+        "using var d = new D();", TestName = "UsingDeclaration")]
+    [TestCase("public sealed class D : System.IDisposable { public int V; public void Dispose() { Contract.Requires(V > 0); } }",
+        "var d = new D(); using (d) { }", TestName = "UsingExpression")]
+    [TestCase("public sealed class L : System.Collections.IEnumerable { public void Add(int x) { Contract.Requires(x > 0); } public System.Collections.IEnumerator GetEnumerator() => null!; }",
+        "var l = new L { -1 };", TestName = "CollectionInitializer")]
+    [TestCase("public sealed class L : System.Collections.IEnumerable { public void Add(int x) { Contract.Requires(x > 0); } public System.Collections.IEnumerator GetEnumerator() => null!; }",
+        "L l = [-1];", TestName = "CollectionExpression")]
+    [TestCase("public sealed class P { public int V; public void Deconstruct(out int a, out int b) { Contract.Requires(V > 0); a = 0; b = 0; } }",
+        "var (a, b) = new P();", TestName = "Deconstruction")]
+    [TestCase("public sealed class P { public int V; public void Deconstruct(out int a, out int b) { Contract.Requires(V > 0); a = 0; b = 0; } }",
+        "foreach (var (a, b) in new P[0]) { }", TestName = "ForEachDeconstruction")]
+    [TestCase("public sealed class P { public int V; public void Deconstruct(out int a, out int b) { Contract.Requires(V > 0); a = 0; b = 0; } }",
+        "var x = new P() is (1, 2);", TestName = "PositionalPattern")]
+    [TestCase("public sealed class Q { public int V; public Q Select(System.Func<int, int> f) { Contract.Requires(V > 0); return this; } }",
+        "var r = from x in new Q() select x + 1;", TestName = "QueryClause")]
+    [TestCase("public sealed class S { public int Length => 1; public int this[int i] { get { Contract.Requires(i > 0); return 0; } } }",
+        "var x = new S() is [0];", TestName = "ListPattern")]
+    [TestCase("public sealed class S { public int Length => 1; public int this[int i] { get { Contract.Requires(i > 5); return 0; } } }",
+        "var x = new S()[^1];", TestName = "IndexFromEnd")]
+    [TestCase("public sealed class S { public int Length => 1; public int Slice(int start, int length) { Contract.Requires(length > 5); return 0; } }",
+        "var x = new S()[0..1];", TestName = "RangeSlice")]
+    [TestCase("public sealed class S { public int this[int i] { get { Contract.Requires(i > 0); return 0; } } }",
+        "var s = new S(); var v = s?[-1];", TestName = "ConditionalElement")]
+    [TestCase("public sealed class S { public int V; public int P { get { Contract.Requires(V > 0); return 0; } } }",
+        "var s = new S(); var v = s?.P;", TestName = "ConditionalProperty")]
+    [TestCase("public sealed class S { public int this[int i] { set { Contract.Requires(i > 0); } } }",
+        "var s = new S { [-1] = 0 };", TestName = "ElementInitializer")]
+    [TestCase("public sealed class S { public int Length => 1; public int this[int i] => 0; public S Slice(int start, int length) { Contract.Requires(length > 5); return this; } }",
+        "var x = new S() is [.. var rest];", TestName = "SlicePattern")]
+    public void ACallTheSourceDoesNotSpellIsCheckedOrCounted(string types, string body)
+    {
+        var (_, artifact) = Census("using SharpProof.Attributes;\n" + types + "\npublic static class C { public static void M() { " + body + " } }\n");
+        var claimed = artifact.Manifest.Claims.Count(static claim => claim.Kind == WorkerClaimKind.CallPrecondition);
+        Assert.That(claimed + artifact.Manifest.UncheckedCallSites, Is.EqualTo(1),
+            $"claims={claimed} unchecked={artifact.Manifest.UncheckedCallSites}");
+    }
+
+    [TestCase("public sealed class E { public bool Done; public int Current => 0; public bool MoveNext() => false; } public sealed class L { public int V; public E GetEnumerator() { Contract.Requires(V > 0); return new E(); } }",
+        "foreach (var x in new L()) { }", TestName = "ForEachEnumerator")]
+    [TestCase("public sealed class E { public int V; public int Current => 0; public bool MoveNext() { Contract.Requires(V > 0); return false; } } public sealed class L { public E GetEnumerator() => new E(); }",
+        "foreach (var x in new L()) { }", TestName = "ForEachMoveNext")]
+    public void AForEachEnumeratorPreconditionIsCountedEvenWhenClaimed(string types, string body)
+    {
+        var (_, artifact) = Census("using SharpProof.Attributes;\n" + types + "\npublic static class C { public static void M() { " + body + " } }\n");
+        Assert.That(artifact.Manifest.UncheckedCallSites, Is.EqualTo(1));
+    }
+
+    [Test]
+    public void AnInterpolationHandlerConstructorWithAPreconditionIsCounted()
+    {
+        var (_, artifact) = Census("""
+            using SharpProof.Attributes;
+            [System.Runtime.CompilerServices.InterpolatedStringHandler]
+            public ref struct H {
+                public H(int literalLength, int formattedCount) { Contract.Requires(literalLength > 5); }
+                public void AppendLiteral(string s) { }
+            }
+            public static class C { static void Take(H h) { } public static void M() { Take($"ab"); } }
+            """);
+        var claimed = artifact.Manifest.Claims.Count(static claim => claim.Kind == WorkerClaimKind.CallPrecondition);
+        Assert.That(claimed + artifact.Manifest.UncheckedCallSites, Is.EqualTo(1));
+    }
+
+    [Test]
+    public void AUsingWhoseDisposeHasNoPreconditionIsNotCounted()
+    {
+        var (_, artifact) = Census("""
+            using SharpProof.Attributes;
+            public sealed class N { public static N operator -(N a) { Contract.Requires(a != null); return a; } }
+            public sealed class D : System.IDisposable { public void Dispose() { } }
+            public static class C { public static void M() { using (var d = new D()) { } } }
+            """);
+        Assert.That(artifact.Manifest.UncheckedCallSites, Is.Zero);
+    }
+
+    [Test]
+    public void AnAwaiterWithAPreconditionIsCounted()
+    {
+        var (_, artifact) = Census("""
+            using SharpProof.Attributes;
+            public sealed class A : System.Runtime.CompilerServices.INotifyCompletion {
+                public bool IsCompleted => true;
+                public void OnCompleted(System.Action a) { }
+                public void GetResult() { }
+            }
+            public sealed class W { public int V; public A GetAwaiter() { Contract.Requires(V > 0); return new A(); } }
+            public static class C { public static async System.Threading.Tasks.Task M() { await new W(); } }
+            """);
+        Assert.That(artifact.Manifest.UncheckedCallSites, Is.EqualTo(1));
+    }
+
+    [Test]
+    public void AnInterpolationHandlerWithAPreconditionIsCounted()
+    {
+        var (_, artifact) = Census("""
+            using SharpProof.Attributes;
+            [System.Runtime.CompilerServices.InterpolatedStringHandler]
+            public ref struct H {
+                public H(int literalLength, int formattedCount) { }
+                public void AppendLiteral(string s) { Contract.Requires(s.Length > 5); }
+            }
+            public static class C { static void Take(H h) { } public static void M() { Take($"ab"); } }
+            """);
+        var claimed = artifact.Manifest.Claims.Count(static claim => claim.Kind == WorkerClaimKind.CallPrecondition);
+        Assert.That(claimed + artifact.Manifest.UncheckedCallSites, Is.EqualTo(1));
+    }
+
+    [Test]
+    public void AParamsCallWithUnmodeledElementsCannotDropItsPrecondition()
+    {
+        var (_, artifact) = Census("""
+            using SharpProof.Attributes;
+            public static class C {
+                public static void H(int n, params object[] args) { Contract.Requires(n > 0); }
+                public static int Caller(int x) { H(0, x); return x; }
+            }
+            """);
+        Assert.That(artifact.Manifest.UncheckedCallSites, Is.EqualTo(1));
+        Assert.That(artifact.Manifest.Claims.Select(static claim => claim.Kind), Has.None.EqualTo(WorkerClaimKind.CallPrecondition));
+    }
+
+    [Test]
+    public void AReadonlyCallCannotDiscardARequirementOnAnUnmodeledReceiver()
+    {
+        var (_, artifact) = Census("""
+            using SharpProof.Attributes;
+            public readonly struct S<T> {
+                public readonly int Number;
+                public int Read() { Contract.Requires(Number > 0); return Number; }
+            }
+            public static class C {
+                public static int Caller(S<int> s) => s.Read();
+            }
+            """);
+        Assert.That(artifact.Manifest.UncheckedCallSites, Is.EqualTo(1));
+        Assert.That(artifact.Manifest.Claims.Select(static claim => claim.Kind), Has.None.EqualTo(WorkerClaimKind.CallPrecondition));
     }
 
     [Test]
@@ -547,6 +723,228 @@ public sealed class CallPreconditionClaimTests
             }
             """);
         Assert.That(artifact.Manifest.UncheckedCallSites, Is.EqualTo(1));
+    }
+
+    [TestCase(0, "Refuted")]
+    [TestCase(1, "Proven")]
+    public async Task AProtectedCallChecksItsArgumentBeforeForgettingTheOutput(int input, string outcome)
+    {
+        ArgumentNullException.ThrowIfNull(outcome);
+        var response = await Verify($$"""
+            using SharpProof.Attributes;
+            public class C {
+                static void Fill(int arg, out int n) { Contract.Requires(arg > 0); n = 0; }
+                public static int Caller() {
+                    int n = {{input}};
+                    try { Fill(n, out n); } catch { }
+                    return n;
+                }
+            }
+            """);
+        Assert.That(SingleCallClaim(response, "C.Caller").Result.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)));
+        Assert.That(response.Manifest.UncheckedCallSites, Is.Zero);
+    }
+
+    [Test]
+    public void TheValueTaskRetryDoesNotDropAPrecondition()
+    {
+        var (_, artifact) = Census("""
+            using SharpProof.Attributes;
+            public class C {
+                static async System.Threading.Tasks.ValueTask<T> Make<T>(T value, int n) {
+                    Contract.Requires(n > 0);
+                    await System.Threading.Tasks.Task.Yield();
+                    return value;
+                }
+                public static System.Threading.Tasks.ValueTask<int> Caller() => Make(1, 0);
+            }
+            """);
+        Assert.That(artifact.Manifest.UncheckedCallSites, Is.EqualTo(1));
+        Assert.That(artifact.Manifest.Claims.Select(static claim => claim.Kind), Has.None.EqualTo(WorkerClaimKind.CallPrecondition));
+    }
+
+    [Test]
+    public async Task ALocalFunctionThatWritesACaptureChecksItsPrecondition()
+    {
+        var response = await Verify("""
+            using SharpProof.Attributes;
+            public class C {
+                public static void Caller(int x) {
+                    void Local(int n) { Contract.Requires(n > 0); x = n; }
+                    Local(0);
+                }
+            }
+            """);
+        Assert.That(SingleCallClaim(response, "C.Caller").Result.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted));
+    }
+
+    [Test]
+    public void ALocalFunctionWithANestedCaptureCannotAssumeItsPrecondition()
+    {
+        var (_, artifact) = Census("""
+            using SharpProof.Attributes;
+            public class C {
+                public static void Caller(int x) {
+                    void Local(int n) { Contract.Requires(n > 0); void Assign() { x = n; } Assign(); }
+                    Local(0);
+                }
+            }
+            """);
+        Assert.That(artifact.Manifest.UncheckedCallSites, Is.EqualTo(1));
+        Assert.That(artifact.Manifest.Claims.Select(static claim => claim.Kind), Has.None.EqualTo(WorkerClaimKind.CallPrecondition));
+    }
+
+    [TestCase("a[0]")]
+    [TestCase("n.Next")]
+    public void AHeapAddressDoesNotSupplyAStalePreconditionInput(string place)
+    {
+        ArgumentNullException.ThrowIfNull(place);
+        var (_, artifact) = Census($$"""
+            using SharpProof.Attributes;
+            public class C {
+                public class Node { public Node Next; }
+                static void Write(ref Node x, Node later) { Contract.Requires(x != null); x = later; }
+                public static void Caller(Node[] a, Node n) { Write(ref {{place}}, {{place}} = null); }
+            }
+            """);
+        Assert.That(artifact.Manifest.UncheckedCallSites, Is.EqualTo(1));
+        Assert.That(artifact.Manifest.Claims.Select(static claim => claim.Kind), Has.None.EqualTo(WorkerClaimKind.CallPrecondition));
+    }
+
+    [Test]
+    public void AForwardedGenericOutputWithAContractStaysUnchecked()
+    {
+        var (_, artifact) = Census("""
+            using SharpProof.Attributes;
+            public class C {
+                public class Item<T> { }
+                public class TryRead<T> {
+                    public void Read(out Item<T> item, int n) { Contract.Requires(n > 0); item = null; }
+                }
+                public static void Caller<U>(TryRead<U> r, out Item<U> x) { r.Read(out x, 0); }
+            }
+            """);
+        Assert.That(artifact.Manifest.UncheckedCallSites, Is.EqualTo(1));
+        Assert.That(artifact.Manifest.Claims.Select(static claim => claim.Kind), Has.None.EqualTo(WorkerClaimKind.CallPrecondition));
+    }
+
+    [Test]
+    public void AnUnrepresentableRefStructWithAContractStaysUnchecked()
+    {
+        var (_, artifact) = Census("""
+            using SharpProof.Attributes;
+            public class C {
+                public ref struct Reader<T> { public int N; }
+                static int Read<T>(ref Reader<T> r, int n) { Contract.Requires(n > 0); return r.N; }
+                public static int Caller(ref Reader<int> r) => Read(ref r, 0);
+            }
+            """);
+        Assert.That(artifact.Manifest.UncheckedCallSites, Is.EqualTo(1));
+        Assert.That(artifact.Manifest.Claims.Select(static claim => claim.Kind), Has.None.EqualTo(WorkerClaimKind.CallPrecondition));
+    }
+
+    [Test]
+    public void AsyncIteratorPreconditionsAreNotCheckedAtCreation()
+    {
+        var (_, artifact) = Census("""
+            using SharpProof.Attributes;
+            public class C {
+                static async System.Collections.Generic.IAsyncEnumerable<int> Values(int n) {
+                    Contract.Requires(n > 0);
+                    await System.Threading.Tasks.Task.Yield();
+                    yield return n;
+                }
+                public static System.Collections.Generic.IAsyncEnumerable<int> Caller() => Values(0);
+            }
+            """);
+        Assert.That(artifact.Manifest.UncheckedCallSites, Is.EqualTo(1));
+        Assert.That(artifact.Manifest.Claims.Select(static claim => claim.Kind), Has.None.EqualTo(WorkerClaimKind.CallPrecondition));
+    }
+
+    [Test]
+    public async Task AnUnknownReadOnlyCallStillChecksItsPrecondition()
+    {
+        var response = await Verify("""
+            using SharpProof.Attributes;
+            public class C {
+                public struct S { public int X; }
+                static int Read(in S s, int n) { Contract.Requires(n > 0); return s.X; }
+                public static int Caller(S s) => Read(in s, 0);
+            }
+            """);
+        Assert.That(SingleCallClaim(response, "C.Caller").Result.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted));
+        Assert.That(response.Manifest.UncheckedCallSites, Is.Zero);
+    }
+
+    [Test]
+    public void VirtualReadOnlyCallsStayUnchecked()
+    {
+        var (_, artifact) = Census("""
+            using SharpProof.Attributes;
+            public class C {
+                public virtual int Read(in int n) { Contract.Requires(n > 0); return n; }
+                public static int Caller(C c) => c.Read(0);
+            }
+            """);
+        Assert.That(artifact.Manifest.UncheckedCallSites, Is.EqualTo(1));
+        Assert.That(artifact.Manifest.Claims.Select(static claim => claim.Kind), Has.None.EqualTo(WorkerClaimKind.CallPrecondition));
+    }
+
+    [Test]
+    public async Task AForwardingRefLikeCallerIsDiscoveredWithoutItsOwnContract()
+    {
+        var response = await Verify("""
+            using SharpProof.Attributes;
+            public class C {
+                public ref struct State { public int N; }
+                static void CheckState(ref State state, int n) { Contract.Requires(n > 0); state.N = n; }
+                public static void Caller(ref State state) { CheckState(ref state, 0); }
+            }
+            """);
+        Assert.That(SingleCallClaim(response, "C.Caller").Result.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted));
+        Assert.That(response.Manifest.UncheckedCallSites, Is.Zero);
+    }
+
+    [TestCase("T[]", "string[]")]
+    [TestCase("System.ArraySegment<T>", "System.ArraySegment<int>")]
+    public void AnUnrepresentableArgumentNeverSilentlyDropsARequires(string declared, string actual)
+    {
+        ArgumentNullException.ThrowIfNull(declared);
+        ArgumentNullException.ThrowIfNull(actual);
+        var (_, artifact) = Census("using SharpProof.Attributes; public class C { " +
+            "static int Read<T>(" + declared + " data, int n) { Contract.Requires(n > 0); return n; } " +
+            "public static int Caller(" + actual + " data) => Read(data, 0); }");
+        Assert.That(artifact.Manifest.UncheckedCallSites, Is.EqualTo(1));
+        Assert.That(artifact.Manifest.Claims.Select(static claim => claim.Kind), Has.None.EqualTo(WorkerClaimKind.CallPrecondition));
+    }
+
+    [Test]
+    public void ScopedRefLikeCallerStillCountsAsUnchecked()
+    {
+        var (_, artifact) = Census("""
+            using SharpProof.Attributes;
+            public class C {
+                public ref struct State { public int N; }
+                static void CheckState(ref State state, int n) { Contract.Requires(n > 0); state.N = n; }
+                public static void Caller(scoped ref State state) { CheckState(ref state, 0); }
+            }
+            """);
+        Assert.That(artifact.Manifest.UncheckedCallSites, Is.EqualTo(1));
+        Assert.That(artifact.Manifest.Claims.Select(static claim => claim.Kind), Has.None.EqualTo(WorkerClaimKind.CallPrecondition));
+    }
+
+    [Test]
+    public void ADispatchedCallWithWritableArgumentsStillCountsAsUnchecked()
+    {
+        var (_, artifact) = Census("""
+            using SharpProof.Attributes;
+            public class C {
+                public virtual int M(int n, ref int x) { Contract.Requires(n > 0); return ++x; }
+                public static int Caller(C c, int x) { return c.M(0, ref x); }
+            }
+            """);
+        Assert.That(artifact.Manifest.UncheckedCallSites, Is.EqualTo(1));
+        Assert.That(artifact.Manifest.Claims.Select(static claim => claim.Kind), Has.None.EqualTo(WorkerClaimKind.CallPrecondition));
     }
 
     [Test]

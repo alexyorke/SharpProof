@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+
 namespace SharpProof.Frontend;
 
 internal static class CompilerIdentityBridge
@@ -291,23 +293,41 @@ internal static class CompilerIdentityBridge
         };
     }
 
+    // Lowering asks for the same symbols' displays in every method that calls
+    // or reads them, so these strings are shared too.
+    private static readonly ConditionalWeakTable<ISymbol, string> s_symbolDisplays = new();
+
     public static string CreateSymbolDisplay(ISymbol? symbol)
     {
         if (symbol == null)
         {
             return "<operation>";
         }
-
-        return AssemblyIdentity(symbol.ContainingAssembly) + "::" +
-            SymbolReference(symbol);
+        if (s_symbolDisplays.TryGetValue(symbol, out var cached))
+        {
+            return cached;
+        }
+        var created = AssemblyIdentity(symbol.ContainingAssembly) + "::" + SymbolReference(symbol);
+        return s_symbolDisplays.GetValue(symbol, _ => created);
     }
+
+    // A symbol fixes its display, and building it formats the assembly identity and the
+    // documentation id. Every method that maps a type asks again, so one string per symbol
+    // is shared.
+    private static readonly ConditionalWeakTable<ITypeSymbol, string> s_typeDisplays = new();
 
     public static string CreateTypeDisplay(ITypeSymbol? type)
     {
-        return type == null
-            ? "<no-type>"
-            : AssemblyIdentity(type.ContainingAssembly) + "::" +
-              TypeReference(type);
+        if (type == null)
+        {
+            return "<no-type>";
+        }
+        if (s_typeDisplays.TryGetValue(type, out var cached))
+        {
+            return cached;
+        }
+        var created = AssemblyIdentity(type.ContainingAssembly) + "::" + TypeReference(type);
+        return s_typeDisplays.GetValue(type, _ => created);
     }
 
     private static string AssemblyIdentity(IAssemblySymbol? assembly)

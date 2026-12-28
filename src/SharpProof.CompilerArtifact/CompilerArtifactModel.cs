@@ -52,6 +52,8 @@ internal sealed record CompilerCallablePreparation(
     internal ResourceProgram? ResourceProgram { get; init; }
     internal string? ResourceUnknownReason { get; init; }
     internal CompilerForkJoinProjection? ForkJoinProjection { get; init; }
+    internal (CompilerTotalCallablePreparation Source, CompilerTotalCallableArtifact Artifact)? CachedEncodedTotal { get; init; }
+    internal (CompilerTotalEntryPreparation Source, CompilerTotalCallableArtifact Artifact)? CachedEncodedTotalEntry { get; init; }
 }
 
 internal sealed record CompilerTotalEntryPreparation(string CallableId, IrFactory Factory,
@@ -373,6 +375,7 @@ internal sealed record CompilerDiagnosticArtifact
 {
     public string Code { get; init; } = string.Empty;
     public string Message { get; init; } = string.Empty;
+    [JsonRequired]
     public bool IsSource { get; init; }
     public WorkerSourceLocation Location { get; init; } = new();
     [JsonIgnore]
@@ -392,11 +395,15 @@ internal sealed record CompilerManifestArtifact
     public string ProtocolVersion { get; init; } = WorkerProtocolVersions.Current;
     public int RelationalSummarySchemaVersion { get; init; } = CompilerRelationalSummaryVersions.Current;
     public int SpecificationPackSchemaVersion { get; init; } = CompilerSpecificationPackVersions.Current;
+    [JsonRequired]
     [JsonConverter(typeof(SharpProof.Worker.Protocol.ProtocolArrayJsonConverter))]
     public ImmutableArray<string> SpecificationPackIds { get; init; } = [];
+    [JsonRequired]
     public int SpecificationPackCatalogVersion { get; init; } = CompilerSpecificationPackCatalogVersions.Current;
+    [JsonRequired]
     public string SpecificationPackCatalogSha256 { get; init; } = CompilerSpecificationPackCatalogVersions.Sha256;
     public WorkerFeatureSet Features { get; init; }
+    [JsonRequired]
     public CompilerCompilationSnapshot Compilation { get; init; } = new();
     public WorkerClaimManifest Manifest { get; init; } = new();
     public int MaximumExpressionDepth { get; init; } = WorkerBudgets.DefaultMaximumExpressionDepth;

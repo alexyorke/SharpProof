@@ -42,13 +42,10 @@ internal static class WorkerResultAssembler
     {
         ArgumentNullGuard.NotNull(response, nameof(response));
         ArgumentNullGuard.NotNull(costs, nameof(costs));
-        if (response.Summary is null)
-        {
-            throw new System.IO.InvalidDataException("The worker response summary is missing.");
-        }
+        var summary = response.Summary ?? throw new System.IO.InvalidDataException("The worker response summary is missing.");
         return response with
         {
-            Summary = response.Summary with
+            Summary = summary with
             {
                 Costs = new WorkerCostReport
                 {
@@ -383,9 +380,12 @@ internal static class WorkerResultAssembler
         if (owned.Length == 0 &&
             !(runStatus == WorkerRunStatus.Failed && hasErrors))
         {
+            // With no protocol errors, Classify already accounted for these
+            // interruptions. A stronger failure on another callable can win.
             if (callable.Coverage == WorkerCallableCoverage.Incomplete &&
-                ((runStatus == WorkerRunStatus.TimedOut && callable.Reason == WorkerCallableCoverageReason.ProjectTimeout) ||
-                 (runStatus == WorkerRunStatus.Canceled && callable.Reason == WorkerCallableCoverageReason.Canceled)))
+                ((!hasErrors && callable.Reason == WorkerCallableCoverageReason.MethodTimeout) ||
+                 (callable.Reason == WorkerCallableCoverageReason.ProjectTimeout && (!hasErrors || runStatus == WorkerRunStatus.TimedOut)) ||
+                 (callable.Reason == WorkerCallableCoverageReason.Canceled && (!hasErrors || runStatus == WorkerRunStatus.Canceled))))
             {
                 return true;
             }
@@ -411,20 +411,7 @@ internal static class WorkerResultAssembler
         }
         else
         {
-            var projection = ProjectCallableReasons(owned);
-            expected = projection.Reason is
-                WorkerCallableCoverageReason.None or
-                WorkerCallableCoverageReason.UnsupportedCallable or
-                WorkerCallableCoverageReason.UnsupportedContract or
-                WorkerCallableCoverageReason.InfrastructureFailure
-                ? projection.Reason
-                : projection.HasMethodTimeout
-                    ? WorkerCallableCoverageReason.MethodTimeout
-                    : projection.HasProjectTimeout
-                        ? WorkerCallableCoverageReason.ProjectTimeout
-                        : projection.HasCanceled
-                            ? WorkerCallableCoverageReason.Canceled
-                            : WorkerCallableCoverageReason.SemanticUnknown;
+            expected = ProjectCallableReason(owned);
         }
 
         var matchesExpected = callable.Coverage ==
@@ -450,11 +437,7 @@ internal static class WorkerResultAssembler
             compatibleSemanticFallback;
     }
 
-    internal static (
-        WorkerCallableCoverageReason Reason,
-        bool HasMethodTimeout,
-        bool HasProjectTimeout,
-        bool HasCanceled) ProjectCallableReasons(
+    internal static WorkerCallableCoverageReason ProjectCallableReason(
         IEnumerable<WorkerClaimResult> claims)
     {
         var hasUnknown = false;
@@ -486,16 +469,26 @@ internal static class WorkerResultAssembler
             hasCanceled |= claim.Reason == WorkerClaimReason.Canceled;
         }
 
-        var reason = !hasUnknown
-            ? WorkerCallableCoverageReason.None
-            : allUnsupportedCallable
-                ? WorkerCallableCoverageReason.UnsupportedCallable
-                : allUnsupportedContract
-                    ? WorkerCallableCoverageReason.UnsupportedContract
-                    : hasInfrastructureFailure
-                        ? WorkerCallableCoverageReason.InfrastructureFailure
-                        : WorkerCallableCoverageReason.SemanticUnknown;
-        return (reason, hasMethodTimeout, hasProjectTimeout, hasCanceled);
+        if (!hasUnknown)
+        {
+            return WorkerCallableCoverageReason.None;
+        }
+        if (allUnsupportedCallable)
+        {
+            return WorkerCallableCoverageReason.UnsupportedCallable;
+        }
+        if (allUnsupportedContract)
+        {
+            return WorkerCallableCoverageReason.UnsupportedContract;
+        }
+        if (hasInfrastructureFailure)
+        {
+            return WorkerCallableCoverageReason.InfrastructureFailure;
+        }
+        return hasMethodTimeout ? WorkerCallableCoverageReason.MethodTimeout
+            : hasProjectTimeout ? WorkerCallableCoverageReason.ProjectTimeout
+            : hasCanceled ? WorkerCallableCoverageReason.Canceled
+            : WorkerCallableCoverageReason.SemanticUnknown;
     }
 
     private static (WorkerRunStatus Status, WorkerRunFailureReason Failure)?

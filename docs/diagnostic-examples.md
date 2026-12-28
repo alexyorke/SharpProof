@@ -87,7 +87,7 @@ A selected callable is outside the portable analyzer's admitted subset or analys
 
 ## SP0048
 
-The build depends on something SharpProof was told to assume: a `Contract.Assume`, a `[SharpProofTrusted]` boundary, or a trusted API specification. The claim is proven only if that assumption holds. Under the default assumption policy (`error`) this fails the build. Either remove the assumption and prove the fact, or accept it deliberately by setting `SharpProofAssumptionPolicy` to `warn` or `allow`; see [configuration](configuration.md).
+The build depends on something SharpProof was told to assume: a `Contract.Assume` or a trusted boundary. A trusted boundary is a `[SharpProofTrusted]` declaration, or a runtime layout or metadata dependency that a [resource bound](resource-bounds.md) relies on. A claim that uses one is proven only if that assumption holds. Preconditions and built-in API specifications are recorded as evidence but do not raise SP0048. Under the default assumption policy (`error`) this fails the build. Either remove the assumption and prove the fact, or accept it deliberately by setting `SharpProofAssumptionPolicy` to `warn` or `allow`; see [configuration](configuration.md).
 
 ## SP0049
 

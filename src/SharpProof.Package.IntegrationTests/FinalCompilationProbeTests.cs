@@ -606,6 +606,16 @@ public sealed class FinalCompilationProbeTests
                 "SharpProof.FinalProbe",
                 "package-cache-",
                 "Refusing to remove an unexpected shared package cache.");
+        private static readonly string s_directSharedCompilationServerId =
+            SharedCompilerServer.Register(
+                "sharpproof-final-probe-direct-" +
+                Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture) + "-" +
+                Guid.NewGuid().ToString("N"));
+        private static readonly string s_packedSharedCompilationServerId =
+            SharedCompilerServer.Register(
+                "sharpproof-final-probe-packed-" +
+                Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture) + "-" +
+                Guid.NewGuid().ToString("N"));
         private readonly TempDirectory _temporary;
         private readonly string _root;
         private string _sharedCompilationServerId;
@@ -616,8 +626,7 @@ public sealed class FinalCompilationProbeTests
             _temporary = temporary;
             _root = temporary.FullName;
             var root = _root;
-            _sharedCompilationServerId = CreateSharedCompilationServerId(
-                "direct");
+            _sharedCompilationServerId = s_directSharedCompilationServerId;
             ProjectPath = Path.Combine(root, "Consumer.csproj");
             ArtifactDirectory = Path.Combine(root, "probe");
             PackageCache = s_sharedPackageCache.FullName;
@@ -707,8 +716,7 @@ public sealed class FinalCompilationProbeTests
         {
             System.ArgumentNullException.ThrowIfNull(profile);
             System.ArgumentNullException.ThrowIfNull(targetFrameworks);
-            _sharedCompilationServerId = CreateSharedCompilationServerId(
-                "direct");
+            _sharedCompilationServerId = s_directSharedCompilationServerId;
             WriteUtf8(
                 SubjectPath,
                 """
@@ -734,8 +742,7 @@ public sealed class FinalCompilationProbeTests
         internal void WritePackedConsumer(string packageVersion)
         {
             System.ArgumentNullException.ThrowIfNull(packageVersion);
-            _sharedCompilationServerId = CreateSharedCompilationServerId(
-                "packed");
+            _sharedCompilationServerId = s_packedSharedCompilationServerId;
             WriteUtf8(
                 SubjectPath,
                 """
@@ -869,13 +876,6 @@ public sealed class FinalCompilationProbeTests
             return new ProcessResult(
                 result.ExitCode,
                 result.CombinedOutput);
-        }
-
-        private static string CreateSharedCompilationServerId(string role)
-        {
-            System.ArgumentNullException.ThrowIfNull(role);
-            return "sharpproof-final-probe-" + role + "-" +
-                Guid.NewGuid().ToString("N");
         }
 
         internal ImmutableArray<string> GetArtifactPaths()

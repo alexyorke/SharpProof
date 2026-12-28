@@ -48,6 +48,19 @@ public sealed class StringStateAcrossUnknownCallTests
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());
     }
 
+    [Test]
+    public async Task ComputedStringContentAcrossUnknownMutationIsNotProven()
+    {
+        var claim = await VerifyAsync(
+            """
+            string joined = "a" + value;
+            bool before = joined == "ab";
+            mutate(joined);
+            return (joined == "ab") == before;
+            """);
+        Assert.That(claim.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());
+    }
+
     // A field is state too: a delegate can rewrite it through reflection, so a read
     // of the field after such a call must not be Proven from a value read before it.
     [Test]

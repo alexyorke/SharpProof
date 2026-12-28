@@ -1,0 +1,541 @@
+{
+  "version": 1,
+  "dependencies": {
+    ".NETCoreApp,Version=v5.0": {
+      "DotNet.ReproducibleBuilds": {
+        "type": "Direct",
+        "requested": "[1.2.39, )",
+        "resolved": "1.2.39",
+        "contentHash": "fcFN01tDTIQqDuTwr1jUQK/geofiwjG5DycJQOnC72i1SsLAk1ELe+apBOuZ11UMQG8YKFZG1FgvjZPbqHyatg=="
+      },
+      "NuGet.Packaging": {
+        "type": "Direct",
+        "requested": "[6.11.2, )",
+        "resolved": "6.11.2",
+        "contentHash": "8EMDMDXzUz6D+qQ2H5NGqdXaPlJdguAmOKglFjhxxm9ZBT7juvWYzUSDV5jCVSz+9iS7IbYHG2KY/ccl/qof6Q==",
+        "dependencies": {
+          "Newtonsoft.Json": "13.0.3",
+          "NuGet.Configuration": "6.11.2",
+          "NuGet.Versioning": "6.11.2",
+          "System.Security.Cryptography.Pkcs": "6.0.4"
+        }
+      },
+      "Sewer56.Update": {
+        "type": "Direct",
+        "requested": "[4.1.1, )",
+        "resolved": "4.1.1",
+        "contentHash": "7rsPCSqatiAfO9mmhXZnRyxB559HSSt3Q/xU3MXcYqKcAO4djmv+4XZWlKQ3tzW69nbMmpPxBekVmEhAcf4uSg==",
+        "dependencies": {
+          "Sewer56.Update.Misc": "1.1.1",
+          "Sewer56.Update.Packaging": "3.0.2"
+        }
+      },
+      "Sewer56.Update.Extractors.SevenZipSharp": {
+        "type": "Direct",
+        "requested": "[1.1.5, )",
+        "resolved": "1.1.5",
+        "contentHash": "baE53XDBlnpTgWoo8zj1rrB4NpmSbzpkD4LFrtZO/7XGPtpkkcGjrXMmFpLiqBd5ilZwbpJc78VwGizGxg/9vQ==",
+        "dependencies": {
+          "Sewer56.Update.Packaging": "3.0.2",
+          "Squid-Box.SevenZipSharp.Lite": "1.6.2.24"
+        }
+      },
+      "Sewer56.Update.Packaging": {
+        "type": "Direct",
+        "requested": "[3.0.2, )",
+        "resolved": "3.0.2",
+        "contentHash": "qulZ0mawDVxSzCXKFOX6GWkhgVyW+IUa+yHQPLE78Mtd/Vs1+IpoqYUaA/jHZIxChA4jePZBeUwBIlCGrA2TpA==",
+        "dependencies": {
+          "NuGet.Versioning": "6.11.0",
+          "Sewer56.DeltaPatchGenerator": "2.0.1",
+          "Sewer56.Update.Misc": "1.1.1"
+        }
+      },
+      "Sewer56.Update.Resolvers.GameBanana": {
+        "type": "Direct",
+        "requested": "[1.5.1, )",
+        "resolved": "1.5.1",
+        "contentHash": "2Y93YR4eORNtDVXZrXh6wSgr9lWOUfBhPd2/ne2KgMajGnM6vsRRNflWQwZK9F8m+46iNhh0u1mDImWTuujnlw==",
+        "dependencies": {
+          "Sewer56.Update": "4.1.1"
+        }
+      },
+      "Sewer56.Update.Resolvers.NuGet": {
+        "type": "Direct",
+        "requested": "[1.5.1, )",
+        "resolved": "1.5.1",
+        "contentHash": "GvCKky8eRDo5stZ/hdclcF2zMKHRUMTMnxlu1GPrugMg5dw5285tpcodkLyYXmOO9P7GZchnfR1fBYM/MXANPQ==",
+        "dependencies": {
+          "NuGet.Packaging": "6.11.2",
+          "NuGet.Protocol": "6.7.1",
+          "Sewer56.Update": "4.1.1",
+          "System.Formats.Asn1": "6.0.1"
+        }
+      },
+      "System.Formats.Asn1": {
+        "type": "Direct",
+        "requested": "[10.0.0, )",
+        "resolved": "10.0.0",
+        "contentHash": "0QCZNYeRswlUVyo9N3hXrt5X9dqqRup53loU4K4JatdoYPhXHLrK9PwRtg5vP0Sr9QbdCOKk2luEdip/kV5Sig==",
+        "dependencies": {
+          "System.Memory": "4.6.3"
+        }
+      },
+      "Microsoft.Bcl.AsyncInterfaces": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "7Fwh7T05No/iZs7TrNhld6/un77sPV7I5sPW3liBQRtmdEMUGS+tpb6IutuvZ0ylpqBYFvuY/hPCUTswVweFQA=="
+      },
+      "Microsoft.IO.RecyclableMemoryStream": {
+        "type": "Transitive",
+        "resolved": "2.1.3",
+        "contentHash": "h1hjJ7E0ZMTbutiUXmv07rs+cTST9+w+iDNZginmArfZr47GjHevwBQK/LBcAkHm+w+IHaBd9Lsuf5dv8DnDAg=="
+      },
+      "Microsoft.NETCore.Platforms": {
+        "type": "Transitive",
+        "resolved": "2.0.0",
+        "contentHash": "VdLJOCXhZaEMY7Hm2GKiULmn7IEPFE4XC5LPSfBVCUIA8YLZVh846gtfBJalsPQF2PlzdD7ecX7DZEulJ402ZQ=="
+      },
+      "Newtonsoft.Json": {
+        "type": "Transitive",
+        "resolved": "13.0.3",
+        "contentHash": "HrC5BXdl00IP9zeV+0Z848QWPAoCr9P3bDEZguI+gkLcBKAOxix/tLEAAHC+UvDNPv4a2d18lOReHMOagPa+zQ=="
+      },
+      "NuGet.Common": {
+        "type": "Transitive",
+        "resolved": "6.11.2",
+        "contentHash": "f+8U4YU+yLARvJNLWJTMOnpzQiSl0KvirZcav/Q4piE06LW+imXFndcCl1gM/JTsRKSvudKR+ZFMvg94aA/NCg==",
+        "dependencies": {
+          "NuGet.Frameworks": "6.11.2"
+        }
+      },
+      "NuGet.Configuration": {
+        "type": "Transitive",
+        "resolved": "6.11.2",
+        "contentHash": "ajKeLLyP6cx6LHR6uYHsy1Y3+FArLHIvWIeYAcN6g4mgUoDVej15q0nWtUB3jlV3as5SRNfKn/rYzRnoHlpOxw==",
+        "dependencies": {
+          "NuGet.Common": "6.11.2",
+          "System.Security.Cryptography.ProtectedData": "4.4.0"
+        }
+      },
+      "NuGet.Frameworks": {
+        "type": "Transitive",
+        "resolved": "6.11.2",
+        "contentHash": "NPqRfXT0hBpm/USTZjQpWucnE+EOB+Z9lnfpOXQCobHuuOcim+YEPZA3D3+xHzPNXbWDNBB2TlDGjSSYJPIRDA=="
+      },
+      "NuGet.Protocol": {
+        "type": "Transitive",
+        "resolved": "6.7.1",
+        "contentHash": "W1Esz/MWHYmzwEEe3FhgBcXyz8koBJWnTXy6v5wvWP7Fh6rBbG+4nCeYXZLSAoL1Al2Tv1eRq/MvQLJ5KjHZhw==",
+        "dependencies": {
+          "NuGet.Packaging": "6.7.1"
+        }
+      },
+      "NuGet.Versioning": {
+        "type": "Transitive",
+        "resolved": "6.11.2",
+        "contentHash": "1t0qVfd218V1Gh89M4Ab2ff2t86SHaSao7P3X9O4q+lm7STwDY7c0Y5sdpmU8lyJIRUJOXKRqmuqfreVe7n6/g=="
+      },
+      "Reloaded.Memory": {
+        "type": "Transitive",
+        "resolved": "9.4.3",
+        "contentHash": "j+pev0mS1guirfo4auPfclXKJKm9N0i3CIEY1WbLo46awhRwVsP2GuD7YFTtxRVUHZzjnWJLFhqP4zh/v7mf6A=="
+      },
+      "Sewer56.DeltaPatchGenerator": {
+        "type": "Transitive",
+        "resolved": "2.0.1",
+        "contentHash": "x0jUkQfmGqHbF7cNg5CkD1r8jqFNKuwmbNu+ZYFQcVWblGu99hZmVAU9pIl4BEecEfBu9XsqOkgVtV1vCFH3vA==",
+        "dependencies": {
+          "Sewer56.VCDiff": "3.4.0",
+          "Standart.Hash.xxHash": "3.1.0"
+        }
+      },
+      "Sewer56.Update.Misc": {
+        "type": "Transitive",
+        "resolved": "1.1.1",
+        "contentHash": "R5IGlQ9DNujHW6JHRtjxIknicC/09u+GEkbfeYCswNKrffYxog2t5x0IJH8zlpvr+JowFi4ewa8REFLjIIKKFw=="
+      },
+      "Sewer56.VCDiff": {
+        "type": "Transitive",
+        "resolved": "3.4.0",
+        "contentHash": "q0MQGbutMUv+SARxYS3w/qdZvcBPbRNt06pJLNM6TytcwwrkPvxxKYtgIldt1NmySp04SAydY8+85zF9+2opag==",
+        "dependencies": {
+          "Microsoft.IO.RecyclableMemoryStream": "2.1.3"
+        }
+      },
+      "Squid-Box.SevenZipSharp.Lite": {
+        "type": "Transitive",
+        "resolved": "1.6.2.24",
+        "contentHash": "TLVuKDTjO8VTqipJULs81j5z7Yzje/foXTMDl5/JiE37Rbx/cmtllCPlDYdf4Egks4o5AyHHPnBKtsqKjhQZQw==",
+        "dependencies": {
+          "System.Configuration.ConfigurationManager": "4.5.0"
+        }
+      },
+      "Standart.Hash.xxHash": {
+        "type": "Transitive",
+        "resolved": "3.1.0",
+        "contentHash": "j0faWUSoBwxNdUz8z5Q3hYwsy7hvn33rGSGw/zaXoSLT9A+pM7i8kU0GmZxM6cZ0Mv9KYYriIFAvpS82H9lv6w=="
+      },
+      "System.Buffers": {
+        "type": "Transitive",
+        "resolved": "4.6.1",
+        "contentHash": "N8GXpmiLMtljq7gwvyS+1QvKT/W2J8sNAvx+HVg4NGmsG/H+2k/y9QI23auLJRterrzCiDH+IWAw4V/GPwsMlw=="
+      },
+      "System.Configuration.ConfigurationManager": {
+        "type": "Transitive",
+        "resolved": "4.5.0",
+        "contentHash": "UIFvaFfuKhLr9u5tWMxmVoDPkFeD+Qv8gUuap4aZgVGYSYMdERck4OhLN/2gulAc0nYTEigWXSJNNWshrmxnng==",
+        "dependencies": {
+          "System.Security.Cryptography.ProtectedData": "4.5.0",
+          "System.Security.Permissions": "4.5.0"
+        }
+      },
+      "System.IO.Pipelines": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "BLzjlRMGs7R3lNV763TRdjLn1kCJwfhXx8fguyb9h+qF5xBAH8AEDE+6q2I88szqpOK4KTyNOhwjE8yUCoS+Iw==",
+        "dependencies": {
+          "System.Buffers": "4.6.1",
+          "System.Memory": "4.6.3",
+          "System.Threading.Tasks.Extensions": "4.6.3"
+        }
+      },
+      "System.Memory": {
+        "type": "Transitive",
+        "resolved": "4.6.3",
+        "contentHash": "qdcDOgnFZY40+Q9876JUHnlHu7bosOHX8XISRoH94fwk6hgaeQGSgfZd8srWRZNt5bV9ZW2TljcegDNxsf+96A=="
+      },
+      "System.Runtime.CompilerServices.Unsafe": {
+        "type": "Transitive",
+        "resolved": "6.1.2",
+        "contentHash": "2hBr6zdbIBTDE3EhK7NSVNdX58uTK6iHW/P/Axmm9sl1xoGSLqDvMtpecn226TNwHByFokYwJmt/aQQNlO5CRw=="
+      },
+      "System.Security.AccessControl": {
+        "type": "Transitive",
+        "resolved": "4.5.0",
+        "contentHash": "vW8Eoq0TMyz5vAG/6ce483x/CP83fgm4SJe5P8Tb1tZaobcvPrbMEL7rhH1DRdrYbbb6F0vq3OlzmK0Pkwks5A==",
+        "dependencies": {
+          "Microsoft.NETCore.Platforms": "2.0.0",
+          "System.Security.Principal.Windows": "4.5.0"
+        }
+      },
+      "System.Security.Cryptography.Cng": {
+        "type": "Transitive",
+        "resolved": "5.0.0",
+        "contentHash": "jIMXsKn94T9JY7PvPq/tMfqa6GAaHpElRDpmG+SuL+D3+sTw2M8VhnibKnN8Tq+4JqbPJ/f+BwtLeDMEnzAvRg==",
+        "dependencies": {
+          "System.Formats.Asn1": "5.0.0"
+        }
+      },
+      "System.Security.Cryptography.Pkcs": {
+        "type": "Transitive",
+        "resolved": "6.0.4",
+        "contentHash": "LGbXi1oUJ9QgCNGXRO9ndzBL/GZgANcsURpMhNR8uO+rca47SZmciS3RSQUvlQRwK3QHZSHNOXzoMUASKA+Anw==",
+        "dependencies": {
+          "System.Formats.Asn1": "6.0.0",
+          "System.Security.Cryptography.Cng": "5.0.0"
+        }
+      },
+      "System.Security.Cryptography.ProtectedData": {
+        "type": "Transitive",
+        "resolved": "4.5.0",
+        "contentHash": "wLBKzFnDCxP12VL9ANydSYhk59fC4cvOr9ypYQLPnAj48NQIhqnjdD2yhP8yEKyBJEjERWS9DisKL7rX5eU25Q=="
+      },
+      "System.Security.Permissions": {
+        "type": "Transitive",
+        "resolved": "4.5.0",
+        "contentHash": "9gdyuARhUR7H+p5CjyUB/zPk7/Xut3wUSP8NJQB6iZr8L3XUXTMdoLeVAg9N4rqF8oIpE7MpdqHdDHQ7XgJe0g==",
+        "dependencies": {
+          "System.Security.AccessControl": "4.5.0"
+        }
+      },
+      "System.Security.Principal.Windows": {
+        "type": "Transitive",
+        "resolved": "4.5.0",
+        "contentHash": "U77HfRXlZlOeIXd//Yoj6Jnk8AXlbeisf1oq1os+hxOGVnuG+lGSfGqTwTZBoORFF6j/0q7HXIl8cqwQ9aUGqQ==",
+        "dependencies": {
+          "Microsoft.NETCore.Platforms": "2.0.0"
+        }
+      },
+      "System.Text.Encodings.Web": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "PgJZu3Gxl8eZu89G3dNHMWe5oxMxyj4k+K+tv4pTLj4CWVaKQS0xbv4aBgm0Z5TdHf1u6Ma/IGCWkdXrWWfbEQ==",
+        "dependencies": {
+          "System.Buffers": "4.6.1",
+          "System.Memory": "4.6.3",
+          "System.Runtime.CompilerServices.Unsafe": "6.1.2"
+        }
+      },
+      "System.Text.Json": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "z6dXhGH77lAOQXKUUmYMlAWXsLAnORVqAMRzrQ8ZluLGw9wVar2UY54GIlvf+Bw8U0ZsjH0pAq1B+SPoguDHJg==",
+        "dependencies": {
+          "Microsoft.Bcl.AsyncInterfaces": "10.0.16",
+          "System.Buffers": "4.6.1",
+          "System.IO.Pipelines": "10.0.16",
+          "System.Memory": "4.6.3",
+          "System.Runtime.CompilerServices.Unsafe": "6.1.2",
+          "System.Text.Encodings.Web": "10.0.16",
+          "System.Threading.Tasks.Extensions": "4.6.3"
+        }
+      },
+      "System.Threading.Tasks.Extensions": {
+        "type": "Transitive",
+        "resolved": "4.6.3",
+        "contentHash": "7sCiwilJLYbTZELaKnc7RecBBXWXA+xMLQWZKWawBxYjp6DBlSE3v9/UcvKBvr1vv2tTOhipiogM8rRmxlhrVA=="
+      },
+      "reloaded.mod.interfaces": {
+        "type": "Project"
+      },
+      "reloaded.mod.loader.io": {
+        "type": "Project",
+        "dependencies": {
+          "Reloaded.Memory": "[9.4.3, )",
+          "Reloaded.Mod.Interfaces": "[2.5.0, )",
+          "System.Text.Json": "[10.0.16, )"
+        }
+      }
+    },
+    "net7.0": {
+      "DotNet.ReproducibleBuilds": {
+        "type": "Direct",
+        "requested": "[1.2.39, )",
+        "resolved": "1.2.39",
+        "contentHash": "fcFN01tDTIQqDuTwr1jUQK/geofiwjG5DycJQOnC72i1SsLAk1ELe+apBOuZ11UMQG8YKFZG1FgvjZPbqHyatg=="
+      },
+      "NuGet.Packaging": {
+        "type": "Direct",
+        "requested": "[6.11.2, )",
+        "resolved": "6.11.2",
+        "contentHash": "8EMDMDXzUz6D+qQ2H5NGqdXaPlJdguAmOKglFjhxxm9ZBT7juvWYzUSDV5jCVSz+9iS7IbYHG2KY/ccl/qof6Q==",
+        "dependencies": {
+          "Newtonsoft.Json": "13.0.3",
+          "NuGet.Configuration": "6.11.2",
+          "NuGet.Versioning": "6.11.2",
+          "System.Security.Cryptography.Pkcs": "6.0.4"
+        }
+      },
+      "Sewer56.Update": {
+        "type": "Direct",
+        "requested": "[4.1.1, )",
+        "resolved": "4.1.1",
+        "contentHash": "7rsPCSqatiAfO9mmhXZnRyxB559HSSt3Q/xU3MXcYqKcAO4djmv+4XZWlKQ3tzW69nbMmpPxBekVmEhAcf4uSg==",
+        "dependencies": {
+          "Sewer56.Update.Misc": "1.1.1",
+          "Sewer56.Update.Packaging": "3.0.2"
+        }
+      },
+      "Sewer56.Update.Extractors.SevenZipSharp": {
+        "type": "Direct",
+        "requested": "[1.1.5, )",
+        "resolved": "1.1.5",
+        "contentHash": "baE53XDBlnpTgWoo8zj1rrB4NpmSbzpkD4LFrtZO/7XGPtpkkcGjrXMmFpLiqBd5ilZwbpJc78VwGizGxg/9vQ==",
+        "dependencies": {
+          "Sewer56.Update.Packaging": "3.0.2",
+          "Squid-Box.SevenZipSharp.Lite": "1.6.2.24"
+        }
+      },
+      "Sewer56.Update.Packaging": {
+        "type": "Direct",
+        "requested": "[3.0.2, )",
+        "resolved": "3.0.2",
+        "contentHash": "qulZ0mawDVxSzCXKFOX6GWkhgVyW+IUa+yHQPLE78Mtd/Vs1+IpoqYUaA/jHZIxChA4jePZBeUwBIlCGrA2TpA==",
+        "dependencies": {
+          "NuGet.Versioning": "6.11.0",
+          "Sewer56.DeltaPatchGenerator": "2.0.1",
+          "Sewer56.Update.Misc": "1.1.1"
+        }
+      },
+      "Sewer56.Update.Resolvers.GameBanana": {
+        "type": "Direct",
+        "requested": "[1.5.1, )",
+        "resolved": "1.5.1",
+        "contentHash": "2Y93YR4eORNtDVXZrXh6wSgr9lWOUfBhPd2/ne2KgMajGnM6vsRRNflWQwZK9F8m+46iNhh0u1mDImWTuujnlw==",
+        "dependencies": {
+          "Sewer56.Update": "4.1.1"
+        }
+      },
+      "Sewer56.Update.Resolvers.NuGet": {
+        "type": "Direct",
+        "requested": "[1.5.1, )",
+        "resolved": "1.5.1",
+        "contentHash": "GvCKky8eRDo5stZ/hdclcF2zMKHRUMTMnxlu1GPrugMg5dw5285tpcodkLyYXmOO9P7GZchnfR1fBYM/MXANPQ==",
+        "dependencies": {
+          "NuGet.Packaging": "6.11.2",
+          "NuGet.Protocol": "6.7.1",
+          "Sewer56.Update": "4.1.1",
+          "System.Formats.Asn1": "6.0.1"
+        }
+      },
+      "System.Formats.Asn1": {
+        "type": "Direct",
+        "requested": "[10.0.0, )",
+        "resolved": "10.0.0",
+        "contentHash": "0QCZNYeRswlUVyo9N3hXrt5X9dqqRup53loU4K4JatdoYPhXHLrK9PwRtg5vP0Sr9QbdCOKk2luEdip/kV5Sig==",
+        "dependencies": {
+          "System.Memory": "4.6.3"
+        }
+      },
+      "Microsoft.IO.RecyclableMemoryStream": {
+        "type": "Transitive",
+        "resolved": "2.1.3",
+        "contentHash": "h1hjJ7E0ZMTbutiUXmv07rs+cTST9+w+iDNZginmArfZr47GjHevwBQK/LBcAkHm+w+IHaBd9Lsuf5dv8DnDAg=="
+      },
+      "Microsoft.NETCore.Platforms": {
+        "type": "Transitive",
+        "resolved": "2.0.0",
+        "contentHash": "VdLJOCXhZaEMY7Hm2GKiULmn7IEPFE4XC5LPSfBVCUIA8YLZVh846gtfBJalsPQF2PlzdD7ecX7DZEulJ402ZQ=="
+      },
+      "Newtonsoft.Json": {
+        "type": "Transitive",
+        "resolved": "13.0.3",
+        "contentHash": "HrC5BXdl00IP9zeV+0Z848QWPAoCr9P3bDEZguI+gkLcBKAOxix/tLEAAHC+UvDNPv4a2d18lOReHMOagPa+zQ=="
+      },
+      "NuGet.Common": {
+        "type": "Transitive",
+        "resolved": "6.11.2",
+        "contentHash": "f+8U4YU+yLARvJNLWJTMOnpzQiSl0KvirZcav/Q4piE06LW+imXFndcCl1gM/JTsRKSvudKR+ZFMvg94aA/NCg==",
+        "dependencies": {
+          "NuGet.Frameworks": "6.11.2"
+        }
+      },
+      "NuGet.Configuration": {
+        "type": "Transitive",
+        "resolved": "6.11.2",
+        "contentHash": "ajKeLLyP6cx6LHR6uYHsy1Y3+FArLHIvWIeYAcN6g4mgUoDVej15q0nWtUB3jlV3as5SRNfKn/rYzRnoHlpOxw==",
+        "dependencies": {
+          "NuGet.Common": "6.11.2",
+          "System.Security.Cryptography.ProtectedData": "4.4.0"
+        }
+      },
+      "NuGet.Frameworks": {
+        "type": "Transitive",
+        "resolved": "6.11.2",
+        "contentHash": "NPqRfXT0hBpm/USTZjQpWucnE+EOB+Z9lnfpOXQCobHuuOcim+YEPZA3D3+xHzPNXbWDNBB2TlDGjSSYJPIRDA=="
+      },
+      "NuGet.Protocol": {
+        "type": "Transitive",
+        "resolved": "6.7.1",
+        "contentHash": "W1Esz/MWHYmzwEEe3FhgBcXyz8koBJWnTXy6v5wvWP7Fh6rBbG+4nCeYXZLSAoL1Al2Tv1eRq/MvQLJ5KjHZhw==",
+        "dependencies": {
+          "NuGet.Packaging": "6.7.1"
+        }
+      },
+      "NuGet.Versioning": {
+        "type": "Transitive",
+        "resolved": "6.11.2",
+        "contentHash": "1t0qVfd218V1Gh89M4Ab2ff2t86SHaSao7P3X9O4q+lm7STwDY7c0Y5sdpmU8lyJIRUJOXKRqmuqfreVe7n6/g=="
+      },
+      "Reloaded.Memory": {
+        "type": "Transitive",
+        "resolved": "9.4.3",
+        "contentHash": "j+pev0mS1guirfo4auPfclXKJKm9N0i3CIEY1WbLo46awhRwVsP2GuD7YFTtxRVUHZzjnWJLFhqP4zh/v7mf6A=="
+      },
+      "Sewer56.DeltaPatchGenerator": {
+        "type": "Transitive",
+        "resolved": "2.0.1",
+        "contentHash": "x0jUkQfmGqHbF7cNg5CkD1r8jqFNKuwmbNu+ZYFQcVWblGu99hZmVAU9pIl4BEecEfBu9XsqOkgVtV1vCFH3vA==",
+        "dependencies": {
+          "Sewer56.VCDiff": "3.4.0",
+          "Standart.Hash.xxHash": "3.1.0",
+          "System.Text.Json": "5.0.2"
+        }
+      },
+      "Sewer56.Update.Misc": {
+        "type": "Transitive",
+        "resolved": "1.1.1",
+        "contentHash": "R5IGlQ9DNujHW6JHRtjxIknicC/09u+GEkbfeYCswNKrffYxog2t5x0IJH8zlpvr+JowFi4ewa8REFLjIIKKFw=="
+      },
+      "Sewer56.VCDiff": {
+        "type": "Transitive",
+        "resolved": "3.4.0",
+        "contentHash": "q0MQGbutMUv+SARxYS3w/qdZvcBPbRNt06pJLNM6TytcwwrkPvxxKYtgIldt1NmySp04SAydY8+85zF9+2opag==",
+        "dependencies": {
+          "Microsoft.IO.RecyclableMemoryStream": "2.1.3"
+        }
+      },
+      "Squid-Box.SevenZipSharp.Lite": {
+        "type": "Transitive",
+        "resolved": "1.6.2.24",
+        "contentHash": "TLVuKDTjO8VTqipJULs81j5z7Yzje/foXTMDl5/JiE37Rbx/cmtllCPlDYdf4Egks4o5AyHHPnBKtsqKjhQZQw==",
+        "dependencies": {
+          "System.Configuration.ConfigurationManager": "4.5.0"
+        }
+      },
+      "Standart.Hash.xxHash": {
+        "type": "Transitive",
+        "resolved": "3.1.0",
+        "contentHash": "j0faWUSoBwxNdUz8z5Q3hYwsy7hvn33rGSGw/zaXoSLT9A+pM7i8kU0GmZxM6cZ0Mv9KYYriIFAvpS82H9lv6w=="
+      },
+      "System.Configuration.ConfigurationManager": {
+        "type": "Transitive",
+        "resolved": "4.5.0",
+        "contentHash": "UIFvaFfuKhLr9u5tWMxmVoDPkFeD+Qv8gUuap4aZgVGYSYMdERck4OhLN/2gulAc0nYTEigWXSJNNWshrmxnng==",
+        "dependencies": {
+          "System.Security.Cryptography.ProtectedData": "4.5.0",
+          "System.Security.Permissions": "4.5.0"
+        }
+      },
+      "System.Memory": {
+        "type": "Transitive",
+        "resolved": "4.6.3",
+        "contentHash": "qdcDOgnFZY40+Q9876JUHnlHu7bosOHX8XISRoH94fwk6hgaeQGSgfZd8srWRZNt5bV9ZW2TljcegDNxsf+96A=="
+      },
+      "System.Security.AccessControl": {
+        "type": "Transitive",
+        "resolved": "4.5.0",
+        "contentHash": "vW8Eoq0TMyz5vAG/6ce483x/CP83fgm4SJe5P8Tb1tZaobcvPrbMEL7rhH1DRdrYbbb6F0vq3OlzmK0Pkwks5A==",
+        "dependencies": {
+          "Microsoft.NETCore.Platforms": "2.0.0",
+          "System.Security.Principal.Windows": "4.5.0"
+        }
+      },
+      "System.Security.Cryptography.Pkcs": {
+        "type": "Transitive",
+        "resolved": "6.0.4",
+        "contentHash": "LGbXi1oUJ9QgCNGXRO9ndzBL/GZgANcsURpMhNR8uO+rca47SZmciS3RSQUvlQRwK3QHZSHNOXzoMUASKA+Anw==",
+        "dependencies": {
+          "System.Formats.Asn1": "6.0.0"
+        }
+      },
+      "System.Security.Cryptography.ProtectedData": {
+        "type": "Transitive",
+        "resolved": "4.5.0",
+        "contentHash": "wLBKzFnDCxP12VL9ANydSYhk59fC4cvOr9ypYQLPnAj48NQIhqnjdD2yhP8yEKyBJEjERWS9DisKL7rX5eU25Q=="
+      },
+      "System.Security.Permissions": {
+        "type": "Transitive",
+        "resolved": "4.5.0",
+        "contentHash": "9gdyuARhUR7H+p5CjyUB/zPk7/Xut3wUSP8NJQB6iZr8L3XUXTMdoLeVAg9N4rqF8oIpE7MpdqHdDHQ7XgJe0g==",
+        "dependencies": {
+          "System.Security.AccessControl": "4.5.0"
+        }
+      },
+      "System.Security.Principal.Windows": {
+        "type": "Transitive",
+        "resolved": "4.5.0",
+        "contentHash": "U77HfRXlZlOeIXd//Yoj6Jnk8AXlbeisf1oq1os+hxOGVnuG+lGSfGqTwTZBoORFF6j/0q7HXIl8cqwQ9aUGqQ==",
+        "dependencies": {
+          "Microsoft.NETCore.Platforms": "2.0.0"
+        }
+      },
+      "System.Text.Json": {
+        "type": "Transitive",
+        "resolved": "5.0.2",
+        "contentHash": "I47dVIGiV6SfAyppphxqupertT/5oZkYLDCX6vC3HpOI4ZLjyoKAreUoem2ie6G0RbRuFrlqz/PcTQjfb2DOfQ=="
+      },
+      "reloaded.mod.interfaces": {
+        "type": "Project"
+      },
+      "reloaded.mod.loader.io": {
+        "type": "Project",
+        "dependencies": {
+          "Reloaded.Memory": "[9.4.3, )",
+          "Reloaded.Mod.Interfaces": "[2.5.0, )"
+        }
+      }
+    }
+  }
+}

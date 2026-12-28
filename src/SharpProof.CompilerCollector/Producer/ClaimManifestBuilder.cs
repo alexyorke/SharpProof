@@ -212,17 +212,17 @@ internal sealed partial class ClaimManifestBuilder(
         var calls = ImmutableArray.CreateBuilder<PotentialRequiresCallSite>();
         foreach (var operation in body.Descendants().OrderBy(static operation => operation.Syntax.SpanStart))
         {
-            var (target, instance, arguments) = operation switch
+            var (target, arguments) = operation switch
             {
-                IInvocationOperation invocation => (invocation.TargetMethod, invocation.Instance, invocation.Arguments),
-                IObjectCreationOperation { Constructor: { } constructor } creation => (constructor, null, creation.Arguments),
-                _ => ((IMethodSymbol?)null, (IOperation?)null, ImmutableArray<IArgumentOperation>.Empty)
+                IInvocationOperation invocation => (invocation.TargetMethod, invocation.Arguments),
+                IObjectCreationOperation { Constructor: { } constructor } creation => (constructor, creation.Arguments),
+                _ => ((IMethodSymbol?)null, ImmutableArray<IArgumentOperation>.Empty)
             };
             if (target != null && hasPreconditions(target))
             {
-                calls.Add(new(owner, operation, operation.Syntax, PotentialRequiresCallOrigin.Operation, 0, target,
-                    target.ReducedFrom ?? target, instance, arguments, ImmutableDictionary<int, IOperation>.Empty,
-                    ImmutableDictionary<int, long>.Empty, true));
+                calls.Add(new(owner, operation, operation.Syntax, PotentialRequiresCallOrigin.Operation, target,
+                    target.ReducedFrom ?? target, arguments, ImmutableDictionary<int, IOperation>.Empty,
+                    ImmutableDictionary<int, long>.Empty));
             }
         }
         return calls.ToImmutable();
@@ -328,11 +328,8 @@ internal sealed partial class ClaimManifestBuilder(
         var target = seed.Method;
 
         var resolution = _contractSources.Resolve(target, implementationBody: null, cancellationToken);
-        // A method of another assembly is discovered only because a companion
-        // targets its type. One the companion declares no member for has no
-        // source location and nothing to verify here.
-        if (!SymbolEqualityComparer.Default.Equals(target.ContainingAssembly, _compilation.Assembly) &&
-            resolution.Failure is ContractBindingFailure.None or ContractBindingFailure.MissingCompanion && !resolution.UsesCompanion)
+        var external = !SymbolEqualityComparer.Default.Equals(target.ContainingAssembly, _compilation.Assembly);
+        if (external && resolution.Failure is ContractBindingFailure.None or ContractBindingFailure.MissingCompanion && !resolution.UsesCompanion)
         {
             return null;
         }
@@ -340,9 +337,11 @@ internal sealed partial class ClaimManifestBuilder(
         var inventory = resolution.Inventory;
         var usesCompanion = resolution.UsesCompanion;
         var trustedAttributes = TrustedAttributes(target).ToImmutableArray();
+        // An unmatched metadata overload cannot inherit a companion's clauses.
+        // Keep claims selected by the overload's own attributes on binding failure.
         var selection = _attributes.Select(
             target,
-            resolution.HasSelectedContractIntent,
+            resolution.HasSelectedContractIntent && (!external || usesCompanion),
             usesCompanion ? resolution.Source : null);
         var selected = SelectFeatures(
             selection,
@@ -384,7 +383,10 @@ internal sealed partial class ClaimManifestBuilder(
         var selectedSubset = !(analyzerContractsSelected || analyzerEffectsSelected) ||
             (seed.Method.IsAbstract || seed.Method.IsExtern) && analyzerEffectsSelected && !analyzerContractsSelected &&
                 _effectSession.ResolveEffectContract(seed.Method).Kind == EffectContractResolutionKind.Valid ||
-            seed.Declaration != null && seed.Model != null && CallableSubset.IsSupported(seed.Method, seed.Declaration, allowOutParameter: true, allowAsync: true) ||
+            seed.Declaration != null && seed.Model != null && CallableSubset.IsSupported(seed.Method, seed.Declaration,
+                allowOutParameter: true, allowAsync: true, allowRefLikeInputs: !analyzerEffectsSelected) ||
+            analyzerEffectsSelected && postconditions.IsEmpty && seed.Declaration is MethodDeclarationSyntax addressDeclaration &&
+                seed.Model is { } addressModel && SourceBodyGraphs.IsReadOnlyFieldAddress(seed.Method, addressDeclaration, addressModel, cancellationToken) ||
             analyzerEffectsSelected && seed.Method.IsAsync &&
                 ResourceForkJoinPlan.TryCreate(seed.Method, _compilation, cancellationToken) is { ConfiguredAwait: true };
         var supported =

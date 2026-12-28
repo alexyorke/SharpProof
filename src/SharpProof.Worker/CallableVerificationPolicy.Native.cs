@@ -11,7 +11,14 @@ internal static partial class CallableVerificationPolicy
         ArgumentNullGuard.NotNull(target, nameof(target));
         ArgumentNullGuard.NotNull(budgets, nameof(budgets));
         ArgumentNullGuard.NotNull(projectBoundary, nameof(projectBoundary));
+#if NET8_0_OR_GREATER
         ArgumentOutOfRangeException.ThrowIfNegative(methodWallTimeMilliseconds);
+#else
+        if (methodWallTimeMilliseconds < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(methodWallTimeMilliseconds));
+        }
+#endif
         if (callerCancellation.IsCancellationRequested)
         { return Unknown(target, WorkerClaimReason.Canceled, WorkerCallableCoverageReason.Canceled); }
         using var methodBoundary = CancellationTokenSource.CreateLinkedTokenSource(projectBoundary.Token, callerCancellation);
@@ -59,7 +66,19 @@ internal static partial class CallableVerificationPolicy
                     completed[result.ClaimId] = result;
                 }, resourceBudget, methodBoundary.Token).ConfigureAwait(false);
             var records = Fill(target.IsSuccess ? WorkerClaimReason.UnsupportedBody : target.FailureReason);
-            return Result(target, WorkerResultAssembler.ProjectCallableReasons(records).Reason, records);
+            // A Requires-only method still runs an entry query. There is no
+            // claim on which to record a timeout or other abstention.
+            var reason = records.IsEmpty && entryFeasibility.IsUnknown
+                ? entryFeasibility.Reason switch
+                {
+                    WorkerClaimReason.MethodTimeout => WorkerCallableCoverageReason.MethodTimeout,
+                    WorkerClaimReason.BackendUnavailable or WorkerClaimReason.InfrastructureFailure or
+                        WorkerClaimReason.MalformedBackendResult or WorkerClaimReason.CounterexampleReplayFailed =>
+                        WorkerCallableCoverageReason.InfrastructureFailure,
+                    _ => WorkerCallableCoverageReason.SemanticUnknown
+                }
+                : WorkerResultAssembler.ProjectCallableReason(records);
+            return Result(target, reason, records);
         }
         catch (OperationCanceledException)
         {
@@ -86,14 +105,8 @@ internal static partial class CallableVerificationPolicy
         // Cost reporting is diagnostic; a counter that cannot be read leaves the cost unreported.
         void ReportCost()
         {
-            if (measuredBudget == null || reportConsumedResources == null)
-            { return; }
-            long consumed;
-            try
-            { consumed = measuredBudget.MeasuredResourceCount; }
-            catch (Exception exception) when (exception is InvalidOperationException or OverflowException)
-            { return; }
-            reportConsumedResources(consumed);
+            if (measuredBudget?.TryMeasureResourceCount() is { } consumed)
+            { reportConsumedResources?.Invoke(consumed); }
         }
 
         void PublishEntry(CallableEntryFeasibility entry)
@@ -118,8 +131,8 @@ internal static partial class CallableVerificationPolicy
         CallableVerificationResult Interrupted(WorkerClaimReason claimReason, WorkerCallableCoverageReason callableReason)
         {
             var records = Fill(claimReason, includePending: false);
-            return Result(target, completed.Count == target.Entry.ClaimIds.Length
-                ? WorkerResultAssembler.ProjectCallableReasons(records).Reason : callableReason, records);
+            return Result(target, records.IsEmpty
+                ? callableReason : WorkerResultAssembler.ProjectCallableReason(records), records);
         }
     }
 }

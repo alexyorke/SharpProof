@@ -31,6 +31,8 @@ public sealed class MetadataCallPreconditionTests
             public Box([Positive] int size) { Size = size; }
             public int Size { get; }
             public int Scale([InRange(1, 4)] int factor) => Size * factor;
+            public static int operator +(Box box, [Positive] int n) => n;
+            public static int operator -([NonNull] Box left, Box right) => 0;
         }
         public class Shape
         {
@@ -107,6 +109,7 @@ public sealed class MetadataCallPreconditionTests
     [TestCase("public static int Caller() { return Remote.Pick(10, 1); }", "Remote.Pick(10, 1)", "InRange(0, 9)", 0)]
     [TestCase("public static int Caller() { return new Box(-1).Size; }", "new Box(-1)", "Positive", 0)]
     [TestCase("public static int Caller(Box box) { return box.Scale(5); }", "box.Scale(5)", "InRange(1, 4)", 0)]
+    [TestCase("public static int Caller(Box box) { return box + 0; }", "box + 0", "Positive", 1)]
     [TestCase("public static int Caller() { return Remote.Describe(null); }", "Remote.Describe(null)", "NonNull", 0)]
     public async Task ViolatedAttributeIsRefutedAtTheCall(string caller, string call, string attribute, int parameter)
     {
@@ -137,6 +140,7 @@ public sealed class MetadataCallPreconditionTests
     [TestCase("public static int Caller(string s) { return s == null ? 0 : Remote.Length(s); }")]
     [TestCase("public static int Caller(int i) { return i >= 0 && i <= 9 ? Remote.Pick(i, 2) : 0; }")]
     [TestCase("public static int Caller() { return new Box(2).Scale(4); }")]
+    [TestCase("public static int Caller(Box box) { Contract.Requires(box != null); return box - (box = null); }")]
     [TestCase("public static int Caller() { return Remote.Describe(\"text\") + Remote.Describe(new Box(1)) + Remote.Describe(new int[0]); }")]
     public async Task SatisfiedAttributeIsProven(string caller)
     {
@@ -172,6 +176,21 @@ public sealed class MetadataCallPreconditionTests
         var artifact = Artifact(Consumer("public static int Caller() { return Remote.Count(0); }"), Library(directory, referenceAssembly: true));
         var claims = CallClaims(await Verify(artifact), "Consumer.Caller");
         Assert.That(claims.Select(static row => row.Result.Outcome), Is.EqualTo(new[] { WorkerClaimOutcome.Refuted }));
+    }
+
+    [Test]
+    public void LiftedOperatorRemainsUnchecked()
+    {
+        using var directory = new TempDirectory("sharpproof-metadata-operator-");
+        var library = Library(directory, """
+            using SharpProof.Attributes;
+            public struct Offset {
+                public static int operator +(Offset value, [Positive] int n) => n;
+            }
+            """);
+        var artifact = Artifact(Consumer("public static int? Caller(Offset? value) => value + 0;"), library);
+        Assert.That(artifact.Manifest.UncheckedCallSites, Is.EqualTo(1));
+        Assert.That(artifact.Manifest.Claims.Select(static claim => claim.Kind), Has.None.EqualTo(WorkerClaimKind.CallPrecondition));
     }
 
     [Test]
@@ -219,6 +238,23 @@ public sealed class MetadataCallPreconditionTests
     }
 
     [Test]
+    public async Task OperatorPreconditionDoesNotConstrainTheCallerAfterTheCall()
+    {
+        using var directory = new TempDirectory("sharpproof-metadata-operator-");
+        var source = Consumer("""
+            public static int Caller(Box box, int n) {
+                Contract.Ensures(Contract.Result<int>() > 0);
+                _ = box + n;
+                return n;
+            }
+            """);
+        var response = await Verify(Artifact(source, Library(directory, referenceAssembly: true)));
+        var postcondition = response.Manifest.Claims.Single(static claim => claim.Kind == WorkerClaimKind.Postcondition);
+        Assert.That(CallClaims(response, "Consumer.Caller").Single().Result.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted));
+        Assert.That(response.ClaimResults.Single(result => result.ClaimId == postcondition.ClaimId).Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven));
+    }
+
+    [Test]
     public async Task InlinedHelperAnswersForItsOwnCall()
     {
         using var directory = new TempDirectory("sharpproof-metadata-call-");
@@ -230,6 +266,74 @@ public sealed class MetadataCallPreconditionTests
         {
             Assert.That(CallClaims(response, "Consumer.Helper").Select(static row => row.Result.Outcome), Is.EqualTo(new[] { WorkerClaimOutcome.Refuted }));
             Assert.That(CallClaims(response, "Consumer.Caller"), Is.Empty);
+        }
+    }
+
+    [Test]
+    public async Task ModeledFrameworkCallsStillCheckCallerDeclaredCompanions()
+    {
+        using var directory = new TempDirectory("sharpproof-modeled-call-");
+        const string source = """
+            #nullable enable
+            using SharpProof.Attributes;
+            [ContractFor(typeof(System.ArgumentException))]
+            public static class GuardContracts {
+                public static void ThrowIfNullOrEmpty(string? argument, string? paramName = null) { Contract.Requires(false); }
+            }
+            [ContractFor(typeof(System.Math))]
+            public static class MathContracts {
+                public static int Abs(int value) { Contract.Requires(value >= 0); return 0; }
+            }
+            [ContractFor(typeof(System.Convert))]
+            public static class ConvertContracts {
+                public static long ToInt64(int value) { Contract.Requires(value >= 0); return 0; }
+            }
+            [ContractFor(typeof(object))]
+            public static class ObjectContracts {
+                public static new bool ReferenceEquals(object? objA, object? objB) { Contract.Requires(false); return false; }
+            }
+            public static class Consumer {
+                public static bool Identity() {
+                    Contract.Ensures(Contract.Result<bool>());
+                    return object.ReferenceEquals(null, null);
+                }
+                public static long ConvertValue() {
+                    Contract.Ensures(Contract.Result<long>() == -1);
+                    return System.Convert.ToInt64(-1);
+                }
+                public static int Guard() {
+                    Contract.Ensures(Contract.Result<int>() == 0);
+                    System.ArgumentException.ThrowIfNullOrEmpty("x");
+                    return 0;
+                }
+                public static int Scalar() {
+                    Contract.Ensures(Contract.Result<int>() == 1);
+                    return System.Math.Abs(-1);
+                }
+                public static int Correct() {
+                    Contract.Ensures(Contract.Result<int>() == 1);
+                    return System.Math.Abs(1);
+                }
+            }
+            """;
+        var artifact = Artifact(source, Library(directory));
+        Assert.That(artifact.Manifest.Claims.Count(static claim => claim.CallPrecondition?.CallerDeclared == true), Is.EqualTo(5),
+            string.Join(", ", artifact.Manifest.Claims.Select(static claim => claim.CallableId + "/" + claim.Kind)));
+        Assert.That(WorkerProtocolJson.ValidateManifest(artifact.Manifest).Errors.Select(static error => error.Code), Is.Empty,
+            string.Join(", ", artifact.Manifest.Callables.Where(static entry => entry.Location.Path.Length == 0).Select(static entry => entry.CallableId)));
+        var response = await Verify(artifact);
+        using (Assert.EnterMultipleScope())
+        {
+            foreach (var method in new[] { "Guard", "Scalar", "Correct", "ConvertValue", "Identity" })
+            {
+                var calls = CallClaims(response, "Consumer." + method);
+                Assert.That(calls, Has.Length.EqualTo(1), method);
+                if (calls.Length == 1)
+                {
+                    Assert.That(calls[0].Claim.CallPrecondition!.CallerDeclared, Is.True);
+                    Assert.That(calls[0].Result.Outcome, Is.EqualTo(method == "Correct" ? WorkerClaimOutcome.Proven : WorkerClaimOutcome.Refuted));
+                }
+            }
         }
     }
 
@@ -303,6 +407,28 @@ public sealed class MetadataCallPreconditionTests
             Assert.That(targets.Select(static target => (target.ClauseOrdinal, target.CallerDeclared, target.MetadataClause?.Attribute)),
                 Is.EqualTo(new (int, bool, string?)[] { (0, true, null), (1, false, "Positive") }));
             Assert.That(artifact.Manifest.UncheckedCallSites, Is.Zero);
+        }
+    }
+
+    // A clause of the callee that cannot be bound leaves the whole call unchecked.
+    [TestCase("public static int Takes<T>([Positive] int n, T value) => n;", "", "Remote.Takes(0, \"x\")")]
+    [TestCase("public static int Takes([Positive] string text) => 0;", "", "Remote.Takes(\"x\")")]
+    [TestCase("public static int Takes([Positive] int n) => n;",
+        "[ContractFor(typeof(Remote))] public static class RemoteContracts { public static long Takes(int n) { Contract.Requires(n > 1); return 0; } }",
+        "Remote.Takes(0)")]
+    public void ACalleeWithAClauseThatCannotBeBoundIsCounted(string member, string companion, string call)
+    {
+        System.ArgumentNullException.ThrowIfNull(member);
+        System.ArgumentNullException.ThrowIfNull(companion);
+        System.ArgumentNullException.ThrowIfNull(call);
+        using var directory = new TempDirectory("sharpproof-metadata-call-");
+        var library = Library(directory, "using SharpProof.Attributes;\npublic static class Remote { " + member + " }");
+        var artifact = Artifact("using SharpProof.Attributes;\n" + companion +
+            "\npublic static class Consumer { public static int Caller() { return " + call + "; } }\n", library);
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(artifact.Manifest.UncheckedCallSites, Is.EqualTo(1));
+            Assert.That(artifact.Manifest.Claims.Select(static claim => claim.Kind), Has.None.EqualTo(WorkerClaimKind.CallPrecondition));
         }
     }
 

@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using NUnit.Framework;
 
 namespace SharpProof.Analyzer.Test;
@@ -46,6 +47,41 @@ public sealed class DocumentedValidationRuntimeTests
             }
         }
         """;
+
+    [Test]
+    public async Task LambdaGuardsIgnoreCapturedParametersEvenWhenTheirOrdinalsMatch()
+    {
+        var compilation = AnalyzerTestHost.CreateCompilation("""
+            public static class Fixture {
+                public static System.Func<int, int> Create(int outer, int other) => value => {
+                    if (outer < 1 || other < 2 || value < 3) throw new System.ArgumentException();
+                    return value;
+                };
+            }
+            """, []);
+        var tree = compilation.SyntaxTrees.Single();
+        var root = await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken);
+        var lambda = root.DescendantNodes().OfType<SimpleLambdaExpressionSyntax>().Single();
+        var handler = (IMethodSymbol)compilation.GetSemanticModel(tree).GetSymbolInfo(lambda).Symbol!;
+        var facts = RuntimeGuardReader.Read(compilation, handler, TestContext.CurrentContext.CancellationToken);
+        Assert.That(facts, Has.Count.EqualTo(1));
+        Assert.That(facts[handler.Parameters[0]].Lower, Is.EqualTo(3));
+    }
+
+    [TestCase("if (first < 0 || second < 0 || value < 1) throw new System.ArgumentException(); third = value;", false)]
+    [TestCase("throw new System.ArgumentException();", true)]
+    public void RuntimeGuardsTrackOnlyValueParameters(string body, bool unknown)
+    {
+        var compilation = AnalyzerTestHost.CreateCompilation($$"""
+            public static class Fixture {
+                public static void Check(ref int first, in int second, out int third, int value) { {{body}} }
+            }
+            """, []);
+        var method = (IMethodSymbol)compilation.GetTypeByMetadataName("Fixture")!.GetMembers("Check").Single();
+        var facts = RuntimeGuardReader.Read(compilation, method, TestContext.CurrentContext.CancellationToken);
+        Assert.That(facts, Has.Count.EqualTo(1));
+        Assert.That(facts[method.Parameters[3]].Unknown, Is.EqualTo(unknown));
+    }
 
     [Test]
     public async Task RuntimeGuardMatchingTheDocumentedRangeIsConsistent()
@@ -299,6 +335,44 @@ public sealed class DocumentedValidationRuntimeTests
     }
 
     [Test]
+    public async Task OpenApiFiniteIntegerSchemasDoNotImplyAnUnboundedRoute()
+    {
+        const string program = AspNetStubs + """
+            public static class Handlers {
+                /// <param name="id">Must be between 1 and 3.</param>
+                public static object GetItem(int id) {
+                    if (id < 1 || id > 3) return Microsoft.AspNetCore.Http.Results.BadRequest();
+                    return id;
+                }
+            }
+            public static class Program {
+                public static void Main() {
+                    object app = new object();
+                    app.MapGet("/items/{id}", Handlers.GetItem);
+                }
+            }
+            """;
+        foreach (var (constraint, expected) in new[]
+        {
+            ("\"enum\":[3,1,2]", 0),
+            ("\"enum\":[1,2,3,4]", 2),
+            ("\"enum\":[1,3]", 0),
+            ("\"enum\":[1,2],\"minimum\":3", 0),
+            ("\"enum\":[\"x\",3]", 0),
+            ("\"const\":5", 2)
+        })
+        {
+            var api = "{\"openapi\":\"3.1.0\",\"paths\":{\"/items/{id}\":{\"get\":{\"parameters\":[" +
+                "{\"name\":\"id\",\"in\":\"path\",\"required\":true,\"schema\":{\"type\":\"integer\"," + constraint + "}}]}}}}";
+            var diagnostics = await AnalyzeWithOpenApi(program, api,
+                DocumentedValidationSidecar.Interval("id", "Must be between 1 and 3.", 1, 3, "Must be between 1 and 3"));
+            AnalyzerTestHost.AssertIds(diagnostics, OpenApiRule, expected);
+            if (constraint == "\"const\":5")
+            { Assert.That(diagnostics[0].GetMessage(System.Globalization.CultureInfo.InvariantCulture), Does.Not.Contain("no bound")); }
+        }
+    }
+
+    [Test]
     public async Task OpenApiBoundsMatchingTheHandlerAreConsistent()
     {
         const string openApi = """
@@ -325,13 +399,17 @@ public sealed class DocumentedValidationRuntimeTests
         AnalyzerTestHost.AssertIds(diagnostics, []);
     }
 
-    [Test]
-    public async Task OpenApiNullableDisagreeingWithARejectedNullIsReported()
+    [TestCase("3.0.1", """{"type":"string","nullable":true}""", true)]
+    [TestCase("3.1.0", """{"type":["string","null"],"enum":["red",null]}""", true)]
+    [TestCase("3.1.0", """{"type":["string","null"],"enum":["red"]}""", false)]
+    public async Task OpenApiNullableDisagreeingWithARejectedNullIsReported(string version, string schema, bool allowsNull)
     {
-        const string openApi = """
-            {"openapi":"3.0.1","paths":{"/items":{"get":{"parameters":[
-              {"name":"name","in":"query","schema":{"type":"string","nullable":true}}]}}}}
-            """;
+        ArgumentNullException.ThrowIfNull(version);
+        ArgumentNullException.ThrowIfNull(schema);
+        var openApi = """
+            {"openapi":"VERSION","paths":{"/items":{"get":{"parameters":[
+              {"name":"name","in":"query","schema":SCHEMA}]}}}}
+            """.Replace("VERSION", version, StringComparison.Ordinal).Replace("SCHEMA", schema, StringComparison.Ordinal);
         var diagnostics = await AnalyzeWithOpenApi(AspNetStubs + """
 
             public static class Handlers {
@@ -347,6 +425,11 @@ public sealed class DocumentedValidationRuntimeTests
                 }
             }
             """, openApi);
+        if (!allowsNull)
+        {
+            AnalyzerTestHost.AssertIds(diagnostics, [UndocumentedRule]);
+            return;
+        }
         AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule, UndocumentedRule]);
         AnalyzerTestHost.AssertMessageContains(diagnostics[0],
             "OpenAPI declares 'name' of GET /items nullable, but the HTTP entry rejects null");
@@ -439,22 +522,61 @@ public sealed class DocumentedValidationRuntimeTests
             "Parameter 'quality' is documented as 'from 0-100', but its declarations and runtime guards admit 0 through 90");
     }
 
-    [Test]
-    public async Task PropertyDocumentedBoundsAreComparedWithItsRangeAttribute()
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task PropertyDocumentedBoundsAreComparedWithItsRangeAttribute(bool inherited)
     {
-        var diagnostics = await Analyze(AspNetStubs + """
+        const string range = "[System.ComponentModel.DataAnnotations.Range(10, 500)]";
+        var diagnostics = await Analyze(AspNetStubs + $$"""
 
-            public sealed class Request {
+            public class Base<T> { {{(inherited ? range : "")}} public virtual T Limit { get; set; } }
+            public sealed class Request : Base<int> {
                 /// <summary>Items per page.</summary>
                 /// <remarks>Minimum 10, maximum 1000.</remarks>
-                [System.ComponentModel.DataAnnotations.Range(10, 500)]
-                public int Limit { get; set; }
+                {{(inherited ? "" : range)}}
+                public override int Limit { get; set; }
             }
             """, [MismatchRule],
             DocumentedValidationSidecar.Interval("Limit", "Items per page. Minimum 10, maximum 1000.", 10, 1000, "Minimum 10, maximum 1000"));
         AnalyzerTestHost.AssertIds(diagnostics, [MismatchRule]);
         AnalyzerTestHost.AssertMessageContains(diagnostics[0],
             "Property 'Limit' is documented as 'Minimum 10, maximum 1000', but its DataAnnotations admit 10 through 500");
+    }
+
+    [Test]
+    public async Task AnOverrideWithoutAttributesStillReportsInheritedRangeWithoutASidecar()
+    {
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(AspNetStubs + """
+
+            public class Base<T> {
+                [System.ComponentModel.DataAnnotations.Range(10, 500)]
+                public virtual T Limit { get; set; }
+            }
+            public sealed class Request : Base<int> {
+                public override int Limit { get; set; }
+                public int Unannotated { get; set; }
+            }
+            """, mode: null, [UndocumentedRule]);
+        AnalyzerTestHost.AssertIds(diagnostics, [UndocumentedRule]);
+        AnalyzerTestHost.AssertMessageContains(diagnostics[0], "Property 'Limit'");
+    }
+
+    [Test]
+    public async Task WithoutReviewEntriesOnlyTheRuntimeRangeIsReported()
+    {
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(AspNetStubs + """
+
+            public sealed class Request {
+                /// <summary>Must be between 10 and 500.</summary>
+                [System.ComponentModel.DataAnnotations.Range(10, 500)]
+                public int Limit { get; set; }
+
+                /// <returns>Must be positive.</returns>
+                public int ReadLimit() => Limit;
+            }
+            """, mode: null, [MismatchRule, UndocumentedRule]);
+        AnalyzerTestHost.AssertIds(diagnostics, [UndocumentedRule]);
+        AnalyzerTestHost.AssertMessageContains(diagnostics[0], "Property 'Limit'");
     }
 
     [Test]

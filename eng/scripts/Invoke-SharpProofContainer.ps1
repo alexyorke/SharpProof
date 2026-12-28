@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)]
-    [ValidateSet('lint', 'doctor', 'quick', 'pr', 'nightly', 'security', 'layout', 'restore', 'build', 'self-apply', 'check', 'pr-gates', 'test', 'test-changed', 'semantic-tests', 'portable-tests', 'worker-tests', 'package-tests', 'samples', 'corpus', 'corpus-update', 'oss-census', 'oss-audit', 'effect-oracles', 'perf-baseline', 'perf-self', 'library-build', 'coverage', 'fuzz-nightly', 'dependency-audit', 'pack', 'pack-tool', 'format-check', 'docs')]
+    [ValidateSet('help', 'lint', 'scan-image', 'doctor', 'quick', 'pr', 'nightly', 'security', 'layout', 'restore', 'build', 'self-apply', 'check', 'pr-gates', 'test', 'test-changed', 'semantic-tests', 'portable-tests', 'worker-tests', 'package-tests', 'samples', 'corpus', 'corpus-update', 'oss-census', 'oss-audit', 'effect-oracles', 'perf-baseline', 'perf-self', 'library-build', 'coverage', 'coverage-merge', 'coverage-changed', 'fuzz-nightly', 'dependency-audit', 'pack', 'pack-tool', 'format-check', 'docs')]
     [string]$Command,
 
     [ValidateSet('Debug', 'Release')]
@@ -21,7 +21,7 @@ param(
 
     [ValidateRange(0, 5)][int]$PackagePartition = 0,
 
-    [ValidateSet(1, 6)][int]$PackagePartitionCount = 1,
+    [ValidateSet(1, 3, 4, 6)][int]$PackagePartitionCount = 1,
 
     [string]$TestFilter = '',
 
@@ -30,17 +30,32 @@ param(
 
     # CI runs the Remaining cohort's Worker remainder shards and its other
     # tasks on separate runners; the cohort gate requires every part.
-    [ValidateSet('All', 'Worker', 'WorkerA', 'WorkerA1', 'WorkerA4', 'WorkerB', 'Projects', 'ProjectsA', 'ProjectsB', 'GatesCorpus', 'GatesCorpusA', 'GatesCorpusB', 'GatesShards')]
+    [ValidateSet('All', 'Worker', 'WorkerA', 'WorkerA4', 'WorkerB', 'Projects', 'ProjectsA', 'ProjectsB', 'ProjectsWithoutFuzz',
+        'GatesCorpus', 'GatesCorpusA', 'GatesCorpusB', 'GatesShards', 'GatesShardsWithFuzz', 'GatesRepositoryCI', 'GatesShardsCI')]
     [string]$TaskGroup = 'All',
 
     [string]$TestResultsDirectory = '',
+
+    # coverage-changed only: the commit to compare with.
+    [string]$ComparisonRef = '',
 
     # CI collects coverage in parallel shards; see Invoke-SharpProofCoverage.ps1.
     [ValidateSet('All', 'Semantic', 'Package', 'Isolated')]
     [string]$CoveragePart = 'All',
 
+    # coverage-merge only: aggregate line-coverage floor and shard directory.
+    [ValidateRange(0, 100)]
+    [double]$MinimumLinePercent = 100,
+
+    [string]$ResultsDirectory = 'artifacts/coverage',
+
     # CI runs the package phase of pr in a separate parallel job.
     [switch]$SkipPackageTests,
+
+    # CI's build lane collects isolated Attributes/Fuzz coverage directly over
+    # the Release build produced by security, avoiding a second container and
+    # duplicate test-project compilation.
+    [switch]$IncludeIsolatedCoverage,
 
     [switch]$NoBuild,
 
@@ -73,6 +88,22 @@ if ($env:SHARPPROOF_CONTAINER -cne '1' -or
     throw 'SharpProof container commands require the canonical container contract.'
 }
 
+if ($Command -notin @('help', 'doctor') -and
+    $env:SHARPPROOF_ENTRYPOINT_FRESHNESS_CHECKED -cne '1' -and
+    (Test-Path -LiteralPath (Join-Path $repositoryRoot 'eng/container/toolchain.json') -PathType Leaf) -and
+    (Test-Path -LiteralPath '/opt/sharpproof/toolchain.json' -PathType Leaf)) {
+    $freshnessErrors = @(& (Join-Path $PSScriptRoot 'Test-SharpProofToolingFreshness.ps1') -RepositoryRoot $repositoryRoot |
+            Where-Object { $_.status -ceq 'error' })
+    if ($freshnessErrors.Count -gt 0) {
+        foreach ($freshnessError in $freshnessErrors) {
+            [Console]::Error.WriteLine("WARNING: $($freshnessError.message) $($freshnessError.action)")
+        }
+        if ($env:SHARPPROOF_REQUIRE_FRESH_IMAGE -ceq '1') {
+            throw 'Tooling image is stale relative to workspace eng/container/.'
+        }
+    }
+}
+
 New-Variable -Name reusableTestCommands -Option Constant -Value (
     [System.Collections.Immutable.ImmutableArray]::CreateRange[string]([string[]]@(
             'test', 'test-changed', 'semantic-tests', 'portable-tests',
@@ -97,8 +128,18 @@ if ($PSBoundParameters.ContainsKey('TaskGroup') -and
 if ($PSBoundParameters.ContainsKey('CoveragePart') -and $Command -ne 'coverage') {
     throw '-CoveragePart is supported only for coverage.'
 }
+if (($PSBoundParameters.ContainsKey('MinimumLinePercent') -or $PSBoundParameters.ContainsKey('ResultsDirectory')) -and
+    $Command -ne 'coverage-merge') {
+    throw '-MinimumLinePercent and -ResultsDirectory are supported only for coverage-merge.'
+}
+if ($PSBoundParameters.ContainsKey('ComparisonRef') -and $Command -ne 'coverage-changed') {
+    throw '-ComparisonRef is supported only for coverage-changed.'
+}
 if ($SkipPackageTests -and $Command -notin @('pr', 'pr-gates')) {
     throw '-SkipPackageTests is supported only for pr and pr-gates.'
+}
+if ($IncludeIsolatedCoverage -and $Command -ne 'security') {
+    throw '-IncludeIsolatedCoverage is supported only for security.'
 }
 if ($Command -in @('pr', 'pr-gates') -and $SemanticCohort -eq 'Gates') {
     throw 'The Gates-only cohort uses semantic-tests; pr retains its package phases.'
@@ -120,21 +161,110 @@ else {
     , [Collections.Immutable.ImmutableArray[string]]::Empty
 }
 
+if (-not [string]::IsNullOrWhiteSpace($Target) -and
+    $Target -notmatch '[/\\]' -and
+    -not $Target.EndsWith('.csproj', [StringComparison]::OrdinalIgnoreCase) -and
+    -not $Target.EndsWith('.slnx', [StringComparison]::OrdinalIgnoreCase) -and
+    -not $Target.EndsWith('.slnf', [StringComparison]::OrdinalIgnoreCase)) {
+    foreach ($rootName in @('src', 'tests')) {
+        $candidate = "$rootName/$Target/$Target.csproj"
+        if (Test-Path -LiteralPath (Join-Path $repositoryRoot $candidate) -PathType Leaf) {
+            $Target = $candidate
+            break
+        }
+    }
+}
+
+$incrementalRestoreEnabled =
+($env:SHARPPROOF_INCREMENTAL_RESTORE -ceq '1') -and
+($Command -in @('build', 'test', 'test-changed', 'quick', 'worker-tests', 'portable-tests'))
+$restoreFingerprint = $null
+function Get-CachedRestoreFingerprint {
+    if ($null -eq $script:restoreFingerprint) {
+        $script:restoreFingerprint = Get-SharpProofRestoreInputFingerprint -RepositoryRoot $repositoryRoot
+    }
+    return $script:restoreFingerprint
+}
+
+function Invoke-SharpProofTargetRestore([string]$RestoreTarget) {
+    $requiredOutputs = @()
+    if ($RestoreTarget.EndsWith('.csproj', [StringComparison]::OrdinalIgnoreCase)) {
+        $projectName = [IO.Path]::GetFileNameWithoutExtension($RestoreTarget)
+        $requiredOutputs = @(Join-Path $repositoryRoot "artifacts/obj/$projectName/project.assets.json")
+    }
+    $stampKey = "restore::$RestoreTarget"
+    if ($incrementalRestoreEnabled) {
+        $fingerprint = Get-CachedRestoreFingerprint
+        if (Test-SharpProofIncrementalStampUpToDate `
+                -RepositoryRoot $repositoryRoot `
+                -StampKey $stampKey `
+                -Fingerprint $fingerprint `
+                -RequiredOutputs $requiredOutputs) {
+            return
+        }
+    }
+    Invoke-SharpProofRequiredDotnet @('restore', $RestoreTarget, '--locked-mode')
+    if ($incrementalRestoreEnabled) {
+        Save-SharpProofIncrementalStamp `
+            -RepositoryRoot $repositoryRoot `
+            -StampKey $stampKey `
+            -Fingerprint (Get-CachedRestoreFingerprint)
+    }
+}
+
 # Build the repository-only analyzer once before any project builds. The
 # solution can build projects in parallel, so individual projects must not
-# race to write its bin/obj directories.
-if ($Command -notin @('doctor', 'layout', 'restore', 'dependency-audit', 'format-check', 'lint', 'docs') -and
-    -not $NoBuild -and -not $Fast) {
+# race to write its bin/obj directories. Coverage shards (Semantic, Package,
+# Isolated) compile with RunAnalyzersDuringBuild=false, where Directory.Build.targets
+# omits DefensiveCodingAnalyzer, so they skip this pre-build.
+$needsDefensiveAnalyzer =
+$Command -notin @('help', 'doctor', 'layout', 'restore', 'dependency-audit', 'format-check', 'lint', 'scan-image', 'coverage-merge', 'docs') -and
+-not $NoBuild -and -not $Fast -and
+-not ($Command -eq 'coverage' -and $CoveragePart -ne 'All')
+if ($needsDefensiveAnalyzer) {
     $defensiveAnalyzerProject = Join-Path $repositoryRoot `
         'src/DefensiveCodingAnalyzer/DefensiveCodingAnalyzer.csproj'
-    Invoke-SharpProofRequiredDotnet @(
-        'restore', $defensiveAnalyzerProject, '--locked-mode')
-    # Some top-level commands build a Release project after entering with the
-    # default Debug configuration (for example, security).
-    foreach ($analyzerConfiguration in @('Debug', 'Release')) {
-        Invoke-SharpProofRequiredDotnet @(
-            'build', $defensiveAnalyzerProject, '--configuration', $analyzerConfiguration,
-            '--no-restore', '-p:RunAnalyzersDuringBuild=false')
+    # Only build Release in addition to Debug when a command invoked with the
+    # default Debug configuration internally compiles Release projects.
+    $analyzerConfigurations = if ($Configuration -ceq 'Debug' -and
+        $Command -in @('security', 'pr', 'pr-gates', 'nightly', 'pack', 'pack-tool', 'fuzz-nightly', 'library-build', 'coverage')) {
+        @('Debug', 'Release')
+    }
+    else {
+        @($Configuration)
+    }
+    $analyzerFingerprint = $null
+    if ($incrementalRestoreEnabled) {
+        $analyzerFingerprint = Get-SharpProofRestoreInputFingerprint `
+            -RepositoryRoot $repositoryRoot `
+            -AdditionalPaths @('src/DefensiveCodingAnalyzer', 'src/Shared/ParameterGuard.cs')
+    }
+    $pendingConfigurations = [Collections.Generic.List[string]]::new()
+    foreach ($analyzerConfiguration in $analyzerConfigurations) {
+        $analyzerOutput = Join-Path $repositoryRoot (
+            "artifacts/bin/DefensiveCodingAnalyzer/$analyzerConfiguration/netstandard2.0/SharpProof.DefensiveCodingAnalyzer.dll")
+        if ($incrementalRestoreEnabled -and (Test-SharpProofIncrementalStampUpToDate `
+                    -RepositoryRoot $repositoryRoot `
+                    -StampKey "defensive-analyzer::$analyzerConfiguration" `
+                    -Fingerprint $analyzerFingerprint `
+                    -RequiredOutputs @($analyzerOutput))) {
+            continue
+        }
+        $pendingConfigurations.Add($analyzerConfiguration)
+    }
+    if ($pendingConfigurations.Count -gt 0) {
+        Invoke-SharpProofTargetRestore $defensiveAnalyzerProject
+        foreach ($analyzerConfiguration in $pendingConfigurations) {
+            Invoke-SharpProofRequiredDotnet @(
+                'build', $defensiveAnalyzerProject, '--configuration', $analyzerConfiguration,
+                '--no-restore', '-p:RunAnalyzersDuringBuild=false')
+            if ($incrementalRestoreEnabled) {
+                Save-SharpProofIncrementalStamp `
+                    -RepositoryRoot $repositoryRoot `
+                    -StampKey "defensive-analyzer::$analyzerConfiguration" `
+                    -Fingerprint $analyzerFingerprint
+            }
+        }
     }
 }
 
@@ -160,7 +290,7 @@ function Invoke-RequiredScript(
     [string]$Failure,
     [Collections.IDictionary]$Arguments = ([ordered]@{}).AsReadOnly()) {
     & (Join-Path $repositoryRoot $RelativePath) @Arguments
-    if ($LASTEXITCODE -ne 0) { throw $Failure }
+    if ((Test-Path -Path 'Variable:LASTEXITCODE') -and $LASTEXITCODE -ne 0) { throw $Failure }
 }
 
 function Invoke-PipelineCommand(
@@ -173,7 +303,7 @@ function Invoke-PipelineCommand(
 
 function Invoke-TestProject([string]$ProjectPath) {
     if (-not $NoBuild) {
-        Invoke-SharpProofRequiredDotnet @('restore', $ProjectPath, '--locked-mode')
+        Invoke-SharpProofTargetRestore $ProjectPath
         $buildArgumentBuilder = [System.Collections.Immutable.ImmutableArray]::CreateBuilder[string]()
         $buildArgumentBuilder.AddRange([string[]]@(
                 'build', $ProjectPath, '--configuration', $Configuration,
@@ -207,7 +337,7 @@ function Invoke-PackageTests {
 
 function Invoke-SolutionTests([string]$SolutionPath) {
     if (-not $NoBuild) {
-        Invoke-SharpProofRequiredDotnet @('restore', $SolutionPath, '--locked-mode')
+        Invoke-SharpProofTargetRestore $SolutionPath
         $buildArgumentBuilder = [System.Collections.Immutable.ImmutableArray]::CreateBuilder[string]()
         $buildArgumentBuilder.AddRange([string[]]@('build', $SolutionPath, '--configuration', $Configuration, '--no-restore'))
         $buildArgumentBuilder.AddRange([string[]]@($fastBuildArguments))
@@ -373,19 +503,49 @@ function Get-SelfApplicationSourceProject {
 }
 
 function Invoke-SelfApplicationBootstrapBuild {
-    # Build the complete source tree once with the self lane disabled so
-    # every analyzer and generator output is available as a stable input.
+    param(
+        [Collections.Generic.IReadOnlyList[string]]$SourceProjects = $null
+    )
+    # Build the source-project closure once with the self lane disabled so
+    # every analyzer and generator output is available as a stable input,
+    # skipping unrelated test-infrastructure projects (Fuzz, Gates, Smoke).
     # Analyzer diagnostics are not needed here: the build lane already
     # enforces them, and the per-project builds add SharpProof's.
-    Invoke-SharpProofRequiredDotnet @('restore', 'SharpProof.slnx', '--locked-mode')
-    Invoke-SharpProofRequiredDotnet @(
-        'build', 'SharpProof.slnx', '--configuration', $Configuration,
-        '--no-restore', '--nologo',
-        '-p:RunAnalyzersDuringBuild=false',
-        '-p:SharpProofSelfApplication=false',
-        '-p:SharpProofProfile=off',
-        '-p:SharpProofVerify=false',
-        '-p:GeneratePackageOnBuild=false')
+    $buildTarget = 'SharpProof.slnx'
+    $temporaryFilter = $null
+    try {
+        if ($null -ne $SourceProjects -and $SourceProjects.Count -gt 0) {
+            $filterProjects = [string[]]@(
+                $SourceProjects |
+                    ForEach-Object { [IO.Path]::GetRelativePath($repositoryRoot, $_).Replace('\', '/') } |
+                    Sort-Object -Unique
+            )
+            $temporaryFilter = Join-Path $repositoryRoot (
+                '.sharpproof-self-apply-bootstrap-' + [Guid]::NewGuid().ToString('N') + '.slnf')
+            ([ordered]@{
+                solution = ([ordered]@{
+                        path     = 'SharpProof.slnx'
+                        projects = $filterProjects
+                    }).AsReadOnly()
+            }).AsReadOnly() | ConvertTo-Json -Depth 4 |
+                Set-Content -LiteralPath $temporaryFilter -Encoding utf8NoBOM
+            $buildTarget = $temporaryFilter
+        }
+        Invoke-SharpProofRequiredDotnet @('restore', $buildTarget, '--locked-mode')
+        Invoke-SharpProofRequiredDotnet @(
+            'build', $buildTarget, '--configuration', $Configuration,
+            '--no-restore', '--nologo',
+            '-p:RunAnalyzersDuringBuild=false',
+            '-p:SharpProofSelfApplication=false',
+            '-p:SharpProofProfile=off',
+            '-p:SharpProofVerify=false',
+            '-p:GeneratePackageOnBuild=false')
+    }
+    finally {
+        if ($null -ne $temporaryFilter -and (Test-Path -LiteralPath $temporaryFilter)) {
+            Remove-Item -LiteralPath $temporaryFilter -Force
+        }
+    }
 }
 
 function New-SelfApplicationBuildArgument(
@@ -408,6 +568,65 @@ function New-SelfApplicationBuildArgument(
         $arguments.AddRange($AdditionalArguments)
     }
     return , $arguments.ToImmutable()
+}
+
+# One MSBuild invocation lets every project share the MSBuild nodes and one
+# compiler server, so Roslyn and the analyzer load once rather than per project.
+function Invoke-SelfApplicationAnalysis(
+    [Collections.Generic.IReadOnlyList[string]]$SourceProjects) {
+    $testPattern = '\.(Integration)?Tests\.csproj$'
+    $libraries = [string[]]@($SourceProjects | Where-Object { $_ -notmatch $testPattern })
+    # Start the largest test projects first so stragglers (such as
+    # Worker.Tests) do not run alone at the end.
+    $tests = [string[]]@($SourceProjects | Where-Object { $_ -match $testPattern } |
+            Sort-Object -Descending -Property {
+                $sources = Get-ChildItem -LiteralPath (Split-Path -Parent $_) -Filter '*.cs' -Recurse -File
+                [long]($sources | Measure-Object -Property Length -Sum).Sum
+            })
+    $items = foreach ($group in @(
+            @{ Name = 'Library'; Projects = $libraries },
+            @{ Name = 'Test'; Projects = $tests })) {
+        foreach ($project in $group.Projects) {
+            '    <{0} Include="{1}" />' -f $group.Name, [Security.SecurityElement]::Escape($project)
+        }
+    }
+    $id = [Guid]::NewGuid().ToString('N')
+    $traversal = Join-Path $repositoryRoot ".sharpproof-self-apply-$id.proj"
+    # The analyzer is loaded from a copy, so that rebuilding its own projects
+    # cannot rewrite a file another compilation is loading.
+    $analyzer = Join-Path ([IO.Path]::GetTempPath()) "sharpproof-self-analyzer-$id"
+    try {
+        Copy-Item -Recurse -Destination $analyzer -LiteralPath (Join-Path $repositoryRoot `
+                "artifacts/bin/SharpProof.Analyzer/$Configuration/netstandard2.0")
+        # Libraries build in reference order, so none reads a DLL that is being
+        # rewritten. Tests are leaves and only read what the first step built.
+        Set-Content -LiteralPath $traversal -Encoding utf8NoBOM -Value @(
+            '<Project>'
+            '  <ItemGroup>'
+            $items
+            '  </ItemGroup>'
+            '  <Target Name="Build">'
+            '    <MSBuild Projects="@(Library)" BuildInParallel="true" />'
+            '    <MSBuild Projects="@(Test)" BuildInParallel="true" Properties="BuildProjectReferences=false" />'
+            '  </Target>'
+            '</Project>')
+        Write-Host "Self-applying SharpProof to $($libraries.Length) library and $($tests.Length) test project(s)."
+        $arguments = New-SelfApplicationBuildArgument -Project $traversal -AdditionalArguments @(
+            '-p:SharpProofVerify=false',
+            "-p:_SharpProofSelfAnalyzerDirectory=$analyzer")
+        $timeout = Resolve-SharpProofSolutionTestTimeoutSeconds `
+            -RepositoryRoot $repositoryRoot -TimeoutSeconds 0 -WasSpecified $false
+        Invoke-SharpProofRequiredDotnet `
+            -Arguments ([string[]]@($arguments | Where-Object { $_ -cne '--no-dependencies' })) `
+            -TimeoutSeconds $timeout
+    }
+    finally {
+        foreach ($path in @($traversal, $analyzer)) {
+            if (Test-Path -LiteralPath $path) {
+                Remove-Item -LiteralPath $path -Recurse -Force
+            }
+        }
+    }
 }
 
 function Get-PerfOwnedDirectory([string]$RelativePath) {
@@ -449,7 +668,7 @@ function New-SelfApplicationVerifier {
 
 function Invoke-PerfSelf {
     $sourceProjects = Get-SelfApplicationSourceProject
-    Invoke-SelfApplicationBootstrapBuild
+    Invoke-SelfApplicationBootstrapBuild -SourceProjects $sourceProjects
     $verifier = New-SelfApplicationVerifier
     $resultRoot = Get-PerfOwnedDirectory 'artifacts/perf/self'
     $builds = [Collections.Immutable.ImmutableArray]::CreateBuilder[object]()
@@ -492,8 +711,35 @@ function Invoke-PerfSelf {
 }
 
 switch ($Command) {
+    'help' {
+        Write-Host @'
+SharpProof canonical container commands
+  Daily feedback:
+    test -Target <project> [-TestFilter <filter>] [-Fast]   Run one test project (short name or .csproj path)
+    test-changed [-Fast]                                    Run tests impacted by current Git changes
+    quick                                                   Debug + -Fast changed-test feedback
+    coverage-changed [-Target <project>]                    Check 100% line coverage on changed src/ lines
+    doctor                                                  Verify container SDK and environment
+  Quality & formatting:
+    format-check                                            Check C#, PowerShell, and shell formatting
+    docs                                                    Verify local Markdown links and anchors
+    layout                                                  Validate repository structure and project layout
+    lint                                                    Run repository lint, spelling, and link gates
+    scan-image                                              Scan the canonical tooling image rootfs with Grype
+  Packaging & qualification:
+    pack -Configuration Release                             Pack product NuGet packages (clean commit)
+    pack-tool -Configuration Release                        Pack Tool, CodeFixes, and Templates packages
+    samples -Configuration Release                          Validate package-backed consumer samples
+    pr                                                      Run full Release PR qualification gates
+    coverage -Configuration Release                         Run full Cobertura line coverage report
+    coverage-merge                                          Merge artifacts/coverage/**/lines.tsv and enforce floor
+'@
+    }
     'lint' {
         & (Join-Path $PSScriptRoot 'Invoke-SharpProofLint.ps1')
+    }
+    'scan-image' {
+        & (Join-Path $PSScriptRoot 'Invoke-SharpProofImageScan.ps1')
     }
     'format-check' {
         Invoke-RequiredScript 'eng/scripts/Format-Scripts.ps1' `
@@ -536,6 +782,14 @@ switch ($Command) {
         Invoke-SharpProofRequiredDotnet @(
             'build', 'SharpProof.slnx', '--configuration', 'Release',
             '--no-restore', '-warnaserror')
+        if ($IncludeIsolatedCoverage) {
+            & (Join-Path $PSScriptRoot 'Export-SharpProofEmbeddedSymbols.ps1') -RepositoryRoot $repositoryRoot -Configuration Release
+            Invoke-RequiredScript 'eng/scripts/Invoke-SharpProofCoverage.ps1' `
+                'Isolated coverage collection failed.' ([ordered]@{
+                    TestFilter = $TestFilter
+                    Part       = 'Isolated'
+                }).AsReadOnly()
+        }
     }
     'layout' {
         & (Join-Path $repositoryRoot 'eng/scripts/Test-SharpProofRepositoryLayout.ps1') -EvaluateProjects
@@ -544,7 +798,7 @@ switch ($Command) {
         Invoke-SharpProofRequiredDotnet @('restore', $Target, '--locked-mode')
     }
     'build' {
-        Invoke-SharpProofRequiredDotnet @('restore', $Target, '--locked-mode')
+        Invoke-SharpProofTargetRestore $Target
         Invoke-SharpProofRequiredDotnet @(
             'build', $Target, '--configuration', $Configuration, '--no-restore')
         & (Join-Path $PSScriptRoot 'Export-SharpProofEmbeddedSymbols.ps1') -RepositoryRoot $repositoryRoot -Configuration $Configuration
@@ -552,25 +806,18 @@ switch ($Command) {
     'self-apply' {
         if ($SelfApplicationPhase -ne 'Samples') {
             $sourceProjects = Get-SelfApplicationSourceProject
-            Invoke-SelfApplicationBootstrapBuild
-            $ordinal = 0
-            foreach ($project in $sourceProjects) {
-                $ordinal++
-                Write-Host ("Self-applying SharpProof ({0}/{1}): {2}" -f
-                    $ordinal, $sourceProjects.Length,
-                    [IO.Path]::GetRelativePath($repositoryRoot, $project))
-                $arguments = New-SelfApplicationBuildArgument -Project $project
-                Invoke-SharpProofRequiredDotnet ([string[]]@($arguments))
-            }
-
+            Invoke-SelfApplicationBootstrapBuild -SourceProjects $sourceProjects
+            Invoke-SelfApplicationAnalysis -SourceProjects $sourceProjects
         }
         if ($SelfApplicationPhase -ne 'Sources') {
             # Package-backed samples exercise the same analyzer payload through
             # the supported package-consumer path.  The sample harness creates and
             # cleans its own isolated local feed and temporary build roots.
+            $sampleArguments = [ordered]@{ Configuration = $Configuration }
+            if ($SelfApplicationPhase -ne 'Samples') { $sampleArguments['NoBuild'] = $true }
             Invoke-RequiredScript 'eng/scripts/Test-SharpProofSamples.ps1' `
                 'SharpProof self-application sample validation failed.' `
-            ([ordered]@{ Configuration = $Configuration }).AsReadOnly()
+                $sampleArguments.AsReadOnly()
         }
     }
     'perf-self' {
@@ -735,6 +982,13 @@ switch ($Command) {
         Invoke-SharpProofRequiredDotnet @('restore', $gateProject, '--locked-mode')
         Invoke-SharpProofRequiredDotnet @(
             'build', $gateProject, '--configuration', $Configuration, '--no-restore', '--nologo')
+        # A larger generation 0 budget halves the audit's collections. The runtime
+        # reads it from the environment only, not from runtimeconfig.json.
+        if ($Command -eq 'oss-audit' -and -not $env:DOTNET_GCgen0size) { $env:DOTNET_GCgen0size = '0x20000000' }
+        # A lowering's tables outgrow the runtime's 85 KB limit for an ordinary object
+        # and die with it, but every large object waits for, and hastens, a
+        # collection of the oldest generation. 8 MB keeps them among the young.
+        if ($Command -eq 'oss-audit' -and -not $env:DOTNET_GCLOHThreshold) { $env:DOTNET_GCLOHThreshold = '0x800000' }
         foreach ($gateRun in $gateRuns) {
             Write-Host ('Gate: ' + ($gateRun -join ' '))
             Invoke-SharpProofRequiredDotnet (@(
@@ -765,6 +1019,24 @@ switch ($Command) {
                 PackagePartition      = $PackagePartition
                 PackagePartitionCount = $PackagePartitionCount
             }).AsReadOnly()
+    }
+    'coverage-merge' {
+        Invoke-RequiredScript 'eng/scripts/Invoke-SharpProofCoverage.ps1' `
+            'Coverage merge failed.' ([ordered]@{
+                Part               = 'Merge'
+                MinimumLinePercent = $MinimumLinePercent
+                ResultsDirectory   = $ResultsDirectory
+            }).AsReadOnly()
+    }
+    'coverage-changed' {
+        $changedArguments = [ordered]@{
+            TestFilter    = $TestFilter
+            Part          = 'Changed'
+            ComparisonRef = $ComparisonRef
+        }
+        if ($PSBoundParameters.ContainsKey('Target')) { $changedArguments.Target = $Target }
+        Invoke-RequiredScript 'eng/scripts/Invoke-SharpProofCoverage.ps1' `
+            'Changed-line coverage failed.' $changedArguments.AsReadOnly()
     }
     'fuzz-nightly' {
         if ($Configuration -ne 'Release') {

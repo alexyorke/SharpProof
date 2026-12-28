@@ -65,6 +65,18 @@ public sealed class NativeEffectEvidenceRegressionTests
         Assert.That(result.Assumptions.Single(assumption => assumption.Id == declared.AssumptionId).Used, Is.True);
     }
 
+    // Every component of a proof reports what it took from the body, the sites included.
+    [Test]
+    public async Task AProofUnderTwoBodyAssumptionsReportsBoth()
+    {
+        var target = Prepare("[EffectContract(SharpProofEffect.None)] public static int Target(int value, int other) " +
+            "{ Contract.Assume(value > 0); Contract.Assume(other > 0); return 10 / value + 10 / other; }");
+        var result = (await NativeEffectClaims.VerifyAsync(target, CallableEntryFeasibility.Feasible,
+            new WorkerBudgets(), TestContext.CurrentContext.CancellationToken)).Single();
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+        Assert.That(result.Assumptions.Count(static assumption => assumption.Used), Is.EqualTo(2));
+    }
+
     private static CompilerCallablePreparation Prepare(string method)
     {
         ArgumentNullException.ThrowIfNull(method);

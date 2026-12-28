@@ -26,7 +26,10 @@ internal enum IrUnsupportedReason
     UnsupportedOperation = 4,
     // A type test on an object whose runtime type the evaluation does not
     // know: an approximation, never a contradiction of the model.
-    UnknownRuntimeType = 5
+    UnknownRuntimeType = 5,
+    // The object identity of a string computed during the evaluation: an
+    // approximation, never a contradiction of the model.
+    UnknownStringIdentity = 6
 }
 
 internal enum IrExceptionKind

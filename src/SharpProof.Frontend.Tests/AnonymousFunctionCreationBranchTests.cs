@@ -14,6 +14,19 @@ namespace SharpProof.Frontend.Test;
 [TestFixture]
 public sealed class AnonymousFunctionCreationBranchTests
 {
+    // Outside a control flow graph the operand is the lambda itself.
+    [TestCase("x => x > 0", false)]
+    [TestCase("x => x > n", true)]
+    public void ExpressionTreeReportsWhetherItCaptures(string lambda, bool captures)
+    {
+        var (compilation, tree) = Compile("public static class C { public static void Target(int n) { " +
+            "System.Linq.Expressions.Expression<System.Func<int, bool>> e = " + lambda + "; } }");
+        var model = compilation.GetSemanticModel(tree);
+        var syntax = tree.GetRoot().DescendantNodes().OfType<SimpleLambdaExpressionSyntax>().Single();
+        var conversion = (IConversionOperation)model.GetOperation(syntax, Token)!.Parent!;
+        Assert.That(AnonymousFunctionCreation.Captures(conversion, compilation, Token), Is.EqualTo(captures));
+    }
+
     [Test]
     public void OwnerWithoutAFunctionHasEmptyCapturedStorage()
     {
@@ -21,6 +34,296 @@ public sealed class AnonymousFunctionCreationBranchTests
         var captured = AnonymousFunctionCreation.OwnerCapturedStorage(MethodOf(compilation, tree, "Target"), compilation, static () => { }, Token);
         Assert.That(captured.IsDefault, Is.False);
         Assert.That(captured, Is.Empty);
+    }
+
+    [TestCase("x => this.N = x")]
+    [TestCase("delegate (int x) { N = x; }")]
+    public void ReceiverWriteTargetsTheTrailingInput(string lambda)
+    {
+        ArgumentNullException.ThrowIfNull(lambda);
+        var (compilation, tree) = Compile("public sealed class C { public int N; public System.Action<int> Target() => " + lambda + "; }");
+        var model = compilation.GetSemanticModel(tree);
+        var syntax = tree.GetRoot().DescendantNodes().OfType<AnonymousFunctionExpressionSyntax>().Single();
+        var owner = SourceBodyGraphs.BodySymbol(syntax, model, Token)!;
+        Assert.That(SourceBodyGraphs.CreateGraph(syntax, owner, model, Token), Is.Null);
+        var context = new TotalLoweringContext(new IrFactory(), owner) { Compilation = compilation, AdmitsAnonymousFunction = true };
+        var graph = SourceBodyGraphs.CreateGraph(syntax, owner, model, Token, anonymousContext: context);
+        Assert.That(graph, Is.Not.Null);
+        Assert.That(context.Inputs, Has.Length.EqualTo(2));
+        Assert.That(context.Inputs[1], Is.EqualTo(context.Receiver));
+        var lowered = RoslynProgramLowering.LowerCandidate(graph!, context, static _ => true, null, Token, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var write = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrWriteInstruction>().Single();
+        Assert.That(write.Target, Is.TypeOf<IrCastTerm>());
+        Assert.That(((IrCastTerm)write.Target!).Operand, Is.EqualTo(context.ReceiverValue()));
+    }
+
+    [TestCase("static x => this.N + x", false)]
+    [TestCase("x => this.N + k", false)]
+    [TestCase("x => { System.Func<int> f = () => N; return f(); }", false)]
+    [TestCase("x => this.N + x", true)]
+    public void UnavailableSharedOrQuotedReceiversRemainUnbound(string lambda, bool quoted)
+    {
+        ArgumentNullException.ThrowIfNull(lambda);
+        var type = quoted ? "System.Linq.Expressions.Expression<System.Func<int, int>>" : "System.Func<int, int>";
+        var (compilation, tree) = Compile("public class C { public int N; public " + type + " Target(int k) => " + lambda + "; }");
+        var model = compilation.GetSemanticModel(tree);
+        var syntax = tree.GetRoot().DescendantNodes().OfType<AnonymousFunctionExpressionSyntax>().First();
+        var owner = SourceBodyGraphs.BodySymbol(syntax, model, Token)!;
+        var context = new TotalLoweringContext(new IrFactory(), owner) { Compilation = compilation, AdmitsAnonymousFunction = true };
+        Assert.That(SourceBodyGraphs.CreateGraph(syntax, owner, model, Token, anonymousContext: context), Is.Null);
+        Assert.That(SourceBodyGraphs.CreateGraph(syntax, owner, model, Token, checkExpressionTree: false, anonymousContext: context), Is.Null);
+        Assert.That(context.Receiver, Is.Null);
+    }
+
+    [TestCase("y => y + 1")]
+    [TestCase("static y => { int value = y; return value; }")]
+    [TestCase("delegate (int y) { System.Console.WriteLine(y); return y; }")]
+    public void AnalyzedOuterLambdaCreatesOnlyTheNestedCachedDelegate(string inner)
+    {
+        ArgumentNullException.ThrowIfNull(inner);
+        var (compilation, tree) = Compile("public class C { public System.Func<int, System.Func<int, int>> Target() => x => " + inner + "; }");
+        var model = compilation.GetSemanticModel(tree);
+        var outer = tree.GetRoot().DescendantNodes().OfType<AnonymousFunctionExpressionSyntax>().First();
+        var owner = SourceBodyGraphs.BodySymbol(outer, model, Token)!;
+        var context = new TotalLoweringContext(new IrFactory(), owner) { Compilation = compilation, AdmitsAnonymousFunction = true };
+        var graph = SourceBodyGraphs.CreateGraph(outer, owner, model, Token, anonymousContext: context);
+        Assert.That(graph, Is.Not.Null);
+        Assert.That(context.Receiver, Is.Null);
+        var lowered = RoslynProgramLowering.LowerCandidate(graph!, context, static _ => true, null, Token, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True);
+        var effects = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>()
+            .Select(call => IrOpaqueCallSite.Effects(context.Factory, call.Operation));
+        Assert.That(effects, Is.EqualTo(new[] { IrOpaqueCallEffects.Allocates }));
+    }
+
+    [TestCase("b => new byte[] { b, 0 }")]
+    [TestCase("b => { return new byte[] { b, 0 }; }")]
+    public void AnonymousArrayReturnKeepsTheAllocationAndOrderedStores(string lambda)
+    {
+        ArgumentNullException.ThrowIfNull(lambda);
+        var (context, lowered) = LowerEnumerableLambda(lambda);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        var allocation = instructions.OfType<IrAllocationInstruction>().Single();
+        var stores = instructions.OfType<IrWriteInstruction>().Where(static write => write.Region == IrWriteRegion.Element).ToArray();
+        Assert.That(allocation.Length, Is.EqualTo(context.Factory.Integer(2)));
+        Assert.That(stores, Has.Length.EqualTo(2));
+        Assert.That(stores[0].Target, Is.EqualTo(context.Factory.Variable(allocation.Target!.Value)));
+        Assert.That(stores[0].Target, Is.EqualTo(stores[1].Target));
+        Assert.That(stores[0].Index, Is.EqualTo(context.Factory.Integer(0)));
+        Assert.That(stores[1].Index, Is.EqualTo(context.Factory.Integer(1)));
+        var capture = instructions.OfType<IrAssignInstruction>().Single(assignment =>
+            context.Factory.Variable(assignment.Target) == stores[0].Value);
+        Assert.That(capture.Value, Is.EqualTo(context.Factory.Variable(context.Parameters[0].Current)));
+        Assert.That(stores[1].Value, Is.EqualTo(CSharpOperationSemantics.Literal(context.Factory, context.Parameters[0].Parameter.Type, (byte)0)));
+    }
+
+    [TestCase("IEnumerable", "s => new[] { \"--set\", s }")]
+    [TestCase("IReadOnlyList", "s => { return new[] { \"ACOT\", s }; }")]
+    public void AnonymousStringArrayReturnKeepsOrderedStores(string target, string lambda)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(lambda);
+        var (context, lowered) = LowerAnonymous("using System.Collections.Generic; public class C { " +
+            "public System.Func<string, " + target + "<string>> Target() => " + lambda + "; }");
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        var allocation = instructions.OfType<IrAllocationInstruction>().Single();
+        var stores = instructions.OfType<IrWriteInstruction>().Where(static write => write.Region == IrWriteRegion.Element).ToArray();
+        Assert.That(allocation.Length, Is.EqualTo(context.Factory.Integer(2)));
+        Assert.That(stores, Has.Length.EqualTo(2));
+        Assert.That(stores[0].Target, Is.EqualTo(context.Factory.Variable(allocation.Target!.Value)));
+        Assert.That(stores[1].Target, Is.EqualTo(stores[0].Target));
+        Assert.That(stores[0].Operation, Is.Not.EqualTo(stores[1].Operation));
+    }
+
+    [TestCase("s => { var values = new[] { s, \"x\" }; return values; }")]
+    [TestCase("s => { System.Collections.Generic.IEnumerable<string> values = new[] { s, \"x\" }; return values; }")]
+    public void AnonymousStringArrayWideningRequiresADirectReturn(string lambda)
+    {
+        ArgumentNullException.ThrowIfNull(lambda);
+        var (_, lowered) = LowerAnonymous("public class C { public System.Func<string, System.Collections.Generic.IEnumerable<string>> Target() => " + lambda + "; }");
+        Assert.That(lowered.IsExact, Is.False);
+    }
+
+    [TestCase("foreach (var value in new[] { 1, 2, 4, 8 }) sink.Add(value);", 4)]
+    [TestCase("foreach (var value in new[] { -10, 0, 10 }) sink.Add(value);", 3)]
+    [TestCase("foreach (var value in new[] { 1, 2, 4, 8 }) { if (value == 4) break; sink.Add(value); }", 4)]
+    public void AnonymousArrayLoopRetainsInitializationAndCalls(string loop, int length)
+    {
+        ArgumentNullException.ThrowIfNull(loop);
+        var (_, lowered) = LowerAnonymous("public class Sink { public void Add(int value) { } } " +
+            "public class C { public System.Action<Sink> Target() => sink => { " + loop + " }; }");
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        var allocation = instructions.OfType<IrAllocationInstruction>().Single();
+        Assert.That(allocation.InitialValues, Has.Length.EqualTo(length));
+        Assert.That(instructions.OfType<IrCallInstruction>(), Is.Not.Empty);
+    }
+
+    [TestCase("var values = new[] { 1, 2 }; foreach (var value in values) System.Console.WriteLine(value);")]
+    [TestCase("System.Collections.IEnumerable values = new[] { 1, 2 }; System.Console.WriteLine(values);")]
+    public void AnonymousArrayLoopRequiresDirectEnumeration(string body)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        var (_, lowered) = LowerAnonymous("public class C { public System.Action Target() => () => { " + body + " }; }");
+        Assert.That(lowered.IsExact, Is.False);
+    }
+
+    [TestCase("b => { var values = new byte[] { b, 0 }; return values; }")]
+    [TestCase("b => { System.Collections.Generic.IEnumerable<byte> values = new byte[] { b, 0 }; return values; }")]
+    public void AnonymousArrayWideningStillRequiresADirectReturn(string lambda)
+    {
+        ArgumentNullException.ThrowIfNull(lambda);
+        var (_, lowered) = LowerEnumerableLambda(lambda);
+        Assert.That(lowered.IsExact, Is.False);
+    }
+
+    [TestCase("name => new[] { System.Text.Encoding.ASCII.GetBytes(name), System.Text.Encoding.Unicode.GetBytes(name) }")]
+    [TestCase("name => { return new[] { new byte[] { 1 }, new byte[] { 2 } }; }")]
+    public void AnonymousByteRowSelectorPreservesArrayWrites(string lambda)
+    {
+        ArgumentNullException.ThrowIfNull(lambda);
+        var (_, lowered) = LowerAnonymous("public class C { " +
+            "public System.Func<string, System.Collections.Generic.IEnumerable<byte[]>> Target() => " + lambda + "; }");
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var writes = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrWriteInstruction>()
+            .Where(static write => write.Region == IrWriteRegion.Element).ToArray();
+        Assert.That(writes, Has.Length.EqualTo(2));
+        Assert.That(writes[0].Target, Is.EqualTo(writes[1].Target));
+        Assert.That(writes[0].Operation, Is.Not.EqualTo(writes[1].Operation));
+    }
+
+    [TestCase("name => { var rows = new[] { new byte[] { 1 } }; return rows; }")]
+    [TestCase("name => new[] { new byte[] { 1 } }.AsEnumerable()")]
+    public void AnonymousByteRowSelectorRequiresADirectReturn(string lambda)
+    {
+        ArgumentNullException.ThrowIfNull(lambda);
+        var (_, lowered) = LowerAnonymous("using System.Linq; public class C { " +
+            "public System.Func<string, System.Collections.Generic.IEnumerable<byte[]>> Target() => " + lambda + "; }");
+        Assert.That(lowered.IsExact, Is.False);
+    }
+
+    [TestCase("IActivity", "x => new[] { x.Entry, x.Exit }")]
+    [TestCase("Activity", "x => new[] { x.First, x.Second }")]
+    public void AnonymousReferenceArrayReturnRetainsItsAllocation(string type, string lambda)
+    {
+        ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(lambda);
+        var (_, lowered) = LowerAnonymous("""
+            public interface IActivity { }
+            public class Activity : IActivity { }
+            public class State
+            {
+                public IActivity Entry { get; set; }
+                public IActivity Exit { get; set; }
+                public Activity First { get; set; }
+                public Activity Second { get; set; }
+            }
+            """ + "public class C { public System.Func<State, System.Collections.Generic.IEnumerable<" +
+            type + ">> Target() => " + lambda + "; }");
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        Assert.That(instructions.OfType<IrAllocationInstruction>().Count(), Is.EqualTo(1));
+        Assert.That(instructions.OfType<IrWriteInstruction>().Count(static write => write.Region == IrWriteRegion.Element), Is.EqualTo(2));
+    }
+
+    [TestCase("object", "x => new[] { x, x }")]
+    [TestCase("A", "x => { var values = new[] { x, x }; return values; }")]
+    public void AnonymousReferenceArrayReturnRejectsCovariantAndIndirectReturns(string type, string lambda)
+    {
+        ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(lambda);
+        var (_, lowered) = LowerAnonymous("public class A { } public class C { " +
+            "public System.Func<A, System.Collections.Generic.IEnumerable<" + type + ">> Target() => " + lambda + "; }");
+        Assert.That(lowered.IsExact, Is.False);
+    }
+
+    [TestCase("implicit")]
+    [TestCase("explicit")]
+    public void AnonymousConversionRetainsTheSourceOperatorEffects(string conversion)
+    {
+        ArgumentNullException.ThrowIfNull(conversion);
+        var (context, lowered) = LowerAnonymous("public class Reply { public static " + conversion +
+            " operator double(Reply value) => throw new System.InvalidCastException(); " +
+            "public static System.Func<Reply, double> Target() => r => (double)r; }");
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
+        Assert.That(IrOpaqueCallSite.Effects(context.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+    }
+
+    [Test]
+    public void AnonymousConversionRetainsTheStaticInitializerGuard()
+    {
+        var (_, lowered) = LowerAnonymous("""
+            public class Reply
+            {
+                static Reply() => throw new System.InvalidOperationException();
+                public static implicit operator double(Reply value) => 0;
+            }
+            public class C { public static System.Func<Reply, double> Target() => r => (double)r; }
+            """);
+        Assert.That(lowered.IsExact, Is.False);
+    }
+
+    private static (TotalLoweringContext Context, FrontendProgramLoweringResult Lowered) LowerEnumerableLambda(string lambda)
+    {
+        ArgumentNullException.ThrowIfNull(lambda);
+        return LowerAnonymous("public class C { public System.Func<byte, System.Collections.Generic.IEnumerable<byte>> Target() => " + lambda + "; }");
+    }
+
+    private static (TotalLoweringContext Context, FrontendProgramLoweringResult Lowered) LowerAnonymous(string source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        var (compilation, tree) = Compile(source);
+        var model = compilation.GetSemanticModel(tree);
+        var syntax = tree.GetRoot().DescendantNodes().OfType<AnonymousFunctionExpressionSyntax>().Single();
+        var owner = SourceBodyGraphs.BodySymbol(syntax, model, Token)!;
+        var graph = SourceBodyGraphs.CreateGraph(syntax, owner, model, Token);
+        Assert.That(graph, Is.Not.Null);
+        var context = new TotalLoweringContext(new IrFactory(), owner) { Compilation = compilation, AdmitsAnonymousFunction = true };
+        var lowered = RoslynProgramLowering.LowerCandidate(graph!, context, static _ => true, null, Token, opaqueCalls: true);
+        return (context, lowered);
+    }
+
+    [TestCase("y => x + y")]
+    [TestCase("y => y + n")]
+    [TestCase("y => y + Field")]
+    [TestCase("y => y + Read()")]
+    public void OuterLambdaRefusesNestedCapturesIncludingIndirectOnes(string inner)
+    {
+        ArgumentNullException.ThrowIfNull(inner);
+        var (compilation, tree) = Compile("public class C { int Field; public System.Func<int, System.Func<int, int>> Target(int n) { " +
+            "int Read() => n; return x => " + inner + "; } }");
+        var model = compilation.GetSemanticModel(tree);
+        var outer = tree.GetRoot().DescendantNodes().OfType<AnonymousFunctionExpressionSyntax>().First();
+        var owner = SourceBodyGraphs.BodySymbol(outer, model, Token)!;
+        Assert.That(SourceBodyGraphs.CreateGraph(outer, owner, model, Token), Is.Null);
+        var creation = model.GetOperation(outer, Token)!.Descendants().OfType<IDelegateCreationOperation>().Single();
+        Assert.That(AnonymousFunctionCreation.Captures(creation, compilation, Token), Is.Null);
+    }
+
+    [Test]
+    public void FieldInitializerHasNoMethodOwnerForNestedDelegateAdmission()
+    {
+        var (compilation, tree) = Compile("public static class C { public static System.Func<System.Func<int>> F = () => () => 1; }");
+        var model = compilation.GetSemanticModel(tree);
+        var outer = tree.GetRoot().DescendantNodes().OfType<AnonymousFunctionExpressionSyntax>().First();
+        var owner = SourceBodyGraphs.BodySymbol(outer, model, Token)!;
+        Assert.That(SourceBodyGraphs.CreateGraph(outer, owner, model, Token), Is.Null);
+        var creation = model.GetOperation(outer, Token)!.Descendants().OfType<IDelegateCreationOperation>().Single();
+        Assert.That(AnonymousFunctionCreation.Captures(creation, compilation, Token), Is.Null);
+    }
+
+    [Test]
+    public void NestedExpressionTreeDoesNotUseDelegateAdmission()
+    {
+        var (compilation, tree) = Compile("public static class C { public static System.Func<System.Linq.Expressions.Expression<System.Func<int>>> Target() => () => () => 1; }");
+        var model = compilation.GetSemanticModel(tree);
+        var inner = tree.GetRoot().DescendantNodes().OfType<AnonymousFunctionExpressionSyntax>().Last();
+        var conversion = (IConversionOperation)model.GetOperation(inner, Token)!.Parent!;
+        Assert.That(AnonymousFunctionCreation.Captures(conversion, compilation, Token), Is.Null);
     }
 
     [Test]
@@ -50,6 +353,20 @@ public sealed class AnonymousFunctionCreationBranchTests
         var owner = (IMethodSymbol)compilation.GetSemanticModel(tree).GetDeclaredSymbol(destructor)!;
         var captured = AnonymousFunctionCreation.OwnerCapturedStorage(owner, compilation, static () => { }, Token);
         Assert.That(captured.IsDefault, Is.True);
+    }
+
+    [Test]
+    public void DestructorSignatureRequiresCensusOptIn()
+    {
+        var (compilation, tree) = Compile("public sealed class C { ~C() { } }");
+        var declaration = tree.GetRoot().DescendantNodes().OfType<DestructorDeclarationSyntax>().Single();
+        var method = (IMethodSymbol)compilation.GetSemanticModel(tree).GetDeclaredSymbol(declaration)!;
+        var context = new TotalLoweringContext(new IrFactory(), method);
+        var censusContext = new TotalLoweringContext(new IrFactory(), method) { AdmitsDestructor = true };
+
+        Assert.That(context.HasScalarSignature, Is.False);
+        Assert.That(censusContext.HasScalarSignature, Is.True);
+        Assert.That(SourceBodyGraphs.IsBodyDeclaration(declaration), Is.False);
     }
 
     [Test]
@@ -155,10 +472,28 @@ public sealed class AnonymousFunctionCreationBranchTests
     public void LargeDelegateLocalSearchExhaustsItsWorkBudget()
     {
         var reads = string.Concat(Enumerable.Repeat("System.GC.KeepAlive(s); ", 1100));
-        var (compilation, tree) = Compile("public static class C { public static void Target(string s) { System.Action a = () => { }; " + reads + "} }");
+        var (compilation, tree) = Compile("public static class C { public static void Target(string s) { System.Action a = () => System.GC.KeepAlive(s); " + reads + "} }");
         var owner = MethodOf(compilation, tree, "Target");
         Assert.That(AnonymousFunctionCreation.ReferenceStorageUnreadAfterExposure(owner, ImmutableArray.Create<ISymbol>(owner.Parameters[0]), compilation,
             static () => { }, Token), Is.False);
+    }
+
+    [TestCase("using var d = new System.IO.MemoryStream(); System.Action a = () => System.GC.KeepAlive(d);")]
+    [TestCase("using (var d = new System.IO.MemoryStream()) { System.Action a = () => System.GC.KeepAlive(d); }")]
+    public void CapturedUsingLocalIsRefusedAsUnreadStorage(string body)
+    {
+        var (compilation, tree) = Compile("public static class C { public static void Target() { " + body + " } }");
+        var owner = MethodOf(compilation, tree, "Target");
+        var captured = AnonymousFunctionCreation.OwnerCapturedStorage(owner, compilation, static () => { }, Token);
+        Assert.That(AnonymousFunctionCreation.ReferenceStorageUnreadAfterExposure(owner, captured, compilation, static () => { }, Token), Is.False);
+    }
+
+    [Test]
+    public void DefaultStorageIsRejectedByReferenceStorageCheck()
+    {
+        var (compilation, tree) = Compile("public static class C { public static void Target(string s) { System.GC.KeepAlive(s); } }");
+        var owner = MethodOf(compilation, tree, "Target");
+        Assert.That(AnonymousFunctionCreation.ReferenceStorageUnreadAfterExposure(owner, default, compilation, static () => { }, Token), Is.False);
     }
 
     [Test]
@@ -169,6 +504,14 @@ public sealed class AnonymousFunctionCreationBranchTests
         var owner = MethodOf(compilation, tree, "Target");
         Assert.That(AnonymousFunctionCreation.ReferenceStorageUnreadAfterExposure(owner, ImmutableArray.Create<ISymbol>(owner.Parameters[0]), compilation,
             static () => { }, Token), Is.False);
+    }
+
+    [Test]
+    public void ACapturingLocalFunctionBesideALambdaMayExposeTheFrame()
+    {
+        var (compilation, tree) = Compile("public static class C { public static int Target(int n) { int One() => n; System.Func<int> f = () => 0; return One() + f(); } }");
+        var body = compilation.GetSemanticModel(tree).GetOperation(MethodBody(tree, "Target"))!;
+        Assert.That(AnonymousFunctionCreation.FrameCapture(body, MethodOf(compilation, tree, "Target"), null, Token, includeAnonymous: false), Is.Not.Null);
     }
 
     [Test]
@@ -214,10 +557,15 @@ public sealed class AnonymousFunctionCreationBranchTests
     [Test]
     public void LargeFunctionCountExhaustsTheFrameCaptureBudget()
     {
-        var functions = string.Concat(Enumerable.Range(0, 4100).Select(static index => $"System.Func<int> f{index} = () => 0; "));
-        var (compilation, tree) = Compile("public static class C { public static void Target(int n) { " + functions + "} }");
+        // A local function spends one step per syntax node, most of the budget
+        // here, so few lambdas are needed to run past it. Each lambda costs a
+        // data-flow analysis of the whole body.
+        var statements = string.Concat(Enumerable.Repeat("x = 0; ", 1000));
+        var functions = string.Concat(Enumerable.Range(0, 100).Select(static index => $"System.Func<int> f{index} = () => 0; "));
+        var (compilation, tree) = Compile("public static class C { public static void Target(int n) { void Local() { int x; " + statements + "} " + functions + "} }");
         var body = compilation.GetSemanticModel(tree).GetOperation(MethodBody(tree, "Target"))!;
-        Assert.That(AnonymousFunctionCreation.FrameCapture(body, MethodOf(compilation, tree, "Target"), null, Token), Is.Not.Null);
+        // None of the lambdas captures, so only the exhausted budget keeps the body.
+        Assert.That(AnonymousFunctionCreation.FrameCapture(body, MethodOf(compilation, tree, "Target"), null, Token), Is.SameAs(body));
     }
 
     [Test]

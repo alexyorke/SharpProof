@@ -6,27 +6,8 @@ namespace SharpProof.Frontend;
 // Entry points that lower one callable body under its TotalLoweringContext.
 internal static class RoslynProgramLowering
 {
-    private const int EnlargedBudget = 8;
-
-    // Newest first. Each expands callees that were unknown calls before, which
-    // can use up work or reach an operation that does not lower. A body that
-    // bound one and is not exact is lowered again with it refused throughout,
-    // which is how it lowered before that admission.
-    private static readonly CalleeExtension[] s_newest =
-    [
-        CalleeExtension.UnmodeledStructRead, CalleeExtension.FieldGetterBody, CalleeExtension.UnknownInitializer,
-        CalleeExtension.LongConcatenation, CalleeExtension.ExpandedParams, CalleeExtension.AsyncDisposal,
-        CalleeExtension.PatternInitializer
-    ];
-
-    private static readonly CalleeExtension[] s_retryStages =
-    [
-        CalleeExtension.FrameworkInitializer,
-        CalleeExtension.FrameworkInitializer | CalleeExtension.Interpolation,
-        CalleeExtension.FrameworkInitializer | CalleeExtension.Interpolation | CalleeExtension.Lock,
-        CalleeExtension.FrameworkInitializer | CalleeExtension.Interpolation | CalleeExtension.Lock | CalleeExtension.PrimaryParameter,
-        CalleeExtension.All
-    ];
+    // How many times the region budget a session and its callees each get.
+    private const int BudgetScale = 8;
 
     public static FrontendProgramLoweringResult LowerCandidate(ControlFlowGraph graph, TotalLoweringContext context)
     {
@@ -119,100 +100,42 @@ internal static class RoslynProgramLowering
         ArgumentNullGuard.NotNull(prepareCallee, nameof(prepareCallee));
         // Roslyn retains the original semantic-model operation, including nested CFGs.
         var compilation = graph.OriginalOperation.SemanticModel!.Compilation;
-        var bound = CalleeExtension.None;
-        // Every lowering tried for this body: what it refused, its budget and
-        // what it bound.
-        var tried = new List<(CalleeExtension Refused, int Budget, CalleeExtension Bound,
-            (CalleeExtension Bound, bool RanOut)? Abstention)>();
-        var expanded = LowerAsBefore(CalleeExtension.None, 0);
-        if (expanded.IsExact || (bound & CalleeExtension.ExpandedCallee) == CalleeExtension.None)
-        { return expanded; }
-        // Last, the source callees run as unknown calls. Only a body that did
-        // not lower exactly with them expanded gets here.
-        var (unexpanded, _) = Attempt(CalleeExtension.ExpandedCallee, 1, true);
-        if (!unexpanded.IsExact && unexpanded.ConstructionLimitExceeded)
-        { (unexpanded, _) = Attempt(CalleeExtension.ExpandedCallee, EnlargedBudget, true); }
-        return unexpanded.IsExact ? unexpanded : expanded;
+        var calls = CreateCalls(refusesExpansion: false, onlyPlainCalls: false);
+        var lowerer = new RoslynTotalProgramLowerer(context, cancellationToken, calls)
+        { StopAtFirstAbstention = stopAtFirstAbstention };
+        var result = lowerer.Lower(graph);
+        if (lowerer.FirstAbstentionWithinBudget)
+        { context.FirstAbstentionObserver?.Invoke(result.Abstentions[0]); }
+        // What an expanded callee leaves in the body can stop it later, or
+        // leave it without room under the instruction limit, which no single
+        // call can foresee. One more pass then expands no source callee that
+        // can run unexpanded, and copies only small ones. A body that
+        // overflowed gets a last pass that copies none and still expands the
+        // calls an unknown call describes less well.
+        if (result.IsExact || !result.ConstructionLimitExceeded && !calls.BoundExpansion)
+        { return result; }
+        var unexpanded = LowerUnexpanded(onlyPlainCalls: false, RoslynTotalProgramLowerer.SecondPassCopyRoom);
+        if (unexpanded.IsExact)
+        { return unexpanded; }
+        if (!result.ConstructionLimitExceeded)
+        { return result; }
+        var plain = LowerUnexpanded(onlyPlainCalls: true, copyRoom: 0);
+        return plain.IsExact ? plain : result;
 
-        FrontendProgramLoweringResult LowerAsBefore(CalleeExtension refused, int admission)
+        FrontendProgramLoweringResult LowerUnexpanded(bool onlyPlainCalls, int copyRoom)
         {
-            if (admission == s_newest.Length)
-            { return LowerStaged(refused); }
-            var newest = LowerAsBefore(refused, admission + 1);
-            if (newest.IsExact || (bound & s_newest[admission]) == CalleeExtension.None)
-            { return newest; }
-            var previous = LowerAsBefore(refused | s_newest[admission], admission + 1);
-            return previous.IsExact ? previous : newest;
+            return new RoslynTotalProgramLowerer(context, cancellationToken, CreateCalls(refusesExpansion: true, onlyPlainCalls))
+            { StopAtFirstAbstention = true, CopyRoom = copyRoom }.Lower(graph);
         }
 
-        FrontendProgramLoweringResult LowerStaged(CalleeExtension always)
-        {
-            var (lowered, calls) = Attempt(always, 1, stopAtFirstAbstention);
-            // A callee that reads a value the IR does not model (a handler's
-            // variable, a primary constructor's parameter), locks through the
-            // reference assemblies, formats an interpolation hole of a struct, a
-            // type parameter or a nullable, or lies in a type whose initializer
-            // holds only framework values that store their arguments is expanded
-            // where it used to be an unknown call,
-            // and that expansion can leave a later call without the work it needs.
-            // Lowering again with the newest of those refused in callees, and then
-            // with each older one, gives back what the body lowered to before the
-            // newest were admitted, so no body loses exactness.
-            if (lowered.IsExact || !(lowered.ConstructionLimitExceeded || calls.ConstructionLimitExceeded))
-            { return lowered; }
-            // The last stage refuses everything, so that a body that lowered
-            // exactly before any of them were admitted still does.
-            foreach (var refused in s_retryStages)
-            {
-                if (Retry(refused | always, 1) is { } retried)
-                { return retried; }
-            }
-            // A body that still ran out of work is lowered once more with a budget
-            // that many times as large, and the larger lowering is kept only if it
-            // is exact, so no body that lowered exactly before can lose that. The
-            // earlier measurements of a larger budget for every body lost exact
-            // bodies, because a callee that falls back keeps the work it spent.
-            return Retry(always, EnlargedBudget) ?? lowered;
-        }
-
-        // A retry counts only when it is exact, so it stops at its first
-        // abstention. Refusing a feature changes nothing in a lowering that
-        // never bound it, so a retry that only adds such features to an earlier
-        // one would repeat it, and is not run. Nor is one that would reach an
-        // earlier attempt's first abstention: lowering is deterministic, so a
-        // retry that refuses all that attempt did, with at least its budget,
-        // does what it did until it consults a feature it newly refuses, or
-        // the attempt runs out of work.
-        FrontendProgramLoweringResult? Retry(CalleeExtension refused, int budgetScale)
-        {
-            if (tried.Exists(attempt => attempt.Budget == budgetScale && (attempt.Refused & ~refused) == CalleeExtension.None &&
-                    (refused & ~attempt.Refused & attempt.Bound) == CalleeExtension.None) ||
-                tried.Exists(attempt => attempt.Abstention is { RanOut: false } first && attempt.Budget <= budgetScale &&
-                    (attempt.Refused & ~refused) == CalleeExtension.None &&
-                    (refused & ~attempt.Refused & first.Bound) == CalleeExtension.None))
-            { return null; }
-            var (retried, _) = Attempt(refused, budgetScale, true);
-            return retried.IsExact ? retried : null;
-        }
-
-        (FrontendProgramLoweringResult Result, TotalSourceCallSession Calls) Attempt(CalleeExtension refused, int budgetScale, bool stop)
-        {
-            var calls = Session(refused, budgetScale);
-            var lowerer = new RoslynTotalProgramLowerer(context, cancellationToken, calls) { StopAtFirstAbstention = stop };
-            var result = lowerer.Lower(graph);
-            bound |= calls.BoundExtensions;
-            tried.Add((refused, budgetScale, calls.BoundExtensions, lowerer.FirstAbstention));
-            return (result, calls);
-        }
-
-        TotalSourceCallSession Session(CalleeExtension refuseCalleeExtensions, int budgetScale = 1)
+        TotalSourceCallSession CreateCalls(bool refusesExpansion, bool onlyPlainCalls)
         {
             return TotalSourceCallSession.CreatePrepared(compilation, prepareCallee, resolveIl,
                 cancellationToken, resolveScalarModel, prepareMetadata, opaqueCalls: opaqueCalls,
                 opaqueEffects: opaqueEffects, approximateElementReads: approximateElementReads, pinElementReads: pinElementReads,
                 captureResourceLoopEntries: context.CaptureResourceLoopEntries, prepareMetadataCallee: prepareMetadataCallee,
-                refuseCalleeExtensions: refuseCalleeExtensions, budgetScale: budgetScale,
-                unknownInitializerCalls: context.AdmitsUnknownInitializerCalls);
+                refusesExpansion: refusesExpansion, budgetScale: BudgetScale,
+                unknownInitializerCalls: context.AdmitsUnknownInitializerCalls, refusesOnlyPlainCalls: onlyPlainCalls);
         }
     }
 }

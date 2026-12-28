@@ -13,6 +13,9 @@ public sealed class UnmodeledStructReadTests
         public record struct Point(int X, int Y);
         public struct Box<T> { public T Value; public int Count { get; set; } }
         public sealed class Holder { public Pair P; }
+        public sealed class Throwing {
+            public static implicit operator int(Throwing value) => throw new System.InvalidOperationException();
+        }
 
         """;
 
@@ -22,6 +25,8 @@ public sealed class UnmodeledStructReadTests
     [TestCase("Point p", "return p.X == p.X;")]
     [TestCase("Box<int> p", "return p.Count == p.Count;")]
     [TestCase("(int A, int B) p", "return p.A == p.A;")]
+    [TestCase("int x", "var p = (A: x, B: 0); return p.A == x;")]
+    [TestCase("int x", "var p = (x, 1); return p.Item2 == 0;")]
     [TestCase("Holder h", "return h.P.X == h.P.X;")]
     [TestCase("Pair p", "var q = p; q.ToString(); return p.X == q.X;")]
     public async Task ItsValueIsUnknown(string parameters, string body)
@@ -34,6 +39,8 @@ public sealed class UnmodeledStructReadTests
     }
 
     [TestCase("Pair p", "var x = p.X; return x == x;")]
+    [TestCase("int x", "int n = 0; var p = (n = 1, n += 2, n *= 3); return n == 9;")]
+    [TestCase("int x", "int n = 0; var p = (n++, (n++, n++)); return n == 3;")]
     [TestCase("Holder h", "if (h == null) { return true; } var x = h.P.X; return h != null;")]
     public async Task TheRestOfTheBodyIsStillProven(string parameters, string body)
     {
@@ -46,6 +53,9 @@ public sealed class UnmodeledStructReadTests
     // The receiver still runs, and may throw.
     [TestCase("Holder h", "[DoesNotThrow]", "var x = h.P.X;")]
     [TestCase("Pair[] p", "[DoesNotThrow]", "var x = p[0].X;")]
+    [TestCase("Holder h", "[DoesNotThrow]", "var p = (1, h.P.X);")]
+    [TestCase("Holder h", "[EnforcePure]", "var p = (1, h.P = default);")]
+    [TestCase("Throwing t", "[DoesNotThrow]", "(int A, int B) p = (1, t);")]
     public async Task ItsReceiverStillFaults(string parameters, string attribute, string body)
     {
         System.ArgumentNullException.ThrowIfNull(parameters);
@@ -95,6 +105,7 @@ public sealed class UnmodeledStructReadTests
     // A precondition over such a read cannot be established, and is not a
     // violation either.
     [TestCase("Positive(p.Y);")]
+    [TestCase("var t = (A: 1, B: 2); Positive(t.A);")]
     [TestCase("if (p.X > 0) { Positive(p.X); }")]
     public async Task APreconditionOverItIsUnknown(string body)
     {

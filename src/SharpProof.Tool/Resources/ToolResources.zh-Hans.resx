@@ -1,0 +1,192 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="Help_Overview" xml:space="preserve">
+    <value>SharpProof 可选诊断工具
+用法:
+  dotnet sharpproof init --project &lt;csproj&gt; [--verification portable|native|container] [--apply] [--consumer-image &lt;digest-pinned-image&gt;] [--local-feed &lt;dir&gt;]
+  dotnet sharpproof doctor [--project &lt;csproj&gt; [--verification portable|container]]
+  dotnet sharpproof explain [--result &lt;result.json&gt;] [--claim &lt;id&gt;] [--only-failures] [--outcome &lt;proven|refuted|unknown&gt;] [--method &lt;name&gt;] [--request &lt;json&gt;] [--compiler-manifest &lt;json&gt;]
+  dotnet sharpproof compare --baseline &lt;result.json&gt; --current &lt;result.json&gt; [--fail-on-regression]
+        [--request &lt;json&gt;] [--compiler-manifest &lt;json&gt;] [--baseline-request &lt;json&gt;] [--baseline-compiler-manifest &lt;json&gt;]
+  dotnet sharpproof export-test --project &lt;csproj&gt; --result &lt;result.json&gt; (--claim &lt;id&gt; | --method &lt;name&gt;) --output &lt;new-directory&gt; [--workspace &lt;root&gt;]
+        [--test-framework nunit|xunit|mstest] [--request &lt;json&gt;] [--compiler-manifest &lt;json&gt;]
+  dotnet sharpproof conformance --document &lt;openapi.json&gt; --base-url &lt;local-url&gt; [--header "Name: value"]... [--timeout &lt;seconds&gt;] [--allow-writes] [--allow-remote] [--output &lt;report.json&gt;]
+  dotnet sharpproof --help | &lt;command&gt; --help | --version
+命令接受 --format text|json|markdown（默认 text）。短别名: -p (--project), -r (--result), -f (--format), -o (--output), -c (--claim), -m (--method)。
+除非指定 --apply，否则 init 仅预览更改。
+不带 --project 的 doctor 仅发现 SDK/运行时信息，不评估项目。带 --project 时会检查已评估的配置和现有还原证据。两种模式均不执行还原、生成或加载求解器。
+explain 验证存储的工作进程协议并解释已记录的结果，不验证当前源码。省略 --result 时，会自动选择 artifacts/sharpproof 或 obj 下唯一的 result.json。
+此工具为可选安装。普通的 SharpProof PackageReference 已默认启用生成验证。</value>
+  </data>
+  <data name="Help_Init" xml:space="preserve">
+    <value>用法:
+  dotnet sharpproof init --project &lt;csproj&gt; [--verification portable|native|container] [--apply] [--consumer-image &lt;digest-pinned-image&gt;] [--local-feed &lt;dir&gt;] [--format text|json|markdown]
+选项:
+  -p, --project &lt;csproj&gt;           目标 SDK 风格 C# 项目（必需）。
+  --verification &lt;mode&gt;            portable（默认）、native 或 container。
+  --apply                          写入计划的文件（不带 --apply 时仅预览）。
+  --consumer-image &lt;image&gt;         用于容器验证的 SHA-256 固定镜像。
+  --local-feed &lt;dir&gt;               为预览包添加本地目录 NuGet 源。
+  -f, --format &lt;fmt&gt;               text（默认）、json 或 markdown。
+示例:
+  dotnet sharpproof init -p MyLibrary.csproj --verification native --apply</value>
+  </data>
+  <data name="Help_Doctor" xml:space="preserve">
+    <value>用法:
+  dotnet sharpproof doctor [--project &lt;csproj&gt; [--verification portable|container]] [--format text|json|markdown]
+选项:
+  -p, --project &lt;csproj&gt;           评估项目配置和还原证据。
+  --verification &lt;mode&gt;            portable 或 container。
+  -f, --format &lt;fmt&gt;               text（默认）、json 或 markdown。
+注意: 不带 --project 时仅报告 SDK/运行时发现结果。发现配置问题时退出代码为 1。
+示例:
+  dotnet sharpproof doctor -p MyLibrary.csproj</value>
+  </data>
+  <data name="Help_Explain" xml:space="preserve">
+    <value>用法:
+  dotnet sharpproof explain [--result &lt;result.json&gt;] [--claim &lt;id&gt;] [--only-failures] [--outcome &lt;list&gt;] [--method &lt;name&gt;] [--request &lt;json&gt;] [--compiler-manifest &lt;json&gt;] [--format text|json|markdown]
+选项:
+  -r, --result &lt;json&gt;              result.json 路径（如果当前目录中唯一，则自动发现）。
+  -c, --claim &lt;id&gt;                 聚焦单个声明 ID。
+  --only-failures                  仅显示 Refuted 和 Unknown 声明。
+  --outcome &lt;list&gt;                 逗号分隔的结果: proven, refuted, unknown。
+  -m, --method &lt;name&gt;              筛选方法名包含 &lt;name&gt; 的声明。
+  -f, --format &lt;fmt&gt;               text（默认）、json 或 markdown。
+注意: 仅读取存储的证据；不验证当前源代码。
+示例:
+  dotnet sharpproof explain --only-failures</value>
+  </data>
+  <data name="Help_Compare" xml:space="preserve">
+    <value>用法:
+  dotnet sharpproof compare --baseline &lt;result.json&gt; --current &lt;result.json&gt; [--fail-on-regression] [--request &lt;json&gt;] [--compiler-manifest &lt;json&gt;] [--baseline-request &lt;json&gt;] [--baseline-compiler-manifest &lt;json&gt;] [--format text|json|markdown]
+选项:
+  --baseline &lt;json&gt;                基线 result.json（必需）。
+  --current &lt;json&gt;                 当前 result.json（必需）。
+  --fail-on-regression             如果检测到任何回归，则以代码 1 退出。
+  -f, --format &lt;fmt&gt;               text（默认）、json 或 markdown。
+示例:
+  dotnet sharpproof compare --baseline base/result.json --current artifacts/sharpproof/result.json --fail-on-regression</value>
+  </data>
+  <data name="Help_ExportTest" xml:space="preserve">
+    <value>用法:
+  dotnet sharpproof export-test --project &lt;csproj&gt; --result &lt;result.json&gt; (--claim &lt;id&gt; | --method &lt;name&gt;) --output &lt;new-directory&gt; [--workspace &lt;root&gt;] [--test-framework nunit|xunit|mstest] [--request &lt;json&gt;] [--compiler-manifest &lt;json&gt;] [--format text|json|markdown]
+选项:
+  -p, --project &lt;csproj&gt;           使用方 C# 项目（必需）。
+  -r, --result &lt;json&gt;              result.json 路径（必需）。
+  -c, --claim &lt;id&gt;                 要导出的已反驳声明的精确 ID。
+  -m, --method &lt;name&gt;              按方法名选择唯一的已反驳声明。
+  -o, --output &lt;dir&gt;               回归测试项目的新输出目录（必需）。
+  --workspace &lt;root&gt;               规范容器工作区根目录。
+  --test-framework &lt;fw&gt;            nunit（默认）、xunit 或 mstest。
+  -f, --format &lt;fmt&gt;               text（默认）、json 或 markdown。
+示例:
+  dotnet sharpproof export-test -p MyLibrary.csproj -r artifacts/sharpproof/result.json -m Midpoint -o ../MyLibrary.Regression --test-framework xunit</value>
+  </data>
+  <data name="Help_Conformance" xml:space="preserve">
+    <value>用法:
+  dotnet sharpproof conformance --document &lt;openapi.json&gt; --base-url &lt;local-url&gt; [--header "Name: value"]... [--timeout &lt;seconds&gt;] [--allow-writes] [--allow-remote] [--output &lt;report.json&gt;]
+注意: 根据 OpenAPI 文档探测正在运行的服务。支持重复指定 --header。</value>
+  </data>
+  <data name="Help_DeveloperCommands" xml:space="preserve">
+    <value>SharpProof 开发人员工具
+  init --project &lt;csproj&gt; [--verification portable|native|container] [--apply] [--consumer-image &lt;digest-pinned-image&gt;]
+  doctor [--project &lt;csproj&gt; [--verification portable|container]]
+  verify --project &lt;csproj&gt; [--configuration Debug|Release] [--framework &lt;tfm&gt;] [--verify-policy &lt;policy&gt;] [--assumption-policy &lt;policy&gt;] [--no-restore] [--version &lt;version&gt;]
+  collect --output &lt;manifest.json&gt; --assembly-name &lt;name&gt; --source &lt;file.cs&gt;... [--reference &lt;ref.dll&gt;...] [--define &lt;SYM&gt;...] [@args.rsp]
+  explain --result &lt;json&gt; [--claim &lt;id&gt;]
+  compare --baseline &lt;json&gt; --current &lt;json&gt; [--fail-on-regression]
+  export-test --project &lt;csproj&gt; --result &lt;json&gt; --claim &lt;id&gt; --output &lt;new-directory&gt; [--workspace &lt;root&gt;]
+  conformance --document &lt;openapi.json&gt; --base-url &lt;local-url&gt; [--header "Name: value"]... [--timeout &lt;seconds&gt;] [--allow-writes] [--allow-remote] [--output &lt;report.json&gt;]
+命名命令接受 --format text|json|markdown（默认 text）。除非存在 --apply，否则 init 仅预览设置。证据路径: --request &lt;json&gt; --compiler-manifest &lt;json&gt;；比较还接受 --baseline-request 和 --baseline-compiler-manifest。退出代码: 0 成功，1 设置/回归失败，2 无效参数/证据。</value>
+  </data>
+  <data name="Error_InvalidFormat" xml:space="preserve">
+    <value>--format 必须为 text、json 或 markdown。</value>
+  </data>
+  <data name="Error_UnknownCommand" xml:space="preserve">
+    <value>未知命令。请运行 sharpproof --help。</value>
+  </data>
+  <data name="Error_ExpectedNamedOption" xml:space="preserve">
+    <value>需要命名的 --option 选项。</value>
+  </data>
+  <data name="Error_SwitchOptionTakesNoValue" xml:space="preserve">
+    <value>开关选项 --{0} 不接受值。</value>
+  </data>
+  <data name="Error_MissingOptionValue" xml:space="preserve">
+    <value>缺少 --{0} 的值</value>
+  </data>
+  <data name="Error_DuplicateOption" xml:space="preserve">
+    <value>重复选项 --{0}</value>
+  </data>
+  <data name="Error_UnknownOption" xml:space="preserve">
+    <value>未知选项 --{0}{1}</value>
+  </data>
+  <data name="Error_DidYouMeanOption" xml:space="preserve">
+    <value> 您是指 --{0} 吗?</value>
+  </data>
+  <data name="Error_RequiredOption" xml:space="preserve">
+    <value>必需选项 --{0}</value>
+  </data>
+  <data name="Error_ClaimOrMethodExclusive" xml:space="preserve">
+    <value>请指定 --claim 或 --method，不能同时指定两者。</value>
+  </data>
+  <data name="Error_ClaimOrMethodRequired" xml:space="preserve">
+    <value>必需选项 --claim（或 --method）。</value>
+  </data>
+  <data name="Error_NoRefutedClaimMatchedMethod" xml:space="preserve">
+    <value>没有已反驳的声明匹配 --method '{0}'。</value>
+  </data>
+  <data name="Error_MultipleRefutedClaimsMatchedMethod" xml:space="preserve">
+    <value>多个已反驳的声明匹配 --method '{0}'；请指定 --claim: {1}</value>
+  </data>
+  <data name="Error_RequiredResultNotFound" xml:space="preserve">
+    <value>必需选项 --result（在 artifacts/sharpproof 或 obj/*/SharpProof 下未找到 result.json）。</value>
+  </data>
+  <data name="Error_MultipleResultsFound" xml:space="preserve">
+    <value>找到多个 result.json 文件；请使用 --result 指定一个: {0}</value>
+  </data>
+  <data name="Error_CompareIdentityMismatch" xml:space="preserve">
+    <value>请比较具有相同程序集标识和目标框架的证据。</value>
+  </data>
+  <data name="Error_CompareSpecPackMismatch" xml:space="preserve">
+    <value>请比较使用相同规范包选择和目录的证据。</value>
+  </data>
+  <data name="Error_ComparePolicyMismatch" xml:space="preserve">
+    <value>请比较使用相同验证策略和假设策略的证据。</value>
+  </data>
+  <data name="Note_CompareBudgetsDiffer" xml:space="preserve">
+    <value>注意: 验证预算不同；结果变化可能反映了不同的资源限制。</value>
+  </data>
+  <data name="Note_CompareVersionsDiffer" xml:space="preserve">
+    <value>注意: 工作进程或 API 规范版本不同；结果变化可能反映了验证语义的变化。</value>
+  </data>
+  <data name="Summary_CompareResult" xml:space="preserve">
+    <value>{0} 项更改；{1} 项回归。现有验证器策略仍然适用。</value>
+  </data>
+  <data name="Summary_ExportProject" xml:space="preserve">
+    <value>已导出 {0} 回归项目。未执行使用方代码。请在规范容器中运行 dotnet test。</value>
+  </data>
+  <data name="Scope_Init" xml:space="preserve">
+    <value>项目设置计划；不执行还原、生成、证明或使用方代码。</value>
+  </data>
+  <data name="Scope_DoctorDiscovery" xml:space="preserve">
+    <value>仅发现 SDK；不执行项目评估、还原、生成或求解器。</value>
+  </data>
+  <data name="Message_DoctorNextSteps" xml:space="preserve">
+    <value>使用 SharpProof 生成使用方项目，或传递 --project 以检查其实际配置和本机求解器。</value>
+  </data>
+  <data name="Scope_ExportTest" xml:space="preserve">
+    <value>根据已验证的存储证据生成；未执行使用方代码。</value>
+  </data>
+</root>

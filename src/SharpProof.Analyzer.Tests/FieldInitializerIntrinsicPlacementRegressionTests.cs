@@ -152,6 +152,30 @@ public sealed class FieldInitializerIntrinsicPlacementRegressionTests
         Assert.That(DescribeDiagnostics(diagnostics), Is.EqualTo(expected));
     }
 
+    [Test]
+    public async Task ConstantAndEventInitializersMentioningIntrinsicNameProduceNoFalseDiagnostics()
+    {
+        const string source = """
+            using System;
+            using SharpProof.Attributes;
+            public sealed class Subject
+            {
+                private const int Result = 1;
+                private const int Copy = Result;
+                public event Action? Changed = static () => { _ = Result; };
+                public static int Trigger(int x)
+                {
+                    Contract.Requires(x > 0);
+                    return x + Copy;
+                }
+            }
+            """;
+        var compilation = AnalyzerTestHost.CreateCompilation(source, []);
+        AssertNoCompilationErrors(compilation);
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(compilation, "contracts");
+        Assert.That(diagnostics, Is.Empty);
+    }
+
     private static string CreateSource(bool property, string expression, string type = "int")
     {
         System.ArgumentNullException.ThrowIfNull(expression);

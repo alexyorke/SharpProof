@@ -1,11 +1,11 @@
 <Project>
-  <ItemGroup Condition="'$(SharpProofProjectName)' != 'ConsoleLoggingAnalyzer' AND '$(SharpProofProjectName)' != 'DefensiveCodingAnalyzer'">
+  <ItemGroup Condition="'$(SharpProofProjectName)' != 'ConsoleLoggingAnalyzer' AND '$(SharpProofProjectName)' != 'DefensiveCodingAnalyzer' AND '$(TargetFramework)' != 'net35' AND '$(TargetFramework)' != 'net40' AND '$(TargetFramework)' != 'net45'">
     <ProjectReference Include="$(MSBuildThisFileDirectory)src/ConsoleLoggingAnalyzer/ConsoleLoggingAnalyzer.csproj"
                       GlobalPropertiesToRemove="BaseIntermediateOutputPath;MSBuildProjectExtensionsPath;IntermediateOutputPath;BaseOutputPath;OutputPath;OutDir"
                       OutputItemType="Analyzer"
                       ReferenceOutputAssembly="false" />
   </ItemGroup>
-  <ItemGroup Condition="'$(SharpProofProjectName)' != 'DefensiveCodingAnalyzer' AND '$(SharpProofProjectName)' != 'SharpProof.Analyzer.Tests' AND '$(RunAnalyzersDuringBuild)' != 'false'">
+  <ItemGroup Condition="'$(SharpProofProjectName)' != 'DefensiveCodingAnalyzer' AND '$(SharpProofProjectName)' != 'SharpProof.Analyzer.Tests' AND '$(RunAnalyzersDuringBuild)' != 'false' AND '$(TargetFramework)' != 'net35' AND '$(TargetFramework)' != 'net40' AND '$(TargetFramework)' != 'net45'">
     <ProjectReference Include="$(MSBuildThisFileDirectory)src/DefensiveCodingAnalyzer/DefensiveCodingAnalyzer.csproj"
                       OutputItemType="Analyzer"
                       ReferenceOutputAssembly="false"

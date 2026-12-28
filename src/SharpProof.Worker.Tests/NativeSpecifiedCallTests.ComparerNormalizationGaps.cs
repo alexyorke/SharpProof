@@ -52,6 +52,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [TestCase("comparer = System.Collections.Generic.Comparer<int>.Create((a, b) => 42);")]
     [TestCase("if (x == y) comparer = System.Collections.Generic.Comparer<int>.Create((a, b) => 42);")]
     [TestCase("ref var alias = ref comparer; alias = System.Collections.Generic.Comparer<int>.Create((a, b) => 42);")]
+    [TestCase("(x == y ? ref comparer : ref comparer) = System.Collections.Generic.Comparer<int>.Create((a, b) => 42);")]
     [TestCase("System.Action change = () => comparer = System.Collections.Generic.Comparer<int>.Create((a, b) => 42); change();")]
     public async Task MutableComparerProvenanceRejectsCustomWritesAndEscapes(string mutation)
     {
