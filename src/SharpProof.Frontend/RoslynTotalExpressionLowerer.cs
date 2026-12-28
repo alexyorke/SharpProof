@@ -934,16 +934,21 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             (compounded.Type?.IsValueType == true || compounded.Type?.SpecialType == SpecialType.System_String))
         { return ElementAccess(compounded, operation, block, depth); }
         if (depth < 256 && AllowOpaqueCalls && RootBody?.Invoke() != false && InConstructionInitializer?.Invoke() != true &&
-            operation is ICompoundAssignmentOperation { Target: IArrayElementReferenceOperation last } append &&
-            CSharpOperationSemantics.IsStringAppend(append) && last.ArrayReference.Type is IArrayTypeSymbol
+            operation is ICompoundAssignmentOperation { Target: IArrayElementReferenceOperation last } addition &&
+            (CSharpOperationSemantics.IsStringAppend(addition) || addition is
             {
-                IsSZArray: true, ElementType.SpecialType: SpecialType.System_String
+                OperatorKind: BinaryOperatorKind.Add, OperatorMethod: null, IsLifted: false,
+                Type.SpecialType: SpecialType.System_Int32, Target.Type.SpecialType: SpecialType.System_Int32,
+                Value.Type.SpecialType: SpecialType.System_Int32, InConversion.IsIdentity: true, OutConversion.IsIdentity: true
+            }) && last.ArrayReference.Type is IArrayTypeSymbol
+            {
+                IsSZArray: true, ElementType.SpecialType: SpecialType.System_String or SpecialType.System_Int32
             } && last.Indices.Length == 1 && last.Indices[0] is IUnaryOperation
             {
                 OperatorKind: UnaryOperatorKind.Hat, OperatorMethod: null,
                 Operand.ConstantValue: { HasValue: true, Value: 1 }
             } lastIndex && CSharpOperationSemantics.IsBoundFrameworkType(lastIndex.Type, "System.Index", _context.Compilation ?? last.SemanticModel?.Compilation))
-        { return ElementAccess(last, append, block, depth); }
+        { return ElementAccess(last, addition, block, depth, lastIndex: true); }
         return null;
     }
 
@@ -2407,16 +2412,18 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     }
 
     private TotalBodyValue ElementAccess(IArrayElementReferenceOperation access, IOperation? mutation, IrBlockId block, int depth,
-        bool addressOnly = false, bool narrowIndex = false, (IOperation Source, IrTerm Value)? tupleElement = null)
+        bool addressOnly = false, bool narrowIndex = false, (IOperation Source, IrTerm Value)? tupleElement = null,
+        bool lastIndex = false)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         var array = LowerBodyValue(access.ArrayReference, block, depth + 1);
         if (!array.Classification.IsExact)
         { return Approximate(mutation ?? access, array.Continuation, array.Classification.Abstention); }
         var managedReceiver = addressOnly || mutation == null && _context.NeedsManagedValueLocation(access);
-        // A string `+=` holds the array and the index while the right-hand side runs.
+        // Hold the original array while the right-hand side runs. Its length
+        // cannot change, even when the expression reassigns the receiver.
         var appends = mutation != null && AdmitStringAppend(mutation);
-        if (managedReceiver || appends)
+        if (managedReceiver || appends || lastIndex)
         { array = Pin(access.ArrayReference, array); }
         block = array.Continuation;
         var indices = ImmutableArray.CreateBuilder<IrTerm>();
@@ -2424,11 +2431,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         {
             // The pinned array's length is immutable. ElementGuard checks the
             // receiver before evaluating this index and the upper bound.
-            if (appends && index is IUnaryOperation
-                {
-                    OperatorKind: UnaryOperatorKind.Hat, OperatorMethod: null,
-                    Operand.ConstantValue: { HasValue: true, Value: 1 }
-                })
+            if (lastIndex)
             {
                 indices.Add(_factory.Binary(IrBinaryOperator.Subtract, _factory.Length(array.Value), _factory.Integer(1)));
                 continue;
