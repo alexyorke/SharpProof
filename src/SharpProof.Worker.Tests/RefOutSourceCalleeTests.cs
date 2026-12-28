@@ -79,6 +79,7 @@ public sealed class RefOutSourceCalleeTests
     [TestCase("private static int F; [ZeroAllocations] public static ref readonly int M() { return ref F; }")]
     [TestCase("private int F; [DoesNotThrow] public ref readonly int M() => ref this.F;")]
     [TestCase("public readonly struct Shape { public readonly int N; } private readonly Shape F; [ZeroAllocations] public ref readonly Shape M() => ref F;")]
+    [TestCase("public struct S { private static int F; [ZeroAllocations] public static ref readonly int M() => ref F; }")]
     public async Task FieldAddressEffectsAreVerifiedWithoutAPointeeValue(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -106,6 +107,18 @@ public sealed class RefOutSourceCalleeTests
     {
         ArgumentNullException.ThrowIfNull(member);
         var result = await ResultAsync(member);
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.Reason.ToString());
+    }
+
+    [Test]
+    public async Task AStructFieldAddressKeepsItsTypeInitializer()
+    {
+        using var project = new ShadowTestProject("using SharpProof.Attributes; public struct S { private static int F; " +
+            "static S() { throw new System.InvalidOperationException(); } [DoesNotThrow] public static ref readonly int M() => ref F; }");
+        using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
+        var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+        Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
+        var result = response.ClaimResults.Single();
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.Reason.ToString());
     }
 
