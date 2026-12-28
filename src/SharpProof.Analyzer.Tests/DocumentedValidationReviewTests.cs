@@ -52,6 +52,19 @@ public sealed class DocumentedValidationReviewTests
     }
 
     [Test]
+    public async Task APropertyWithoutBoundsStillReportsAPendingReview()
+    {
+        var diagnostics = await AnalyzeWithFile("""
+            public sealed class Request {
+                /// <summary>Page number, zero through one hundred.</summary>
+                public int page { get; set; }
+            }
+            """, Entry("proposed", "interval", 0, 100, "zero through one hundred"));
+        AnalyzerTestHost.AssertIds(diagnostics, [ReviewRule]);
+        AnalyzerTestHost.AssertMessageContains(diagnostics[0], "Property 'page' has a validation claim proposed");
+    }
+
+    [Test]
     public async Task AnAmbiguousEntryIsReportedAndNotChecked()
     {
         var diagnostics = await AnalyzeWithFile(Source, Entry("ambiguous", "interval", 0, 100, "zero through one hundred"));
