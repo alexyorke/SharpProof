@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Numerics;
+using Microsoft.CodeAnalysis;
 using NUnit.Framework;
 using SharpProof.Ir;
 
@@ -141,6 +142,30 @@ public sealed class ReferenceArrayInitializerLoweringTests
         var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
         Assert.That(instructions.OfType<IrWriteInstruction>().Count(static write => write.Region == IrWriteRegion.Element), Is.EqualTo(2));
         Assert.That(instructions.OfType<IrCallInstruction>().Count(), Is.GreaterThanOrEqualTo(2));
+    }
+
+    [TestCase("true", SpecialType.System_Boolean, 1)]
+    [TestCase("length", SpecialType.System_Int32, 1)]
+    [TestCase("length++, length, length + 1", SpecialType.System_Int32, 3)]
+    public void SourceConstructorReceivesBoxedArrayElements(string elements, SpecialType scalar, int count)
+    {
+        const string source = """
+            public sealed class Result
+            {
+                private readonly object[] _values;
+                public Result(object[] values) { _values = values; }
+            }
+            """;
+        using var subject = TypedProgramSubject.Create(
+            "Result Target(int length) => new Result(new object[] { " + elements + " });", source);
+        var lowered = LowerAsVerified(subject);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        Assert.That(instructions.OfType<IrWriteInstruction>().Count(static write => write.Region == IrWriteRegion.Element), Is.EqualTo(count));
+        // Scalar boxes have a concrete runtime type and a distinct allocation for each element.
+        var box = RuntimeTypeRelations.BoxType(subject.Factory, subject.Compilation.GetSpecialType(scalar));
+        Assert.That(instructions.OfType<IrAllocationInstruction>().Count(allocation =>
+            subject.Factory.TryGetAllocationRuntimeType(allocation.Operation, out var runtime) && runtime == box), Is.EqualTo(count));
     }
 
     [TestCase(false)]
