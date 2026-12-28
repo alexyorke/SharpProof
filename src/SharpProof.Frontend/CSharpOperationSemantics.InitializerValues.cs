@@ -518,6 +518,9 @@ internal static partial class CSharpOperationSemantics
         {
             "System.Private.CoreLib" => identity.PublicKeyToken.SequenceEqual(CoreLibToken),
             "mscorlib" => identity.PublicKeyToken.SequenceEqual(EcmaToken),
+            // Reference packs declare Thread in its own assembly rather than CoreLib.
+            "System.Threading.Thread" when symbol is INamedTypeSymbol thread && MetadataFullName(thread) == identity.Name =>
+                identity.PublicKeyToken.SequenceEqual(MicrosoftToken),
             // The reference assemblies of AsyncLocal and SemaphoreSlim, and of
             // UTF8Encoding.
             "System.Runtime" or "System.Linq" or "System.Collections" or "System.Collections.Concurrent" or "System.Threading" or "System.Net.Http" or
