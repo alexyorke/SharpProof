@@ -1,9 +1,9 @@
 using System.Collections.Immutable;
-using System.Reflection;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using NUnit.Framework;
 using SharpProof.Worker.Protocol;
+using ConsumerProject = SharpProof.Package.Test.WorkerMsBuildIntegrationTests.ConsumerProject;
 
 namespace SharpProof.Package.Test;
 
@@ -57,10 +57,10 @@ public sealed class CompilerCaptureFreshnessControlTests
     {
         System.ArgumentNullException.ThrowIfNull(disabledProperty);
 
-        using var consumer = new Consumer(PureSource);
-        var build = await consumer.BuildAsync([(disabledProperty, "false")]);
+        using var consumer = await ConsumerProject.CreateAsync(PureSource);
+        var build = await consumer.BuildWithAnalyzersAsync([(disabledProperty, "false")]);
 
-        Assert.That(build.Code, Is.Not.Zero, build.Output);
+        Assert.That(build.ExitCode, Is.Not.Zero, build.Output);
         Assert.That(build.Output, Does.Contain("SPB031"));
         Assert.That(File.Exists(consumer.ResultPath), Is.False);
         Assert.That(File.Exists(consumer.StagingPath), Is.False);
@@ -110,52 +110,52 @@ public sealed class CompilerCaptureFreshnessControlTests
     {
         System.ArgumentNullException.ThrowIfNull(disabledProperty);
 
-        using var consumer = new Consumer(PureSource);
-        var first = await consumer.BuildAsync([]);
+        using var consumer = await ConsumerProject.CreateAsync(PureSource);
+        var first = await consumer.BuildWithAnalyzersAsync([]);
 
-        Assert.That(first.Code, Is.Zero, first.Output);
-        Assert.That((await consumer.ResultAsync()).ClaimResults.Single().Outcome, Is.EqualTo(WorkerClaimOutcome.Proven));
+        Assert.That(first.ExitCode, Is.Zero, first.Output);
+        Assert.That((await consumer.ReadResultAsync()).ClaimResults.Single().Outcome, Is.EqualTo(WorkerClaimOutcome.Proven));
         await File.WriteAllTextAsync(consumer.SourcePath, ImpureSource);
-        var rejected = await consumer.BuildAsync([(disabledProperty, "false")]);
+        var rejected = await consumer.BuildWithAnalyzersAsync([(disabledProperty, "false")]);
 
-        Assert.That(rejected.Code, Is.Not.Zero, rejected.Output);
+        Assert.That(rejected.ExitCode, Is.Not.Zero, rejected.Output);
         Assert.That(rejected.Output, Does.Contain("fresh final compiler manifest"));
         Assert.That(File.Exists(consumer.ResultPath), Is.False);
         Assert.That(File.Exists(consumer.StagingPath), Is.False);
 
         // Source and the emitted intermediate assembly remain unchanged here.
         // The missing capture must force compilation and collection to resume.
-        var recovered = await consumer.BuildAsync([]);
+        var recovered = await consumer.BuildWithAnalyzersAsync([]);
 
-        Assert.That(recovered.Code, Is.Not.Zero, recovered.Output);
+        Assert.That(recovered.ExitCode, Is.Not.Zero, recovered.Output);
         Assert.That(File.Exists(consumer.StagingPath), Is.True);
-        Assert.That((await consumer.ResultAsync()).ClaimResults.Single().Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted));
+        Assert.That((await consumer.ReadResultAsync()).ClaimResults.Single().Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted));
     }
 
     [Test]
     public async Task UnchangedBuildReusesCaptureAndChangedEnabledBuildCollectsAgain()
     {
-        using var consumer = new Consumer(PureSource);
-        var first = await consumer.BuildAsync([]);
+        using var consumer = await ConsumerProject.CreateAsync(PureSource);
+        var first = await consumer.BuildWithAnalyzersAsync([]);
 
-        Assert.That(first.Code, Is.Zero, first.Output);
+        Assert.That(first.ExitCode, Is.Zero, first.Output);
 
         var firstCompletion = await File.ReadAllTextAsync(consumer.CompletionPath);
         var firstCapture = (await File.ReadAllBytesAsync(consumer.StagingPath)).ToImmutableArray();
 
-        var unchanged = await consumer.BuildAsync([]);
+        var unchanged = await consumer.BuildWithAnalyzersAsync([]);
 
-        Assert.That(unchanged.Code, Is.Zero, unchanged.Output);
+        Assert.That(unchanged.ExitCode, Is.Zero, unchanged.Output);
         Assert.That(await File.ReadAllTextAsync(consumer.CompletionPath), Is.EqualTo(firstCompletion));
         Assert.That(await File.ReadAllBytesAsync(consumer.StagingPath), Is.EqualTo(firstCapture));
-        Assert.That((await consumer.ResultAsync()).Summary.CacheStatus, Is.EqualTo(WorkerCacheStatus.Hit));
+        Assert.That((await consumer.ReadResultAsync()).Summary.CacheStatus, Is.EqualTo(WorkerCacheStatus.Hit));
 
         await File.WriteAllTextAsync(consumer.SourcePath, PureSource.Replace("=> 0", "=> 1", StringComparison.Ordinal));
-        var changed = await consumer.BuildAsync([]);
+        var changed = await consumer.BuildWithAnalyzersAsync([]);
 
-        Assert.That(changed.Code, Is.Zero, changed.Output);
+        Assert.That(changed.ExitCode, Is.Zero, changed.Output);
         Assert.That(await File.ReadAllTextAsync(consumer.CompletionPath), Is.Not.EqualTo(firstCompletion));
-        Assert.That((await consumer.ResultAsync()).ClaimResults.Single().Outcome, Is.EqualTo(WorkerClaimOutcome.Proven));
+        Assert.That((await consumer.ReadResultAsync()).ClaimResults.Single().Outcome, Is.EqualTo(WorkerClaimOutcome.Proven));
     }
 
     [TestCase("SharpProofVerifyResultFile", "compiler-capture.request")]
@@ -165,16 +165,16 @@ public sealed class CompilerCaptureFreshnessControlTests
         System.ArgumentNullException.ThrowIfNull(fileName);
         System.ArgumentNullException.ThrowIfNull(property);
 
-        using var consumer = new Consumer(PureSource);
-        var first = await consumer.BuildAsync([]);
+        using var consumer = await ConsumerProject.CreateAsync(PureSource);
+        var first = await consumer.BuildWithAnalyzersAsync([]);
 
-        Assert.That(first.Code, Is.Zero, first.Output);
+        Assert.That(first.ExitCode, Is.Zero, first.Output);
 
         var sidecar = Path.Combine(Path.GetDirectoryName(consumer.ResultPath)!, fileName);
         var original = (await File.ReadAllBytesAsync(sidecar)).ToImmutableArray();
-        var rejected = await consumer.BuildAsync([(property, sidecar)]);
+        var rejected = await consumer.BuildWithAnalyzersAsync([(property, sidecar)]);
 
-        Assert.That(rejected.Code, Is.Not.Zero, rejected.Output);
+        Assert.That(rejected.ExitCode, Is.Not.Zero, rejected.Output);
         Assert.That(rejected.Output, Does.Contain("compiler-owned outputs"));
         Assert.That(await File.ReadAllBytesAsync(sidecar), Is.EqualTo(original));
     }
@@ -182,7 +182,7 @@ public sealed class CompilerCaptureFreshnessControlTests
     [Test]
     public async Task FixedPublicationInvocationCannotReuseStaleCaptureAndPreservesCallerHook()
     {
-        using var consumer = new Consumer(PureSource);
+        using var consumer = await ConsumerProject.CreateAsync(PureSource);
         var project = await File.ReadAllTextAsync(consumer.ProjectPath);
         project = project.Replace(
             "</Project>",
@@ -202,15 +202,15 @@ public sealed class CompilerCaptureFreshnessControlTests
             ("_SharpProofCompilerCaptureRequestPath", Path.Combine(consumer.Root, "redirected-request")),
             ("TargetsTriggeredByCompilation", "CallerCompilationHook"),
         ];
-        var first = await consumer.BuildAsync(properties);
+        var first = await consumer.BuildWithAnalyzersAsync(properties);
 
-        Assert.That(first.Code, Is.Zero, first.Output);
+        Assert.That(first.ExitCode, Is.Zero, first.Output);
         Assert.That(File.Exists(Path.Combine(consumer.Root, "caller-hook.txt")), Is.True);
         Assert.That(File.Exists(Path.Combine(consumer.Root, "redirected-request")), Is.False);
         await File.WriteAllTextAsync(consumer.SourcePath, ImpureSource);
-        var rejected = await consumer.BuildAsync([.. properties, ("RunAnalyzersDuringBuild", "false")]);
+        var rejected = await consumer.BuildWithAnalyzersAsync([.. properties, ("RunAnalyzersDuringBuild", "false")]);
 
-        Assert.That(rejected.Code, Is.Not.Zero, rejected.Output);
+        Assert.That(rejected.ExitCode, Is.Not.Zero, rejected.Output);
         Assert.That(rejected.Output, Does.Contain("fresh final compiler manifest"));
         Assert.That(File.Exists(consumer.ResultPath), Is.False);
         Assert.That(File.Exists(consumer.StagingPath), Is.False);
@@ -219,10 +219,10 @@ public sealed class CompilerCaptureFreshnessControlTests
     [Test]
     public async Task RemovedCollectorCannotReusePriorCapture()
     {
-        using var consumer = new Consumer(PureSource);
-        var first = await consumer.BuildAsync([]);
+        using var consumer = await ConsumerProject.CreateAsync(PureSource);
+        var first = await consumer.BuildWithAnalyzersAsync([]);
 
-        Assert.That(first.Code, Is.Zero, first.Output);
+        Assert.That(first.ExitCode, Is.Zero, first.Output);
 
         var project = await File.ReadAllTextAsync(consumer.ProjectPath);
         project = project.Replace(
@@ -237,9 +237,9 @@ public sealed class CompilerCaptureFreshnessControlTests
         );
         await File.WriteAllTextAsync(consumer.ProjectPath, project);
         await File.WriteAllTextAsync(consumer.SourcePath, ImpureSource);
-        var rejected = await consumer.BuildAsync([]);
+        var rejected = await consumer.BuildWithAnalyzersAsync([]);
 
-        Assert.That(rejected.Code, Is.Not.Zero, rejected.Output);
+        Assert.That(rejected.ExitCode, Is.Not.Zero, rejected.Output);
         Assert.That(rejected.Output, Does.Contain("fresh final compiler manifest"));
         Assert.That(File.Exists(consumer.ResultPath), Is.False);
         Assert.That(File.Exists(consumer.StagingPath), Is.False);
@@ -248,7 +248,7 @@ public sealed class CompilerCaptureFreshnessControlTests
     [Test]
     public async Task CaptureManifestCannotOverwriteAResolvedReference()
     {
-        using var consumer = new Consumer(PureSource.Replace("=> 0", "=> Dependency.Value - 1", StringComparison.Ordinal));
+        using var consumer = await ConsumerProject.CreateAsync(PureSource.Replace("=> 0", "=> Dependency.Value - 1", StringComparison.Ordinal));
         var dependencyPath = Path.Combine(consumer.Root, "lib", "Dependency.dll");
         Directory.CreateDirectory(Path.GetDirectoryName(dependencyPath)!);
         var dependency = CSharpCompilation.Create(
@@ -274,69 +274,14 @@ public sealed class CompilerCaptureFreshnessControlTests
             StringComparison.Ordinal
         );
         await File.WriteAllTextAsync(consumer.ProjectPath, project);
-        var baseline = await consumer.BuildAsync([]);
+        var baseline = await consumer.BuildWithAnalyzersAsync([]);
 
-        Assert.That(baseline.Code, Is.Zero, baseline.Output);
+        Assert.That(baseline.ExitCode, Is.Zero, baseline.Output);
 
-        var rejected = await consumer.BuildAsync([("_SharpProofCompilerManifestPath", dependencyPath)]);
+        var rejected = await consumer.BuildWithAnalyzersAsync([("_SharpProofCompilerManifestPath", dependencyPath)]);
 
-        Assert.That(rejected.Code, Is.Not.Zero, rejected.Output);
+        Assert.That(rejected.ExitCode, Is.Not.Zero, rejected.Output);
         Assert.That(rejected.Output, Does.Contain("must not alias compiler inputs"));
         Assert.That(await File.ReadAllBytesAsync(dependencyPath), Is.EqualTo(expected));
-    }
-
-    private sealed class Consumer : IDisposable
-    {
-        private const BindingFlags Members = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static;
-        private readonly Type _type = typeof(WorkerMsBuildIntegrationTests).GetNestedType("ConsumerProject", BindingFlags.NonPublic)!;
-        private readonly IDisposable _project;
-
-        internal Consumer(string source)
-        {
-            System.ArgumentNullException.ThrowIfNull(source);
-            _project = (IDisposable)_type.GetMethod("Create", Members)!.Invoke(null, [source, false])!;
-        }
-
-        internal string Root => PathProperty("Root");
-        internal string ProjectPath => PathProperty("ProjectPath");
-        internal string SourcePath => Path.Combine(Root, "Subject.cs");
-        internal string ResultPath => PathProperty("ResultPath");
-        internal string StagingPath => Path.Combine(Path.GetDirectoryName(ResultPath)!, "compiler-manifest.staging.json");
-        internal string CompletionPath => Path.Combine(Path.GetDirectoryName(ResultPath)!, "compiler-capture.request.completed");
-
-        private string PathProperty(string name)
-        {
-            System.ArgumentNullException.ThrowIfNull(name);
-            return (string)_type.GetProperty(name, Members)!.GetValue(_project)!;
-        }
-
-        internal async Task<(int Code, string Output)> BuildAsync(ImmutableArray<(string Name, string Value)> properties)
-        {
-            if (properties.IsDefault)
-            {
-                throw new System.ArgumentException("Array must be initialized.", nameof(properties));
-            }
-            var configuredBuilder = ImmutableArray.CreateBuilder<(string Name, string Value)>();
-            configuredBuilder.Add(("SharpProofRunAnalyzersForPackageTests", "true"));
-            configuredBuilder.AddRange(properties);
-            var configured = configuredBuilder.ToImmutable();
-            var task = (Task)_type.GetMethod("BuildAsync", Members)!.Invoke(_project, [true, configured])!;
-            await task;
-            var result = task.GetType().GetProperty("Result")!.GetValue(task)!;
-            return (
-                (int)result.GetType().GetProperty("ExitCode")!.GetValue(result)!,
-                (string)result.GetType().GetProperty("Output")!.GetValue(result)!
-            );
-        }
-
-        internal async Task<WorkerVerifyResponse> ResultAsync()
-        {
-            return WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(ResultPath))!;
-        }
-
-        public void Dispose()
-        {
-            _project.Dispose();
-        }
     }
 }

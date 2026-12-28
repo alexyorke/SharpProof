@@ -21,11 +21,12 @@ public sealed class FuzzNumericCampaignRegressionTests
 
         Assert.That(summary.Passed, Is.True, string.Join(Environment.NewLine, summary.Failures));
 
+        Assert.That(summary.MaximumParallelism, Is.EqualTo(1));
         var serialized = JsonSerializer.Serialize(summary);
         var digest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(serialized)));
 
-        // Captured after the frontend oracle moved to the Total body lowerer.
-        Assert.That(digest, Is.EqualTo("F6EDE86E42140BA6B0C97C2D305CE122525B0DCCFD4A707BEDC3438F94816C27"));
+        // Fixed-seed report for the serial runner.
+        Assert.That(digest, Is.EqualTo("646F338D7EE153F8DCD938C51FFBAE62A8567D96E852CC3562045C82CF19B4D8"));
     }
 
     [Test]

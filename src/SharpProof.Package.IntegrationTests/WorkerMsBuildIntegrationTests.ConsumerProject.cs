@@ -70,7 +70,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
             ClaimPaths.IsDefault ? throw new System.ArgumentException("Array must be initialized.", nameof(ClaimPaths)) : ClaimPaths;
     }
 
-    private sealed class ConsumerProject : IDisposable
+    internal sealed class ConsumerProject : IDisposable
     {
         private static readonly Lazy<ProjectTemplate> s_projectTemplate = new(CreateProjectTemplate);
         private static TempDirectory? s_sharedCompilerPayload;
@@ -132,6 +132,9 @@ public sealed partial class WorkerMsBuildIntegrationTests
         internal string ProjectPath { get; }
         internal string Root => _root;
 
+        internal string SourcePath => Path.Combine(Root, "Subject.cs");
+        internal string StagingPath => VerifyOutputPath("net8.0", "compiler-manifest.staging.json");
+        internal string CompletionPath => VerifyOutputPath("net8.0", "compiler-capture.request.completed");
         internal string RequestPath { get; }
         internal string ResultPath { get; }
         internal string CompilerManifestPath { get; }
@@ -377,6 +380,17 @@ public sealed partial class WorkerMsBuildIntegrationTests
                 temporary.Dispose();
                 throw;
             }
+        }
+
+        internal Task<BuildResult> BuildWithAnalyzersAsync(ImmutableArray<(string Name, string Value)> properties)
+        {
+            return BuildAsync(true, [("SharpProofRunAnalyzersForPackageTests", "true"), .. properties]);
+        }
+
+        internal async Task<WorkerVerifyResponse> ReadResultAsync()
+        {
+            var json = await File.ReadAllTextAsync(ResultPath, TestContext.CurrentContext.CancellationToken);
+            return WorkerProtocolJson.DeserializeResponse(json)!;
         }
 
         internal Task<BuildResult> BuildAsync(bool? verify, ImmutableArray<(string Name, string Value)> properties)
@@ -784,7 +798,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
         }
     }
 
-    private readonly record struct BuildResult(int ExitCode, string Output)
+    internal readonly record struct BuildResult(int ExitCode, string Output)
     {
         public string Output { get; init; } = Output ?? throw new System.ArgumentNullException(nameof(Output));
     }

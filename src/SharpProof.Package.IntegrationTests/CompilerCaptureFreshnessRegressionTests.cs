@@ -1,14 +1,13 @@
 using System.Collections.Immutable;
-using System.Reflection;
 using NUnit.Framework;
 using SharpProof.Worker.Protocol;
+using ConsumerProject = SharpProof.Package.Test.WorkerMsBuildIntegrationTests.ConsumerProject;
 
 namespace SharpProof.Package.Test;
 
 [TestFixture]
 public sealed class CompilerCaptureFreshnessRegressionTests
 {
-    private const BindingFlags Members = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static;
     private const string PureSource =
         "using SharpProof.Attributes; public static class Subject { public static int State; [EnforcePure] public static int Target() => 0; }";
     private const string ImpureSource =
@@ -17,39 +16,17 @@ public sealed class CompilerCaptureFreshnessRegressionTests
     [Test]
     public async Task DisabledCollectorCannotPublishPriorProofForEditedImpureSource()
     {
-        // Reuse the unchanged package-target consumer harness through reflection
-        // so the audit remains a unique probe file and does not edit existing tests.
-        var consumerType = typeof(WorkerMsBuildIntegrationTests).GetNestedType("ConsumerProject", BindingFlags.NonPublic)!;
-        using var consumer = (IDisposable)consumerType.GetMethod("Create", Members)!.Invoke(null, [PureSource, false])!;
-        string PathProperty(string name)
-        {
-            System.ArgumentNullException.ThrowIfNull(name);
-            return (string)consumerType.GetProperty(name, Members)!.GetValue(consumer)!;
-        }
-        async Task<(int Code, string Output)> Build(ImmutableArray<(string Name, string Value)> properties)
-        {
-            if (properties.IsDefault)
-            {
-                throw new System.ArgumentException("Array must be initialized.", nameof(properties));
-            }
-            var task = (Task)consumerType.GetMethod("BuildAsync", Members)!.Invoke(consumer, [true, properties])!;
-            await task;
-            var result = task.GetType().GetProperty("Result")!.GetValue(task)!;
-            return (
-                (int)result.GetType().GetProperty("ExitCode")!.GetValue(result)!,
-                (string)result.GetType().GetProperty("Output")!.GetValue(result)!
-            );
-        }
-        var first = await Build([("SharpProofRunAnalyzersForPackageTests", "true")]);
+        using var consumer = await ConsumerProject.CreateAsync(PureSource);
+        var first = await consumer.BuildWithAnalyzersAsync([]);
         await TestContext.Out.WriteLineAsync("FIRST BUILD\n" + first.Output);
 
-        Assert.That(first.Code, Is.Zero, first.Output);
+        Assert.That(first.ExitCode, Is.Zero, first.Output);
 
-        var firstResult = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(PathProperty("ResultPath")))!;
+        var firstResult = await consumer.ReadResultAsync();
 
         Assert.That(firstResult.ClaimResults.Single().Outcome, Is.EqualTo(WorkerClaimOutcome.Proven));
 
-        var firstManifest = (await File.ReadAllBytesAsync(PathProperty("CompilerManifestPath"))).ToImmutableArray();
+        var firstManifest = (await File.ReadAllBytesAsync(consumer.CompilerManifestPath)).ToImmutableArray();
         string Digest(ImmutableArray<byte> bytes)
         {
             if (bytes.IsDefault)
@@ -60,24 +37,24 @@ public sealed class CompilerCaptureFreshnessRegressionTests
         }
         await TestContext.Out.WriteLineAsync(
             "First source SHA256: "
-                + Digest((await File.ReadAllBytesAsync(Path.Combine(PathProperty("Root"), "Subject.cs"))).ToImmutableArray())
+                + Digest((await File.ReadAllBytesAsync(consumer.SourcePath)).ToImmutableArray())
         );
         await TestContext.Out.WriteLineAsync("First manifest SHA256: " + Digest(firstManifest));
         await TestContext.Out.WriteLineAsync(
-            "First result SHA256: " + Digest((await File.ReadAllBytesAsync(PathProperty("ResultPath"))).ToImmutableArray())
+            "First result SHA256: " + Digest((await File.ReadAllBytesAsync(consumer.ResultPath)).ToImmutableArray())
         );
         await TestContext.Out.WriteLineAsync(
             "First assembly SHA256: "
                 + Digest(
                     (
-                        await File.ReadAllBytesAsync(Path.Combine(PathProperty("Root"), "bin", "Release", "net8.0", "Consumer.dll"))
+                        await File.ReadAllBytesAsync(consumer.CompilerOutputPath("target"))
                     ).ToImmutableArray()
                 )
         );
-        await File.WriteAllTextAsync(Path.Combine(PathProperty("Root"), "Subject.cs"), ImpureSource, new System.Text.UTF8Encoding(false));
-        var second = await Build([("SharpProofRunAnalyzersForPackageTests", "true"), ("RunAnalyzersDuringBuild", "false")]);
+        await File.WriteAllTextAsync(consumer.SourcePath, ImpureSource, new System.Text.UTF8Encoding(false));
+        var second = await consumer.BuildWithAnalyzersAsync([("RunAnalyzersDuringBuild", "false")]);
         await TestContext.Out.WriteLineAsync("SECOND BUILD\n" + second.Output);
-        var assemblyPath = Path.Combine(PathProperty("Root"), "obj", "Release", "net8.0", "Consumer.dll");
+        var assemblyPath = consumer.CompilerOutputPath("intermediate");
         var runtime = new System.Runtime.Loader.AssemblyLoadContext("IncrementalPackageAuditRuntime", isCollectible: true);
         try
         {
@@ -94,25 +71,25 @@ public sealed class CompilerCaptureFreshnessRegressionTests
         {
             runtime.Unload();
         }
-        var secondResult = File.Exists(PathProperty("ResultPath"))
-            ? WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(PathProperty("ResultPath")))
+        var secondResult = File.Exists(consumer.ResultPath)
+            ? WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(consumer.ResultPath))
             : null;
         await TestContext.Out.WriteLineAsync(
             "Manifest unchanged: "
-                + firstManifest.SequenceEqual((await File.ReadAllBytesAsync(PathProperty("CompilerManifestPath"))).ToImmutableArray())
+                + firstManifest.SequenceEqual((await File.ReadAllBytesAsync(consumer.CompilerManifestPath)).ToImmutableArray())
         );
         await TestContext.Out.WriteLineAsync("Second outcome: " + secondResult?.ClaimResults.Single().Outcome);
         await TestContext.Out.WriteLineAsync(
             "Second source SHA256: "
-                + Digest((await File.ReadAllBytesAsync(Path.Combine(PathProperty("Root"), "Subject.cs"))).ToImmutableArray())
+                + Digest((await File.ReadAllBytesAsync(consumer.SourcePath)).ToImmutableArray())
         );
         await TestContext.Out.WriteLineAsync(
-            "Second manifest SHA256: " + Digest((await File.ReadAllBytesAsync(PathProperty("CompilerManifestPath"))).ToImmutableArray())
+            "Second manifest SHA256: " + Digest((await File.ReadAllBytesAsync(consumer.CompilerManifestPath)).ToImmutableArray())
         );
         if (secondResult != null)
         {
             await TestContext.Out.WriteLineAsync(
-                "Second result SHA256: " + Digest((await File.ReadAllBytesAsync(PathProperty("ResultPath"))).ToImmutableArray())
+                "Second result SHA256: " + Digest((await File.ReadAllBytesAsync(consumer.ResultPath)).ToImmutableArray())
             );
         }
         await TestContext.Out.WriteLineAsync(
@@ -122,7 +99,7 @@ public sealed class CompilerCaptureFreshnessRegressionTests
         using (Assert.EnterMultipleScope())
         {
             Assert.That(
-                second.Code,
+                second.ExitCode,
                 Is.Not.Zero,
                 "Verification must fail closed when the compiler collector is disabled after editing source."
             );

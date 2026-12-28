@@ -12,6 +12,9 @@ permissions:
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
+    env:
+      SHARPPROOF_CONTAINER: "1"
+      SHARPPROOF_REPO_ROOT: ${{ github.workspace }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -20,11 +23,21 @@ jobs:
         with:
           dotnet-version: |
             8.0.x
+            9.0.321
             10.0.x
-      - run: dotnet build SharpProof.slnx -c Release
-      - run: dotnet test src/SharpProof.Attributes.Tests -c Release --no-build
-      - run: dotnet test src/SharpProof.Dataflow.Tests -c Release --no-build
-      - run: dotnet test src/SharpProof.CodeFixes.Tests -c Release --no-build
-      - run: dotnet test src/SharpProof.Specs.Tests -c Release --no-build
-      - run: dotnet test src/SharpProof.Ir.Tests -c Release --no-build
-      - run: dotnet test src/SharpProof.Analyzer.Tests -c Release --no-build
+      - name: Install the pinned Linux test dependencies
+        run: |
+          curl -fsSL --retry 3 https://github.com/Z3Prover/z3/releases/download/z3-4.12.2/z3-4.12.2-x64-glibc-2.31.zip -o "$RUNNER_TEMP/z3.zip"
+          echo "a198851a7403d8b25bab920bd4a4792efe1af5c28a5a932d840af0472d3a83eb  $RUNNER_TEMP/z3.zip" | sha256sum -c -
+          unzip -p "$RUNNER_TEMP/z3.zip" '*/bin/libz3.so' > "$RUNNER_TEMP/libz3.so"
+          sudo install -Dm644 "$RUNNER_TEMP/libz3.so" /opt/sharpproof/native/z3/4.12.2/linux-x64/libz3.so
+          sudo install -Dm644 tests/Shared/container-contract.json /etc/sharpproof/container-contract.json
+      - id: build
+        run: dotnet build SharpProof.slnx -c Release
+      - name: Run all solution tests except the process interrupt test
+        run: dotnet test SharpProof.slnx -c Release --no-build --filter "FullyQualifiedName!~FuzzConsoleCancellationTests"
+      - name: Run the process interrupt test in its own test host
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        env:
+          SHARPPROOF_FUZZ_CONSOLE_ISOLATED: "1"
+        run: dotnet test tests/SharpProof.Fuzz.Tests -c Release --no-build --filter "FullyQualifiedName~FuzzConsoleCancellationTests"

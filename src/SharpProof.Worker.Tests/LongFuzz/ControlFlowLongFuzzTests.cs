@@ -219,7 +219,7 @@ public sealed class ControlFlowLongFuzzTests
 
     private const string VerifiedState = "public static int State; ";
 
-    private const string RuntimeState =
+    internal const string RuntimeState =
         "private static int s_state; public static int StateWrites; public static int LockEntries; "
         + "public static int State { get { return s_state; } set { s_state = value; StateWrites++; } } "
         + "public static class R { public static volatile bool Exhausted; [System.ThreadStatic] private static int t_fuel; "
@@ -253,7 +253,7 @@ public sealed class ControlFlowLongFuzzTests
         Assert.That(session.Cases, Is.Not.Zero, "The campaign must run at least one case: " + summary);
     }
 
-    private sealed record GeneratedBody(string Family, string Body)
+    internal sealed record GeneratedBody(string Family, string Body)
     {
         public string Family { get; init; } = Family ?? throw new System.ArgumentNullException(nameof(Family));
         public string Body { get; init; } = Body ?? throw new System.ArgumentNullException(nameof(Body));
@@ -267,7 +267,7 @@ public sealed class ControlFlowLongFuzzTests
         return Compile(Source(VerifiedState, "public static int Target(int x) { ", Verified(generated.Body + s_tails[0])));
     }
 
-    private static GeneratedBody Body(int seed, Random random)
+    internal static GeneratedBody Body(int seed, Random random)
     {
         if (seed % 3 == 0)
         {
@@ -524,7 +524,7 @@ public sealed class ControlFlowLongFuzzTests
         return body.Replace("%% ", "", StringComparison.Ordinal);
     }
 
-    private static string Runtime(string body)
+    internal static string Runtime(string body)
     {
         // The generated lock wrapper always locks a fresh object. Count a
         // reached lock only in the CLR copy; verification keeps the original.
@@ -533,7 +533,7 @@ public sealed class ControlFlowLongFuzzTests
             .Replace("lock (new object())", "lock (R.TrackLock(new object()))", StringComparison.Ordinal);
     }
 
-    private static string Source(string state, string header, string body)
+    internal static string Source(string state, string header, string body)
     {
         System.ArgumentNullException.ThrowIfNull(body);
         System.ArgumentNullException.ThrowIfNull(header);
@@ -554,7 +554,7 @@ public sealed class ControlFlowLongFuzzTests
         };
     }
 
-    private static async Task<string> RetypeAsync(string body, string type)
+    internal static async Task<string> RetypeAsync(string body, string type)
     {
         System.ArgumentNullException.ThrowIfNull(body);
         if (type is not ("void" or "bool"))
@@ -606,7 +606,7 @@ public sealed class ControlFlowLongFuzzTests
         return compilation.GetDiagnostics().Any(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
     }
 
-    private static CSharpCompilation Compile(string source)
+    internal static CSharpCompilation Compile(string source)
     {
         System.ArgumentNullException.ThrowIfNull(source);
         var tree = CSharpSyntaxTree.ParseText(
