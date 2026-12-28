@@ -345,6 +345,32 @@ public sealed class AsyncLoweringTests
         { Assert.That(OpaqueMembers(subject, lowering), Does.Contain("dynamic-dispatch").And.Contain("await")); }
     }
 
+    [TestCase("dynamic command = value; await Commands.Execute(command);", true, true)]
+    [TestCase("dynamic command = value; await Commands.Execute(command);", false, false)]
+    [TestCase("dynamic command = value; await Commands.Execute(command);", true, false, "public static int Execute(string item) => 0;")]
+    [TestCase("dynamic command = value; await Commands.Execute(command);", true, false, "public static System.Threading.Tasks.Task Execute(ref string item) => System.Threading.Tasks.Task.CompletedTask;")]
+    [TestCase("dynamic command = value; await Commands.Execute(command).ConfigureAwait(false);", true, false)]
+    [TestCase("dynamic command = value; await command.Execute();", true, false)]
+    [TestCase("dynamic command = value; await Commands.Execute((string)command);", true, false)]
+    public void AnAwaitedStaticCommandUsesDynamicObjectStorage(string body, bool opaque, bool exact, string additionalMember = "")
+    {
+        System.ArgumentNullException.ThrowIfNull(body);
+        System.ArgumentNullException.ThrowIfNull(additionalMember);
+        var source = """
+            public interface ICommand<T> { }
+            public static class Commands
+            {
+                public static async System.Threading.Tasks.Task Execute(object input) { }
+                public static async System.Threading.Tasks.Task<T> Execute<T>(ICommand<T> input) => default;
+            """ + additionalMember + "}";
+        using var subject = TypedProgramSubject.Create(
+            "async System.Threading.Tasks.Task Target(object value) { " + body + " }", source, admitsAsync: true);
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: opaque);
+        Assert.That(lowering.IsExact, Is.EqualTo(exact), string.Join(", ", lowering.Abstentions.Select(static item => item.Reason)));
+        if (lowering.IsExact)
+        { Assert.That(OpaqueMembers(subject, lowering), Does.Contain("dynamic-dispatch").And.Contain("await")); }
+    }
+
     [TestCase("var c = new Counter(); c.N = x; await c.Bump(); return c.N;", 3)]
     [TestCase("var c = new Counter(); c.N = x; int n = await c.Step(2); return n * 10 + c.N;", 53)]
     [TestCase("var c = new Counter(); c.N = x; int n = await c.Step(c.N = 5); return n * 10 + c.N;", 105)]

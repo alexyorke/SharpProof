@@ -545,7 +545,10 @@ internal sealed partial class TotalLoweringContext
         ReturnsByRef: false, ReturnsByRefReadonly: false
     } && (!Target.IsAsync || AdmitsAsync) && ReturnedType()?.TypeKind == TypeKind.Dynamic;
 
-    internal bool UsesAsyncDynamicStorage => Target.IsAsync && ReturnsDynamicReference;
+    // A completion-only Task method can also hold an object in a dynamic
+    // local before dispatch. This grants no other dynamic operations.
+    internal bool UsesAsyncDynamicStorage => Target.IsAsync && (ReturnsDynamicReference ||
+        Target is { MethodKind: MethodKind.Ordinary, ReturnType: INamedTypeSymbol { Name: "Task", Arity: 0 } task } && IsTaskType(task));
 
     // A root callable verified for its postconditions, and its companion's
     // contract frame, admit a scalar out parameter. It is an ordinary
