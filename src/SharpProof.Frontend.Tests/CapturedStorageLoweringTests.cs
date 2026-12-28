@@ -110,11 +110,26 @@ public sealed class CapturedStorageLoweringTests
         Assert.That(Lower(body).Lowered, Is.False);
     }
 
-    // A by-reference parameter may be an alias of the frame's storage.
-    [Test]
-    public void AnOwnerWithAByReferenceParameterKeepsTheRefusal()
+    // A by-reference parameter refers to storage that exists before the call,
+    // so it never aliases the frame. A store through it is a write, after
+    // which the captured reference is forgotten.
+    [TestCase("var a = new int[1]; System.Func<int> f = () => a[0]; sink(f); return a.Length;", ", ref int r", "a")]
+    [TestCase("var a = new int[1]; System.Func<int> f = () => a[0]; sink(f); r = 1; return a.Length;", ", ref int r", "a")]
+    [TestCase("var a = new int[1]; System.Func<int> f = () => a[0]; sink(f); r = a.Length; return 0;", ", out int r", "a")]
+    [TestCase("var a = new int[1]; System.Func<int> f = () => a[0]; sink(f); return a.Length + r;", ", in int r", "a")]
+    public void AnOwnerWithAByReferenceParameterForgetsCapturedReferences(string body, string parameters, string expected)
     {
-        Assert.That(Lower("var a = new int[1]; System.Func<int> f = () => a[0]; sink(f); return a.Length;", ", ref int r").Lowered, Is.False);
+        System.ArgumentNullException.ThrowIfNull(expected);
+        var (lowered, forgotten) = Lower(body, parameters);
+        Assert.That(lowered, Is.True);
+        Assert.That(forgotten, Does.Contain(expected));
+    }
+
+    [TestCase("var s = n.ToString(); var before = s.Length; System.Func<int> f = () => s.Length; sink(f); r = before; return 0;", true)]
+    [TestCase("var s = n.ToString(); System.Func<int> f = () => s.Length; sink(f); r = s.Length; return 0;", false)]
+    public void AnOwnerWithAByReferenceParameterKeepsTheStringRule(string body, bool expected)
+    {
+        Assert.That(Lower(body, ", out int r").Lowered, Is.EqualTo(expected));
     }
 
     // A property's accessor owns its captures like a method does.
@@ -208,7 +223,12 @@ public sealed class CapturedStorageLoweringTests
         var method = tree.GetRoot(token).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var model = compilation.GetSemanticModel(tree);
         var factory = new IrFactory();
-        var context = new TotalLoweringContext(factory, (IMethodSymbol)model.GetDeclaredSymbol(method, token)!) { Compilation = compilation };
+        var context = new TotalLoweringContext(factory, (IMethodSymbol)model.GetDeclaredSymbol(method, token)!)
+        {
+            Compilation = compilation,
+            AdmitsOutParameters = true,
+            AdmitsReferenceParameters = true
+        };
         var lowered = RoslynProgramLowering.LowerCandidate(ControlFlowGraph.Create(method, model, token)!, context, static _ => true, null,
             token, opaqueCalls: true);
         if (!lowered.Classification.IsExact)

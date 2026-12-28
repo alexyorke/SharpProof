@@ -129,6 +129,7 @@ public sealed class BlockerCensusTests
     [TestCase("public static async System.Threading.Tasks.Task<int> M(System.Threading.Tasks.Task<int> t) { return await t.ConfigureAwait(false) + 1; }", "(lowers exactly)")]
     [TestCase("public static async System.Threading.Tasks.Task<dynamic> M() { await System.Threading.Tasks.Task.Yield(); return null!; }", "(lowers exactly)")]
     [TestCase("public static async System.Threading.Tasks.Task<int[][]> M() { await System.Threading.Tasks.Task.Yield(); return null!; }", "ContractBinding: UnsupportedTarget: async result of array")]
+    [TestCase("public static void M(int n) { System.Span<byte> s = stackalloc byte[n]; s[0] = 1; }", "(lowers exactly)")]
     [TestCase("public static void M(ref System.DateTime d) { }", "(lowers exactly)")]
     [TestCase("public static void M(out int value, ref System.DateTime d) { value = 0; }", "(lowers exactly)")]
     [TestCase("public static void M(in System.DateTime d) { }", "(lowers exactly)")]
@@ -286,6 +287,10 @@ public sealed class BlockerCensusTests
     [TestCase("public static object M(int n) => new int[n][];", "UnsupportedOperationKind: ArrayCreation of array [sized,array elements]")]
     [TestCase("public static object Use(string[] x) => x; public static object M(string a) => Use(new[] { a, a });", "(lowers exactly)")]
     [TestCase("public static object Use(params string[] x) => x; public static object M(string a) => Use(new[] { a, a });", "(lowers exactly)")]
+    [TestCase("public static T[] M<T>(T a) => [a];", "(lowers exactly)")]
+    [TestCase("public static System.Guid[] M(System.Guid a) => [a, a];", "(lowers exactly)")]
+    [TestCase("public static int?[] M(int a) => [a, null];", "(lowers exactly)")]
+    [TestCase("public static (int, int)[] M() => [(1, 2)];", "(lowers exactly)")]
     [TestCase("public sealed class Bag : System.Collections.Generic.List<int> { } public static Bag M(int a) => [a, 1];", "UnsupportedOperationKind: CollectionExpression of class [elements]")]
     [TestCase("public sealed class Bag : System.Collections.Generic.List<int> { } public static Bag M(int[] a) => [..a, 1];", "UnsupportedOperationKind: CollectionExpression of class [spread]")]
     [TestCase("public static System.Collections.Generic.IEnumerable<int> M() => [];", "(lowers exactly)")]
@@ -464,8 +469,8 @@ public sealed class BlockerCensusTests
     }
 
     // The receiver of an instance member of an extension block is a parameter of the block, bound as one more
-    // input of the member that is lowered as a root. A receiver the block takes by reference, and a block
-    // with type parameters of its own, keep their labels.
+    // input of the member that is lowered as a root, also when the block has type parameters of its own.
+    // A receiver the block takes by reference keeps its label.
     [TestCase("public sealed class Box { public int N; } public static class E { extension(Box b) { public int Get() => b.N; } }", "(lowers exactly)")]
     [TestCase("public sealed class Box { public int N; } public static class E { extension(Box b) { public bool IsNull() { return b == null; } } }", "(lowers exactly)")]
     [TestCase("public static class E { extension(string s) { public int Len(int x) { return s.Length + x; } } }", "(lowers exactly)")]
@@ -474,8 +479,10 @@ public sealed class BlockerCensusTests
     [TestCase("public static class E { extension(int i) { public static int Id(int x) { return x; } } }", "(lowers exactly)")]
     [TestCase("public struct Pt { public int X; } public static class E { extension(in Pt p) { public int Get() => p.X; } }",
         "UnsupportedOperationKind: ParameterReference of struct")]
-    [TestCase("public static class E { extension<T>(System.Collections.Generic.IEnumerable<T> xs) { public bool Has() => xs != null; } }",
-        "UnsupportedOperationKind: ParameterReference of interface")]
+    [TestCase("public static class E { extension<T>(System.Collections.Generic.IEnumerable<T> xs) { public bool Has() => xs != null; } }", "(lowers exactly)")]
+    [TestCase("public interface I<out T> { T Get(); } public static class E { extension<T>(I<T> source) { public T Read() => source.Get(); } }", "(lowers exactly)")]
+    [TestCase("public static class E { extension<T>(T value) where T : class { public bool Has() { return value != null; } } }", "(lowers exactly)")]
+    [TestCase("public static class E { extension<T>(System.Collections.Generic.IEnumerable<T> xs) { public bool Is<U>(U other) => xs != null; } }", "(lowers exactly)")]
     public void AnExtensionBlockReceiverIsAnInputOfItsMember(string source, string label)
     {
         ArgumentNullException.ThrowIfNull(source);
@@ -548,7 +555,8 @@ public sealed class BlockerCensusTests
     [TestCase("public static class C { static int F<T>(T x) => 1; static int G(System.Func<int,int> f) => f(1); public static int T() => G(F); }", "(lowers exactly)")]
     [TestCase("public static class C { static int G(System.Func<int,int> f) => f(1); public static int T() => G(System.Math.Abs); }", "(lowers exactly)")]
     [TestCase("public class C<T> { static int F(int x) => x; static int G(System.Func<int,int> f) => f(1); public static int M() => G(F); }", "(lowers exactly)")]
-    [TestCase("public static class C { static int G(System.Func<int,int> f) => f(1); public static int T() { int Local(int y) => y; return G(Local); } }", "UnsupportedOperationKind: MethodReference")]
+    [TestCase("public static class C { static int G(System.Func<int,int> f) => f(1); public static int T() { int Local(int y) => y; return G(Local); } }", "(lowers exactly)")]
+    [TestCase("public static class C { static int G(System.Func<int,int> f) => f(1); public static int T(object o) { int Local(int y) => o == null ? y : 0; return G(Local); } }", "UnsupportedOperationKind: MethodReference")]
     [TestCase("public static class C { static int G(System.Func<int,int> f) => f(1); public static int T() { static int Local(int y) => y; return G(Local); } }", "(lowers exactly)")]
     [TestCase("public static class C { static int X = Init(); static int Init() { System.Console.WriteLine(); return 1; } static int F(int x) => x; static int G(System.Func<int,int> f) => f(1); public static int T() => G(F); }", "(lowers exactly)")]
     [TestCase("public static class C { static int Len(object o) => 1; static int G<U>(System.Func<U,int> f) => 1; public static int T<U>() where U : class => G<U>(Len); }", "(lowers exactly)")]

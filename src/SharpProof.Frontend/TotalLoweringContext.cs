@@ -338,11 +338,12 @@ internal sealed partial class TotalLoweringContext
 
     // The receiver an instance member of a C# 14 extension block declares:
     // `extension(Box b) { int Get() => b.N; }`. It is a by-value parameter of
-    // the block, not `this`, so it may be null.
+    // the block, not `this`, so it may be null. A type parameter of the block
+    // is opaque, as one of a generic method is.
     internal static IParameterSymbol? ExtensionReceiver(IMethodSymbol method)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
-        return method is { IsStatic: false, MethodKind: MethodKind.Ordinary, ContainingType: { TypeParameters.IsEmpty: true } owner } &&
+        return method is { IsStatic: false, MethodKind: MethodKind.Ordinary, ContainingType: { } owner } &&
             RoslynVersionCompatibility.IsExtension(owner) &&
             RoslynVersionCompatibility.ExtensionParameter(owner) is { RefKind: RefKind.None, Type.IsRefLikeType: false } receiver
             ? receiver : null;

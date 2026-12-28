@@ -6,7 +6,9 @@ No .NET build, test campaign, network access, or nested Docker is required.
 
 import concurrent.futures
 import fcntl
+import functools
 import hashlib
+import http.server
 import importlib.util
 import json
 import os
@@ -17,8 +19,10 @@ import shutil
 import signal
 import subprocess
 import sys
+import tarfile
 import tempfile
 import textwrap
+import threading
 import time
 import unittest
 
@@ -123,7 +127,7 @@ class ToolingTests(unittest.TestCase):
                     "SHARPPROOF_CONTAINER_CPU_LIMIT", "SHARPPROOF_CONTAINER_MEMORY_LIMIT",
                     "SHARPPROOF_TMPFS_SIZE", "SHARPPROOF_CI_PACKAGE_VERSION",
                     "SHARPPROOF_CLEAN_NUGET_VOLUME", "SHARPPROOF_CLEAN_DOTNET_VOLUME",
-                    "SHARPPROOF_REQUIRE_FRESH_IMAGE"):
+                    "SHARPPROOF_REQUIRE_FRESH_IMAGE", "SHARPPROOF_IMAGE_SCAN_BASE"):
             self.env.pop(key, None)
         # PowerShell initializes profile/cache directories before loading a script.
         # Keep those writes private to each fixture on the container's /tmp mount.
@@ -341,6 +345,32 @@ class ToolingTests(unittest.TestCase):
         self.assertEqual(expected, (self.repo / "artifacts/result.txt").read_text())
         self.assertEqual("archive\n", (self.repo / "artifacts/archive.txt").read_text())
         self.assertEqual(command == "build", (self.repo / "artifacts/pending.txt").exists())
+
+    def test_pull_requests_scan_the_image_only_when_its_inputs_change(self):
+        self.write("eng/container/Dockerfile", "FROM scratch\n")
+        self.write("notes.txt", "base\n")
+        self.initialize_git()
+        base = self.git("rev-parse", "HEAD").stdout.strip()
+
+        def scans(base_sha):
+            self.log.unlink(missing_ok=True)
+            env = dict(self.env)
+            if base_sha is not None:
+                env["SHARPPROOF_IMAGE_SCAN_BASE"] = base_sha
+            result = self.ci("repository", env=env)
+            self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+            return any(call["args"][-1:] == ["scan-image"] for call in self.calls())
+
+        self.write("notes.txt", "changed\n")
+        self.git("commit", "-qam", "unrelated")
+        self.assertFalse(scans(base))
+        # Master pushes and local runs give no base, so they always scan.
+        self.assertTrue(scans(None))
+        # A base that cannot be read counts as a change.
+        self.assertTrue(scans("0" * 40))
+        self.write("eng/container/Dockerfile", "FROM scratch\nRUN true\n")
+        self.git("commit", "-qam", "image")
+        self.assertTrue(scans(base))
 
     def test_image_override_reaches_build_lint_and_scan(self):
         self.initialize_git()
@@ -2064,6 +2094,48 @@ class ToolingTests(unittest.TestCase):
             ["pwsh", "-NoLogo", "-NoProfile", "-File", str(self.repo / "eng/scripts/Invoke-SharpProofImageScan.ps1")],
             env=dict(self.env, MOCK_GRYPE_EXIT="1"), capture_output=True, text=True, timeout=30)
         self.assertNotEqual(0, vuln.returncode)
+
+    def test_scan_image_fetches_pinned_scanners_and_rejects_a_changed_download(self):
+        self.assertIsNone(shutil.which("syft"), "the tooling image must not carry the scanners")
+        self.powershell_fixture()
+        self.copy("eng/scripts/Invoke-SharpProofImageScan.ps1")
+        self.copy("eng/scripts/Resolve-SharpProofContainedPath.ps1")
+        self.write(".grype.yaml", "ignore: []\n")
+        releases = self.root / "releases"
+        releases.mkdir()
+        reports = {
+            "syft": ('"syft-json="', {"artifacts": [{"name": "bash"}], "distro": {"id": "ubuntu"}}),
+            "grype": ('"json="', {"matches": [], "distro": {"name": "ubuntu"}}),
+        }
+        pins = {}
+        for name, (prefix, report) in reports.items():
+            tool = releases / name
+            tool.write_text(f"#!{sys.executable}\nimport pathlib, sys\n"
+                            f"out = next(a for a in sys.argv if a.startswith({prefix})).split('=', 1)[1]\n"
+                            f"pathlib.Path(out).write_text({json.dumps(report)!r})\n", encoding="utf-8")
+            tool.chmod(0o755)
+            archive = releases / (name + ".tar.gz")
+            with tarfile.open(archive, "w:gz") as bundle:
+                bundle.add(tool, arcname=name)
+            pins[name] = {"version": "9.9.9", "sha256": hashlib.sha256(archive.read_bytes()).hexdigest()}
+
+        handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(releases))
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        self.addCleanup(server.server_close)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.shutdown)
+        for name, pin in pins.items():
+            pin["url"] = f"http://127.0.0.1:{server.server_port}/{name}.tar.gz"
+
+        self.write("eng/security/scan-tools.json", json.dumps(pins))
+        res = self.pwsh("Invoke-SharpProofImageScan.ps1")
+        self.assertEqual(0, res.returncode, res.stdout + res.stderr)
+
+        pins["grype"]["sha256"] = "0" * 64
+        self.write("eng/security/scan-tools.json", json.dumps(pins))
+        res = self.pwsh("Invoke-SharpProofImageScan.ps1")
+        self.assertNotEqual(0, res.returncode)
+        self.assertIn("does not match its pinned checksum", res.stdout + res.stderr)
 
     def test_coverage_merge_succeeds_in_fresh_pwsh_strict_mode(self):
         self.powershell_fixture()

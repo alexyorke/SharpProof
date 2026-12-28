@@ -161,7 +161,6 @@ internal static partial class AnonymousFunctionCreation
         owner = RepositoryParameterGuard.NotNull(owner, nameof(owner));
         watched = RepositoryParameterGuard.NotNull(watched, nameof(watched));
         if (storage.IsDefault || compilation == null || !IsAdmittedOwner(owner) ||
-            owner.Parameters.Any(static parameter => parameter.RefKind != RefKind.None) ||
             owner.DeclaringSyntaxReferences.Length != 1 ||
             !compilation.ContainsSyntaxTree(owner.DeclaringSyntaxReferences[0].SyntaxTree))
         { return false; }

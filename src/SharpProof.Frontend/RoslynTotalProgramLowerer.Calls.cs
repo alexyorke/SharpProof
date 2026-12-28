@@ -115,8 +115,10 @@ internal sealed partial class RoslynTotalProgramLowerer
     // all `out`, when the plain out retry cannot take the call because it is
     // inside a protected region or passes the root's own `ref` or `out`
     // parameter. The argument rules are those of a source call that takes
-    // writable arguments. A readonly JsonElement method has an opaque value
-    // receiver and follows the same output rules as a class method.
+    // writable arguments, and an atomic call may also take a mutable static
+    // field that the root body may store into. A readonly JsonElement method
+    // has an opaque value receiver and follows the same output rules as a
+    // class method.
     // Preconditions are bound only to a metadata method
     // without by-reference parameters, so these methods have none; should one
     // ever be bound, the call stays refused rather than dropping it.
@@ -151,7 +153,8 @@ internal sealed partial class RoslynTotalProgramLowerer
             OutsideProtectedRegions() && ReferenceArguments(invocation.Arguments) != null))
         { return null; }
         return _expressions.MetadataCallee?.Invoke(method) == null &&
-            ReferenceArguments(invocation.Arguments, new HashSet<int>(), allowOpaqueStorage: true, includeReadOnly: true) is { } references
+            ReferenceArguments(invocation.Arguments, new HashSet<int>(), allowOpaqueStorage: true, includeReadOnly: true,
+                allowStaticStorage: atomic) is { } references
             ? _expressions.LowerDispatchedReferenceCall(invocation, references, block, depth) : null;
     }
 
@@ -254,7 +257,11 @@ internal sealed partial class RoslynTotalProgramLowerer
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         RepositoryParameterGuard.RequireInitialized(operands.IsDefault, nameof(operands), "Array must be initialized.");
-        return _preserveSourceCall != null ? null : InlineSourceMember(operation, method, null, [], block, depth, operands: operands);
+        // No claim checks a precondition at a compound assignment.
+        if (_preserveSourceCall != null ||
+            operation is ICompoundAssignmentOperation && _calls?.HasNoPreconditions(_context, method) != true)
+        { return null; }
+        return InlineSourceMember(operation, method, null, [], block, depth, operands: operands);
     }
 
     // `new C(arguments)` evaluates the arguments, allocates the object and
@@ -962,7 +969,7 @@ internal sealed partial class RoslynTotalProgramLowerer
     private TotalBodyValue? BindSourceMember(IOperation invocation, IMethodSymbol method, IOperation? instance,
         ImmutableArray<IArgumentOperation> callArguments, IrBlockId block, int depth, IOperation? assigned,
         Func<IrBlockId, IrBlockId>? prelude, Func<IrTerm?>? constructedReceiver, ImmutableArray<IOperation> operands,
-        bool exactTarget, bool opaqueConstructor, bool awaited, bool expansionFailed)
+        bool exactTarget, bool opaqueConstructor, bool awaited, bool expansionFailed, bool opaqueTask = false)
     {
         // An awaited async callee runs its body; its value is the task's result.
         awaited = awaited && method.IsAsync;
@@ -990,7 +997,14 @@ internal sealed partial class RoslynTotalProgramLowerer
             }
             else if (!TryStructReceiver(method, instance, references == null && readOnly == null ? null : [.. references ?? [], .. readOnly ?? []],
                 out liveReceiver, out writeBack, out copiesReceiver))
-            { return null; }
+            {
+                // An inlined body cannot write a change back into a field or
+                // an element. An unknown call covers one a getter makes there.
+                return IsMutatingGetterOnHeapStruct(method, instance)
+                    ? BindSourceMember(invocation, method, instance, callArguments, block, depth, assigned, prelude,
+                        constructedReceiver, operands, exactTarget, opaqueConstructor, awaited, expansionFailed: true)
+                    : null;
+            }
             else
             { mutatedReceiver = UnmodeledMutatedReceiverStorage(method, instance); }
         }
@@ -1019,7 +1033,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         var unexpanded = writeBack == null && _expressions.AllowOpaqueCalls && _calls != null &&
             (!protectedInputs || references == null && !method.IsExtern) &&
             (expansionFailed
-                ? _calls.RunsUnexpandedAfterFailure(method, invocation, _context, instance, callArguments, references != null, readOnly != null, dispatchedReferences) ||
+                ? _calls.RunsUnexpandedAfterFailure(method, invocation, _context, instance, callArguments, references != null, readOnly != null, dispatchedReferences, opaqueTask) ||
                     readOnly == null && method.MethodKind == MethodKind.PropertyGet && CSharpOperationSemantics.IsComputingFieldGetter(method)
                 : _calls.RunsUnexpanded(method, invocation, _context, instance, callArguments, references != null, readOnly != null, dispatchedReferences));
         if (expansionFailed && !unexpanded)
@@ -1093,7 +1107,7 @@ internal sealed partial class RoslynTotalProgramLowerer
                     readOnlyArguments: opaqueConstructor ? unknownConstructorReads : readOnly != null,
                     copyResult: copyResult,
                     sharedReferences: opaqueConstructor && !unknownConstructorReads ? default : sharedArguments, awaited: awaited,
-                    detached: detached) &&
+                    detached: detached, opaqueTask: opaqueTask) &&
                 !(_expressions.AllowOpaqueCalls && writeBack == null && (
                     !opaqueConstructor && !awaited && references == null &&
                     _calls.TryPrepare(_context, method, instance, callArguments, out frame, out graph, assigned != null, contractOnly: true,
@@ -1709,7 +1723,7 @@ internal sealed partial class RoslynTotalProgramLowerer
     // the root's own body, on every path out of the call. It is not
     // written back.
     private ImmutableArray<(int Ordinal, IrVarId? Local)>? ReferenceArguments(ImmutableArray<IArgumentOperation> arguments, HashSet<int>? shared,
-        bool allowOpaqueStorage = false, bool includeReadOnly = false)
+        bool allowOpaqueStorage = false, bool includeReadOnly = false, bool allowStaticStorage = false)
     {
         RepositoryParameterGuard.RequireInitialized(arguments.IsDefault, nameof(arguments), "Array must be initialized.");
         // Built only for the arguments found: most calls have none.
@@ -1757,6 +1771,19 @@ internal sealed partial class RoslynTotalProgramLowerer
                 SymbolEqualityComparer.Default.Equals(_context.Target.ContainingType, field.ContainingType) &&
                 (field.ContainingType.TypeKind == TypeKind.Class || CSharpOperationSemantics.UnmodeledStructReadReceiver(value) != null) &&
                 (variables ??= EmptySymbolSet.Default.ToBuilder()).Add(field))
+            {
+                (references ??= ImmutableArray.CreateBuilder<(int Ordinal, IrVarId? Local)>()).Add((parameter.Ordinal, null));
+                continue;
+            }
+            // A mutable static field names static state: no variable to
+            // forget, since every read of it is already unknown. Its type's
+            // initialization must be admitted as for a plain store into it,
+            // so taking the address runs no unaccounted code.
+            if (allowStaticStorage &&
+                value is IFieldReferenceOperation { Instance: null, Field: { IsStatic: true } stored } &&
+                SymbolEqualityComparer.Default.Equals(_context.Target, _calls?.Root) &&
+                _expressions.IsInitializedStaticWrite(stored) &&
+                (variables ??= EmptySymbolSet.Default.ToBuilder()).Add(stored))
             {
                 (references ??= ImmutableArray.CreateBuilder<(int Ordinal, IrVarId? Local)>()).Add((parameter.Ordinal, null));
                 continue;
@@ -2033,6 +2060,8 @@ internal sealed partial class RoslynTotalProgramLowerer
             mutatedReceiver = UnmodeledMutatedReceiverStorage(method, instance);
             return true;
         }
+        if (method.MethodKind == MethodKind.PropertyGet)
+        { return IsMutatingGetterOnHeapStruct(method, instance); }
         if (method.MethodKind != MethodKind.Ordinary || _calls is not { UnknownInitializerCalls: true })
         { return false; }
         var mutating = CSharpOperationSemantics.IsMutableModeledStruct(method.ContainingType) && !method.IsReadOnly;
@@ -2051,6 +2080,27 @@ internal sealed partial class RoslynTotalProgramLowerer
             _expressions.IsImplicitThis(root) ||
             root is IParameterReferenceOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out or RefKind.In } ||
             _expressions.IsCopiedStructReceiver(root);
+    }
+
+    // A getter that is not readonly, called on a mutable modeled struct that
+    // a field or an array element holds, possibly through nested struct
+    // fields. The unknown call's heap writes cover what it can change there.
+    // A local, a parameter or `this` holds a value the heap does not, and is
+    // not admitted here.
+    private bool IsMutatingGetterOnHeapStruct(IMethodSymbol method, IOperation? instance)
+    {
+        method = RepositoryParameterGuard.NotNull(method, nameof(method));
+        if (_calls is not { UnknownInitializerCalls: true } || instance == null ||
+            method.MethodKind != MethodKind.PropertyGet || method.IsReadOnly ||
+            !CSharpOperationSemantics.IsMutableModeledStruct(method.ContainingType) ||
+            !SymbolEqualityComparer.Default.Equals(instance.Type, method.ContainingType))
+        { return false; }
+        var root = instance;
+        while (root is IFieldReferenceOperation { Field: { IsStatic: false, RefKind: RefKind.None }, Instance: { } owner } &&
+            CSharpOperationSemantics.IsModeledStruct(owner.Type))
+        { root = owner; }
+        return root is IFieldReferenceOperation { Field.RefKind: RefKind.None } or
+            IArrayElementReferenceOperation { ArrayReference.Type: IArrayTypeSymbol };
     }
 
     private static ImmutableArray<(int Ordinal, IrVarId? Local)> CombineExposedOutputs(
