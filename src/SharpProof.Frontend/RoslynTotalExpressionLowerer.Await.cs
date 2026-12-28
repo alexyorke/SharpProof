@@ -101,7 +101,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
     // deserialized command. No task result is consumed by this statement.
     private TotalBodyValue? LowerDynamicCommandAwait(IAwaitOperation operation, IrBlockId block, int depth)
     {
-        if (!AllowOpaqueCalls || !_context.UsesAsyncDynamicStorage || _context.Compilation is not { } compilation ||
+        if (!AllowOpaqueCalls || !_context.AdmitsDynamicCommand || _context.Compilation is not { } compilation ||
             operation.Parent is not IExpressionStatementOperation ||
             operation.Operation is not IDynamicInvocationOperation
             {
