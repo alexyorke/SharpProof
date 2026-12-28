@@ -1666,6 +1666,34 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
     }
 
+    [TestCase("bool Target(System.ReadOnlySpan<char> payload, byte[] buffer, out int length) => System.Convert.TryFromBase64Chars(payload, buffer, out length);", true)]
+    [TestCase("""
+        int Target(System.ReadOnlySpan<char> payload)
+        {
+            byte[] buffer = null;
+            try
+            {
+                buffer = System.Buffers.ArrayPool<byte>.Shared.Rent((payload.Length / 4 * 3) + 3);
+                if (!System.Convert.TryFromBase64Chars(payload, buffer, out var length)) return 0;
+                return length;
+            }
+            finally
+            {
+                if (buffer != null) System.Buffers.ArrayPool<byte>.Shared.Return(buffer);
+            }
+        }
+        """, true)]
+    [TestCase("bool Target(string payload, System.Span<byte> buffer, out int length) => System.Convert.TryFromBase64String(payload, buffer, out length);", true)]
+    [TestCase("bool Target(System.ReadOnlySpan<char> payload, System.Span<byte> buffer) { try { return System.Convert.TryFromBase64Chars(payload, buffer, out _); } catch { return false; } }", true)]
+    [TestCase("bool Target(string payload, System.Span<byte> buffer, int[] lengths) => System.Convert.TryFromBase64String(payload, buffer, out lengths[0]);", false)]
+    public void Base64ConversionsUseValidatedByteCountStorage(string member, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+    }
+
     [TestCase("System.DateTime Target(int y) => new System.DateTime(y, 1, 1);", true)]
     [TestCase("System.TimeSpan Target(long t) => new(t);", true)]
     [TestCase("System.Guid Target(string s) => new System.Guid(s);", true)]
