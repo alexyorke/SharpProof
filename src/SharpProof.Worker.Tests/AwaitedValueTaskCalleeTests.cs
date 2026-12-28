@@ -20,10 +20,17 @@ public sealed class AwaitedValueTaskCalleeTests
             public static async ValueTask<Cell<T>> Store<T>(int x) { S = x; return new Cell<T>(); }
             public static async ValueTask<Cell<T>> Fail<T>(int x) { throw new System.InvalidOperationException("x"); }
             public static async ValueTask<Cell<T>> Positive<T>(int x) { Contract.Requires(x > 0); return new Cell<T>(); }
+            [System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(System.Runtime.CompilerServices.PoolingAsyncValueTaskMethodBuilder))]
+            public static async ValueTask Pooled() { S = 1; }
+            [System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(System.Runtime.CompilerServices.PoolingAsyncValueTaskMethodBuilder<>))]
+            public static async ValueTask<int> PositivePooled(int x) { Contract.Requires(x > 0); return x; }
         }
         """;
 
     // The awaited call is on a path no input takes.
+    [TestCase("[EnforcePure] public static async Task M(int x) { if (x > 0) { return; } if (x <= 0) { return; } await Gen.Pooled(); }", "Proven")]
+    [TestCase("[EnforcePure] public static async Task M() { await Gen.Pooled(); }", "Unknown")]
+    [TestCase("[EnforcePure] public static async Task M(int x) { if (x > 0) { return; } if (x <= 0) { return; } await Gen.PositivePooled(x); }", "Unknown")]
     [TestCase("[EnforcePure] public static async Task<int> M(int x) { if (x > 0) { return x; } if (x <= 0) { return 0; } return (await Gen.Make<string>(x).ConfigureAwait(false)).Count; }", "Proven")]
     [TestCase("[EnforcePure] public static async Task<int> M(int x) { if (x > 0) { return x; } if (x <= 0) { return 0; } return (await Gen.Store<int>(x)).Count; }", "Proven")]
     [TestCase("[DoesNotThrow] public static async Task<int> M(int x) { if (x > 0) { return x; } if (x <= 0) { return 0; } return (await Gen.Fail<int>(x)).Count; }", "Proven")]
