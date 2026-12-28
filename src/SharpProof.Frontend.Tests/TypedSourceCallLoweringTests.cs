@@ -1505,6 +1505,36 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
     }
 
+    [TestCase("bool Target(System.ReadOnlySpan<char> text, System.ReadOnlySpan<char> format, out System.DateOnly date) => System.DateOnly.TryParseExact(text, format, null, System.Globalization.DateTimeStyles.None, out date);", true)]
+    [TestCase("bool Target(System.ReadOnlySpan<char> text, out System.DateOnly date) => System.DateOnly.TryParse(text, out date);", false)]
+    [TestCase("bool Target(System.ReadOnlySpan<char> text, System.DateOnly[] dates) { try { return System.DateOnly.TryParseExact(text, \"yyyy-MM-dd\", null, System.Globalization.DateTimeStyles.None, out dates[0]); } catch { return false; } }", false)]
+    public void ExactDateParsingRequiresTheBoundSpanOverloadAndSupportedStorage(string member, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+    }
+
+    [Test]
+    public void ParsingTheDatePrefixChecksTheCutoffOnlyAfterSuccess()
+    {
+        using var subject = TypedProgramSubject.Create("""
+            bool Target(string line, System.DateOnly cutoff)
+            {
+                var separator = line.IndexOf('\t', System.StringComparison.Ordinal);
+                if (separator <= 0
+                    || !System.DateOnly.TryParseExact(System.MemoryExtensions.AsSpan(line, 0, separator), "yyyy-MM-dd",
+                        System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var date)
+                    || date < cutoff)
+                    return false;
+                return true;
+            }
+            """);
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+    }
+
     [TestCase("System.DateTime Target(int y) => new System.DateTime(y, 1, 1);", true)]
     [TestCase("System.TimeSpan Target(long t) => new(t);", true)]
     [TestCase("System.Guid Target(string s) => new System.Guid(s);", true)]
