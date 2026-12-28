@@ -125,7 +125,33 @@ public sealed class FrameworkTypeIdentityTests
         Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
     }
 
-    private static (FrontendProgramLoweringResult Lowered, IrFactory Factory) LowerNet10(string source)
+    [TestCase("System.Buffers.OperationStatus Target(System.ReadOnlySpan<char> text, System.Span<byte> bytes, out int consumed, out int written) => System.Convert.FromHexString(text, bytes, out consumed, out written);", true)]
+    [TestCase("System.Buffers.OperationStatus Target(System.ReadOnlySpan<byte> text, System.Span<byte> bytes, out int consumed) => System.Convert.FromHexString(text, bytes, out consumed, out _);", true)]
+    [TestCase("System.Buffers.OperationStatus Target(System.ReadOnlySpan<char> text, System.Span<byte> bytes, out int count) => System.Convert.FromHexString(text, bytes, out count, out count);", false)]
+    [TestCase("System.Buffers.OperationStatus Target(System.ReadOnlySpan<char> text, System.Span<byte> bytes, int[] counts, out int written) => System.Convert.FromHexString(text, bytes, out counts[0], out written);", false)]
+    [TestCase("""
+            bool Target(System.ReadOnlySpan<byte> utf8Bytes, out System.ReadOnlySpan<byte> value, out int bytesConsumed)
+            {
+                var maxLength = (utf8Bytes.Length + 1) / 2;
+                var buffer = new byte[maxLength];
+                var status = System.Convert.FromHexString(utf8Bytes, buffer, out bytesConsumed, out var bytesWritten);
+                if (status != System.Buffers.OperationStatus.Done)
+                {
+                    value = default;
+                    return false;
+                }
+                value = System.MemoryExtensions.AsSpan(buffer, 0, bytesWritten);
+                return true;
+            }
+            """, true)]
+    public void DecodingHexadecimalUsesDistinctCountStorage(string member, bool admitted)
+    {
+        System.ArgumentNullException.ThrowIfNull(member);
+        var (lowered, _) = LowerNet10("public static class Subject { public static " + member + " }", admitsReferenceParameters: true);
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+    }
+
+    private static (FrontendProgramLoweringResult Lowered, IrFactory Factory) LowerNet10(string source, bool admitsReferenceParameters = false)
     {
         System.ArgumentNullException.ThrowIfNull(source);
         var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.Preview), "framework.cs");
@@ -138,7 +164,8 @@ public sealed class FrameworkTypeIdentityTests
         var method = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var model = compilation.GetSemanticModel(tree);
         var factory = new IrFactory();
-        var context = new TotalLoweringContext(factory, (IMethodSymbol)model.GetDeclaredSymbol(method)!);
+        var context = new TotalLoweringContext(factory, (IMethodSymbol)model.GetDeclaredSymbol(method)!)
+        { AdmitsReferenceParameters = admitsReferenceParameters };
         var graph = ControlFlowGraph.Create(method, model)!;
         var lowered = RoslynProgramLowering.LowerCandidate(graph, context, static _ => true, null,
             TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
