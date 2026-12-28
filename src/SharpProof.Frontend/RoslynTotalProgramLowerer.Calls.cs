@@ -110,12 +110,12 @@ internal sealed partial class RoslynTotalProgramLowerer
     // of their addresses runs as an unknown call: it may throw and change
     // memory and shared references, its result is unknown, and every variable
     // it was given is forgotten before either exit. Two kinds qualify: a
-    // static method of Interlocked or Volatile, which reads and writes the
+    // static method of Interlocked, Volatile or LazyInitializer that reads and writes the
     // variables passed by `ref`, and any method whose writable parameters are
     // all `out`, when the plain out retry cannot take the call because it is
     // inside a protected region or passes the root's own `ref` or `out`
     // parameter. The argument rules are those of a source call that takes
-    // writable arguments, and an atomic call may also take a mutable static
+    // writable arguments, and a framework ref call may also take a mutable static
     // field that the root body may store into. A readonly JsonElement method
     // has an opaque value receiver and follows the same output rules as a
     // class method.
@@ -131,17 +131,20 @@ internal sealed partial class RoslynTotalProgramLowerer
             {
                 MethodKind: MethodKind.Ordinary, ReturnsByRef: false, ReturnsByRefReadonly: false
             } ||
-            method.ReturnType.IsRefLikeType || !IsBinaryPrimitiveRead(method) && method.Parameters.Any(static parameter =>
+            method.ReturnType.IsRefLikeType || !IsBinaryPrimitiveRead(method) && !IsUtf8NumberParser(method) &&
+            method.Parameters.Any(static parameter =>
                 parameter.Type.IsRefLikeType || parameter.Type is ITypeParameterSymbol { AllowsRefLikeType: true }) ||
             invocation.Instance is { } receiver && receiver.Type is not { IsReferenceType: true } &&
                 !(method.IsReadOnly && SymbolEqualityComparer.Default.Equals(receiver.Type, method.ContainingType) &&
                   CSharpOperationSemantics.IsBoundFrameworkType(receiver.Type, "System.Text.Json.JsonElement", _context.Compilation)) ||
             invocation.Instance == null != method.IsStatic)
         { return null; }
-        var atomic = method.IsStatic && !invocation.IsVirtual &&
+        var frameworkRef = method.IsStatic && !invocation.IsVirtual &&
             (CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Threading.Interlocked", _context.Compilation) ||
-                CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Threading.Volatile", _context.Compilation));
-        if (!atomic && !(method.Parameters.Any(static parameter => parameter.RefKind == RefKind.Out) &&
+                CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Threading.Volatile", _context.Compilation) ||
+                method is { Name: "EnsureInitialized", Arity: 1 } &&
+                CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Threading.LazyInitializer", _context.Compilation));
+        if (!frameworkRef && !(method.Parameters.Any(static parameter => parameter.RefKind == RefKind.Out) &&
             method.Parameters.All(static parameter => parameter.RefKind is RefKind.None or RefKind.Out)))
         { return null; }
         // The plain out retry already lowers a call outside every protected
@@ -149,13 +152,38 @@ internal sealed partial class RoslynTotalProgramLowerer
         // callee that is inlined keeps the plain retry: a call it cannot lower
         // there runs as an unknown call, where lowering it further can stop at
         // a later call that no retry recovers.
-        if (!atomic && (!SymbolEqualityComparer.Default.Equals(_context.Target, _calls.Root) ||
+        if (!frameworkRef && (!SymbolEqualityComparer.Default.Equals(_context.Target, _calls.Root) ||
             OutsideProtectedRegions() && ReferenceArguments(invocation.Arguments) != null))
         { return null; }
         return _expressions.MetadataCallee?.Invoke(method) == null &&
             ReferenceArguments(invocation.Arguments, new HashSet<int>(), allowOpaqueStorage: true, includeReadOnly: true,
-                allowStaticStorage: atomic) is { } references
+                allowStaticStorage: frameworkRef) is { } references
             ? _expressions.LowerDispatchedReferenceCall(invocation, references, block, depth) : null;
+    }
+
+    // The numeric parser reads a byte span by value and can return only a
+    // Boolean, a number and a count. Neither output can retain the span.
+    private bool IsUtf8NumberParser(IMethodSymbol method)
+    {
+        return method is
+        {
+            Name: "TryParse", IsStatic: true, Arity: 0, ReturnType.SpecialType: SpecialType.System_Boolean,
+            Parameters.Length: 4
+        } && method.Parameters[0] is { RefKind: RefKind.None, Type: INamedTypeSymbol { Arity: 1 } span } &&
+            span.TypeArguments[0].SpecialType == SpecialType.System_Byte &&
+            method.Parameters[1] is
+            {
+                RefKind: RefKind.Out,
+                Type.SpecialType: SpecialType.System_SByte or SpecialType.System_Byte or
+                    SpecialType.System_Int16 or SpecialType.System_UInt16 or
+                    SpecialType.System_Int32 or SpecialType.System_UInt32 or
+                    SpecialType.System_Int64 or SpecialType.System_UInt64 or
+                    SpecialType.System_Single or SpecialType.System_Double or SpecialType.System_Decimal
+            } &&
+            method.Parameters[2] is { RefKind: RefKind.Out, Type.SpecialType: SpecialType.System_Int32 } &&
+            method.Parameters[3] is { RefKind: RefKind.None, Type.SpecialType: SpecialType.System_Char } &&
+            CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Buffers.Text.Utf8Parser", _context.Compilation) &&
+            CSharpOperationSemantics.IsBoundFrameworkType(span, "System.ReadOnlySpan`1", _context.Compilation);
     }
 
     // The span is a by-value input to this reader. It cannot escape through
