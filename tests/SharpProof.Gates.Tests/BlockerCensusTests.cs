@@ -12,6 +12,7 @@ public sealed class BlockerCensusTests
 {
     private static readonly string[] ExactRow = ["(lowers exactly)"];
     private static readonly string[] UnsupportedTreeRow = ["UnsupportedCallable: expression tree"];
+    private static readonly string[] StaticFieldRow = ["UnsupportedOperationKind: field source class static [type initializer: static member initializers]"];
     private static readonly string[] StaticPropertyRow = ["UnsupportedOperationKind: property source class static [type initializer: static member initializers]"];
     private static readonly string[] EntryKinds =
         ["accessor", "constructor", "conversion", "expression indexer", "expression property", "lambda", "local function", "operator"];
@@ -1255,7 +1256,7 @@ public sealed class BlockerCensusTests
             "public static class D { public static int Seed = System.Environment.ProcessorCount; } public class C { public static int M() => D.Seed; }",
             LanguageVersion.Preview);
         Assert.That(BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken),
-            Is.EqualTo(new[] { "UnsupportedOperationKind: field source class static [type initializer: static member initializers]" }));
+            Is.EqualTo(StaticFieldRow));
     }
 
     // These members now lower exactly. Check their descriptions independently so
