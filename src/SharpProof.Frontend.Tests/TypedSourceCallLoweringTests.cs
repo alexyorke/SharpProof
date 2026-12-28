@@ -1365,6 +1365,26 @@ public sealed class TypedSourceCallLoweringTests
         }
     }
 
+    [TestCase("int Target(ref System.Text.Json.Utf8JsonReader reader) => System.Text.Json.JsonSerializer.Deserialize<int>(ref reader);")]
+    [TestCase("object Target(ref System.Text.Json.Utf8JsonReader reader, System.Type type) => System.Text.Json.JsonSerializer.Deserialize(ref reader, type);")]
+    [TestCase("System.Text.Json.JsonDocument Target(ref System.Text.Json.Utf8JsonReader reader) => System.Text.Json.JsonDocument.ParseValue(ref reader);")]
+    [TestCase("System.Text.Json.JsonElement Target(ref System.Text.Json.Utf8JsonReader reader) => System.Text.Json.JsonElement.ParseValue(ref reader);")]
+    [TestCase("bool Target(ref System.Text.Json.Utf8JsonReader reader, out System.Text.Json.JsonDocument document) => System.Text.Json.JsonDocument.TryParseValue(ref reader, out document);")]
+    [TestCase("long Target(System.Buffers.ReadOnlySequence<byte> bytes) { var reader = new System.Text.Json.Utf8JsonReader(bytes); System.Text.Json.JsonSerializer.Deserialize<int>(ref reader); return reader.BytesConsumed; }")]
+    [TestCase("bool Target(ref System.Text.Json.Utf8JsonReader reader, System.Text.Json.JsonDocument[] documents) => System.Text.Json.JsonDocument.TryParseValue(ref reader, out documents[0]);", false)]
+    public void JsonReadersAdvanceThroughValidatedReferenceStorage(string member, bool admitted = true)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+        if (admitted)
+        {
+            Assert.That(lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>()
+                .Any(call => IrOpaqueCallSite.Effects(subject.Factory, call.Operation) == IrOpaqueCallEffects.All), Is.True);
+        }
+    }
+
     [TestCase("byte[] Target(System.Buffers.ReadOnlySequence<byte> source) => System.Buffers.BuffersExtensions.ToArray(in source);")]
     [TestCase("byte[] Target(System.Buffers.ReadOnlySequence<byte> source) => System.Buffers.BuffersExtensions.ToArray(source.Slice(1));")]
     [TestCase("int Target(System.Buffers.ReadOnlySequence<byte> source, byte[] destination) { System.Buffers.BuffersExtensions.CopyTo(in source, destination); return 1; }")]
@@ -1952,7 +1972,7 @@ public sealed class TypedSourceCallLoweringTests
     {
         ArgumentNullException.ThrowIfNull(member);
         using var subject = TypedProgramSubject.Create(member +
-            " static int Read(ref State state) => state.Value++; static void Write(System.Span<byte> s, out int n) { n = s[0]; decimal? z = 2m; z *= z; }",
+            " static int Read(ref State state) => state.Value++; static void Write(System.Span<byte> s, out int n) { n = s[0]; decimal? z = 2m; z++; }",
             "public ref struct State { public int Value; } public interface I { int Read(ref State state); }");
         Assert.That(subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true).IsExact, Is.False);
         var lowered = LowerClaim(subject);

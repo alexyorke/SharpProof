@@ -245,7 +245,7 @@ internal sealed class WorkerTcbEdgeCaseTests
         public static class Subject { public static void Target() {
             Contract.Ensures(true);
             Contract.Ensures(false);
-            decimal? scale = 1.5m; scale += scale;
+            decimal? scale = 1.5m; scale++;
             throw null!;
         } }
         """;

@@ -66,6 +66,9 @@ public sealed class DecimalOperatorLoweringTests
     [TestCase("decimal Target(Box b) { b.F += 1; b.F++; b.P -= 2; b.P--; return b.F + b.P; } public sealed class Box { public decimal F; public decimal P { get; set; } }")]
     [TestCase("decimal Target(decimal? x) => (-x) ?? 0;")]
     [TestCase("bool Target(decimal? x) => x > 1;")]
+    [TestCase("decimal Target(decimal? x) { x += 1; return x ?? 0; }")]
+    [TestCase("decimal? Target(decimal? x, decimal? y) { x *= y; x -= y; return x; }")]
+    [TestCase("decimal? Target(decimal? t, bool h) { t += h ? 1.5m : 2.5m; return t; }")]
     public void DecimalOperatorsLower(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
@@ -75,7 +78,6 @@ public sealed class DecimalOperatorLoweringTests
     }
 
     [TestCase("decimal Target(decimal? x) { x++; return x ?? 0; }")]
-    [TestCase("decimal Target(decimal? x) { x += 1; return x ?? 0; }")]
     public void LiftedDecimalOperatorsStayUnsupported(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
