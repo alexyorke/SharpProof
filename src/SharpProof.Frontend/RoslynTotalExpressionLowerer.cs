@@ -959,6 +959,10 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             var input = LowerBodyValue(patternInput, block, depth + 1);
             if (!input.Classification.IsExact)
             { return Approximate(operation, input.Continuation, input.Classification.Abstention); }
+            if (patternInput.Type?.SpecialType == SpecialType.System_String &&
+                isPattern.Pattern is IListPatternOperation stringList &&
+                StringListWithTrailingSlice(stringList, input.Value, input.Continuation, depth + 1) is { } bound)
+            { return bound; }
             return BuiltInPattern(isPattern.Pattern, patternInput.Type!, input.Value, depth + 1, input.Continuation) is { } matched
                 ? Capture(operation, new(matched, input.Continuation, FrontendSubsetClassification.Exact))
                 : Approximate(operation, input.Continuation, FrontendAbstention.UnsupportedOperationKind);
@@ -3593,7 +3597,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     // String list patterns check null and length before testing characters.
     // A bare slice needs no substring. A character test has the same unknown
     // content as a string index read, without its out-of-range exception.
-    private IrTerm? StringListPattern(IListPatternOperation list, IrTerm value, IrBlockId block, int depth)
+    private IrTerm? StringListPattern(IListPatternOperation list, IrTerm value, IrBlockId block, int depth,
+        ISlicePatternOperation? boundSlice = null)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         var slice = false;
@@ -3605,10 +3610,11 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             {
                 case IDiscardPatternOperation:
                     break;
-                case ISlicePatternOperation { Pattern: null } when !slice:
+                case ISlicePatternOperation part when !slice && (part.Pattern == null || part == boundSlice):
                     slice = true;
                     break;
-                case var character when IsCharacterListTest(character, depth + 1):
+                case var character when IsCharacterListTest(character, depth + 1) &&
+                    list.IndexerSymbol is IPropertySymbol indexer && CSharpOperationSemantics.IsStringCharsIndexer(indexer):
                     testsCharacters = true;
                     break;
                 default:
@@ -3620,10 +3626,9 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         var length = _factory.Binary(slice ? IrBinaryOperator.GreaterThanOrEqual : IrBinaryOperator.Equal,
             _factory.Length(value), _factory.Integer(count));
         var matches = And(nonNull, length);
-        if (!testsCharacters)
+        if (!testsCharacters || boundSlice != null)
         { return matches; }
-        return list.IndexerSymbol is IPropertySymbol indexer && CSharpOperationSemantics.IsStringCharsIndexer(indexer)
-            ? And(matches, Unknown(list, block, _factory.BooleanType)) : null;
+        return And(matches, Unknown(list, block, _factory.BooleanType));
     }
 
     private bool IsCharacterListTest(IPatternOperation pattern, int depth)
