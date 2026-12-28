@@ -1019,9 +1019,20 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             if (!input.Classification.IsExact)
             { return Approximate(operation, input.Continuation, input.Classification.Abstention); }
             if (patternInput.Type?.SpecialType == SpecialType.System_String &&
-                isPattern.Pattern is IListPatternOperation stringList &&
-                StringListWithTrailingSlice(stringList, input.Value, input.Continuation, depth + 1) is { } bound)
-            { return bound; }
+                input.Value.Type == _factory.StringType && isPattern.Pattern is IListPatternOperation stringList)
+            {
+                if (stringList.DeclaredSymbol is ILocalSymbol { Type.SpecialType: SpecialType.System_String } local &&
+                    StringListPattern(stringList, input.Value, input.Continuation, depth + 1) is { } test)
+                {
+                    // The designation holds the original string, including its identity.
+                    var captured = Capture(operation, new(test, input.Continuation, FrontendSubsetClassification.Exact));
+                    BindPatternLocal(stringList, local, _factory.Conditional(captured.Value, input.Value,
+                        _factory.Null(_factory.StringType)), captured.Continuation);
+                    return captured;
+                }
+                if (StringListWithTrailingSlice(stringList, input.Value, input.Continuation, depth + 1) is { } bound)
+                { return bound; }
+            }
             return BuiltInPattern(isPattern.Pattern, patternInput.Type!, input.Value, depth + 1, input.Continuation) is { } matched
                 ? Capture(operation, new(matched, input.Continuation, FrontendSubsetClassification.Exact))
                 : Approximate(operation, input.Continuation, FrontendAbstention.UnsupportedOperationKind);
