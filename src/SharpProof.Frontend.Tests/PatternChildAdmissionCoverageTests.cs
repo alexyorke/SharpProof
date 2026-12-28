@@ -150,7 +150,8 @@ public sealed class PatternChildAdmissionCoverageTests
         Assert.That(subject.LowerSourceCalls(false, opaqueCalls: false).IsExact, Is.False);
     }
 
-    [TestCase("bool Target(string s) => s is [var first, ..] && first == 'a';")]
+    [TestCase("bool Target(string s) => s is [var first, ..] and ['a', ..] && first == 'a';")]
+    [TestCase("bool Target(string s) => s is [var first, .. var rest] && first == 'a' && rest.Length > 0;")]
     [TestCase("bool Target(string s) => s is [.. var rest, 'a'] && rest.Length == 1;")]
     [TestCase("bool Target(string s) => s is [.. var rest] && rest.Length == 1;")]
     [TestCase("bool Target(string s) => s is [> 'a' and var first, ..] && first == 'z';")]
@@ -160,6 +161,42 @@ public sealed class PatternChildAdmissionCoverageTests
     {
         using var subject = TypedProgramSubject.Create(member);
         Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
+    }
+
+    [TestCase("[var first, ..]", 1)]
+    [TestCase("[.., char last]", 1)]
+    [TestCase("[var first, .., var last]", 2)]
+    [TestCase("[var first, 'z']", 1)]
+    public void StringListElementDeclarationsUseTypedCharacterReads(string pattern, int expectedReads)
+    {
+        ArgumentNullException.ThrowIfNull(pattern);
+        using var subject = TypedProgramSubject.Create($"bool Target(string s) => s is {pattern};");
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var instructions = lowering.Program.Blocks.SelectMany(block => block.Instructions).ToArray();
+        Assert.That(instructions.OfType<IrAllocationInstruction>(), Is.Empty);
+        Assert.That(instructions.OfType<IrCallInstruction>(), Is.Empty);
+        var reads = instructions.OfType<IrHavocInstruction>()
+            .SelectMany(havoc => havoc.Variables)
+            .Select(variable => subject.Factory.GetVariableInfo(variable).Type)
+            .Where(type => subject.Factory.GetTypeInfo(type) is { Width: 16, Signed: false });
+        Assert.That(reads.Count(), Is.EqualTo(expectedReads));
+        var entry = subject.Context.Parameters.Single().Entry;
+        var options = new IrProgramReplayOptions(request =>
+        {
+            var type = subject.Factory.GetVariableInfo(request.Variable).Type;
+            return type == subject.Factory.BooleanType
+                ? subject.Factory.CreateBooleanValue(true)
+                : subject.Factory.CreateIntegerValue(type, 0L);
+        });
+        foreach (var text in new string?[] { null, "" })
+        {
+            var input = text == null ? subject.Factory.CreateNullValue(subject.Factory.StringType) : subject.Factory.CreateStringValue(text);
+            var replay = new IrProgramInterpreter(subject.Factory).Execute(lowering.Program,
+                ImmutableDictionary<IrVarId, IrValue>.Empty.Add(entry, input), 10000, options, TestContext.CurrentContext.CancellationToken);
+            Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
+            Assert.That(replay.ReturnValue!.Boolean, Is.EqualTo(subject.Invoke([text!])));
+        }
     }
 
     [TestCase("[]", "")]
