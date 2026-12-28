@@ -139,6 +139,31 @@ public sealed class AnonymousFunctionCreationBranchTests
         Assert.That(lowered.IsExact, Is.False);
     }
 
+    [TestCase("name => new[] { System.Text.Encoding.ASCII.GetBytes(name), System.Text.Encoding.Unicode.GetBytes(name) }")]
+    [TestCase("name => { return new[] { new byte[] { 1 }, new byte[] { 2 } }; }")]
+    public void AnonymousByteRowSelectorPreservesArrayWrites(string lambda)
+    {
+        ArgumentNullException.ThrowIfNull(lambda);
+        var (_, lowered) = LowerAnonymous("public class C { " +
+            "public System.Func<string, System.Collections.Generic.IEnumerable<byte[]>> Target() => " + lambda + "; }");
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var writes = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrWriteInstruction>()
+            .Where(static write => write.Region == IrWriteRegion.Element).ToArray();
+        Assert.That(writes, Has.Length.EqualTo(2));
+        Assert.That(writes[0].Target, Is.EqualTo(writes[1].Target));
+        Assert.That(writes[0].Operation, Is.Not.EqualTo(writes[1].Operation));
+    }
+
+    [TestCase("name => { var rows = new[] { new byte[] { 1 } }; return rows; }")]
+    [TestCase("name => new[] { new byte[] { 1 } }.AsEnumerable()")]
+    public void AnonymousByteRowSelectorRequiresADirectReturn(string lambda)
+    {
+        ArgumentNullException.ThrowIfNull(lambda);
+        var (_, lowered) = LowerAnonymous("using System.Linq; public class C { " +
+            "public System.Func<string, System.Collections.Generic.IEnumerable<byte[]>> Target() => " + lambda + "; }");
+        Assert.That(lowered.IsExact, Is.False);
+    }
+
     [TestCase("IActivity", "x => new[] { x.Entry, x.Exit }")]
     [TestCase("Activity", "x => new[] { x.First, x.Second }")]
     public void AnonymousReferenceArrayReturnRetainsItsAllocation(string type, string lambda)
