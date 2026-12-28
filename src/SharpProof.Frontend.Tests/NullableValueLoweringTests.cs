@@ -104,6 +104,8 @@ public sealed class NullableValueLoweringTests
     [TestCase("int Target(int x) { " + Maybe + "return n is { } ? 1 : 0; }")]
     [TestCase("int Target(int x) { " + Maybe + "return n is not { } ? 1 : 0; }")]
     [TestCase("int Target(int x) { " + Maybe + "return n is { } v ? v + 1 : -1; }")]
+    [TestCase("int Target(int x) { Cell c = default; c.Number = x; Cell? n = x == 0 ? null : c; return n is { Number: > 0 } v ? v.Number : -1; } public struct Cell { public int Number; }")]
+    [TestCase("int Target(int x) { Cell c = default; c.Number = x; Cell? n = x == 0 ? null : c; return n is not { Number: > 0 } ? 1 : 0; } public struct Cell { public int Number; }")]
     [TestCase("int Target(int x) { " + Maybe + "return n is { } and > 1 ? 1 : 0; }")]
     [TestCase("int Target(int x) { " + Maybe + "return n is { } or null ? 1 : 0; }")]
     [TestCase("int Target(int x) { " + Maybe + "return n is not { } or < 3 ? 1 : 0; }")]
@@ -218,6 +220,19 @@ public sealed class NullableValueLoweringTests
         Assert.That(instructions.OfType<IrHavocInstruction>(), Is.Not.Empty);
         Assert.That(instructions.OfType<IrCallInstruction>(), Is.Empty);
         Assert.That(instructions.OfType<IrAllocationInstruction>(), Is.Empty);
+    }
+
+    [TestCase("bool Target(System.DateTimeOffset? d) => d is { Year: > 1 };")]
+    [TestCase("bool Target(System.DateTime? d) => d is not { Month: 1, Day: 1 };")]
+    [TestCase("int Target(System.DateTime? d) => d is { Year: 2020 } value ? value.Day : 0;")]
+    [TestCase("bool Target(Cell? c) => c is { Visible: true } value && value.Visible; public struct Cell { public bool Visible; }")]
+    public void NullablePropertyPatternsBranchBeforeReadingMembers(string member)
+    {
+        System.ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        Assert.That(lowered.Program.Blocks.Select(block => block.Terminator).OfType<IrBranchInstruction>().Count(), Is.GreaterThanOrEqualTo(2));
     }
 
     // Equals with an argument of another type, hash codes whose formula
