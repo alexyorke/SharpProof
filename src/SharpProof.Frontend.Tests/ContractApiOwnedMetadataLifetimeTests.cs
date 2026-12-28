@@ -19,10 +19,10 @@ public sealed class ContractApiOwnedMetadataLifetimeTests
         """;
 
     [Test]
-    public void LiveOwnedImageResolvesTheShippedContractApi()
+    public async Task LiveOwnedImageResolvesTheShippedContractApi()
     {
         using var owner = AssemblyMetadata.CreateFromImage(
-            File.ReadAllBytes(typeof(Contract).Assembly.Location));
+            await File.ReadAllBytesAsync(typeof(Contract).Assembly.Location, TestContext.CurrentContext.CancellationToken));
         var reference = owner.GetReference(filePath: null);
         Assert.That(reference.FilePath, Is.Null);
         var compilation = CreateAndEmit(reference);
@@ -37,10 +37,10 @@ public sealed class ContractApiOwnedMetadataLifetimeTests
     }
 
     [Test]
-    public void DisposedOwnedImageReportsTheUnreadableContractApi()
+    public async Task DisposedOwnedImageReportsTheUnreadableContractApi()
     {
         using var owner = AssemblyMetadata.CreateFromImage(
-            File.ReadAllBytes(typeof(Contract).Assembly.Location));
+            await File.ReadAllBytesAsync(typeof(Contract).Assembly.Location, TestContext.CurrentContext.CancellationToken));
         var reference = owner.GetReference(filePath: null);
         Assert.That(reference.FilePath, Is.Null);
         var compilation = CreateAndEmit(reference);

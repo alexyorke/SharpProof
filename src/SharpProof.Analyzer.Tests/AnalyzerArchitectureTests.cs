@@ -35,7 +35,7 @@ public sealed class AnalyzerArchitectureTests
     ];
 
     [Test]
-    public void AnalyzerHostRejectsCompilationErrors()
+    public async Task AnalyzerHostRejectsCompilationErrors()
     {
         Func<Task> analyze = async () =>
         {
@@ -44,10 +44,9 @@ public sealed class AnalyzerArchitectureTests
                 mode: null,
                 enabledIds: []);
         };
-        var exception = Assert.ThrowsAsync<InvalidOperationException>(analyze);
+        await Assert.ThatAsync(analyze,
+            Throws.TypeOf<InvalidOperationException>().And.Message.Contains("CS0246"));
 
-        Assert.That(exception, Is.Not.Null);
-        Assert.That(exception!.Message, Does.Contain("CS0246"));
     }
 
     [Test]
@@ -157,32 +156,32 @@ public sealed class AnalyzerArchitectureTests
     }
 
     [Test]
-    public void AnalyzerProjectKeepsTheSolverOutOfProcess()
+    public async Task AnalyzerProjectKeepsTheSolverOutOfProcess()
     {
         var root = TestRepository.FindRoot();
-        var project = File.ReadAllText(
+        var project = await File.ReadAllTextAsync(
             Path.Combine(
                 root,
                 "src/SharpProof.Analyzer",
-                "SharpProof.Analyzer.csproj"));
+                "SharpProof.Analyzer.csproj"), TestContext.CurrentContext.CancellationToken);
 
         Assert.That(project, Does.Not.Contain("Microsoft.Z3"));
         Assert.That(project, Does.Not.Contain("SharpProof.Smt"));
     }
 
     [Test]
-    public void ReleaseTrackingMatchesCurrentSupportedDescriptors()
+    public async Task ReleaseTrackingMatchesCurrentSupportedDescriptors()
     {
         var root = TestRepository.FindRoot();
         var analyzerDirectory = Path.Combine(
             root,
             "src/SharpProof.Analyzer");
-        var shipped = ReadReleaseSection(
+        var shipped = await ReadReleaseSectionAsync(
             Path.Combine(
                 analyzerDirectory,
                 "AnalyzerReleases.Shipped.md"),
             "New Rules");
-        var unshipped = ReadReleaseSection(
+        var unshipped = await ReadReleaseSectionAsync(
             Path.Combine(
                 analyzerDirectory,
                 "AnalyzerReleases.Unshipped.md"),
@@ -243,8 +242,8 @@ public sealed class AnalyzerArchitectureTests
         }
     }
 
-    private static ImmutableDictionary<string, ReleaseRule>
-        ReadReleaseSection(
+    private static async Task<ImmutableDictionary<string, ReleaseRule>>
+        ReadReleaseSectionAsync(
             string path,
             string section)
     {
@@ -253,7 +252,7 @@ public sealed class AnalyzerArchitectureTests
         var result = ImmutableDictionary.CreateBuilder<string, ReleaseRule>(
             StringComparer.Ordinal);
         var inSection = false;
-        foreach (var line in File.ReadLines(path))
+        await foreach (var line in File.ReadLinesAsync(path, TestContext.CurrentContext.CancellationToken))
         {
             if (line.StartsWith("### ", StringComparison.Ordinal))
             {

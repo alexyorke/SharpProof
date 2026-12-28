@@ -482,8 +482,9 @@ public sealed class VerifyCommandTests
     {
         var ct = TestContext.CurrentContext.CancellationToken;
         var missing = Path.Combine(Path.GetTempPath(), "does-not-exist-" + Guid.NewGuid().ToString("N") + ".csproj");
-        Assert.ThrowsAsync<FileNotFoundException>((Func<Task>)(async () =>
-            await VerifyCommand.RunAsync(missing, null, null, null, null, false, null, ct)));
+        await Assert.ThatAsync(async () =>
+            await VerifyCommand.RunAsync(missing, null, null, null, null, false, null, ct),
+            Throws.TypeOf<FileNotFoundException>());
 
         using var stdout = new StringWriter();
         using var stderr = new StringWriter();

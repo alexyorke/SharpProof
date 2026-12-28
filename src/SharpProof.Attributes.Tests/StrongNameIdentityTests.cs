@@ -16,11 +16,11 @@ namespace SharpProof.Attributes.Test;
 internal sealed class StrongNameIdentityTests
 {
     [Test]
-    public void ContractAssemblyHasStableFullySignedIdentity()
+    public async Task ContractAssemblyHasStableFullySignedIdentity()
     {
         var assembly = typeof(Contract).Assembly;
         var identity = assembly.GetName();
-        var image = ReadOriginalSignedAssembly();
+        var image = await ReadOriginalSignedAssemblyAsync();
         using var pe = new PEReader(image);
         var corHeader = pe.PEHeaders.CorHeader ?? throw new InvalidDataException("Missing CLR header.");
         var metadata = pe.GetMetadataReader();
@@ -38,9 +38,9 @@ internal sealed class StrongNameIdentityTests
 
     [TestCase(false)]
     [TestCase(true)]
-    public void SignatureVerificationRejectsUnsignedOrModifiedPayload(bool modifyMethodBody)
+    public async Task SignatureVerificationRejectsUnsignedOrModifiedPayload(bool modifyMethodBody)
     {
-        var image = ReadOriginalSignedAssembly().ToArray();
+        var image = (await ReadOriginalSignedAssemblyAsync()).ToArray();
         using var pe = new PEReader(new MemoryStream(image, writable: false));
         var corHeader = pe.PEHeaders.CorHeader ?? throw new InvalidDataException("Missing CLR header.");
         if (modifyMethodBody)
@@ -64,9 +64,9 @@ internal sealed class StrongNameIdentityTests
         Assert.That(VerifySignature(image.ToImmutableArray()), Is.False);
     }
 
-    private static ImmutableArray<byte> ReadOriginalSignedAssembly()
+    private static async Task<ImmutableArray<byte>> ReadOriginalSignedAssemblyAsync()
     {
-        return ImmutableArray.CreateRange(File.ReadAllBytes(typeof(Contract).Assembly.Location));
+        return ImmutableArray.CreateRange(await File.ReadAllBytesAsync(typeof(Contract).Assembly.Location, TestContext.CurrentContext.CancellationToken));
     }
 
     private static bool VerifySignature(ImmutableArray<byte> image)

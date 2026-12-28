@@ -25,7 +25,8 @@ public sealed class OrdinaryCanceledProcessCleanupTests
         {
             processId = await WaitForChildAsync(directory.FullName);
             await cancellation.CancelAsync();
-            Assert.CatchAsync<OperationCanceledException>((Func<Task>)(async () => { _ = await operation; }));
+            await Assert.ThatAsync(async () => { _ = await operation; },
+                Throws.InstanceOf<OperationCanceledException>());
             Assert.That(await ChildExitedAsync(processId), Is.True);
         }
         finally
@@ -59,7 +60,8 @@ public sealed class OrdinaryCanceledProcessCleanupTests
         {
             processId = await WaitForChildAsync(directory.FullName);
             await cancellation.CancelAsync();
-            Assert.CatchAsync<OperationCanceledException>((Func<Task>)(async () => { _ = await operation; }));
+            await Assert.ThatAsync(async () => { _ = await operation; },
+                Throws.InstanceOf<OperationCanceledException>());
             Assert.That(await ChildExitedAsync(processId), Is.True);
         }
         finally

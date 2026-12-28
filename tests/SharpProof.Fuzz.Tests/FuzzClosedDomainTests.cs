@@ -58,8 +58,8 @@ public sealed class FuzzClosedDomainTests
         Func<Task> wrongFactory = async () =>
             await FiniteDomainSmtDifferentialOracle.ComparePreparedAsync(
                 new IrFactory(), prepared, cancellationToken: TestContext.CurrentContext.CancellationToken);
-        var exception = Assert.ThrowsAsync<ArgumentException>(wrongFactory);
-        Assert.That(exception!.ParamName, Is.EqualTo("formula"));
+        await Assert.ThatAsync(wrongFactory,
+            Throws.TypeOf<ArgumentException>().With.Property("ParamName").EqualTo("formula"));
     }
 
     [Test]
@@ -74,7 +74,7 @@ public sealed class FuzzClosedDomainTests
             await FiniteDomainSmtDifferentialOracle.ComparePreparedAsync(factory, prepared!,
                 cancellation.Token);
 
-        Assert.ThrowsAsync<OperationCanceledException>(compare);
+        await Assert.ThatAsync(compare, Throws.TypeOf<OperationCanceledException>());
     }
 
     [Test]

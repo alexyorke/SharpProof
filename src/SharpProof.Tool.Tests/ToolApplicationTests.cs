@@ -55,27 +55,27 @@ public sealed class ToolApplicationTests
     }
 
     [Test]
-    public void EntrypointRejectsDefaultArgumentsBeforeDispatch()
+    public async Task EntrypointRejectsDefaultArgumentsBeforeDispatch()
     {
-        var failure = Assert.ThrowsAsync<ArgumentNullException>(new Func<Task>(async () =>
+        await Assert.ThatAsync(async () =>
         {
             _ = await Program.RunMainAsync(default, TestContext.CurrentContext.CancellationToken);
-        }));
-        Assert.That(failure!.ParamName, Is.EqualTo("args"));
+        },
+            Throws.TypeOf<ArgumentNullException>().With.Property("ParamName").EqualTo("args"));
     }
 
     [Test]
-    public void ApplicationRejectsDefaultArgumentsBeforeOutputOrDiscovery()
+    public async Task ApplicationRejectsDefaultArgumentsBeforeOutputOrDiscovery()
     {
         using var output = new StringWriter(CultureInfo.InvariantCulture);
         using var error = new StringWriter(CultureInfo.InvariantCulture);
-        var failure = Assert.ThrowsAsync<ArgumentNullException>(new Func<Task>(async () =>
+        await Assert.ThatAsync(async () =>
         {
             _ = await ToolApplication.RunAsync(default, output, error,
                 static _ => throw new AssertionException("Discovery must not start."),
                 TestContext.CurrentContext.CancellationToken);
-        }));
-        Assert.That(failure!.ParamName, Is.EqualTo("args"));
+        },
+            Throws.TypeOf<ArgumentNullException>().With.Property("ParamName").EqualTo("args"));
         Assert.That(output.ToString(), Is.Empty);
         Assert.That(error.ToString(), Is.Empty);
     }

@@ -77,8 +77,8 @@ public sealed class CompanionCoverageTests
             AssertNullGuard(() => CompanionScaffolding.ContractTarget(target, null!), "compilation");
             AssertNullGuard(() => CompanionScaffolding.FindCompanions(null!, compilation, default), "target");
             AssertNullGuard(() => CompanionScaffolding.FindCompanions(target, null!, default), "compilation");
-            AssertAsyncNullGuard(() => CompanionScaffolding.HasNullableContextAsync(null!, document.Project, false, default), "target");
-            AssertAsyncNullGuard(() => CompanionScaffolding.HasNullableContextAsync(target, null!, false, default), "project");
+            await AssertAsyncNullGuardAsync(() => CompanionScaffolding.HasNullableContextAsync(null!, document.Project, false, default), "target");
+            await AssertAsyncNullGuardAsync(() => CompanionScaffolding.HasNullableContextAsync(target, null!, false, default), "project");
         }
     }
 
@@ -387,11 +387,12 @@ public sealed class CompanionCoverageTests
         Assert.That(Assert.Throws<ArgumentNullException>(action)!.ParamName, Is.EqualTo(parameterName));
     }
 
-    private static void AssertAsyncNullGuard(Func<Task> action, string parameterName)
+    private static async Task AssertAsyncNullGuardAsync(Func<Task> action, string parameterName)
     {
         ArgumentNullException.ThrowIfNull(action);
         ArgumentException.ThrowIfNullOrEmpty(parameterName);
-        Assert.That(Assert.ThrowsAsync<ArgumentNullException>(action)!.ParamName, Is.EqualTo(parameterName));
+        await Assert.ThatAsync(action,
+            Throws.TypeOf<ArgumentNullException>().With.Property("ParamName").EqualTo(parameterName));
     }
 
     private static Document AddCompanion(Document document, string source)

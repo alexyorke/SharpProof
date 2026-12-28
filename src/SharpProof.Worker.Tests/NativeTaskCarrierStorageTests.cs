@@ -133,8 +133,6 @@ public sealed class NativeTaskCarrierStorageTests
     [TestCase("array")]
     [TestCase("byte")]
     [TestCase("span")]
-    [TestCase("async-array")]
-    [TestCase("async-memory")]
     public void EveryImageWriteApiEnforcesTheSerializedSizeBudget(string api)
     {
         ArgumentNullException.ThrowIfNull(api);
@@ -147,11 +145,26 @@ public sealed class NativeTaskCarrierStorageTests
             "array" => () => stream.Write(payload, 0, payload.Length),
             "byte" => () => stream.WriteByte(payload[0]),
             "span" => () => stream.Write(payload.AsSpan()),
-            "async-array" => () => stream.WriteAsync(payload, 0, payload.Length).GetAwaiter().GetResult(),
-            "async-memory" => () => stream.WriteAsync(payload.AsMemory()).AsTask().GetAwaiter().GetResult(),
             _ => throw new ArgumentOutOfRangeException(nameof(api))
         };
         AssertImageBudgetRejection(write);
+        Assert.That(stream.Length, Is.Zero, "Rejected writes must not extend the serialized image.");
+    }
+
+    [TestCase("async-array")]
+    [TestCase("async-memory")]
+    public async Task AsyncWritesEnforceTheSerializedSizeBudget(string api)
+    {
+        using var stream = CreateCarrierImageStream();
+        stream.Position = CompilerTaskCarrierCollector.MaximumImageBytes;
+        byte[] payload = [42];
+        var token = TestContext.CurrentContext.CancellationToken;
+        await Assert.ThatAsync(() => api switch
+        {
+            "async-array" => stream.WriteAsync(payload, 0, payload.Length, token),
+            "async-memory" => stream.WriteAsync(payload.AsMemory(), token).AsTask(),
+            _ => throw new ArgumentOutOfRangeException(nameof(api))
+        }, Throws.TypeOf<InvalidDataException>());
         Assert.That(stream.Length, Is.Zero, "Rejected writes must not extend the serialized image.");
     }
 

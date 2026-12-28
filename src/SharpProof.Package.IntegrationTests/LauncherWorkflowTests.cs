@@ -142,12 +142,13 @@ internal sealed class LauncherWorkflowTests
     }
 
     [Test]
-    public void AggregateFailureIsPropagatedWithoutPublishingAResult()
+    public async Task AggregateFailureIsPropagatedWithoutPublishingAResult()
     {
         using var directory = new TempDirectory("sharpproof-aggregate-failure-");
         var failure = new AggregateException("Cannot classify combined failures", new FormatException());
-        Assert.That(Assert.ThrowsAsync<AggregateException>((Func<Task>)(async () =>
-            await Program.RunMain(Arguments(directory.FullName), (_, _) => throw failure, validatePreflight: null, cancellationToken: TestContext.CurrentContext.CancellationToken))), Is.SameAs(failure));
+        await Assert.ThatAsync(async () =>
+            await Program.RunMain(Arguments(directory.FullName), (_, _) => throw failure, validatePreflight: null, cancellationToken: TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<AggregateException>().And.SameAs(failure));
         Assert.That(File.Exists(Path.Combine(directory.FullName, "result.json")), Is.False);
     }
 

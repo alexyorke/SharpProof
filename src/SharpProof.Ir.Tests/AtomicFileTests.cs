@@ -49,15 +49,15 @@ public sealed class AtomicFileTests : IDisposable
 
 
     [Test]
-    public void WriteUtf8CreatesParentsWithoutPreambleAndReplacesDestination()
+    public async Task WriteUtf8CreatesParentsWithoutPreambleAndReplacesDestination()
     {
-        AssertWriteUtf8ReplacementAsync(static (path, content) =>
+        await AssertWriteUtf8ReplacementAsync(static (path, content) =>
         {
             System.ArgumentNullException.ThrowIfNull(content);
             System.ArgumentNullException.ThrowIfNull(path);
             AtomicFile.WriteUtf8(path, content);
             return Task.CompletedTask;
-        }).GetAwaiter().GetResult();
+        });
     }
 
     [Test]
@@ -70,15 +70,15 @@ public sealed class AtomicFileTests : IDisposable
     }
 
     [Test]
-    public void WriteUtf8SupportsValidLongDestinationBasename()
+    public async Task WriteUtf8SupportsValidLongDestinationBasename()
     {
-        AssertWriteUtf8LongDestinationAsync(static (path, content) =>
+        await AssertWriteUtf8LongDestinationAsync(static (path, content) =>
         {
             System.ArgumentNullException.ThrowIfNull(content);
             System.ArgumentNullException.ThrowIfNull(path);
             AtomicFile.WriteUtf8(path, content);
             return Task.CompletedTask;
-        }).GetAwaiter().GetResult();
+        });
     }
 
     [Test]
@@ -119,20 +119,20 @@ public sealed class AtomicFileTests : IDisposable
         }, TestContext.CurrentContext.CancellationToken)).ToImmutableArray();
         await Task.WhenAll(publications);
 
-        Assert.That(File.ReadAllText(path), Does.Match("^content-[0-9]+\\n$"));
+        Assert.That(await File.ReadAllTextAsync(path, TestContext.CurrentContext.CancellationToken), Does.Match("^content-[0-9]+\\n$"));
         Assert.That(TemporaryFiles(path), Is.Empty);
     }
 
     [Test]
-    public void CanceledWritePreservesDestinationAndCleansTemporaryFile()
+    public async Task CanceledWritePreservesDestinationAndCleansTemporaryFile()
     {
         var path = Path.Combine(_root, "result.txt");
-        File.WriteAllText(path, "original");
+        await File.WriteAllTextAsync(path, "original", TestContext.CurrentContext.CancellationToken);
 
         Func<Task> action = async () => await AtomicFile.WriteUtf8Async(
             path, "replacement", new CancellationToken(canceled: true));
         Assert.That(action, Throws.InstanceOf<OperationCanceledException>());
-        Assert.That(File.ReadAllText(path), Is.EqualTo("original"));
+        Assert.That(await File.ReadAllTextAsync(path, TestContext.CurrentContext.CancellationToken), Is.EqualTo("original"));
         Assert.That(TemporaryFiles(path), Is.Empty);
     }
 
@@ -148,7 +148,7 @@ public sealed class AtomicFileTests : IDisposable
     }
 
     [Test]
-    public void PublicationStagingUsesAStableShortTemporaryName()
+    public async Task PublicationStagingUsesAStableShortTemporaryName()
     {
         var path = Path.Combine(
             _root,
@@ -161,7 +161,7 @@ public sealed class AtomicFileTests : IDisposable
                 temporary,
                 Encoding.UTF8.GetBytes("content").ToImmutableArray());
             AtomicFile.PublishStaged(temporary, path);
-            Assert.That(File.ReadAllText(path), Is.EqualTo("content"));
+            Assert.That(await File.ReadAllTextAsync(path, TestContext.CurrentContext.CancellationToken), Is.EqualTo("content"));
         }
         finally
         {
@@ -183,7 +183,7 @@ public sealed class AtomicFileTests : IDisposable
         await write(path, "first\n");
         await write(path, "second\n");
 
-        AssertPublished(path, "second\n");
+        await AssertPublishedAsync(path, "second\n");
     }
 
     private async Task AssertWriteUtf8LongDestinationAsync(
@@ -193,15 +193,15 @@ public sealed class AtomicFileTests : IDisposable
         var path = Path.Combine(_root, new string('s', 220) + ".sarif");
         await write(path, "content\n");
 
-        AssertPublished(path, "content\n");
+        await AssertPublishedAsync(path, "content\n");
     }
 
-    private static void AssertPublished(string path, string expected)
+    private static async Task AssertPublishedAsync(string path, string expected)
     {
         System.ArgumentNullException.ThrowIfNull(expected);
         System.ArgumentNullException.ThrowIfNull(path);
         Assert.That(
-            File.ReadAllBytes(path),
+            await File.ReadAllBytesAsync(path, TestContext.CurrentContext.CancellationToken),
             Is.EqualTo(Encoding.UTF8.GetBytes(expected)));
         Assert.That(TemporaryFiles(path), Is.Empty);
     }

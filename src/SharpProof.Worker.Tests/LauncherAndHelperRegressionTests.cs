@@ -66,7 +66,7 @@ public sealed class LauncherAndHelperRegressionTests
     }
 
     [Test]
-    public void AlreadyCanceledProcessDoesNotAttemptToStartAnExecutable()
+    public async Task AlreadyCanceledProcessDoesNotAttemptToStartAnExecutable()
     {
         using var cancellation = new CancellationTokenSource();
         cancellation.Cancel();
@@ -76,8 +76,9 @@ public sealed class LauncherAndHelperRegressionTests
             RedirectStandardOutput = true,
             RedirectStandardError = true
         };
-        Assert.ThrowsAsync<OperationCanceledException>(new Func<Task>(async () =>
-            await ProcessRunner.RunCapturedAsync(start, cancellation.Token)));
+        await Assert.ThatAsync(async () =>
+            await ProcessRunner.RunCapturedAsync(start, cancellation.Token),
+            Throws.TypeOf<OperationCanceledException>());
     }
 
     [Test]

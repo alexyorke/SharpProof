@@ -83,9 +83,9 @@ public sealed class ContractApiPolicyBoundaryTests
     }
 
     [Test]
-    public void ResolverStillAcceptsTheShippedAssembly()
+    public async Task ResolverStillAcceptsTheShippedAssembly()
     {
-        var reference = AttributesReference();
+        var reference = await AttributesReferenceAsync();
         var consumer = Consumer(reference);
         var resolver = ContractApiIdentityResolver.ForCompilation(consumer);
         Assert.That(resolver.Contract, Is.Not.Null);
@@ -95,9 +95,9 @@ public sealed class ContractApiPolicyBoundaryTests
     }
 
     private static string AttributesPath => typeof(SharpProof.Attributes.Contract).Assembly.Location;
-    private static PortableExecutableReference AttributesReference()
+    private static async Task<PortableExecutableReference> AttributesReferenceAsync()
     {
-        return MetadataReference.CreateFromImage(File.ReadAllBytes(AttributesPath));
+        return MetadataReference.CreateFromImage(await File.ReadAllBytesAsync(AttributesPath, TestContext.CurrentContext.CancellationToken));
     }
 
     private static CSharpCompilation Consumer(PortableExecutableReference reference)

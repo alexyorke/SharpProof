@@ -223,11 +223,11 @@ public sealed class WindowsHostPolicyTests
     }
 
     [Test]
-    public void FilesystemAdapterDistinguishesRegularMissingAndLinkedEntries()
+    public async Task FilesystemAdapterDistinguishesRegularMissingAndLinkedEntries()
     {
         using var temporary = new TempDirectory("SharpProof.WindowsFs.");
         var file = Path.Combine(temporary.FullName, "file");
-        File.WriteAllText(file, "test");
+        await File.WriteAllTextAsync(file, "test", TestContext.CurrentContext.CancellationToken);
         var link = Path.Combine(temporary.FullName, "link");
         File.CreateSymbolicLink(link, file);
         using (Assert.EnterMultipleScope())

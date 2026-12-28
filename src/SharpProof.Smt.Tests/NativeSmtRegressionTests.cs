@@ -460,7 +460,7 @@ public sealed class NativeSmtRegressionTests
     }
 
     [Test]
-    public void PreCancelledChecksDoNotBecomeUnknown()
+    public async Task PreCancelledChecksDoNotBecomeUnknown()
     {
         var factory = new IrFactory();
         var query = new VerificationQuery(
@@ -476,7 +476,7 @@ public sealed class NativeSmtRegressionTests
         cancellation.Cancel();
         Func<Task> action = () => backend.CheckAsync(query, cancellation.Token);
 
-        Assert.ThrowsAsync<OperationCanceledException>(action);
+        await Assert.ThatAsync(action, Throws.TypeOf<OperationCanceledException>());
     }
 
     [Test]
@@ -716,12 +716,12 @@ public sealed class NativeSmtRegressionTests
         var dispose = Task.Run(backend.Dispose);
         try
         {
-            Assert.That(
-                SpinWait.SpinUntil(
-                    () => (int)disposeStarted.GetValue(GetRunner(backend))! != 0,
-                    TimeSpan.FromSeconds(5)),
-                Is.True,
-                "Dispose must begin while the check is queued.");
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.CurrentContext.CancellationToken);
+            timeout.CancelAfter(TimeSpan.FromSeconds(5));
+            while ((int)disposeStarted.GetValue(GetRunner(backend))! == 0)
+            {
+                await Task.Delay(10, timeout.Token);
+            }
         }
         finally
         {

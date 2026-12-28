@@ -11,7 +11,7 @@ namespace SharpProof.Analyzer.Test;
 public sealed class CompilerIlSnapshotBoundaryTests
 {
     [Test]
-    public void ActualEarlierReferenceSnapshotCannotAdmitAnAddedEmittedLibraryBody()
+    public async Task ActualEarlierReferenceSnapshotCannotAdmitAnAddedEmittedLibraryBody()
     {
         var first = AnalyzerTestHost.CreateCompilation(
             "using SharpProof.Attributes; public static class First { public static int Value([Positive] int value) => value; }", [])
@@ -27,8 +27,8 @@ public sealed class CompilerIlSnapshotBoundaryTests
             var secondImage = AnalyzerTestHost.EmitImage(second);
             var firstPath = Path.Combine(directory, "SnapshotFirst.dll");
             var secondPath = Path.Combine(directory, "SnapshotSecond.dll");
-            File.WriteAllBytes(firstPath, (firstImage).ToArray());
-            File.WriteAllBytes(secondPath, (secondImage).ToArray());
+            await File.WriteAllBytesAsync(firstPath, (firstImage).ToArray(), TestContext.CurrentContext.CancellationToken);
+            await File.WriteAllBytesAsync(secondPath, (secondImage).ToArray(), TestContext.CurrentContext.CancellationToken);
             var firstReference = MetadataReference.CreateFromFile(firstPath);
             var secondReference = MetadataReference.CreateFromFile(secondPath);
             var earlier = AnalyzerTestHost.CreateCompilation(
@@ -71,8 +71,8 @@ public sealed class CompilerIlSnapshotBoundaryTests
                     .Any(module => Path.GetFullPath(module.Path) == secondPath), Is.False);
                 Assert.That(currentSnapshot.References.SelectMany(reference => reference.Modules)
                     .Any(module => Path.GetFullPath(module.Path) == secondPath), Is.True);
-                Assert.That(File.ReadAllBytes(firstPath), Is.EqualTo(firstImage));
-                Assert.That(File.ReadAllBytes(secondPath), Is.EqualTo(secondImage));
+                Assert.That(await File.ReadAllBytesAsync(firstPath, TestContext.CurrentContext.CancellationToken), Is.EqualTo(firstImage));
+                Assert.That(await File.ReadAllBytesAsync(secondPath, TestContext.CurrentContext.CancellationToken), Is.EqualTo(secondImage));
             }
             var authority = CompilerSpecificationPackProvider.ResolveConfiguration([]);
             var stale = CompilerTotalCallableLowerer.PrepareShadowCallers(current,

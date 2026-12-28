@@ -143,7 +143,8 @@ public sealed class SetupInitializerTests
         };
         await File.WriteAllTextAsync(fixture.ProjectPath, content, TestContext.CurrentContext.CancellationToken);
         var before = fixture.Snapshot();
-        Assert.ThrowsAsync<InvalidOperationException>(new Func<Task>(async () => _ = await fixture.InitializeAsync("portable", true, null)));
+        await Assert.ThatAsync(async () => _ = await fixture.InitializeAsync("portable", true, null),
+            Throws.TypeOf<InvalidOperationException>());
         Assert.That(fixture.Snapshot(), Is.EqualTo(before));
     }
 
@@ -173,7 +174,8 @@ public sealed class SetupInitializerTests
                 throw new AssertionException("Unknown fixture.");
         }
         var before = fixture.Snapshot();
-        Assert.ThrowsAsync<InvalidOperationException>(new Func<Task>(async () => _ = await fixture.InitializeAsync("portable", true, null)));
+        await Assert.ThatAsync(async () => _ = await fixture.InitializeAsync("portable", true, null),
+            Throws.TypeOf<InvalidOperationException>());
         Assert.That(fixture.Snapshot(), Is.EqualTo(before));
     }
 
@@ -183,7 +185,8 @@ public sealed class SetupInitializerTests
         using var fixture = new InitFixture();
         Directory.CreateDirectory(Path.Combine(fixture.Root, "NuGet.Config"));
         var before = fixture.Snapshot();
-        Assert.ThrowsAsync<InvalidOperationException>(new Func<Task>(async () => _ = await fixture.InitializeAsync("portable", true, null)));
+        await Assert.ThatAsync(async () => _ = await fixture.InitializeAsync("portable", true, null),
+            Throws.TypeOf<InvalidOperationException>());
         Assert.That(fixture.Snapshot(), Is.EqualTo(before));
     }
 
@@ -220,7 +223,8 @@ public sealed class SetupInitializerTests
     {
         using var fixture = new InitFixture();
         var before = fixture.Snapshot();
-        Assert.ThrowsAsync<ArgumentException>(new Func<Task>(async () => _ = await fixture.InitializeAsync("container", true, image)));
+        await Assert.ThatAsync(async () => _ = await fixture.InitializeAsync("container", true, image),
+            Throws.TypeOf<ArgumentException>());
         Assert.That(fixture.Snapshot(), Is.EqualTo(before));
     }
 
@@ -230,7 +234,8 @@ public sealed class SetupInitializerTests
         using var fixture = new InitFixture();
         await fixture.WriteAsync("compose.yaml", "services:\n  verify:\n    image: arbitrary:latest\n");
         var before = fixture.Snapshot();
-        Assert.ThrowsAsync<InvalidOperationException>(new Func<Task>(async () => _ = await fixture.InitializeAsync("container", true, Image)));
+        await Assert.ThatAsync(async () => _ = await fixture.InitializeAsync("container", true, Image),
+            Throws.TypeOf<InvalidOperationException>());
         Assert.That(fixture.Snapshot(), Is.EqualTo(before));
     }
 
@@ -240,19 +245,21 @@ public sealed class SetupInitializerTests
         using var fixture = new InitFixture();
         await fixture.WriteAsync("Directory.Packages.props", "<Project><Import Project=\"../other.props\" /></Project>");
         var before = fixture.Snapshot();
-        Assert.ThrowsAsync<InvalidOperationException>(new Func<Task>(async () => _ = await fixture.InitializeAsync("portable", true, null)));
+        await Assert.ThatAsync(async () => _ = await fixture.InitializeAsync("portable", true, null),
+            Throws.TypeOf<InvalidOperationException>());
         Assert.That(fixture.Snapshot(), Is.EqualTo(before));
     }
 
     [Test]
-    public void CancellationPrecedesAnySetupWrites()
+    public async Task CancellationPrecedesAnySetupWrites()
     {
         using var fixture = new InitFixture();
         using var cancellation = new CancellationTokenSource();
         cancellation.Cancel();
         var before = fixture.Snapshot();
-        Assert.ThrowsAsync<OperationCanceledException>(new Func<Task>(async () => _ = await SetupInitializer.InitializeAsync(
-            fixture.ProjectPath, "portable", true, null, cancellation.Token)));
+        await Assert.ThatAsync(async () => _ = await SetupInitializer.InitializeAsync(
+            fixture.ProjectPath, "portable", true, null, cancellation.Token),
+            Throws.TypeOf<OperationCanceledException>());
         Assert.That(fixture.Snapshot(), Is.EqualTo(before));
     }
 
@@ -263,7 +270,8 @@ public sealed class SetupInitializerTests
         var files = new SetupInitializerFiles(TestContext.CurrentContext.CancellationToken);
         files.Add(fixture.ProjectPath, "planned");
         await File.WriteAllTextAsync(fixture.ProjectPath, "external-edit", TestContext.CurrentContext.CancellationToken);
-        Assert.ThrowsAsync<IOException>(new Func<Task>(async () => await files.ApplyAsync(TestContext.CurrentContext.CancellationToken)));
+        await Assert.ThatAsync(async () => await files.ApplyAsync(TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<IOException>());
         Assert.That(await File.ReadAllTextAsync(fixture.ProjectPath, TestContext.CurrentContext.CancellationToken), Is.EqualTo("external-edit"));
     }
 
@@ -274,9 +282,12 @@ public sealed class SetupInitializerTests
         using var output = new StringWriter(CultureInfo.InvariantCulture);
         Assert.That(await SetupInitializer.RunAsync(fixture.ProjectPath, "portable", false, null, output, TestContext.CurrentContext.CancellationToken), Is.Zero);
         Assert.That(output.ToString(), Does.Contain("Preview only"));
-        Assert.ThrowsAsync<ArgumentException>(new Func<Task>(async () => _ = await fixture.InitializeAsync("unsupported", false, null)));
-        Assert.ThrowsAsync<ArgumentException>(new Func<Task>(async () => _ = await fixture.InitializeAsync("portable", false, Image)));
-        Assert.ThrowsAsync<ArgumentException>(new Func<Task>(async () => _ = await fixture.InitializeAsync("native", false, Image)));
+        await Assert.ThatAsync(async () => _ = await fixture.InitializeAsync("unsupported", false, null),
+            Throws.TypeOf<ArgumentException>());
+        await Assert.ThatAsync(async () => _ = await fixture.InitializeAsync("portable", false, Image),
+            Throws.TypeOf<ArgumentException>());
+        await Assert.ThatAsync(async () => _ = await fixture.InitializeAsync("native", false, Image),
+            Throws.TypeOf<ArgumentException>());
     }
 
     [TestCase("ghcr.io/alexyorke/sharpproof", true)]
@@ -374,10 +385,11 @@ public sealed class SetupInitializerTests
         plan.Add(fixture.ProjectPath, "planned-project-content");
         plan.Add(target, "planned-feed-content");
         const string external = "<configuration><packageSourceCredentials><Company /></packageSourceCredentials></configuration>";
-        Assert.ThrowsAsync<IOException>(new Func<Task>(async () => await plan.ApplyAsync(async token =>
+        await Assert.ThatAsync(async () => await plan.ApplyAsync(async token =>
         {
             await File.WriteAllTextAsync(target, external, token);
-        }, TestContext.CurrentContext.CancellationToken)));
+        }, TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<IOException>());
         Assert.That(await File.ReadAllTextAsync(fixture.ProjectPath, TestContext.CurrentContext.CancellationToken), Is.EqualTo(originalProject));
         Assert.That(await File.ReadAllTextAsync(target, TestContext.CurrentContext.CancellationToken), Is.EqualTo(external));
         Assert.That(Directory.EnumerateFiles(fixture.Root, ".sharpproof-init-*"), Is.Empty);
@@ -396,13 +408,14 @@ public sealed class SetupInitializerTests
         plan.Add(first, "planned-first-content");
         plan.Add(later, "planned-later-content");
         const string external = "externally-updated-configuration";
-        Assert.ThrowsAsync<IOException>(new Func<Task>(async () => await plan.ApplyAsync(static _ => Task.CompletedTask,
+        await Assert.ThatAsync(async () => await plan.ApplyAsync(static _ => Task.CompletedTask,
             async path =>
             {
                 ArgumentNullException.ThrowIfNull(path);
                 Assert.That(path, Is.EqualTo(first));
                 await File.WriteAllTextAsync(later, external, TestContext.CurrentContext.CancellationToken);
-            }, TestContext.CurrentContext.CancellationToken)));
+            }, TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<IOException>());
         if (firstExisted)
         { Assert.That(await File.ReadAllBytesAsync(first, TestContext.CurrentContext.CancellationToken), Is.EqualTo(original)); }
         else
@@ -421,13 +434,14 @@ public sealed class SetupInitializerTests
         var plan = new SetupInitializerFiles(cancellation.Token);
         plan.Add(fixture.ProjectPath, "planned-project-content");
         plan.Add(later, "planned-feed-content");
-        Assert.ThrowsAsync<OperationCanceledException>(new Func<Task>(async () => await plan.ApplyAsync(static _ => Task.CompletedTask,
+        await Assert.ThatAsync(async () => await plan.ApplyAsync(static _ => Task.CompletedTask,
             async path =>
             {
                 ArgumentNullException.ThrowIfNull(path);
                 Assert.That(path, Is.EqualTo(fixture.ProjectPath));
                 await cancellation.CancelAsync();
-            }, cancellation.Token)));
+            }, cancellation.Token),
+            Throws.TypeOf<OperationCanceledException>());
         Assert.That(await File.ReadAllBytesAsync(fixture.ProjectPath, TestContext.CurrentContext.CancellationToken), Is.EqualTo(original));
         Assert.That(File.Exists(later), Is.False);
         Assert.That(Directory.EnumerateFiles(fixture.Root, ".sharpproof-init-*"), Is.Empty);
@@ -442,14 +456,15 @@ public sealed class SetupInitializerTests
         var plan = new SetupInitializerFiles(TestContext.CurrentContext.CancellationToken);
         plan.Add(fixture.ProjectPath, "planned-project-content");
         plan.Add(created, "planned-feed-content");
-        Assert.ThrowsAsync<IOException>(new Func<Task>(async () => await plan.ApplyAsync(static _ => Task.CompletedTask,
+        await Assert.ThatAsync(async () => await plan.ApplyAsync(static _ => Task.CompletedTask,
             path =>
             {
                 ArgumentNullException.ThrowIfNull(path);
                 if (path == created)
                 { throw new IOException("simulated late publication failure"); }
                 return Task.CompletedTask;
-            }, TestContext.CurrentContext.CancellationToken)));
+            }, TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<IOException>());
         Assert.That(await File.ReadAllBytesAsync(fixture.ProjectPath, TestContext.CurrentContext.CancellationToken), Is.EqualTo(original));
         Assert.That(File.Exists(created), Is.False);
         Assert.That(Directory.EnumerateFiles(fixture.Root, ".sharpproof-init-*"), Is.Empty);
@@ -463,17 +478,26 @@ public sealed class SetupInitializerTests
         var plan = new SetupInitializerFiles(TestContext.CurrentContext.CancellationToken);
         plan.Add(fixture.ProjectPath, "planned-project-content");
         const string external = "concurrent-project-edit";
-        var failure = Assert.ThrowsAsync<IOException>(new Func<Task>(async () => await plan.ApplyAsync(static _ => Task.CompletedTask,
-            async path =>
-            {
-                ArgumentNullException.ThrowIfNull(path);
-                await File.WriteAllTextAsync(path, external, TestContext.CurrentContext.CancellationToken);
-                throw new IOException("simulated failure after a concurrent edit");
-            }, TestContext.CurrentContext.CancellationToken)));
+        IOException? failure = null;
+        try
+        {
+            await plan.ApplyAsync(static _ => Task.CompletedTask,
+                async path =>
+                {
+                    ArgumentNullException.ThrowIfNull(path);
+                    await File.WriteAllTextAsync(path, external, TestContext.CurrentContext.CancellationToken);
+                    throw new IOException("simulated failure after a concurrent edit");
+                }, TestContext.CurrentContext.CancellationToken);
+        }
+        catch (IOException error)
+        {
+            failure = error;
+        }
+        Assert.That(failure, Is.TypeOf<IOException>());
         Assert.That(await File.ReadAllTextAsync(fixture.ProjectPath, TestContext.CurrentContext.CancellationToken), Is.EqualTo(external));
         var backup = Directory.EnumerateFiles(fixture.Root, ".sharpproof-init-*.backup").Single();
-        Assert.That(await File.ReadAllBytesAsync(backup, TestContext.CurrentContext.CancellationToken), Is.EqualTo(original));
         Assert.That(failure!.Message, Does.Contain(backup));
+        Assert.That(await File.ReadAllBytesAsync(backup, TestContext.CurrentContext.CancellationToken), Is.EqualTo(original));
         Assert.That(Directory.EnumerateFiles(fixture.Root, ".sharpproof-init-*").Count(), Is.EqualTo(1));
     }
 
@@ -498,16 +522,25 @@ public sealed class SetupInitializerTests
         plan.Add(fixture.ProjectPath, "planned-project-content");
         plan.Add(edited, "planned-config-content");
         const string initiatingFailure = "simulated publication failure after a malformed concurrent edit";
-        var failure = Assert.ThrowsAsync<IOException>(new Func<Task>(async () => await plan.ApplyAsync(static _ => Task.CompletedTask,
-            async path =>
-            {
-                ArgumentNullException.ThrowIfNull(path);
-                if (path == edited)
+        IOException? failure = null;
+        try
+        {
+            await plan.ApplyAsync(static _ => Task.CompletedTask,
+                async path =>
                 {
-                    await File.WriteAllBytesAsync(edited, external, TestContext.CurrentContext.CancellationToken);
-                    throw new IOException(initiatingFailure);
-                }
-            }, TestContext.CurrentContext.CancellationToken)));
+                    ArgumentNullException.ThrowIfNull(path);
+                    if (path == edited)
+                    {
+                        await File.WriteAllBytesAsync(edited, external, TestContext.CurrentContext.CancellationToken);
+                        throw new IOException(initiatingFailure);
+                    }
+                }, TestContext.CurrentContext.CancellationToken);
+        }
+        catch (IOException error)
+        {
+            failure = error;
+        }
+        Assert.That(failure, Is.TypeOf<IOException>());
         Assert.That(await File.ReadAllBytesAsync(fixture.ProjectPath, TestContext.CurrentContext.CancellationToken), Is.EqualTo(originalProject));
         Assert.That(await File.ReadAllBytesAsync(edited, TestContext.CurrentContext.CancellationToken), Is.EqualTo(external));
         var backup = Directory.EnumerateFiles(fixture.Root, ".sharpproof-init-*.backup").Single();
@@ -556,7 +589,8 @@ public sealed class SetupInitializerTests
         using var fixture = new InitFixture();
         await fixture.WriteAsync("Directory.Build.props", "<Project><PropertyGroup><ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally></PropertyGroup></Project>");
         var before = fixture.Snapshot();
-        Assert.ThrowsAsync<InvalidOperationException>(new Func<Task>(async () => _ = await fixture.InitializeAsync("portable", true, null)));
+        await Assert.ThatAsync(async () => _ = await fixture.InitializeAsync("portable", true, null),
+            Throws.TypeOf<InvalidOperationException>());
         Assert.That(fixture.Snapshot(), Is.EqualTo(before));
     }
 
@@ -570,7 +604,8 @@ public sealed class SetupInitializerTests
             "<PropertyGroup><SharpProofProfile>advisory</SharpProofProfile></PropertyGroup>";
         await File.WriteAllTextAsync(fixture.ProjectPath, "<Project Sdk=\"Microsoft.NET.Sdk\"><Target Name=\"Late\">" + settings + "</Target></Project>", TestContext.CurrentContext.CancellationToken);
         var before = fixture.Snapshot();
-        Assert.ThrowsAsync<InvalidOperationException>(new Func<Task>(async () => _ = await fixture.InitializeAsync("portable", true, null)));
+        await Assert.ThatAsync(async () => _ = await fixture.InitializeAsync("portable", true, null),
+            Throws.TypeOf<InvalidOperationException>());
         Assert.That(fixture.Snapshot(), Is.EqualTo(before));
     }
 
@@ -585,7 +620,8 @@ public sealed class SetupInitializerTests
         var compose = SetupInitializerContainer.Compose(Image).Replace("  sharpproof-obj:\n", "  sharpproof-obj:\n" + declaration + "\n", StringComparison.Ordinal);
         await fixture.WriteAsync("compose.yaml", compose);
         var before = fixture.Snapshot();
-        Assert.ThrowsAsync<InvalidOperationException>(new Func<Task>(async () => _ = await fixture.InitializeAsync("container", true, null)));
+        await Assert.ThatAsync(async () => _ = await fixture.InitializeAsync("container", true, null),
+            Throws.TypeOf<InvalidOperationException>());
         Assert.That(fixture.Snapshot(), Is.EqualTo(before));
     }
     [Test]

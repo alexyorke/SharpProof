@@ -21,14 +21,14 @@ public sealed class CompilerCapturedImageTests
     [TestCase("in-memory", false)]
     [TestCase("deleted", false)]
     [TestCase("replaced", false)]
-    public void AttributesComeOnlyFromTheBoundImage(string change, bool read)
+    public async Task AttributesComeOnlyFromTheBoundImage(string change, bool read)
     {
         System.ArgumentNullException.ThrowIfNull(change);
         var token = TestContext.CurrentContext.CancellationToken;
         using var directory = new TempDirectory("sharpproof-captured-image-");
         var path = Path.Combine(directory.FullName, "RemoteLibrary.dll");
         var image = Image(Library);
-        File.WriteAllBytes(path, image);
+        await File.WriteAllBytesAsync(path, image, TestContext.CurrentContext.CancellationToken);
         MetadataReference reference = change == "in-memory"
             ? MetadataReference.CreateFromImage(image) : MetadataReference.CreateFromFile(path);
         var compilation = Consumer(change == "unreferenced" ? [] : [reference]);
@@ -52,7 +52,7 @@ public sealed class CompilerCapturedImageTests
         }
         if (change == "replaced")
         {
-            File.WriteAllBytes(path, Image("public static class Remote { public static int Plain(int n) => n + 1; }"));
+            await File.WriteAllBytesAsync(path, Image("public static class Remote { public static int Plain(int n) => n + 1; }"), TestContext.CurrentContext.CancellationToken);
         }
 
         var result = new CompilerTotalIlBodyProvider(compilation, captured).ResolveParameterAttributes(method, token);
@@ -62,18 +62,18 @@ public sealed class CompilerCapturedImageTests
 
     // A reference already captured is read again when its file is no longer what was captured.
     [Test]
-    public void AChangedReferenceIsNotTakenFromTheCache()
+    public async Task AChangedReferenceIsNotTakenFromTheCache()
     {
         var token = TestContext.CurrentContext.CancellationToken;
         using var directory = new TempDirectory("sharpproof-captured-image-");
         var path = Path.Combine(directory.FullName, "RemoteLibrary.dll");
-        File.WriteAllBytes(path, Image(Library));
+        await File.WriteAllBytesAsync(path, Image(Library), TestContext.CurrentContext.CancellationToken);
         var compilation = Consumer([MetadataReference.CreateFromFile(path)]);
         _ = compilation.GetTypeByMetadataName("Remote");
         _ = CompilerCompilationCapture.CaptureReferences(compilation.References,
             CompilerCompilationCapture.ReferenceCaptureLimits.Default, token);
         File.Delete(path);
-        File.WriteAllBytes(path, Image("public static class Remote { public static string Plain() => \"" + new string('x', 4000) + "\"; }"));
+        await File.WriteAllBytesAsync(path, Image("public static class Remote { public static string Plain() => \"" + new string('x', 4000) + "\"; }"), TestContext.CurrentContext.CancellationToken);
 
         Assert.Catch<InvalidDataException>(new Action(() => CompilerCompilationCapture.CaptureReferences(compilation.References,
             CompilerCompilationCapture.ReferenceCaptureLimits.Default, token)));

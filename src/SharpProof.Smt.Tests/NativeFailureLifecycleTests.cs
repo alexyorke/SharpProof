@@ -12,12 +12,13 @@ public sealed class NativeFailureLifecycleTests
         using var cancellation = new CancellationTokenSource();
         using var runner = new SmtNativeRunner(static () => new Context(), retireAfterFailure: true);
 
-        Assert.ThrowsAsync<OperationCanceledException>((Func<Task>)(async () => await runner.CheckAsync(() =>
+        await Assert.ThatAsync(async () => await runner.CheckAsync(() =>
         {
             cancellation.Cancel();
             using var invalidSort = runner.Context.MkBitVecSort(0);
             return BackendCheckResult.Unsatisfiable([]);
-        }, cancellation.Token)));
+        }, cancellation.Token),
+            Throws.TypeOf<OperationCanceledException>());
         var later = await runner.CheckAsync(() => BackendCheckResult.Unsatisfiable([]), TestContext.CurrentContext.CancellationToken);
         Assert.That(later.FailureReason, Is.EqualTo(BackendFailureReason.Unavailable));
     }

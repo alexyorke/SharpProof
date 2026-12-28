@@ -10,7 +10,7 @@ public sealed class CorpusRequiredEntryTests
     [TestCase("source", "OSS corpus sources must not be null.")]
     [TestCase("file", "OSS corpus source files must not be null.")]
     [TestCase("method", "OSS corpus method at index 0 must not be null.")]
-    public void RequiredCorpusEntriesCannotBeNull(string entry, string message)
+    public async Task RequiredCorpusEntriesCannotBeNull(string entry, string message)
     {
         System.ArgumentNullException.ThrowIfNull(message);
         var repository = RepositoryLayout.FindRoot();
@@ -25,7 +25,7 @@ public sealed class CorpusRequiredEntryTests
             File.Copy(Path.Combine(repository, "tests/SharpProof.Gates", "Corpus", copied), destination);
         }
         var manifestPath = Path.Combine(corpus, "oss-methods.json");
-        File.WriteAllText(manifestPath, JsonSerializer.Serialize(original));
+        await File.WriteAllTextAsync(manifestPath, JsonSerializer.Serialize(original), TestContext.CurrentContext.CancellationToken);
         Assert.That(JsonSerializer.Serialize(OpenSourceCorpusCatalog.Load(temporary.FullName)),
             Is.EqualTo(JsonSerializer.Serialize(original)));
 
@@ -36,7 +36,7 @@ public sealed class CorpusRequiredEntryTests
             "method" => original with { Methods = original.Methods.SetItem(0, null!) },
             _ => throw new ArgumentOutOfRangeException(nameof(entry))
         };
-        File.WriteAllText(manifestPath, JsonSerializer.Serialize(incomplete));
+        await File.WriteAllTextAsync(manifestPath, JsonSerializer.Serialize(incomplete), TestContext.CurrentContext.CancellationToken);
         var error = Assert.Throws<InvalidDataException>((Action)(() =>
             OpenSourceCorpusCatalog.Load(temporary.FullName)));
         Assert.That(error!.Message, Is.EqualTo(message));

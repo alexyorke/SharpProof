@@ -95,7 +95,7 @@ public sealed class NativePayloadCacheTests
     }
 
     [Test]
-    public void CompressedPayloadExtractsOnceCachesBySha256AndHealsCorruptCache()
+    public async Task CompressedPayloadExtractsOnceCachesBySha256AndHealsCorruptCache()
     {
         using var directory = new TempDirectory("SharpProof.NativeCache.");
         var payloadBytes = Encoding.UTF8.GetBytes("verified-brotli-native-payload-content");
@@ -156,7 +156,7 @@ public sealed class NativePayloadCacheTests
 
         // Corrupted cache entries (wrong size, wrong bytes, or unreadable) auto-heal.
         File.SetUnixFileMode(cachedPath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
-        File.WriteAllBytes(cachedPath, [1, 2]);
+        await File.WriteAllBytesAsync(cachedPath, [1, 2], TestContext.CurrentContext.CancellationToken);
         using (var healedSize = NativePayloadCache.OpenVerifiedNativeLibrary(
             nativePath, payloadBytes.Length, digest, "missing", "mismatch",
             name => name == HostEnvironmentVariables.NativeCacheDir ? cacheRoot : null,
@@ -168,7 +168,7 @@ public sealed class NativePayloadCacheTests
         File.SetUnixFileMode(cachedPath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
         var mutated = (byte[])payloadBytes.Clone();
         mutated[0] ^= 0xff;
-        File.WriteAllBytes(cachedPath, mutated);
+        await File.WriteAllBytesAsync(cachedPath, mutated, TestContext.CurrentContext.CancellationToken);
         using (var healedHash = NativePayloadCache.OpenVerifiedNativeLibrary(
             nativePath, payloadBytes.Length, digest, "missing", "mismatch",
             name => name == HostEnvironmentVariables.NativeCacheDir ? cacheRoot : null,
@@ -196,7 +196,7 @@ public sealed class NativePayloadCacheTests
     }
 
     [Test]
-    public void CorruptedOversizedTruncatedAndInvalidPinPayloadsAreRejected()
+    public async Task CorruptedOversizedTruncatedAndInvalidPinPayloadsAreRejected()
     {
         using var directory = new TempDirectory("SharpProof.NativeCache.Invalid.");
         var payloadBytes = Encoding.UTF8.GetBytes("expected-payload-bytes");
@@ -245,7 +245,7 @@ public sealed class NativePayloadCacheTests
         // Corrupt Brotli framing fails closed.
         var corruptPath = Path.Combine(directory.FullName, "corrupt", "libz3.so");
         Directory.CreateDirectory(Path.GetDirectoryName(corruptPath)!);
-        File.WriteAllBytes(corruptPath + ".br", [0xff, 0xff, 0xff, 0xff]);
+        await File.WriteAllBytesAsync(corruptPath + ".br", [0xff, 0xff, 0xff, 0xff], TestContext.CurrentContext.CancellationToken);
         Assert.Throws<InvalidDataException>((Action)(() =>
             NativePayloadCache.OpenVerifiedNativeLibrary(corruptPath, payloadBytes.Length, digest, "missing", "mismatch",
                 name => name == HostEnvironmentVariables.NativeCacheDir ? cacheRoot : null, () => tempRoot, isWindows: false)));
@@ -344,7 +344,7 @@ public sealed class NativePayloadCacheTests
     }
 
     [Test]
-    public void HostContractsLoadCompressedPayloadsAndSharedManagedZ3()
+    public async Task HostContractsLoadCompressedPayloadsAndSharedManagedZ3()
     {
         using var directory = new TempDirectory("SharpProof.HostContracts.Brotli.");
         var tools = Path.Combine(directory.FullName, "tools");
@@ -356,7 +356,7 @@ public sealed class NativePayloadCacheTests
 
         var managedBytes = Encoding.UTF8.GetBytes("shared-managed-z3");
         var managedSha = Convert.ToHexStringLower(SHA256.HashData(managedBytes));
-        File.WriteAllBytes(Path.Combine(sharedWorker, "Microsoft.Z3.dll"), managedBytes);
+        await File.WriteAllBytesAsync(Path.Combine(sharedWorker, "Microsoft.Z3.dll"), managedBytes, TestContext.CurrentContext.CancellationToken);
 
         var nativeBytes = Encoding.UTF8.GetBytes("compressed-native-z3");
         var nativeSha = Convert.ToHexStringLower(SHA256.HashData(nativeBytes));
@@ -412,7 +412,7 @@ public sealed class NativePayloadCacheTests
     }
 
     [Test]
-    public void PackageAssemblyResolverFindsSharedAssembliesAndLoadsIntoContext()
+    public async Task PackageAssemblyResolverFindsSharedAssembliesAndLoadsIntoContext()
     {
         using var directory = new TempDirectory("SharpProof.AssemblyResolver.");
         var tools = Path.Combine(directory.FullName, "tools");
@@ -453,7 +453,7 @@ public sealed class NativePayloadCacheTests
             var emit = compilation.Emit(probeStream);
             Assert.That(emit.Success, Is.True);
         }
-        File.WriteAllBytes(sharedZ3, [1, 2, 3]);
+        await File.WriteAllBytesAsync(sharedZ3, [1, 2, 3], TestContext.CurrentContext.CancellationToken);
 
         using (Assert.EnterMultipleScope())
         {

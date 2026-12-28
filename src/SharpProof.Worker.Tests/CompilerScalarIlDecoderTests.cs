@@ -65,7 +65,7 @@ public sealed class CompilerScalarIlDecoderTests
 
     [TestCase(127, 128, true)]
     [TestCase(299, 300, false)]
-    public void ActualEmittedLongLocalOperandsDoNotBroadenProviderAdmission(
+    public async Task ActualEmittedLongLocalOperandsDoNotBroadenProviderAdmission(
         int declaredLocals, int expectedPeLocals, bool expectedProviderAdmission)
     {
         var directory = Path.Combine(Path.GetTempPath(), "SharpProofScalarIlDecoder-" + Guid.NewGuid().ToString("N"));
@@ -82,7 +82,7 @@ public sealed class CompilerScalarIlDecoderTests
             Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
             var image = ImmutableArray.Create<byte>(imageStream.GetBuffer().AsSpan(0, checked((int)imageStream.Length)));
             var path = Path.Combine(directory, "dependency.dll");
-            File.WriteAllBytes(path, image.AsSpan());
+            await File.WriteAllBytesAsync(path, image.AsMemory(), TestContext.CurrentContext.CancellationToken);
             var reference = MetadataReference.CreateFromFile(path);
             var compilation = CSharpCompilation.Create("ScalarIlCaller_" + Guid.NewGuid().ToString("N"),
                 [CSharpSyntaxTree.ParseText(

@@ -17,11 +17,11 @@ public sealed class ListSourceParameterOracleTests
     [TestCase("", -1, int.MaxValue)]
     [TestCase("17,23", -1, 1)]
     [TestCase("17,23", 2, 0)]
-    public void OriginalCorpusSwapAgreesWithRuntimeThroughAListReceiver(string items, int first, int second)
+    public async Task OriginalCorpusSwapAgreesWithRuntimeThroughAListReceiver(string items, int first, int second)
     {
         ArgumentNullException.ThrowIfNull(items);
         var root = TestRepository.FindRoot();
-        using var corpus = JsonDocument.Parse(File.ReadAllText(Path.Combine(root, "tests/SharpProof.Gates/Corpus/oss-methods.json")));
+        using var corpus = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(root, "tests/SharpProof.Gates/Corpus/oss-methods.json"), TestContext.CurrentContext.CancellationToken));
         var method = corpus.RootElement.GetProperty("methods").EnumerateArray().Single(item => item.GetProperty("id").GetString() == "OSS0002");
         var file = corpus.RootElement.GetProperty("files").EnumerateArray().Single(item => item.GetProperty("path").GetString() == method.GetProperty("path").GetString());
         var lines = file.GetProperty("content").GetString()!.Split('\n').ToImmutableArray();

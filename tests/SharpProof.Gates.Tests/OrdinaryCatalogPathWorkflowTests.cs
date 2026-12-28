@@ -9,7 +9,7 @@ public sealed class OrdinaryCatalogPathWorkflowTests
 {
     [TestCase(true)]
     [TestCase(false)]
-    public void AbsoluteLicenseOrSourceLocationRequiresAContainedRelativePath(bool license)
+    public async Task AbsoluteLicenseOrSourceLocationRequiresAContainedRelativePath(bool license)
     {
         using var temporary = new TempDirectory("SharpProof-absolute-catalog-location-");
         var source = OpenSourceCorpusCatalog.GetCorpusDirectory(RepositoryLayout.FindRoot());
@@ -21,7 +21,7 @@ public sealed class OrdinaryCatalogPathWorkflowTests
             File.Copy(file, destination);
         }
         var path = Path.Combine(target, "oss-methods.json");
-        var manifest = JsonNode.Parse(File.ReadAllText(path))!;
+        var manifest = JsonNode.Parse(await File.ReadAllTextAsync(path, TestContext.CurrentContext.CancellationToken))!;
         var absoluteLocation = Path.Combine(temporary.FullName, license ? "LICENSE.txt" : "ordinary.cs");
         string description;
         if (license)
@@ -37,12 +37,12 @@ public sealed class OrdinaryCatalogPathWorkflowTests
             row["path"] = absoluteLocation;
         }
         var contents = manifest.ToJsonString();
-        File.WriteAllText(path, contents);
+        await File.WriteAllTextAsync(path, contents, TestContext.CurrentContext.CancellationToken);
 
         var error = Assert.Throws<InvalidDataException>((Action)(() => OpenSourceCorpusCatalog.Load(temporary.FullName)));
 
         Assert.That(error!.Message, Is.EqualTo("OSS corpus " + description + " path must be relative and contained."));
-        Assert.That(File.ReadAllText(path), Is.EqualTo(contents));
+        Assert.That(await File.ReadAllTextAsync(path, TestContext.CurrentContext.CancellationToken), Is.EqualTo(contents));
         Assert.That(File.Exists(absoluteLocation), Is.False);
     }
 }

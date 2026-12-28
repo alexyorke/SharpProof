@@ -284,7 +284,7 @@ internal sealed class DeveloperCommandsCoverageTests
         var malformedWorkspace = format == "workspace-invalid-xml";
         if (workspace)
         {
-            WorkspaceExportTests.Configure(export);
+            await WorkspaceExportTests.ConfigureAsync(export);
             if (malformedWorkspace)
             { await File.WriteAllTextAsync(Path.Combine(export.Root, "Directory.Build.props"), "<broken", TestContext.CurrentContext.CancellationToken); }
         }
@@ -320,7 +320,7 @@ internal sealed class DeveloperCommandsCoverageTests
             else if (format == "markdown")
             { Assert.That(run.Output, Does.Contain("## Generated files")); }
             var generated = await File.ReadAllTextAsync(Path.Combine(export.OutputPath, "Regression.cs"), TestContext.CurrentContext.CancellationToken);
-            var project = XDocument.Load(Path.Combine(export.OutputPath, "SharpProof.Regression.csproj"));
+            var project = XDocument.Parse(await File.ReadAllTextAsync(Path.Combine(export.OutputPath, "SharpProof.Regression.csproj"), TestContext.CurrentContext.CancellationToken));
             Assert.That(generated, Does.Contain("SharpProofConsumer::@Api.@Run(_argument0)").And.Contain("_sharpProofResult")
                 .And.Contain("The original postcondition must hold.").And.Not.Contain("Contract.Result"));
             Assert.That(project.Descendants("ProjectReference").Single().Attribute("Include")!.Value, Is.EqualTo(Path.GetRelativePath(export.OutputPath, export.ProjectPath).Replace(Path.DirectorySeparatorChar, '/')));

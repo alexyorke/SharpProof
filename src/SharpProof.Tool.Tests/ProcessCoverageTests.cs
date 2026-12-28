@@ -10,26 +10,32 @@ namespace SharpProof.Tool.Test;
 public sealed class ProcessCoverageTests
 {
     [Test]
-    public void ToolProcessRejectsInvalidBoundariesBeforeStartingAProcess()
+    public async Task ToolProcessRejectsInvalidBoundariesBeforeStartingAProcess()
     {
-        Assert.ThrowsAsync<ArgumentNullException>(new Func<Task>(async () =>
-            _ = await ToolProcess.RunAsync(null!, Path.GetTempPath(), TestContext.CurrentContext.CancellationToken)));
-        Assert.ThrowsAsync<ArgumentException>(new Func<Task>(async () =>
-            _ = await ToolProcess.RunAsync(string.Empty, Path.GetTempPath(), TestContext.CurrentContext.CancellationToken)));
-        Assert.ThrowsAsync<ArgumentNullException>(new Func<Task>(async () =>
-            _ = await ToolProcess.RunAsync("must-not-start", null!, TestContext.CurrentContext.CancellationToken)));
-        Assert.ThrowsAsync<ArgumentException>(new Func<Task>(async () =>
-            _ = await ToolProcess.RunAsync("must-not-start", string.Empty, TestContext.CurrentContext.CancellationToken)));
-        Assert.ThrowsAsync<ArgumentNullException>(new Func<Task>(async () =>
-            _ = await ToolProcess.RunAsync("must-not-start", Path.GetTempPath(), TestContext.CurrentContext.CancellationToken, null!)));
+        await Assert.ThatAsync(async () =>
+            _ = await ToolProcess.RunAsync(null!, Path.GetTempPath(), TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<ArgumentNullException>());
+        await Assert.ThatAsync(async () =>
+            _ = await ToolProcess.RunAsync(string.Empty, Path.GetTempPath(), TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<ArgumentException>());
+        await Assert.ThatAsync(async () =>
+            _ = await ToolProcess.RunAsync("must-not-start", null!, TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<ArgumentNullException>());
+        await Assert.ThatAsync(async () =>
+            _ = await ToolProcess.RunAsync("must-not-start", string.Empty, TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<ArgumentException>());
+        await Assert.ThatAsync(async () =>
+            _ = await ToolProcess.RunAsync("must-not-start", Path.GetTempPath(), TestContext.CurrentContext.CancellationToken, null!),
+            Throws.TypeOf<ArgumentNullException>());
     }
 
     [Test]
-    public void UnavailableExecutablePreservesTheLaunchFailure()
+    public async Task UnavailableExecutablePreservesTheLaunchFailure()
     {
         var command = Path.Combine(Path.GetTempPath(), "sharpproof-absent-" + Guid.NewGuid().ToString("N"));
-        Assert.ThrowsAsync<Win32Exception>(new Func<Task>(async () =>
-            _ = await ToolProcess.RunAsync(command, Path.GetTempPath(), TestContext.CurrentContext.CancellationToken)));
+        await Assert.ThatAsync(async () =>
+            _ = await ToolProcess.RunAsync(command, Path.GetTempPath(), TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<Win32Exception>());
     }
 
     [Test]
@@ -73,14 +79,14 @@ public sealed class ProcessCoverageTests
     }
 
     [Test]
-    public void ToolDeadlineStopsTheChildAndDoesNotExposeStderr()
+    public async Task ToolDeadlineStopsTheChildAndDoesNotExposeStderr()
     {
         RequireLinux();
         // Exercise the production 30-second deadline rather than replacing it with caller cancellation.
-        var failure = Assert.ThrowsAsync<IOException>(new Func<Task>(async () =>
+        await Assert.ThatAsync(async () =>
             _ = await ToolProcess.RunAsync("/bin/sh", Path.GetTempPath(), TestContext.CurrentContext.CancellationToken,
-                "-c", "printf 'synthetic-private-timeout-detail' >&2; exec sleep 60")));
-        Assert.That(failure!.Message, Does.Contain("did not finish within 30 seconds").And.Not.Contain("synthetic-private"));
+                "-c", "printf 'synthetic-private-timeout-detail' >&2; exec sleep 60"),
+            Throws.TypeOf<IOException>().With.Message.Contains("did not finish within 30 seconds").And.Message.Not.Contains("synthetic-private"));
     }
 
     [Test]

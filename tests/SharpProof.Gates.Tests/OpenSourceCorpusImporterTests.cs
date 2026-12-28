@@ -9,14 +9,14 @@ namespace SharpProof.Gates.Test;
 public sealed class OpenSourceCorpusImporterTests
 {
     [Test]
-    public void DefaultGitArgumentsRejectBeforeStartingAProcess()
+    public async Task DefaultGitArgumentsRejectBeforeStartingAProcess()
     {
         using var temporary = new TempDirectory("SharpProof-importer-default-arguments-");
         var unavailableGit = Path.Combine(temporary.FullName, "missing-git");
-        var exception = Assert.ThrowsAsync<ArgumentNullException>((Func<Task>)(() =>
+        await Assert.ThatAsync(() =>
             OpenSourceCorpusImporter.ReadGitAsync(temporary.FullName, default,
-                TestContext.CurrentContext.CancellationToken, unavailableGit)));
-        Assert.That(exception!.ParamName, Is.EqualTo("arguments"));
+                TestContext.CurrentContext.CancellationToken, unavailableGit),
+            Throws.TypeOf<ArgumentNullException>().With.Property("ParamName").EqualTo("arguments"));
         Assert.That(Directory.EnumerateFileSystemEntries(temporary.FullName), Is.Empty);
     }
 
@@ -210,10 +210,10 @@ public sealed class OpenSourceCorpusImporterTests
         await GitAsync(upstream.FullName, ["commit", "--quiet", "-m", "fixture"]);
         await File.AppendAllTextAsync(Path.Combine(upstream.FullName, "fixture.txt"), "dirty\n");
 
-        var error = Assert.ThrowsAsync<InvalidDataException>((Func<Task>)(async () =>
+        await Assert.ThatAsync(async () =>
             await OpenSourceCorpusImporter.PrepareAsync(
-                upstream.FullName, upstream.FullName, TestContext.CurrentContext.CancellationToken)));
-        Assert.That(error!.Message, Does.Contain("clean upstream checkout"));
+                upstream.FullName, upstream.FullName, TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<InvalidDataException>().With.Message.Contains("clean upstream checkout"));
     }
 
     [Test]
@@ -230,10 +230,10 @@ public sealed class OpenSourceCorpusImporterTests
         await WriteSourcesAsync(repository.FullName, TestSource(
             await GitAsync(upstream.FullName, ["rev-parse", "HEAD"]), "https://github.com/aalhour/C-Sharp-Algorithms", "license\n"));
 
-        var error = Assert.ThrowsAsync<InvalidDataException>((Func<Task>)(async () =>
+        await Assert.ThatAsync(async () =>
             await OpenSourceCorpusImporter.PrepareAsync(
-                repository.FullName, upstream.FullName, TestContext.CurrentContext.CancellationToken)));
-        Assert.That(error!.Message, Does.Contain("unexpected origin"));
+                repository.FullName, upstream.FullName, TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<InvalidDataException>().With.Message.Contains("unexpected origin"));
     }
 
     [Test]
@@ -250,10 +250,10 @@ public sealed class OpenSourceCorpusImporterTests
         await WriteSourcesAsync(repository.FullName, TestSource(
             new string('a', 40), "https://github.com/aalhour/C-Sharp-Algorithms", "license\n"));
 
-        var error = Assert.ThrowsAsync<InvalidDataException>((Func<Task>)(async () =>
+        await Assert.ThatAsync(async () =>
             await OpenSourceCorpusImporter.PrepareAsync(
-                repository.FullName, upstream.FullName, TestContext.CurrentContext.CancellationToken)));
-        Assert.That(error!.Message, Does.Contain("is not the commit pinned for aalhour-c-sharp-algorithms"));
+                repository.FullName, upstream.FullName, TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<InvalidDataException>().With.Message.Contains("is not the commit pinned for aalhour-c-sharp-algorithms"));
     }
 
     [Test]
@@ -292,14 +292,11 @@ public sealed class OpenSourceCorpusImporterTests
         try
         {
             Environment.SetEnvironmentVariable("GIT_CONFIG_GLOBAL", configPath);
-            var error = Assert.ThrowsAsync<InvalidDataException>(
-                (Func<Task>)(async () =>
+            await Assert.ThatAsync(async () =>
                     await OpenSourceCorpusImporter.PrepareAsync(
                         configuredRepository.FullName, upstream.FullName,
-                        TestContext.CurrentContext.CancellationToken)));
-            Assert.That(error!.Message, Does.Contain(untrustedCommit));
-            Assert.That(error.Message,
-                Does.Contain("not a commit from the approved repository"));
+                        TestContext.CurrentContext.CancellationToken),
+                Throws.TypeOf<InvalidDataException>().With.Message.Contains(untrustedCommit).And.Message.Contains("not a commit from the approved repository"));
         }
         finally
         {

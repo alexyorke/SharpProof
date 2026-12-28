@@ -38,13 +38,13 @@ public sealed class MetadataStackBoundaryInputCoverageTests
     }
 
     [TestCaseSource(nameof(Bodies))]
-    public void ActualPeStackAdmissionAgreesWithRuntime(string name, bool admitted)
+    public async Task ActualPeStackAdmissionAgreesWithRuntime(string name, bool admitted)
     {
         System.ArgumentNullException.ThrowIfNull(name);
         using var directory = new TempDirectory("sharpproof-stack-input-");
         var image = CreateImage(Code(name));
         var path = Path.Combine(directory.FullName, "StackBoundary.dll");
-        File.WriteAllBytes(path, image.AsSpan());
+        await File.WriteAllBytesAsync(path, image.AsMemory(), TestContext.CurrentContext.CancellationToken);
         var compilation = CSharpCompilation.Create("StackConsumer",
             [CSharpSyntaxTree.ParseText("public static class Subject { public static int Target(int value) => Library.Target(value); }")],
             TestMetadataReferences.WithSharpProof.Add(MetadataReference.CreateFromFile(path)),

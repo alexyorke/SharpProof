@@ -125,16 +125,17 @@ public sealed class TotalCallableVerifierTests
     }
 
     [Test]
-    public void EntryPublicationSurvivesCancellationBeforeNormalQuery()
+    public async Task EntryPublicationSurvivesCancellationBeforeNormalQuery()
     {
         using var project = new ShadowTestProject(CompilerTotalCallableArtifactTests.DiamondSource);
         using var cancellation = new CancellationTokenSource();
         CallableEntryFeasibility? entry = null;
         var checkBuilder = ImmutableDictionary.CreateBuilder<string, TotalCallableClaimCheck>(StringComparer.Ordinal);
-        Assert.ThrowsAsync<OperationCanceledException>(new Func<Task>(async () =>
+        await Assert.ThatAsync(async () =>
             await TotalCallableVerifier.VerifyAsync(project.Snapshot.Callables.Single(), project.Request.Budgets,
                 check => { System.ArgumentNullException.ThrowIfNull(check); checkBuilder[check.ClaimId] = check; },
-                value => { System.ArgumentNullException.ThrowIfNull(value, nameof(value)); entry = value; cancellation.Cancel(); }, cancellation.Token)));
+                value => { System.ArgumentNullException.ThrowIfNull(value, nameof(value)); entry = value; cancellation.Cancel(); }, cancellation.Token),
+            Throws.TypeOf<OperationCanceledException>());
         var checks = checkBuilder.ToImmutable();
         Assert.That(entry!.Kind, Is.EqualTo(CallableEntryFeasibilityKind.Feasible));
         Assert.That(checks.Values.All(check => !check.Checked), Is.True);
@@ -185,12 +186,12 @@ public sealed class TotalCallableVerifierTests
     }
 
     [Test]
-    public void CancellationAfterFirstProofPreservesPublishedEvidence()
+    public async Task CancellationAfterFirstProofPreservesPublishedEvidence()
     {
         using var project = new ShadowTestProject(CompilerTotalCallableArtifactTests.DiamondSource);
         var checkBuilder = ImmutableDictionary.CreateBuilder<string, TotalCallableClaimCheck>(StringComparer.Ordinal);
         using var cancellation = new CancellationTokenSource();
-        Assert.ThrowsAsync<OperationCanceledException>(new Func<Task>(async () =>
+        await Assert.ThatAsync(async () =>
             await TotalCallableVerifier.VerifyAsync(project.Snapshot.Callables.Single(), project.Request.Budgets,
                 check =>
                 {
@@ -198,7 +199,8 @@ public sealed class TotalCallableVerifierTests
                     checkBuilder[check.ClaimId] = check;
                     if (check.Checked)
                     { cancellation.Cancel(); }
-                }, cancellation.Token)));
+                }, cancellation.Token),
+            Throws.TypeOf<OperationCanceledException>());
         var checks = checkBuilder.ToImmutable();
         Assert.That(checks.Values.Count(check => check.Checked), Is.EqualTo(1));
         Assert.That(checks.Values.Single(check => check.Checked).Evidence.Outcome, Is.TypeOf<ProvenOutcome>());

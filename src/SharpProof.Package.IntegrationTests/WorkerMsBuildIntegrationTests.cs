@@ -87,10 +87,10 @@ public sealed partial class WorkerMsBuildIntegrationTests
     }
 
     [Test]
-    public void ManualConsumerImportsFollowSplitPackageOrder()
+    public async Task ManualConsumerImportsFollowSplitPackageOrder()
     {
         using var project = ConsumerProject.Create(IdentitySource);
-        var document = XDocument.Load(project.ProjectPath);
+        var document = XDocument.Parse(await File.ReadAllTextAsync(project.ProjectPath, TestContext.CurrentContext.CancellationToken));
         var elements = document.Root?.Elements().ToImmutableArray() ??
             throw new InvalidDataException(
                 "The generated consumer project has no root.");

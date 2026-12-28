@@ -48,10 +48,10 @@ public sealed class WorkspaceExportTests
     {
         var root = Path.Combine(Path.GetTempPath(), "sharpproof workspace ' spaced-" + Guid.NewGuid().ToString("N"));
         using var fixture = new NUnitExportCoverageTests.ExportFixture(root: root, projectDirectoryName: "src/app with spaces");
-        Configure(fixture);
+        await ConfigureAsync(fixture);
         fixture.OutputPath = Path.Combine(fixture.Root, "tests", "Regression's Case");
         await ExportAsync(fixture, fixture.Root + Path.DirectorySeparatorChar, TestContext.CurrentContext.CancellationToken);
-        var project = XDocument.Load(Path.Combine(fixture.OutputPath, "SharpProof.Regression.csproj"));
+        var project = XDocument.Parse(await File.ReadAllTextAsync(Path.Combine(fixture.OutputPath, "SharpProof.Regression.csproj"), TestContext.CurrentContext.CancellationToken));
         var include = project.Descendants("ProjectReference").Single().Attribute("Include")!.Value;
         Assert.That(include, Is.EqualTo("../../src/app with spaces/Consumer.csproj"));
         var readme = await File.ReadAllTextAsync(Path.Combine(fixture.OutputPath, "README.md"), TestContext.CurrentContext.CancellationToken);
@@ -96,14 +96,14 @@ public sealed class WorkspaceExportTests
     [TestCase("missing-properties")]
     [TestCase("changed-properties")]
     [TestCase("malformed-properties")]
-    public void WorkspaceRequiresTheRecognizedPinnedConsumerAndOutputIsolation(string unsupported)
+    public async Task WorkspaceRequiresTheRecognizedPinnedConsumerAndOutputIsolation(string unsupported)
     {
         ArgumentException.ThrowIfNullOrEmpty(unsupported);
         using var fixture = new NUnitExportCoverageTests.ExportFixture();
-        Configure(fixture);
+        await ConfigureAsync(fixture);
         var composePath = Path.Combine(fixture.Root, "compose.yaml");
         var propertiesPath = Path.Combine(fixture.Root, "Directory.Build.props");
-        var compose = File.ReadAllText(composePath).Replace("\r\n", "\n", StringComparison.Ordinal);
+        var compose = (await File.ReadAllTextAsync(composePath, TestContext.CurrentContext.CancellationToken)).Replace("\r\n", "\n", StringComparison.Ordinal);
         switch (unsupported)
         {
             case "floating-image":
@@ -137,60 +137,67 @@ public sealed class WorkspaceExportTests
                 File.Delete(propertiesPath);
                 break;
             case "changed-properties":
-                File.WriteAllText(propertiesPath, Properties.Replace(".sharpproof-bin/", "bin/", StringComparison.Ordinal));
+                await File.WriteAllTextAsync(propertiesPath, Properties.Replace(".sharpproof-bin/", "bin/", StringComparison.Ordinal), TestContext.CurrentContext.CancellationToken);
                 break;
             case "malformed-properties":
-                File.WriteAllText(propertiesPath, "<Project><broken>");
+                await File.WriteAllTextAsync(propertiesPath, "<Project><broken>", TestContext.CurrentContext.CancellationToken);
                 break;
         }
 
         if (unsupported != "missing-compose")
         {
-            File.WriteAllText(composePath, compose);
+            await File.WriteAllTextAsync(composePath, compose, TestContext.CurrentContext.CancellationToken);
         }
 
-        Assert.ThrowsAsync<InvalidDataException>(new Func<Task>(async () =>
-            await ExportAsync(fixture, fixture.Root, TestContext.CurrentContext.CancellationToken)));
+        await Assert.ThatAsync(async () =>
+            await ExportAsync(fixture, fixture.Root, TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<InvalidDataException>());
         Assert.That(Directory.Exists(fixture.OutputPath), Is.False);
         Assert.That(Directory.GetDirectories(fixture.Root, ".sharpproof-export-*", SearchOption.AllDirectories), Is.Empty);
     }
 
     [Test]
-    public void WorkspacePathsMustStayInsideAnExistingRoot()
+    public async Task WorkspacePathsMustStayInsideAnExistingRoot()
     {
         using var fixture = new NUnitExportCoverageTests.ExportFixture();
-        Configure(fixture);
-        Assert.ThrowsAsync<ArgumentException>(new Func<Task>(async () =>
-            await ExportAsync(fixture, " ", TestContext.CurrentContext.CancellationToken)));
-        Assert.ThrowsAsync<ArgumentException>(new Func<Task>(async () =>
-            await ExportAsync(fixture, Path.Combine(fixture.Root, "missing"), TestContext.CurrentContext.CancellationToken)));
+        await ConfigureAsync(fixture);
+        await Assert.ThatAsync(async () =>
+            await ExportAsync(fixture, " ", TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<ArgumentException>());
+        await Assert.ThatAsync(async () =>
+            await ExportAsync(fixture, Path.Combine(fixture.Root, "missing"), TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<ArgumentException>());
         fixture.OutputPath = Path.Combine(fixture.Root + "-outside", "Regression");
-        Assert.ThrowsAsync<ArgumentException>(new Func<Task>(async () =>
-            await ExportAsync(fixture, fixture.Root, TestContext.CurrentContext.CancellationToken)));
+        await Assert.ThatAsync(async () =>
+            await ExportAsync(fixture, fixture.Root, TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<ArgumentException>());
         var smallerRoot = Path.Combine(fixture.Root, "smaller");
         Directory.CreateDirectory(smallerRoot);
         fixture.OutputPath = Path.Combine(smallerRoot, "Regression");
-        Assert.ThrowsAsync<ArgumentException>(new Func<Task>(async () =>
-            await ExportAsync(fixture, smallerRoot, TestContext.CurrentContext.CancellationToken)));
+        await Assert.ThatAsync(async () =>
+            await ExportAsync(fixture, smallerRoot, TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<ArgumentException>());
     }
 
     [Test]
-    public void WorkspaceRejectsSymbolicLinkTraversalAndCapturedSourceOutsideTheRoot()
+    public async Task WorkspaceRejectsSymbolicLinkTraversalAndCapturedSourceOutsideTheRoot()
     {
         using var fixture = new NUnitExportCoverageTests.ExportFixture();
-        Configure(fixture);
+        await ConfigureAsync(fixture);
         var link = Path.Combine(fixture.Root, "linked-consumer");
         Directory.CreateSymbolicLink(link, Path.GetDirectoryName(fixture.ProjectPath)!);
-        Assert.ThrowsAsync<ArgumentException>(new Func<Task>(async () =>
+        await Assert.ThatAsync(async () =>
             await NUnitExporter.ExportAsync(Path.Combine(link, "Consumer.csproj"), fixture.Evidence, fixture.Claim.ClaimId,
-                fixture.OutputPath, fixture.Root, TestContext.CurrentContext.CancellationToken)));
+                fixture.OutputPath, fixture.Root, TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<ArgumentException>());
         var external = Path.Combine(Path.GetTempPath(), "sharpproof-external-" + Guid.NewGuid().ToString("N") + ".cs");
         try
         {
             File.Copy(fixture.SourcePath, external);
             fixture.Snapshot = fixture.Snapshot with { SyntaxTrees = [fixture.Snapshot.SyntaxTrees[0] with { Path = external }] };
-            Assert.ThrowsAsync<ArgumentException>(new Func<Task>(async () =>
-                await ExportAsync(fixture, fixture.Root, TestContext.CurrentContext.CancellationToken)));
+            await Assert.ThatAsync(async () =>
+                await ExportAsync(fixture, fixture.Root, TestContext.CurrentContext.CancellationToken),
+                Throws.TypeOf<ArgumentException>());
         }
         finally
         {
@@ -199,14 +206,14 @@ public sealed class WorkspaceExportTests
     }
 
     [Test]
-    public void WorkspaceExportStillRejectsUnconfirmedModels()
+    public async Task WorkspaceExportStillRejectsUnconfirmedModels()
     {
         using var fixture = new NUnitExportCoverageTests.ExportFixture();
-        Configure(fixture);
+        await ConfigureAsync(fixture);
         fixture.Result = fixture.Result with { Outcome = WorkerClaimOutcome.Unknown };
-        var error = Assert.ThrowsAsync<InvalidOperationException>(new Func<Task>(async () =>
-            await ExportAsync(fixture, fixture.Root, TestContext.CurrentContext.CancellationToken)));
-        Assert.That(error!.Message, Does.Contain("Only replayed direct scalar"));
+        await Assert.ThatAsync(async () =>
+            await ExportAsync(fixture, fixture.Root, TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<InvalidOperationException>().With.Message.Contains("Only replayed direct scalar"));
         Assert.That(Directory.Exists(fixture.OutputPath), Is.False);
     }
 
@@ -214,7 +221,7 @@ public sealed class WorkspaceExportTests
     public async Task DistinctRegressionDirectoriesUseDistinctIsolatedBuildPaths()
     {
         using var fixture = new NUnitExportCoverageTests.ExportFixture(projectDirectoryName: "src/app");
-        Configure(fixture);
+        await ConfigureAsync(fixture);
         var firstOutput = fixture.OutputPath;
         await ExportAsync(fixture, fixture.Root, TestContext.CurrentContext.CancellationToken);
         fixture.OutputPath = Path.Combine(fixture.Root, "tests", "Second Regression");
@@ -232,12 +239,12 @@ public sealed class WorkspaceExportTests
 
     private static string Image => "ghcr.io/alexyorke/sharpproof-preview@sha256:" + new string('a', 64);
 
-    internal static void Configure(NUnitExportCoverageTests.ExportFixture fixture)
+    internal static async Task ConfigureAsync(NUnitExportCoverageTests.ExportFixture fixture)
     {
         ArgumentNullException.ThrowIfNull(fixture);
-        File.WriteAllText(Path.Combine(fixture.Root, "compose.yaml"), "# workspace configuration\r\n\r\n" +
-            Compose.Replace("__IMAGE__", Image, StringComparison.Ordinal).Replace("\n", "\r\n", StringComparison.Ordinal), new UTF8Encoding(false));
-        File.WriteAllText(Path.Combine(fixture.Root, "Directory.Build.props"), Properties, new UTF8Encoding(false));
+        await File.WriteAllTextAsync(Path.Combine(fixture.Root, "compose.yaml"), "# workspace configuration\r\n\r\n" +
+            Compose.Replace("__IMAGE__", Image, StringComparison.Ordinal).Replace("\n", "\r\n", StringComparison.Ordinal), new UTF8Encoding(false), TestContext.CurrentContext.CancellationToken);
+        await File.WriteAllTextAsync(Path.Combine(fixture.Root, "Directory.Build.props"), Properties, new UTF8Encoding(false), TestContext.CurrentContext.CancellationToken);
         Directory.CreateDirectory(Path.Combine(fixture.Root, "tests"));
         fixture.OutputPath = Path.Combine(fixture.Root, "tests", "Regression");
     }

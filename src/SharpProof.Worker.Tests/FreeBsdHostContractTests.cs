@@ -43,7 +43,7 @@ public sealed class FreeBsdHostContractTests
     [TestCase("net6")]
     [TestCase("net8")]
     [TestCase("net10")]
-    public void ValidatedPayloadsResolveDigestAndLoadPrivateSnapshot(string runtimeFolder)
+    public async Task ValidatedPayloadsResolveDigestAndLoadPrivateSnapshot(string runtimeFolder)
     {
         ArgumentNullException.ThrowIfNull(runtimeFolder);
         using var directory = new TempDirectory("SharpProof.FreeBsdHostContract.");
@@ -58,9 +58,9 @@ public sealed class FreeBsdHostContractTests
         var nativePath = Path.Combine(nativeDirectory, "libz3.so");
         var managedBytes = Encoding.UTF8.GetBytes("managed-z3-payload");
         var nativeBytes = Encoding.UTF8.GetBytes("native-freebsd-z3-payload");
-        File.WriteAllBytes(assemblyPath, []);
-        File.WriteAllBytes(managedPath, managedBytes);
-        File.WriteAllBytes(nativePath, nativeBytes);
+        await File.WriteAllBytesAsync(assemblyPath, [], TestContext.CurrentContext.CancellationToken);
+        await File.WriteAllBytesAsync(managedPath, managedBytes, TestContext.CurrentContext.CancellationToken);
+        await File.WriteAllBytesAsync(nativePath, nativeBytes, TestContext.CurrentContext.CancellationToken);
 
         var managedSha = Convert.ToHexStringLower(SHA256.HashData(managedBytes));
         var nativeSha = Convert.ToHexStringLower(SHA256.HashData(nativeBytes));
@@ -93,7 +93,7 @@ public sealed class FreeBsdHostContractTests
     }
 
     [Test]
-    public void MissingTamperedOrMisplacedPayloadsAndBadToolchainFailClosed()
+    public async Task MissingTamperedOrMisplacedPayloadsAndBadToolchainFailClosed()
     {
         using var directory = new TempDirectory("SharpProof.FreeBsdHostContract.");
         var tools = Path.Combine(directory.FullName, "tools");
@@ -140,22 +140,22 @@ public sealed class FreeBsdHostContractTests
         Assert.Throws<InvalidDataException>((Action)(() => validContract.ResolveZ3LibraryRequired()));
 
         // Missing managed file when native is valid
-        File.WriteAllBytes(nativePath, nativeBytes);
+        await File.WriteAllBytesAsync(nativePath, nativeBytes, TestContext.CurrentContext.CancellationToken);
         Assert.Throws<InvalidDataException>((Action)(() => validContract.ResolveZ3LibraryRequired()));
 
         // Tampered managed file (wrong size and wrong digest) when native is valid
-        File.WriteAllBytes(managedPath, Encoding.UTF8.GetBytes("short"));
+        await File.WriteAllBytesAsync(managedPath, Encoding.UTF8.GetBytes("short"), TestContext.CurrentContext.CancellationToken);
         var managedSizeMismatch = Assert.Throws<InvalidDataException>((Action)(() => validContract.ResolveZ3LibraryRequired()));
         Assert.That(managedSizeMismatch!.Message, Does.Contain("pinned digest"));
         var alteredManaged = (byte[])managedBytes.Clone();
         alteredManaged[0] ^= 1;
-        File.WriteAllBytes(managedPath, alteredManaged);
+        await File.WriteAllBytesAsync(managedPath, alteredManaged, TestContext.CurrentContext.CancellationToken);
         var managedDigestMismatch = Assert.Throws<InvalidDataException>((Action)(() => validContract.ResolveZ3LibraryRequired()));
         Assert.That(managedDigestMismatch!.Message, Does.Contain("pinned digest"));
 
         // Tampered native file
-        File.WriteAllBytes(nativePath, Encoding.UTF8.GetBytes("tampered"));
-        File.WriteAllBytes(managedPath, managedBytes);
+        await File.WriteAllBytesAsync(nativePath, Encoding.UTF8.GetBytes("tampered"), TestContext.CurrentContext.CancellationToken);
+        await File.WriteAllBytesAsync(managedPath, managedBytes, TestContext.CurrentContext.CancellationToken);
         Assert.Throws<InvalidDataException>((Action)(() => validContract.ResolveZ3LibraryRequired()));
 
         // Missing directory

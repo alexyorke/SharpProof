@@ -16,8 +16,9 @@ public sealed class SetupInitializerCoverageTests
         if (existingNonProject)
         { await File.WriteAllTextAsync(path, "unrelated text", TestContext.CurrentContext.CancellationToken); }
         var before = fixture.Snapshot();
-        Assert.ThrowsAsync<ArgumentException>(new Func<Task>(async () => _ = await SetupInitializer.InitializeAsync(
-            path, "portable", true, null, TestContext.CurrentContext.CancellationToken)));
+        await Assert.ThatAsync(async () => _ = await SetupInitializer.InitializeAsync(
+            path, "portable", true, null, TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<ArgumentException>());
         Assert.That(fixture.Snapshot(), Is.EqualTo(before));
     }
 
@@ -28,7 +29,8 @@ public sealed class SetupInitializerCoverageTests
         await fixture.WriteAsync("compose.yaml", SetupInitializerContainer.Compose(Image));
         await fixture.WriteAsync("docker-compose.yml", SetupInitializerContainer.Compose(Image));
         var before = fixture.Snapshot();
-        Assert.ThrowsAsync<InvalidOperationException>(new Func<Task>(async () => _ = await fixture.InitializeAsync("container", Image)));
+        await Assert.ThatAsync(async () => _ = await fixture.InitializeAsync("container", Image),
+            Throws.TypeOf<InvalidOperationException>());
         Assert.That(fixture.Snapshot(), Is.EqualTo(before));
     }
 
@@ -39,8 +41,9 @@ public sealed class SetupInitializerCoverageTests
         await fixture.WriteAsync("Directory.Build.props", "<Project><PropertyGroup><UnrelatedSetting>preserve-me</UnrelatedSetting></PropertyGroup></Project>");
         await fixture.WriteAsync("src/app/Nested.csproj", Project);
         var before = fixture.Snapshot();
-        Assert.ThrowsAsync<InvalidOperationException>(new Func<Task>(async () => _ = await SetupInitializer.InitializeAsync(
-            Path.Combine(fixture.Root, "src", "app", "Nested.csproj"), "container", true, Image, TestContext.CurrentContext.CancellationToken)));
+        await Assert.ThatAsync(async () => _ = await SetupInitializer.InitializeAsync(
+            Path.Combine(fixture.Root, "src", "app", "Nested.csproj"), "container", true, Image, TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<InvalidOperationException>());
         Assert.That(fixture.Snapshot(), Is.EqualTo(before));
     }
 
@@ -65,7 +68,8 @@ public sealed class SetupInitializerCoverageTests
         };
         await fixture.WriteAsync("compose.yaml", compose);
         var before = fixture.Snapshot();
-        Assert.ThrowsAsync<InvalidOperationException>(new Func<Task>(async () => _ = await fixture.InitializeAsync("container", null)));
+        await Assert.ThatAsync(async () => _ = await fixture.InitializeAsync("container", null),
+            Throws.TypeOf<InvalidOperationException>());
         Assert.That(fixture.Snapshot(), Is.EqualTo(before));
     }
 
@@ -75,7 +79,8 @@ public sealed class SetupInitializerCoverageTests
         using var fixture = new CoverageFixture();
         await fixture.WriteAsync("Directory.Build.props", "<Project><PropertyGroup><BaseOutputPath>custom-output/</BaseOutputPath></PropertyGroup></Project>");
         var before = fixture.Snapshot();
-        Assert.ThrowsAsync<InvalidOperationException>(new Func<Task>(async () => _ = await fixture.InitializeAsync("container", Image)));
+        await Assert.ThatAsync(async () => _ = await fixture.InitializeAsync("container", Image),
+            Throws.TypeOf<InvalidOperationException>());
         Assert.That(fixture.Snapshot(), Is.EqualTo(before));
     }
 
@@ -118,7 +123,8 @@ public sealed class SetupInitializerCoverageTests
         var original = Path.Combine(fixture.Root, "original.config");
         var link = Path.Combine(fixture.Root, "NuGet.Config");
         File.CreateSymbolicLink(link, original);
-        Assert.ThrowsAsync<InvalidOperationException>(new Func<Task>(async () => _ = await fixture.InitializeAsync("portable", null)));
+        await Assert.ThatAsync(async () => _ = await fixture.InitializeAsync("portable", null),
+            Throws.TypeOf<InvalidOperationException>());
         Assert.That(new FileInfo(link).LinkTarget, Is.EqualTo(original));
         Assert.That(await File.ReadAllTextAsync(original, TestContext.CurrentContext.CancellationToken), Is.EqualTo("<configuration />"));
         Assert.That(await File.ReadAllTextAsync(fixture.ProjectPath, TestContext.CurrentContext.CancellationToken), Is.EqualTo(Project));
@@ -134,8 +140,9 @@ public sealed class SetupInitializerCoverageTests
         var originalDirectory = Path.Combine(fixture.Root, "real");
         var linkedDirectory = Path.Combine(fixture.Root, "linked");
         Directory.CreateSymbolicLink(linkedDirectory, originalDirectory);
-        Assert.ThrowsAsync<InvalidOperationException>(new Func<Task>(async () => _ = await SetupInitializer.InitializeAsync(
-            Path.Combine(linkedDirectory, "Linked.csproj"), "portable", true, null, TestContext.CurrentContext.CancellationToken)));
+        await Assert.ThatAsync(async () => _ = await SetupInitializer.InitializeAsync(
+            Path.Combine(linkedDirectory, "Linked.csproj"), "portable", true, null, TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<InvalidOperationException>());
         Assert.That(await File.ReadAllTextAsync(Path.Combine(originalDirectory, "Linked.csproj"), TestContext.CurrentContext.CancellationToken), Is.EqualTo(Project));
         Assert.That(File.Exists(Path.Combine(originalDirectory, "NuGet.Config")), Is.False);
     }
@@ -146,7 +153,8 @@ public sealed class SetupInitializerCoverageTests
         using var fixture = new CoverageFixture();
         await fixture.WriteAsync(".config", "preserve this file");
         var before = fixture.Snapshot();
-        Assert.ThrowsAsync<InvalidOperationException>(new Func<Task>(async () => _ = await fixture.InitializeAsync("portable", null)));
+        await Assert.ThatAsync(async () => _ = await fixture.InitializeAsync("portable", null),
+            Throws.TypeOf<InvalidOperationException>());
         Assert.That(fixture.Snapshot(), Is.EqualTo(before));
     }
 
@@ -159,7 +167,8 @@ public sealed class SetupInitializerCoverageTests
         using var fixture = new CoverageFixture();
         await File.WriteAllTextAsync(fixture.ProjectPath, project, TestContext.CurrentContext.CancellationToken);
         var before = fixture.Snapshot();
-        Assert.ThrowsAsync<InvalidDataException>(new Func<Task>(async () => _ = await fixture.InitializeAsync("portable", null)));
+        await Assert.ThatAsync(async () => _ = await fixture.InitializeAsync("portable", null),
+            Throws.TypeOf<InvalidDataException>());
         Assert.That(fixture.Snapshot(), Is.EqualTo(before));
     }
 

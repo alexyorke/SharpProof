@@ -328,7 +328,7 @@ internal sealed class LauncherArgumentTests
 
     [Test]
     [Platform("Linux")]
-    public void CompilerManifestFifoIsRejectedBeforeBlockingOpen()
+    public async Task CompilerManifestFifoIsRejectedBeforeBlockingOpen()
     {
         using var temporary = new TempDirectory(
             "sharpproof-compiler-manifest-fifo-",
@@ -343,7 +343,7 @@ internal sealed class LauncherArgumentTests
                 UseShellExecute = false,
                 ArgumentList = { path }
             })!;
-        process.WaitForExit();
+        await process.WaitForExitAsync(TestContext.CurrentContext.CancellationToken);
         Assert.That(process.ExitCode, Is.Zero);
 
         var stopwatch = System.Diagnostics.Stopwatch.StartNew();
@@ -399,7 +399,7 @@ internal sealed class LauncherArgumentTests
     }
 
     [Test]
-    public void MalformedProtocolErrorsCannotInjectLauncherLogLines()
+    public async Task MalformedProtocolErrorsCannotInjectLauncherLogLines()
     {
         using var temporary = new TempDirectory(
             "sharpproof-malformed-protocol-",
@@ -418,9 +418,9 @@ internal sealed class LauncherArgumentTests
                     Message = "failure\nSharpProof forged: false status"
                 }]
             };
-            File.WriteAllText(
+            await File.WriteAllTextAsync(
                 path,
-                WorkerProtocolJson.SerializeResponse(response));
+                WorkerProtocolJson.SerializeResponse(response), TestContext.CurrentContext.CancellationToken);
 
             Console.SetError(error);
             var exitCode = Program.ValidateAndReport(
@@ -532,7 +532,7 @@ internal sealed class LauncherArgumentTests
     [TestCase("input", "response.input_mismatch")]
     [TestCase("budgets", "response.budgets_mismatch")]
     [TestCase("provenance", "response.versions_mismatch")]
-    public void BoundResultValidationRejectsMismatches(
+    public async Task BoundResultValidationRejectsMismatches(
         string mismatch, string expectedError)
     {
         System.ArgumentNullException.ThrowIfNull(expectedError);
@@ -590,8 +590,8 @@ internal sealed class LauncherArgumentTests
         try
         {
             Console.SetError(capture);
-            File.WriteAllText(
-                path, WorkerProtocolJson.SerializeResponse(response));
+            await File.WriteAllTextAsync(
+                path, WorkerProtocolJson.SerializeResponse(response), TestContext.CurrentContext.CancellationToken);
             Assert.That(
                 Program.ValidateAndReport(
                     path, request, inputHash, manifest,
@@ -607,7 +607,7 @@ internal sealed class LauncherArgumentTests
     }
 
     [Test]
-    public void BoundResultReportsUnknownClaimsAndAssumptionsAccountably()
+    public async Task BoundResultReportsUnknownClaimsAndAssumptionsAccountably()
     {
         var request = new WorkerVerifyRequest
         {
@@ -684,9 +684,9 @@ internal sealed class LauncherArgumentTests
         {
             Console.SetOut(outputCapture);
             Console.SetError(errorCapture);
-            File.WriteAllText(
+            await File.WriteAllTextAsync(
                 path,
-                WorkerProtocolJson.SerializeResponse(response));
+                WorkerProtocolJson.SerializeResponse(response), TestContext.CurrentContext.CancellationToken);
 
             var exitCode = Program.ValidateAndReport(
                 path,
@@ -729,9 +729,9 @@ internal sealed class LauncherArgumentTests
     }
 
     [Test]
-    public void BoundResultTimeoutDiagnosticsPreservePerCallableReasons()
+    public async Task BoundResultTimeoutDiagnosticsPreservePerCallableReasons()
     {
-        var methodTimeout = RunTimeoutClassificationCase(
+        var methodTimeout = await RunTimeoutClassificationCaseAsync(
             WorkerClaimReason.MethodTimeout);
 
         using (Assert.EnterMultipleScope())
@@ -755,7 +755,7 @@ internal sealed class LauncherArgumentTests
                 Does.Contain("C.UnsupportedBody effect:EnforcePure claim claim-unsupported-body (UnsupportedBody)"));
         }
 
-        var projectTimeout = RunTimeoutClassificationCase(
+        var projectTimeout = await RunTimeoutClassificationCaseAsync(
             WorkerClaimReason.ProjectTimeout);
 
         using (Assert.EnterMultipleScope())
@@ -773,7 +773,7 @@ internal sealed class LauncherArgumentTests
                 Does.Not.Contain("Project analysis timed out for C.UnsupportedBody"));
         }
 
-        var complete = RunTimeoutClassificationCase(WorkerClaimReason.None);
+        var complete = await RunTimeoutClassificationCaseAsync(WorkerClaimReason.None);
         using (Assert.EnterMultipleScope())
         {
             Assert.That(complete.Valid, Is.True, complete.Error);
@@ -783,11 +783,11 @@ internal sealed class LauncherArgumentTests
         }
     }
 
-    private static (
+    private static async Task<(
         bool Valid,
         int ExitCode,
         string Output,
-        string Error) RunTimeoutClassificationCase(
+        string Error)> RunTimeoutClassificationCaseAsync(
         WorkerClaimReason timeoutReason)
     {
         var request = CreateValidRequest();
@@ -875,7 +875,7 @@ internal sealed class LauncherArgumentTests
         {
             Console.SetOut(outputCapture);
             Console.SetError(errorCapture);
-            File.WriteAllText(path, WorkerProtocolJson.SerializeResponse(response));
+            await File.WriteAllTextAsync(path, WorkerProtocolJson.SerializeResponse(response), TestContext.CurrentContext.CancellationToken);
             var exitCode = Program.ValidateAndReport(
                 path,
                 request,
@@ -1191,7 +1191,7 @@ internal sealed class LauncherArgumentTests
         WorkerVacuityKind.NoModeledNormalReturn,
         "review", "none")]
     [TestCase(WorkerVacuityKind.None, "pass", "none")]
-    public void ProvenVacuityIsVisibleInConsoleAndSarif(
+    public async Task ProvenVacuityIsVisibleInConsoleAndSarif(
         WorkerVacuityKind vacuity,
         string expectedSarifKind,
         string expectedSarifLevel)
@@ -1250,7 +1250,7 @@ internal sealed class LauncherArgumentTests
             "sharpproof-vacuity-presentation-",
             TestContext.CurrentContext.WorkDirectory);
         var path = Path.Combine(temporary.FullName, "response.json");
-        File.WriteAllText(path, WorkerProtocolJson.SerializeResponse(response));
+        await File.WriteAllTextAsync(path, WorkerProtocolJson.SerializeResponse(response), TestContext.CurrentContext.CancellationToken);
 
         var originalOutput = Console.Out;
         var originalError = Console.Error;

@@ -107,7 +107,7 @@ namespace SharpProof.Package.Test
 
         [Test]
         [Platform("Linux")]
-        public void WorkerProcessReceivesOnlyTheRuntimeAllowlist()
+        public async Task WorkerProcessReceivesOnlyTheRuntimeAllowlist()
         {
             using var temporary = new TempDirectory("sharp-env-");
             var inheritedEnvironmentBuilder = ImmutableDictionary.CreateBuilder<string, string?>(StringComparer.Ordinal);
@@ -159,7 +159,7 @@ namespace SharpProof.Package.Test
                 validatedDotNetHostPath: null,
                 name => inheritedEnvironment.GetValueOrDefault(name));
             using var process = System.Diagnostics.Process.Start(startInfo)!;
-            Assert.That(process.WaitForExit(TimeSpan.FromSeconds(5)), Is.True);
+            await process.WaitForExitAsync(TestContext.CurrentContext.CancellationToken).WaitAsync(TimeSpan.FromSeconds(5));
             Assert.That(process.ExitCode, Is.Zero);
         }
 

@@ -28,8 +28,8 @@ public sealed class BoundedReadStreamTests
         {
             await ReadAsyncOrSync(bounded, buffer, 0, 1, asynchronous);
         };
-        var error = Assert.ThrowsAsync<InvalidDataException>(overflowRead);
-        Assert.That(error!.Message, Is.EqualTo("payload too large"));
+        await Assert.ThatAsync(overflowRead,
+            Throws.TypeOf<InvalidDataException>().With.Message.EqualTo("payload too large"));
     }
 
     [TestCase(false)]
@@ -46,30 +46,33 @@ public sealed class BoundedReadStreamTests
     }
 
     [Test]
-    public void ArrayReadsRejectInvalidSlicesBeforeConsumingInput()
+    public async Task ArrayReadsRejectInvalidSlicesBeforeConsumingInput()
     {
         using var inner = new MemoryStream([10, 20]);
         using var bounded = new BoundedReadStream(inner, 1, "payload too large");
         var buffer = new byte[1];
 
-        Assert.Multiple((Action)(() =>
+        using (Assert.EnterMultipleScope())
         {
             Assert.Throws<ArgumentOutOfRangeException>((Action)(() => bounded.Read(buffer, -1, 1)));
             Assert.Throws<ArgumentOutOfRangeException>((Action)(() => bounded.Read(buffer, 0, -1)));
             Assert.Throws<ArgumentException>((Action)(() => bounded.Read(buffer, 1, 1)));
-            Assert.ThrowsAsync<ArgumentOutOfRangeException>((Func<Task>)(async () =>
+            await Assert.ThatAsync(async () =>
             {
                 await bounded.ReadAsync(buffer, -1, 1);
-            }));
-            Assert.ThrowsAsync<ArgumentOutOfRangeException>((Func<Task>)(async () =>
+            },
+                Throws.TypeOf<ArgumentOutOfRangeException>());
+            await Assert.ThatAsync(async () =>
             {
                 await bounded.ReadAsync(buffer, 0, -1);
-            }));
-            Assert.ThrowsAsync<ArgumentException>((Func<Task>)(async () =>
+            },
+                Throws.TypeOf<ArgumentOutOfRangeException>());
+            await Assert.ThatAsync(async () =>
             {
                 await bounded.ReadAsync(buffer, 1, 1);
-            }));
-        }));
+            },
+                Throws.TypeOf<ArgumentException>());
+        }
         Assert.That(inner.Position, Is.Zero);
         Assert.That(bounded.ReadByte(), Is.EqualTo(10));
     }

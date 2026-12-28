@@ -26,13 +26,13 @@ public sealed class PerfBaselineTests
     [TestCase(126, false, false, "regression (advisory).")]
     [TestCase(126, true, true, "regression.")]
     [TestCase(80, true, false, "within the limit.")]
-    public void TotalSolverWorkIsComparedWithTheReference(long total, bool enforced, bool expectedFailure, string expectedEnding)
+    public async Task TotalSolverWorkIsComparedWithTheReference(long total, bool enforced, bool expectedFailure, string expectedEnding)
     {
         using var temporary = new TempDirectory("SharpProof-perf-compare-");
         var reference = Path.Combine(temporary.FullName, PerfBaseline.ReferencePath);
         Directory.CreateDirectory(Path.GetDirectoryName(reference)!);
-        File.WriteAllText(reference,
-            "{ \"totalRlimit\": 100, \"maximumIncreasePercent\": 25, \"enforced\": " + (enforced ? "true" : "false") + " }");
+        await File.WriteAllTextAsync(reference,
+            "{ \"totalRlimit\": 100, \"maximumIncreasePercent\": 25, \"enforced\": " + (enforced ? "true" : "false") + " }", TestContext.CurrentContext.CancellationToken);
 
         var (verdict, failed) = PerfBaseline.Compare(temporary.FullName, Report(total));
 

@@ -813,7 +813,6 @@ internal sealed class ExceptionStackTraceRuntimeTests
         { IsBackground = true };
         thread.Start();
         var bytes = await completion.Task.WaitAsync(TimeSpan.FromSeconds(15), TestContext.CurrentContext.CancellationToken);
-        thread.Join();
         var trace = (byte[])traceField.GetValue(exception)!;
         var frames = initialFrames + checked((int)BitConverter.ToUInt64(trace, 0));
         Assert.That(resolverField.GetValue(exception), Is.Null);

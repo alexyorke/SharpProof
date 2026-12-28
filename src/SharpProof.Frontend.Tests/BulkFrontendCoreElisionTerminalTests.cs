@@ -23,15 +23,15 @@ public sealed class BulkFrontendCoreElisionTerminalTests
     [TestCase("coalesce-terminal-fallback", true)]
     [TestCase("consecutive-both-terminal", false)]
     [TestCase("consecutive-both-terminal", true)]
-    public void OmittedCallsRetainTheirRuntimeContinuationWhenArgumentPathsTerminate(string shape, bool partial)
-    { Check(shape, partial, enabled: false); }
+    public Task OmittedCallsRetainTheirRuntimeContinuationWhenArgumentPathsTerminate(string shape, bool partial)
+    { return CheckAsync(shape, partial, enabled: false); }
 
     [TestCase(false)]
     [TestCase(true)]
-    public void EnabledDirectCallsExecuteTheSelectedTerminalArgument(bool partial)
-    { Check("conditional-both-terminal", partial, enabled: true); }
+    public Task EnabledDirectCallsExecuteTheSelectedTerminalArgument(bool partial)
+    { return CheckAsync("conditional-both-terminal", partial, enabled: true); }
 
-    private static void Check(string shape, bool partial, bool enabled)
+    private static async Task CheckAsync(string shape, bool partial, bool enabled)
     {
         System.ArgumentNullException.ThrowIfNull(shape);
         var expression = shape switch
@@ -118,7 +118,7 @@ public sealed class BulkFrontendCoreElisionTerminalTests
 
             // Freeze the actual runtime contract before the first CI attempt.
             // Omitted arguments return; enabled arguments throw before Log.
-            WriteOwnedGraph(graph, source, shape + "-" + (partial ? "partial" : "conditional") +
+            await WriteOwnedGraphAsync(graph, source, shape + "-" + (partial ? "partial" : "conditional") +
                 "-" + (enabled ? "enabled" : "omitted"), invocations);
             var lowered = enabled
                 ? RoslynProgramLowering.LowerCandidate(graph, context, static _ => true, null, TestContext.CurrentContext.CancellationToken)
@@ -154,7 +154,7 @@ public sealed class BulkFrontendCoreElisionTerminalTests
         { runtime.Unload(); }
     }
 
-    private static void WriteOwnedGraph(ControlFlowGraph graph, string source, string scenario,
+    private static async Task WriteOwnedGraphAsync(ControlFlowGraph graph, string source, string scenario,
         IEnumerable<IInvocationOperation> owningInvocations)
     {
         System.ArgumentNullException.ThrowIfNull(graph);
@@ -245,7 +245,7 @@ public sealed class BulkFrontendCoreElisionTerminalTests
         var directory = Path.Combine(repositoryRoot, "artifacts", "coverage", "semantic", "conditional-elision-cfg");
         Directory.CreateDirectory(directory);
         var path = Path.Combine(directory, scenario + "-" + Guid.NewGuid().ToString("N") + ".json");
-        File.WriteAllText(path, System.Text.Json.JsonSerializer.Serialize(evidence));
+        await File.WriteAllTextAsync(path, System.Text.Json.JsonSerializer.Serialize(evidence), TestContext.CurrentContext.CancellationToken);
         TestContext.Out.WriteLine("Owned CFG evidence: " + path);
     }
 }

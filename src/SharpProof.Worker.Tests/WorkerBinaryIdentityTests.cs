@@ -9,22 +9,22 @@ namespace SharpProof.Worker.Test;
 public sealed class WorkerBinaryIdentityTests
 {
     [Test]
-    public void WorkerIdentityChangesWhenTheLifetimeInterpreterModuleChanges()
+    public async Task WorkerIdentityChangesWhenTheLifetimeInterpreterModuleChanges()
     {
         using var workspace = new TempDirectory("SharpProof.InterpreterIdentity.");
         var worker = Path.Combine(workspace.FullName, "SharpProof.Worker.dll");
         var interpreter = Path.Combine(workspace.FullName, "SharpProof.Ir.dll");
-        File.WriteAllBytes(worker, [1, 2, 3]);
-        File.WriteAllBytes(interpreter, [4, 5, 6]);
+        await File.WriteAllBytesAsync(worker, [1, 2, 3], TestContext.CurrentContext.CancellationToken);
+        await File.WriteAllBytesAsync(interpreter, [4, 5, 6], TestContext.CurrentContext.CancellationToken);
         var original = WorkerBinaryIdentity.ComputeSha256(worker);
-        File.WriteAllBytes(Path.Combine(workspace.FullName, "Unrelated.dll"), [7]);
+        await File.WriteAllBytesAsync(Path.Combine(workspace.FullName, "Unrelated.dll"), [7], TestContext.CurrentContext.CancellationToken);
         Assert.That(WorkerBinaryIdentity.ComputeSha256(worker), Is.EqualTo(original));
-        File.WriteAllBytes(interpreter, [4, 5, 7]);
+        await File.WriteAllBytesAsync(interpreter, [4, 5, 7], TestContext.CurrentContext.CancellationToken);
         Assert.That(WorkerBinaryIdentity.ComputeSha256(worker), Is.Not.EqualTo(original));
     }
 
     [Test]
-    public void WorkerIdentityMatchesBetweenFlatAndDeduplicatedPackageLayouts()
+    public async Task WorkerIdentityMatchesBetweenFlatAndDeduplicatedPackageLayouts()
     {
         using var flatRoot = new TempDirectory("SharpProof.FlatIdentity.");
         using var dedupRoot = new TempDirectory("SharpProof.DedupIdentity.");
@@ -52,11 +52,11 @@ public sealed class WorkerBinaryIdentityTests
         };
         foreach (var (name, bytes, dedupDir) in assemblies)
         {
-            File.WriteAllBytes(Path.Combine(flatNet10, name), bytes);
-            File.WriteAllBytes(Path.Combine(dedupDir, name), bytes);
+            await File.WriteAllBytesAsync(Path.Combine(flatNet10, name), bytes, TestContext.CurrentContext.CancellationToken);
+            await File.WriteAllBytesAsync(Path.Combine(dedupDir, name), bytes, TestContext.CurrentContext.CancellationToken);
         }
         // Analyzer-only assemblies in tools/shared/netstandard2.0 must not alter worker identity.
-        File.WriteAllBytes(Path.Combine(dedupSharedNetStandard, "SharpProof.Frontend.dll"), [99, 98, 97]);
+        await File.WriteAllBytesAsync(Path.Combine(dedupSharedNetStandard, "SharpProof.Frontend.dll"), [99, 98, 97], TestContext.CurrentContext.CancellationToken);
 
         var flatDigest = WorkerBinaryIdentity.ComputeSha256(Path.Combine(flatNet10, "SharpProof.Worker.dll"), "z3-sha");
         var dedupDigest = WorkerBinaryIdentity.ComputeSha256(Path.Combine(dedupNet10, "SharpProof.Worker.dll"), "z3-sha");
@@ -81,13 +81,13 @@ public sealed class WorkerBinaryIdentityTests
     }
 
     [Test]
-    public void WorkerIdentityRejectsMissingOrNonDllBinaries()
+    public async Task WorkerIdentityRejectsMissingOrNonDllBinaries()
     {
         using var temporaryWorkspace = new TempDirectory(
             "SharpProof.InvalidWorkerBinary.");
         var missing = Path.Combine(temporaryWorkspace.FullName, "missing.dll");
         var wrongExtension = Path.Combine(temporaryWorkspace.FullName, "worker.exe");
-        File.WriteAllBytes(wrongExtension, [1, 2, 3]);
+        await File.WriteAllBytesAsync(wrongExtension, [1, 2, 3], TestContext.CurrentContext.CancellationToken);
 
         foreach (var path in ImmutableArray.Create(missing, wrongExtension))
         {
@@ -98,24 +98,24 @@ public sealed class WorkerBinaryIdentityTests
     }
 
     [Test]
-    public void CompilerManifestReaderRejectsEmptyOpenedFile()
+    public async Task CompilerManifestReaderRejectsEmptyOpenedFile()
     {
         using var temporaryWorkspace = new TempDirectory(
             "SharpProof.EmptyManifest.");
         var path = Path.Combine(temporaryWorkspace.FullName, "manifest.json");
-        File.WriteAllBytes(path, []);
+        await File.WriteAllBytesAsync(path, [], TestContext.CurrentContext.CancellationToken);
         Assert.That(
             (Action)(() => CompilerManifestArtifactFile.ReadAllBytes(path, CompilerManifestArtifactFile.MaximumBytes, TestContext.CurrentContext.CancellationToken)),
             Throws.TypeOf<InvalidDataException>());
     }
 
     [Test]
-    public void CompilerManifestReaderRejectsChangedLengths()
+    public async Task CompilerManifestReaderRejectsChangedLengths()
     {
         using var temporaryWorkspace = new TempDirectory(
             "SharpProof.ChangedManifest.");
         var path = Path.Combine(temporaryWorkspace.FullName, "manifest.json");
-        File.WriteAllBytes(path, [1, 2, 3]);
+        await File.WriteAllBytesAsync(path, [1, 2, 3], TestContext.CurrentContext.CancellationToken);
         const string changedMessage = "The compiler manifest changed while it was read.";
 
         using (var exact = File.OpenRead(path))
@@ -141,15 +141,15 @@ public sealed class WorkerBinaryIdentityTests
 
     [TestCase(1)]
     [TestCase(5)]
-    public void CompilerManifestReaderRejectsChangedDirectoryEntryLength(int replacementLength)
+    public async Task CompilerManifestReaderRejectsChangedDirectoryEntryLength(int replacementLength)
     {
         using var temporaryWorkspace = new TempDirectory("SharpProof.ManifestSnapshot.");
         var path = Path.Combine(temporaryWorkspace.FullName, "manifest.json");
-        File.WriteAllBytes(path, [1, 2, 3]);
+        await File.WriteAllBytesAsync(path, [1, 2, 3], TestContext.CurrentContext.CancellationToken);
         var observed = new FileInfo(path);
         observed.Refresh();
         Assert.That(observed.Length, Is.EqualTo(3));
-        File.WriteAllBytes(path, new byte[replacementLength]);
+        await File.WriteAllBytesAsync(path, new byte[replacementLength], TestContext.CurrentContext.CancellationToken);
 
         var failure = Assert.Throws<InvalidDataException>((Action)(() =>
             CompilerManifestArtifactFile.ReadAllBytes(observed, CompilerManifestArtifactFile.MaximumBytes, TestContext.CurrentContext.CancellationToken)));
@@ -161,11 +161,11 @@ public sealed class WorkerBinaryIdentityTests
     }
 
     [Test]
-    public void CompilerManifestReaderRetainsUnchangedDirectoryEntry()
+    public async Task CompilerManifestReaderRetainsUnchangedDirectoryEntry()
     {
         using var temporaryWorkspace = new TempDirectory("SharpProof.ManifestSnapshot.");
         var path = Path.Combine(temporaryWorkspace.FullName, "manifest.json");
-        File.WriteAllBytes(path, [1, 2, 3]);
+        await File.WriteAllBytesAsync(path, [1, 2, 3], TestContext.CurrentContext.CancellationToken);
         var observed = new FileInfo(path);
         observed.Refresh();
 
@@ -174,11 +174,11 @@ public sealed class WorkerBinaryIdentityTests
     }
 
     [Test]
-    public void ExactZeroLengthReadReturnsInitializedEmptyBytes()
+    public async Task ExactZeroLengthReadReturnsInitializedEmptyBytes()
     {
         using var temporaryWorkspace = new TempDirectory("SharpProof.ManifestEmpty.");
         var path = Path.Combine(temporaryWorkspace.FullName, "manifest.json");
-        File.WriteAllBytes(path, []);
+        await File.WriteAllBytesAsync(path, [], TestContext.CurrentContext.CancellationToken);
         using var stream = File.OpenRead(path);
         var bytes = CompilerManifestArtifactFile.ReadExact(stream, 0, "changed",
             TestContext.CurrentContext.CancellationToken);

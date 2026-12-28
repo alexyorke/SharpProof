@@ -239,7 +239,7 @@ public sealed class CorpusGateTests
     private const string CorpusSnapshotHeader = "# SharpProof analyzer corpus snapshot schema 3\n# case-id|verdict|semantic-outcome|sorted-diagnostics\n# diagnostic=id@effective-severity@normalized-location@base64-invariant-message\n";
 
     [Test]
-    public void OssImporterRejectsLicensesWithAppendedRestrictions()
+    public async Task OssImporterRejectsLicensesWithAppendedRestrictions()
     {
         var repositoryRoot = RepositoryLayout.FindRoot();
         var configuration = OpenSourceCorpusImporter.LoadSources(repositoryRoot);
@@ -247,9 +247,9 @@ public sealed class CorpusGateTests
         {
             foreach (var reviewed in source.Notices.Prepend(source.License))
             {
-                var copy = File.ReadAllText(Path.Combine(
+                var copy = await File.ReadAllTextAsync(Path.Combine(
                     OpenSourceCorpusCatalog.GetCorpusDirectory(repositoryRoot),
-                    "third-party", source.Id, reviewed.Path));
+                    "third-party", source.Id, reviewed.Path), TestContext.CurrentContext.CancellationToken);
                 Assert.That(OpenSourceCorpusImporter.ValidateReviewedUpstreamFile(source.Id, reviewed, copy.Replace("\n", "\r\n", StringComparison.Ordinal)),
                     Is.EqualTo(copy));
                 Assert.Throws<InvalidDataException>((Action)(() =>
@@ -339,7 +339,7 @@ public sealed class CorpusGateTests
     [TestCase("license", "unsupported license")]
     [TestCase("missing-license", "license file is missing")]
     [TestCase("license-hash", "license hash does not match")]
-    public void OssCatalogRejectsIndividuallyCorruptedPinnedEvidence(string field, string message)
+    public async Task OssCatalogRejectsIndividuallyCorruptedPinnedEvidence(string field, string message)
     {
         System.ArgumentNullException.ThrowIfNull(message);
         var repository = RepositoryLayout.FindRoot();
@@ -354,7 +354,7 @@ public sealed class CorpusGateTests
             File.Copy(Path.Combine(repository, "tests/SharpProof.Gates", "Corpus", copied), destination);
         }
         var manifestPath = Path.Combine(corpus, "oss-methods.json");
-        File.WriteAllText(manifestPath, JsonSerializer.Serialize(document));
+        await File.WriteAllTextAsync(manifestPath, JsonSerializer.Serialize(document), TestContext.CurrentContext.CancellationToken);
         Assert.That(JsonSerializer.Serialize(OpenSourceCorpusCatalog.Load(temporary.FullName)), Is.EqualTo(JsonSerializer.Serialize(document)));
         var sourceEntry = document.Sources[0];
         var file = document.Files[0];
@@ -383,7 +383,7 @@ public sealed class CorpusGateTests
             "license-hash" => document with { Sources = document.Sources.SetItem(0, sourceEntry with { LicenseSha256 = new string('0', 64) }) },
             _ => throw new ArgumentOutOfRangeException(nameof(field))
         };
-        File.WriteAllText(manifestPath, JsonSerializer.Serialize(document));
+        await File.WriteAllTextAsync(manifestPath, JsonSerializer.Serialize(document), TestContext.CurrentContext.CancellationToken);
         Assert.That(Assert.Throws<InvalidDataException>((Action)(() =>
             OpenSourceCorpusCatalog.Load(temporary.FullName)))!.Message, Does.Contain(message));
     }
@@ -445,7 +445,7 @@ public sealed class CorpusGateTests
     [Test]
     [Platform("Linux")]
     [System.Runtime.Versioning.SupportedOSPlatform("linux")]
-    public void CorpusContainmentRejectsSymlinkTargetsOutsideRoot()
+    public async Task CorpusContainmentRejectsSymlinkTargetsOutsideRoot()
     {
         using var outsideTemporary = new TempDirectory("SharpProof.Gates.Test-outside-");
         using var rootTemporary = new TempDirectory("SharpProof.Gates.Test-root-");
@@ -453,7 +453,7 @@ public sealed class CorpusGateTests
         var outside = outsideTemporary.FullName;
         var target = Path.Combine(outside, "license.txt");
         var link = Path.Combine(root, "license.txt");
-        File.WriteAllText(target, "outside\n");
+        await File.WriteAllTextAsync(target, "outside\n", TestContext.CurrentContext.CancellationToken);
         File.CreateSymbolicLink(link, target);
 
         var exception = Assert.Throws<InvalidDataException>((Action)(() =>
@@ -517,7 +517,7 @@ public sealed class CorpusGateTests
                     throw new IOException("injected failure");
                 }
             });
-        Assert.ThrowsAsync<IOException>(write);
+        await Assert.ThatAsync(write, Throws.TypeOf<IOException>());
         using (Assert.EnterMultipleScope())
         {
             Assert.That(
@@ -599,20 +599,20 @@ public sealed class CorpusGateTests
     [TestCase("null-path")]
     [TestCase("missing-backup")]
     [TestCase("missing-existed")]
-    public void CorpusRecoveryPreflightsEveryPathBeforeMutation(string corruption)
+    public async Task CorpusRecoveryPreflightsEveryPathBeforeMutation(string corruption)
     {
         System.ArgumentNullException.ThrowIfNull(corruption);
         using var temporary = new TempDirectory("SharpProof.Gates.Test-");
         var root = Path.Combine(temporary.FullName, "transaction");
         Directory.CreateDirectory(root);
         var outside = Path.Combine(temporary.FullName, "outside.txt");
-        File.WriteAllText(outside, "outside");
+        await File.WriteAllTextAsync(outside, "outside", TestContext.CurrentContext.CancellationToken);
         var destination = Path.Combine(root, "first.txt");
         var backup = Path.Combine(root, "first.old");
         var staged = Path.Combine(root, "first.new");
-        File.WriteAllText(destination, "published");
-        File.WriteAllText(backup, "original");
-        File.WriteAllText(staged, "staged");
+        await File.WriteAllTextAsync(destination, "published", TestContext.CurrentContext.CancellationToken);
+        await File.WriteAllTextAsync(backup, "original", TestContext.CurrentContext.CancellationToken);
+        await File.WriteAllTextAsync(staged, "staged", TestContext.CurrentContext.CancellationToken);
         var second = ImmutableDictionary.CreateBuilder<string, object?>(StringComparer.Ordinal);
         second["DestinationPath"] = Path.Combine(root, "second.txt");
         second["StagedPath"] = Path.Combine(root, "second.new");
@@ -660,7 +660,7 @@ public sealed class CorpusGateTests
             }, corruption == "null-entry" ? null : second.ToImmutable()
 )
         });
-        File.WriteAllText(marker, json);
+        await File.WriteAllTextAsync(marker, json, TestContext.CurrentContext.CancellationToken);
         if (corruption == "missing-existed")
         {
             Assert.Throws<JsonException>((Action)(() => CorpusFileTransaction.Recover(root)));
@@ -671,24 +671,24 @@ public sealed class CorpusGateTests
         }
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(File.ReadAllText(outside), Is.EqualTo("outside"));
-            Assert.That(File.ReadAllText(destination), Is.EqualTo("published"));
-            Assert.That(File.ReadAllText(backup), Is.EqualTo("original"));
-            Assert.That(File.ReadAllText(staged), Is.EqualTo("staged"));
-            Assert.That(File.ReadAllText(marker), Is.EqualTo(json));
+            Assert.That(await File.ReadAllTextAsync(outside, TestContext.CurrentContext.CancellationToken), Is.EqualTo("outside"));
+            Assert.That(await File.ReadAllTextAsync(destination, TestContext.CurrentContext.CancellationToken), Is.EqualTo("published"));
+            Assert.That(await File.ReadAllTextAsync(backup, TestContext.CurrentContext.CancellationToken), Is.EqualTo("original"));
+            Assert.That(await File.ReadAllTextAsync(staged, TestContext.CurrentContext.CancellationToken), Is.EqualTo("staged"));
+            Assert.That(await File.ReadAllTextAsync(marker, TestContext.CurrentContext.CancellationToken), Is.EqualTo(json));
         }
     }
 
     [Test]
-    public void CorpusStagingFailureCleansTheCurrentEntryBackup()
+    public async Task CorpusStagingFailureCleansTheCurrentEntryBackup()
     {
         using var temporary = new TempDirectory("SharpProof.Gates.Test-");
         var destination = Path.Combine(temporary.FullName, "existing.txt");
-        File.WriteAllText(destination, "original");
+        await File.WriteAllTextAsync(destination, "original", TestContext.CurrentContext.CancellationToken);
         Func<Task> write = () => CorpusFileTransaction.WriteAllAsync(
             temporary.FullName, [new CorpusFileUpdate(destination, null!)], TestContext.CurrentContext.CancellationToken);
-        Assert.ThrowsAsync<ArgumentNullException>(write);
-        Assert.That(File.ReadAllText(destination), Is.EqualTo("original"));
+        await Assert.ThatAsync(write, Throws.TypeOf<ArgumentNullException>());
+        Assert.That(await File.ReadAllTextAsync(destination, TestContext.CurrentContext.CancellationToken), Is.EqualTo("original"));
         Assert.That(Directory.GetFiles(temporary.FullName), Is.EqualTo(ImmutableArray.Create(destination)));
     }
 
@@ -1113,15 +1113,15 @@ public sealed class CorpusGateTests
     }
 
     [Test]
-    public void SnapshotCapturesSemanticOutcomeAndCanonicalDiagnostics()
+    public async Task SnapshotCapturesSemanticOutcomeAndCanonicalDiagnostics()
     {
         var root = RepositoryLayout.FindRoot();
-        var lines = File.ReadAllLines(
+        var lines = (await File.ReadAllLinesAsync(
             Path.Combine(
                 root,
                 "tests/SharpProof.Gates",
                 "Corpus",
-                "expected.canonical.snapshot")).ToImmutableArray();
+                "expected.canonical.snapshot"), TestContext.CurrentContext.CancellationToken)).ToImmutableArray();
         var refuted = lines.Single(static line =>
             line.StartsWith("C02.baseline|", StringComparison.Ordinal));
         var refutedParts = refuted.Split('|').ToImmutableArray();

@@ -111,7 +111,7 @@ public sealed class ConditionalElisionDeadShadowContinuationTests
 
     [TestCase(false)]
     [TestCase(true)]
-    public void ActualShadowFactoryPreservesOmittedConditionalInsideConstantBranch(bool branchEnabled)
+    public async Task ActualShadowFactoryPreservesOmittedConditionalInsideConstantBranch(bool branchEnabled)
     {
         const string library = "using SharpProof.Attributes; public static class Library { " +
             "public static int Target([Positive] int value) => value + 1; }";
@@ -146,7 +146,7 @@ public sealed class ConditionalElisionDeadShadowContinuationTests
         Assert.That(conditional.FallThroughSuccessor.FinallyRegions, Is.Empty);
         Assert.That(conditional.ConditionalSuccessor.FinallyRegions, Is.Empty);
 
-        WriteOwnedGraph(graph, source, "dead-shadow-" + (branchEnabled ? "live" : "dead"), [invocation]);
+        await WriteOwnedGraphAsync(graph, source, "dead-shadow-" + (branchEnabled ? "live" : "dead"), [invocation]);
         var references = CompilerCompilationCapture.CaptureReferences(subject.Compilation.References,
             CompilerCompilationCapture.ReferenceCaptureLimits.Default, TestContext.CurrentContext.CancellationToken);
         var batch = CompilerTotalCallableLowerer.PrepareShadowCallers(subject.Compilation, WorkerFeatureSet.All,
@@ -168,7 +168,7 @@ public sealed class ConditionalElisionDeadShadowContinuationTests
         Assert.That(replay.ApproximationVariables, Is.Empty);
     }
 
-    private static void WriteOwnedGraph(ControlFlowGraph graph, string source, string scenario,
+    private static async Task WriteOwnedGraphAsync(ControlFlowGraph graph, string source, string scenario,
         IEnumerable<IInvocationOperation> owningInvocations)
     {
         System.ArgumentNullException.ThrowIfNull(graph);
@@ -258,7 +258,7 @@ public sealed class ConditionalElisionDeadShadowContinuationTests
         var directory = Path.Combine(repositoryRoot, "artifacts", "coverage", "semantic", "conditional-elision-cfg");
         Directory.CreateDirectory(directory);
         var path = Path.Combine(directory, scenario + "-" + Guid.NewGuid().ToString("N") + ".json");
-        File.WriteAllText(path, System.Text.Json.JsonSerializer.Serialize(evidence));
+        await File.WriteAllTextAsync(path, System.Text.Json.JsonSerializer.Serialize(evidence), TestContext.CurrentContext.CancellationToken);
         TestContext.Out.WriteLine("Owned CFG evidence: " + path);
     }
 }

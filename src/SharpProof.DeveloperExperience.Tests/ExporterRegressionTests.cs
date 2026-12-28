@@ -171,7 +171,7 @@ public sealed class ExporterRegressionTests
 
     [TestCase(true)]
     [TestCase(false)]
-    public void ProjectInputsBindToTheSelectedConsumerEvenWhenOriginalFilesExist(bool consumerInputExists)
+    public async Task ProjectInputsBindToTheSelectedConsumerEvenWhenOriginalFilesExist(bool consumerInputExists)
     {
         var root = Path.Combine(Path.GetTempPath(), "sharpproof-export-binding-" + Guid.NewGuid().ToString("N"));
         var original = Path.Combine(root, "original");
@@ -182,10 +182,10 @@ public sealed class ExporterRegressionTests
         {
             var originalInput = Path.Combine(original, "Api.cs");
             var consumerInput = Path.Combine(consumer, "Api.cs");
-            File.WriteAllText(originalInput, "original source");
+            await File.WriteAllTextAsync(originalInput, "original source", TestContext.CurrentContext.CancellationToken);
             if (consumerInputExists)
             {
-                File.WriteAllText(consumerInput, "changed consumer source");
+                await File.WriteAllTextAsync(consumerInput, "changed consumer source", TestContext.CurrentContext.CancellationToken);
                 Assert.That(NUnitExporter.Remap(originalInput, original, consumer), Is.EqualTo(consumerInput));
             }
             else
@@ -204,7 +204,7 @@ public sealed class ExporterRegressionTests
 
     [TestCase(true)]
     [TestCase(false)]
-    public void WindowsCaseAliasesCannotBypassSelectedConsumerRemapping(bool consumerInputExists)
+    public async Task WindowsCaseAliasesCannotBypassSelectedConsumerRemapping(bool consumerInputExists)
     {
         var root = Path.Combine(Path.GetTempPath(), "sharpproof-export-case-" + Guid.NewGuid().ToString("N"));
         var original = Path.Combine(root, "original");
@@ -215,10 +215,10 @@ public sealed class ExporterRegressionTests
         {
             var originalInput = Path.Combine(original, "Api.cs");
             var consumerInput = Path.Combine(consumer, "Api.cs");
-            File.WriteAllText(originalInput, "original source");
+            await File.WriteAllTextAsync(originalInput, "original source", TestContext.CurrentContext.CancellationToken);
             if (consumerInputExists)
             {
-                File.WriteAllText(consumerInput, "changed consumer source");
+                await File.WriteAllTextAsync(consumerInput, "changed consumer source", TestContext.CurrentContext.CancellationToken);
                 Assert.That(NUnitExporter.Remap(originalInput, original.ToUpperInvariant(), consumer, isWindows: true), Is.EqualTo(consumerInput));
             }
             else
@@ -238,7 +238,7 @@ public sealed class ExporterRegressionTests
     }
 
     [Test]
-    public void ExistingExternalInputsRemainAvailableButProjectTraversalIsRejected()
+    public async Task ExistingExternalInputsRemainAvailableButProjectTraversalIsRejected()
     {
         var root = Path.Combine(Path.GetTempPath(), "sharpproof-export-remap-" + Guid.NewGuid().ToString("N"));
         var original = Path.Combine(root, "original");
@@ -248,7 +248,7 @@ public sealed class ExporterRegressionTests
         try
         {
             var external = Path.Combine(root, "external.cs");
-            File.WriteAllText(external, "external source");
+            await File.WriteAllTextAsync(external, "external source", TestContext.CurrentContext.CancellationToken);
             Assert.That(NUnitExporter.Remap(external, original, consumer), Is.EqualTo(external));
             Assert.Throws<FileNotFoundException>(new Action(() =>
             {
@@ -266,13 +266,13 @@ public sealed class ExporterRegressionTests
     }
 
     [Test]
-    public void RecordedNugetReferencesCanMapIntoTheCurrentPackageCache()
+    public async Task RecordedNugetReferencesCanMapIntoTheCurrentPackageCache()
     {
         var root = Path.Combine(Path.GetTempPath(), "sharpproof-export-nuget-" + Guid.NewGuid().ToString("N"));
         var previousPackages = Environment.GetEnvironmentVariable("NUGET_PACKAGES");
         var current = Path.Combine(root, "packages", "library", "1.0.0", "lib", "Library.dll");
         Directory.CreateDirectory(Path.GetDirectoryName(current)!);
-        File.WriteAllText(current, "captured binary");
+        await File.WriteAllTextAsync(current, "captured binary", TestContext.CurrentContext.CancellationToken);
         try
         {
             Environment.SetEnvironmentVariable("NUGET_PACKAGES", Path.Combine(root, "packages"));

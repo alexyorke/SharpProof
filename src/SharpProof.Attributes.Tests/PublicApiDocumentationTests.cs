@@ -15,10 +15,10 @@ namespace SharpProof.Attributes.Test;
 internal sealed class PublicApiDocumentationTests
 {
     [Test]
-    public void IntelliSenseFileExactlyDocumentsTheSupportedPublicApi()
+    public async Task IntelliSenseFileExactlyDocumentsTheSupportedPublicApi()
     {
         var documentedBuilder = ImmutableDictionary.CreateBuilder<string, XElement>(StringComparer.Ordinal);
-        foreach (var element in XDocument.Load(GetDocumentationPath()).Descendants("member"))
+        foreach (var element in XDocument.Parse(await File.ReadAllTextAsync(GetDocumentationPath(), TestContext.CurrentContext.CancellationToken)).Descendants("member"))
         {
             var name = (string?)element.Attribute("name") ??
                 throw new InvalidOperationException("A documentation member has no name.");

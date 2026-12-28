@@ -124,7 +124,7 @@ public sealed class CallPreconditionLimitTests
             .Select(result => (Claim: claims[result.ClaimId], Result: result)).ToImmutableArray();
         var timedOut = unknown.Where(static item => item.Claim.Kind == WorkerClaimKind.CallPrecondition &&
             item.Result.Reason is WorkerClaimReason.MethodTimeout or WorkerClaimReason.ProjectTimeout).ToImmutableArray();
-        var (exitCode, output) = Report(response);
+        var (exitCode, output) = await ReportAsync(response);
         using (Assert.EnterMultipleScope())
         {
             Assert.That(timedOut, Has.Length.EqualTo(groups));
@@ -136,12 +136,12 @@ public sealed class CallPreconditionLimitTests
         }
     }
 
-    private static (int ExitCode, string Output) Report(WorkerVerifyResponse response)
+    private static async Task<(int ExitCode, string Output)> ReportAsync(WorkerVerifyResponse response)
     {
         System.ArgumentNullException.ThrowIfNull(response);
         using var directory = new TempDirectory("sharpproof-call-limits-");
         var resultPath = Path.Combine(directory.FullName, "result.json");
-        File.WriteAllText(resultPath, WorkerProtocolJson.SerializeResponse(response));
+        await File.WriteAllTextAsync(resultPath, WorkerProtocolJson.SerializeResponse(response), TestContext.CurrentContext.CancellationToken);
         var originalOutput = Console.Out;
         var originalError = Console.Error;
         using var output = new StringWriter();

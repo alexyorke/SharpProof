@@ -2808,7 +2808,7 @@ internal sealed partial class WorkerTests
 
     // The body is never expanded; its call stays opaque.
     [Test]
-    public void ImplementationIlRejectsStackDepthBeyondDeclaredMaximum()
+    public async Task ImplementationIlRejectsStackDepthBeyondDeclaredMaximum()
     {
         using var project = TestProject.Create(
             """
@@ -2832,7 +2832,7 @@ internal sealed partial class WorkerTests
             }
             """,
             OptimizationLevel.Debug);
-        SetDeclaredMaxStack(
+        await SetDeclaredMaxStackAsync(
             implementationPath,
             "Add",
             declaredMaxStack: 1);
@@ -4508,7 +4508,7 @@ internal sealed partial class WorkerTests
 
     [TestCase(false)]
     [TestCase(true)]
-    public void FatalClaimTakesPrecedenceOverAnotherCallableTimeout(bool reverseRecords)
+    public async Task FatalClaimTakesPrecedenceOverAnotherCallableTimeout(bool reverseRecords)
     {
         using var project = TestProject.Create(TwoSubjectsSource);
         var request = project.CreateRequest(cacheEnabled: false);
@@ -4518,7 +4518,7 @@ internal sealed partial class WorkerTests
         var validation = WorkerProtocolJson.ValidateForRequest(response, WorkerProtocolJson.ComputeRequestHash(request),
             snapshot.InputHash, snapshot.CompilerManifest.Manifest, request, Launcher.Program.ExpectedVersions());
         var path = Path.Combine(project.DirectoryPath, "mixed-result.json");
-        File.WriteAllText(path, WorkerProtocolJson.SerializeResponse(response));
+        await File.WriteAllTextAsync(path, WorkerProtocolJson.SerializeResponse(response), TestContext.CurrentContext.CancellationToken);
         var exitCode = Launcher.Program.ValidateAndReport(path, request, snapshot.InputHash, snapshot.CompilerManifest.Manifest,
             Launcher.Program.ExpectedVersions(), out var valid, out _);
 
@@ -5584,7 +5584,7 @@ internal sealed partial class WorkerTests
     }
 
     [Test]
-    public void AcceptanceContractMatchesWorkerDefaults()
+    public async Task AcceptanceContractMatchesWorkerDefaults()
     {
         var contractPath = Path.Combine(
             TestRepository.FindRoot(),
@@ -5592,7 +5592,7 @@ internal sealed partial class WorkerTests
             "SharpProof.Worker.Tests",
             "contract.json");
         using var document = JsonDocument.Parse(
-            File.ReadAllText(contractPath));
+            await File.ReadAllTextAsync(contractPath, TestContext.CurrentContext.CancellationToken));
         var root = document.RootElement;
         var worker = root.GetProperty("worker");
         var cache = root.GetProperty("cache");
@@ -6226,14 +6226,14 @@ internal sealed partial class WorkerTests
         { _backend.Dispose(); }
     }
 
-    private static void SetDeclaredMaxStack(
+    private static async Task SetDeclaredMaxStackAsync(
         string path,
         string methodName,
         ushort declaredMaxStack)
     {
         System.ArgumentNullException.ThrowIfNull(methodName);
         System.ArgumentNullException.ThrowIfNull(path);
-        var bytes = File.ReadAllBytes(path);
+        var bytes = await File.ReadAllBytesAsync(path, TestContext.CurrentContext.CancellationToken);
         int methodBodyOffset;
         using (var stream = new MemoryStream(bytes, writable: false))
         using (var image = new PEReader(stream))
@@ -6269,7 +6269,7 @@ internal sealed partial class WorkerTests
 
         bytes[methodBodyOffset + 2] = (byte)declaredMaxStack;
         bytes[methodBodyOffset + 3] = (byte)(declaredMaxStack >> 8);
-        File.WriteAllBytes(path, bytes.AsSpan());
+        await File.WriteAllBytesAsync(path, bytes.AsMemory(), TestContext.CurrentContext.CancellationToken);
     }
 
     internal sealed class TestProject : IDisposable

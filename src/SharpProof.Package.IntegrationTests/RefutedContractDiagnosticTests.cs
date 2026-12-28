@@ -11,14 +11,14 @@ namespace SharpProof.Package.Test;
 public sealed class RefutedContractDiagnosticTests
 {
     [Test]
-    public void RefutedContractEmitsLocatedStructuredDiagnosticAndExitFive()
+    public async Task RefutedContractEmitsLocatedStructuredDiagnosticAndExitFive()
     {
         using var temporary = new TempDirectory(
             "sharpproof-refuted-diagnostic-",
             TestContext.CurrentContext.WorkDirectory);
         var resultPath = Path.Combine(temporary.FullName, "result.json");
         var response = CreateRefutedResponse();
-        File.WriteAllText(resultPath, WorkerProtocolJson.SerializeResponse(response));
+        await File.WriteAllTextAsync(resultPath, WorkerProtocolJson.SerializeResponse(response), TestContext.CurrentContext.CancellationToken);
 
         var originalOutput = Console.Out;
         var originalError = Console.Error;

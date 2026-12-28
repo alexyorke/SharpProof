@@ -8,7 +8,7 @@ namespace SharpProof.Frontend.Test;
 public sealed class ContractApiIdentityResolverMalformedPayloadTests
 {
     [Test]
-    public void BoundMetadataIsUsedEvenIfItsPathHasChanged()
+    public async Task BoundMetadataIsUsedEvenIfItsPathHasChanged()
     {
         var attributesAssembly =
             typeof(SharpProof.Attributes.Contract).Assembly;
@@ -16,10 +16,10 @@ public sealed class ContractApiIdentityResolverMalformedPayloadTests
         var path = Path.Combine(
             temporary.FullName,
             "SharpProof.Attributes.dll");
-        File.WriteAllBytes(path, [0x4d, 0x5a, 0x01, 0x02, 0x03, 0x04]);
+        await File.WriteAllBytesAsync(path, [0x4d, 0x5a, 0x01, 0x02, 0x03, 0x04], TestContext.CurrentContext.CancellationToken);
 
         var reference = MetadataReference.CreateFromImage(
-            File.ReadAllBytes(attributesAssembly.Location),
+            await File.ReadAllBytesAsync(attributesAssembly.Location, TestContext.CurrentContext.CancellationToken),
             filePath: path);
         var compilation = CSharpCompilation.Create(
             "MalformedContractPayload",

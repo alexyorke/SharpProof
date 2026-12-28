@@ -168,7 +168,8 @@ public sealed class SarifAndBaselineTests
             Assert.Throws<InvalidDataException>((Action)(() => BaselineRatchet.Deserialize("null")));
             Assert.Throws<InvalidDataException>((Action)(() => BaselineRatchet.Deserialize("{\"schemaVersion\": 99, \"unknownClaims\": [], \"provenClaimIds\": []}")));
             Assert.Throws<InvalidDataException>((Action)(() => BaselineRatchet.Deserialize("{\"schemaVersion\": 1}")));
-            Assert.ThrowsAsync<FileNotFoundException>((Func<Task>)(async () => await BaselineRatchet.ReadAsync(Path.Combine(root, "missing.json"), ct)));
+            await Assert.ThatAsync(async () => await BaselineRatchet.ReadAsync(Path.Combine(root, "missing.json"), ct),
+                Throws.TypeOf<FileNotFoundException>());
         }
         finally
         {
@@ -321,9 +322,10 @@ public sealed class SarifAndBaselineTests
             var projectPath = Path.Combine(root, "App.csproj");
             await File.WriteAllTextAsync(projectPath, "<Project Sdk=\"Microsoft.NET.Sdk\"><ItemGroup><PackageReference Include=\"SharpProof\" Version=\"1.0.0\" /></ItemGroup></Project>", ct);
 
-            Assert.ThrowsAsync<ArgumentException>((Func<Task>)(async () =>
+            await Assert.ThatAsync(async () =>
                 await VerifyCommand.RunAsync(projectPath, null, null, null, null, false, null, (_, _, _, _, _) => Task.FromResult((0, "")), ct,
-                    baselinePath: baselinePath, writeBaselinePath: baselinePath)));
+                    baselinePath: baselinePath, writeBaselinePath: baselinePath),
+                Throws.TypeOf<ArgumentException>());
 
             var verifyWriteBaseline = Path.Combine(root, "verify-baseline.json");
             var verifySarif = Path.Combine(root, "verify.sarif");

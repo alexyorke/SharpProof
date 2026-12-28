@@ -44,12 +44,12 @@ public sealed class ContractApiCatalogTests
     }
 
     [Test]
-    public void GeneratedCatalogContainsNoLookupAlgorithms()
+    public async Task GeneratedCatalogContainsNoLookupAlgorithms()
     {
-        var source = File.ReadAllText(Path.Combine(
+        var source = await File.ReadAllTextAsync(Path.Combine(
             TestRepository.FindRoot(),
             "src/SharpProof.Frontend",
-            "ContractApiMetadata.cs"));
+            "ContractApiMetadata.cs"), TestContext.CurrentContext.CancellationToken);
 
         Assert.That(source, Does.Not.Contain("foreach"));
         Assert.That(source, Does.Not.Contain("TryGetMethod"));

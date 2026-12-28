@@ -338,10 +338,10 @@ public sealed partial class WorkerMsBuildIntegrationTests
 
         var first = await BuildOkAsync(project.BuildAsync(
             verify: true, [("SharpProofVerifySarifFile", configured)]));
-        AssertFrameworkScopedSarif(first.Output);
+        await AssertFrameworkScopedSarifAsync(first.Output);
         var incremental = await BuildOkAsync(project.BuildAsync(
             verify: true, [("SharpProofVerifySarifFile", configured)]));
-        AssertFrameworkScopedSarif(incremental.Output);
+        await AssertFrameworkScopedSarifAsync(incremental.Output);
 
         var rebuilt = await project.RebuildAsync(
             verify: true, [("SharpProofVerifySarifFile", configured)]);
@@ -356,9 +356,9 @@ public sealed partial class WorkerMsBuildIntegrationTests
             Assert.That(rebuilt.Output,
                 Does.Not.Contain("Determining projects to restore"));
         }
-        AssertFrameworkScopedSarif(rebuilt.Output);
+        await AssertFrameworkScopedSarifAsync(rebuilt.Output);
 
-        void AssertFrameworkScopedSarif(string output)
+        async Task AssertFrameworkScopedSarifAsync(string output)
         {
             System.ArgumentNullException.ThrowIfNull(output);
             var markerIdentities = ImmutableArray.CreateBuilder<string>();
@@ -370,7 +370,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
                     framework,
                     "verification.sarif");
                 Assert.That(File.Exists(sarif), Is.True, output);
-                using var document = JsonDocument.Parse(File.ReadAllText(sarif));
+                using var document = JsonDocument.Parse(await File.ReadAllTextAsync(sarif, TestContext.CurrentContext.CancellationToken));
                 Assert.That(document.RootElement.GetProperty("runs").GetArrayLength(), Is.EqualTo(1), sarif);
                 markerIdentities.Add(sarif);
             }

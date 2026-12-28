@@ -9,7 +9,7 @@ public sealed class OrdinaryReadOnlyTransactionWorkflowTests
 {
     [Test]
     [System.Runtime.Versioning.SupportedOSPlatform("linux")]
-    public void PublicationLosingDirectoryWriteAccessPreservesRecoveryUntilAccessReturns()
+    public async Task PublicationLosingDirectoryWriteAccessPreservesRecoveryUntilAccessReturns()
     {
         using var temporary = new TempDirectory("SharpProof-read-only-publication-");
         var first = Path.Combine(temporary.FullName, "first.txt");
@@ -18,7 +18,7 @@ public sealed class OrdinaryReadOnlyTransactionWorkflowTests
         var originalMode = File.GetUnixFileMode(temporary.FullName);
         try
         {
-            Assert.ThrowsAsync<UnauthorizedAccessException>((Func<Task>)(async () =>
+            await Assert.ThatAsync(async () =>
                 await CorpusFileTransaction.WriteAllAsync(temporary.FullName,
                     [new CorpusFileUpdate(first, "first\n"), new CorpusFileUpdate(second, "second\n")], TestContext.CurrentContext.CancellationToken,
                     beforePublish: index =>
@@ -30,8 +30,9 @@ public sealed class OrdinaryReadOnlyTransactionWorkflowTests
                             File.SetUnixFileMode(temporary.FullName,
                                 originalMode & ~(UnixFileMode.UserWrite | UnixFileMode.GroupWrite | UnixFileMode.OtherWrite));
                         }
-                    })));
-            Assert.That(File.ReadAllText(first), Is.EqualTo("first\n"));
+                    }),
+                Throws.TypeOf<UnauthorizedAccessException>());
+            Assert.That(await File.ReadAllTextAsync(first, TestContext.CurrentContext.CancellationToken), Is.EqualTo("first\n"));
             Assert.That(File.Exists(second), Is.False);
             Assert.That(File.Exists(marker), Is.True);
             Assert.That(Directory.EnumerateFiles(temporary.FullName, "*.new").Count(), Is.EqualTo(1));

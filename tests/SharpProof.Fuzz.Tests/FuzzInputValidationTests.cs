@@ -18,60 +18,58 @@ public sealed class FuzzInputValidationTests
     }
 
     [Test]
-    public void RunnerRejectsNullOptions()
+    public async Task RunnerRejectsNullOptions()
     {
-        var exception = ThrowsAsync<ArgumentNullException>(
-            async () => await FuzzRunner.RunAsync(null!, cancellationToken: TestContext.CurrentContext.CancellationToken));
-        Assert.That(exception!.ParamName, Is.EqualTo("options"));
+        await Assert.ThatAsync(async () => await FuzzRunner.RunAsync(null!, cancellationToken: TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<ArgumentNullException>().With.Property("ParamName").EqualTo("options"));
     }
 
     [TestCase(0)]
     [TestCase(1_000_001)]
-    public void RunnerRejectsOutOfRangeOptions(int cases)
+    public async Task RunnerRejectsOutOfRangeOptions(int cases)
     {
-        var exception = ThrowsAsync<ArgumentOutOfRangeException>(
-            async () => await FuzzRunner.RunAsync(new(cases, 12345), cancellationToken: TestContext.CurrentContext.CancellationToken));
-        Assert.That(exception!.ParamName, Is.EqualTo("options"));
+        await Assert.ThatAsync(async () => await FuzzRunner.RunAsync(new(cases, 12345), cancellationToken: TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<ArgumentOutOfRangeException>().With.Property("ParamName").EqualTo("options"));
     }
 
     [Test]
     public void PartialTermGeneratorRequiresAFactory()
     {
-        Assert.That(Throws<ArgumentNullException>(() =>
+        Assert.That(Assert.Throws<ArgumentNullException>(() =>
             PartialTermSmtCaseGenerator.Create(null!, 12345))!.ParamName,
             Is.EqualTo("factory"));
     }
 
     [Test]
-    public void PartialTermOracleRejectsInvalidPublicInputs()
+    public async Task PartialTermOracleRejectsInvalidPublicInputs()
     {
         var factory = new IrFactory();
         var generated = PartialTermSmtCaseGenerator.Create(factory, 12345);
 
-        Assert.That(ThrowsAsync<ArgumentNullException>(async () =>
-            await PartialTermSmtDifferentialOracle.CompareAsync(null!, generated, cancellationToken: TestContext.CurrentContext.CancellationToken))!
-            .ParamName, Is.EqualTo("factory"));
-        Assert.That(ThrowsAsync<ArgumentNullException>(async () =>
-            await PartialTermSmtDifferentialOracle.CompareAsync(factory, null!, cancellationToken: TestContext.CurrentContext.CancellationToken))!
-            .ParamName, Is.EqualTo("generated"));
-        Assert.That(ThrowsAsync<ArgumentException>(async () =>
+        await Assert.ThatAsync(async () =>
+            await PartialTermSmtDifferentialOracle.CompareAsync(null!, generated, cancellationToken: TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<ArgumentNullException>().With.Property("ParamName").EqualTo("factory"));
+        await Assert.ThatAsync(async () =>
+            await PartialTermSmtDifferentialOracle.CompareAsync(factory, null!, cancellationToken: TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<ArgumentNullException>().With.Property("ParamName").EqualTo("generated"));
+        await Assert.ThatAsync(async () =>
             await PartialTermSmtDifferentialOracle.CompareAsync(factory,
-                generated with { Formula = factory.Integer(1) }, cancellationToken: TestContext.CurrentContext.CancellationToken))!.ParamName,
-            Is.EqualTo("generated"));
-        Assert.That(ThrowsAsync<ArgumentException>(async () =>
+                generated with { Formula = factory.Integer(1) }, cancellationToken: TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<ArgumentException>().With.Property("ParamName").EqualTo("generated"));
+        await Assert.ThatAsync(async () =>
             await PartialTermSmtDifferentialOracle.CompareAsync(factory,
-                generated with { Scenarios = [] }, cancellationToken: TestContext.CurrentContext.CancellationToken))!.ParamName,
-            Is.EqualTo("generated"));
-        Assert.That(ThrowsAsync<ArgumentException>(async () =>
+                generated with { Scenarios = [] }, cancellationToken: TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<ArgumentException>().With.Property("ParamName").EqualTo("generated"));
+        await Assert.ThatAsync(async () =>
             await PartialTermSmtDifferentialOracle.CompareAsync(factory,
-                generated with { ExpectedOutcomes = [] }, cancellationToken: TestContext.CurrentContext.CancellationToken))!.ParamName,
-            Is.EqualTo("generated"));
+                generated with { ExpectedOutcomes = [] }, cancellationToken: TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<ArgumentException>().With.Property("ParamName").EqualTo("generated"));
     }
 
     [TestCase(0)]
     [TestCase(1)]
     [TestCase(2)]
-    public void PartialTermOracleRejectsIncompleteOrMistypedPublicAssignments(int invalidKind)
+    public async Task PartialTermOracleRejectsIncompleteOrMistypedPublicAssignments(int invalidKind)
     {
         var factory = new IrFactory();
         var generated = PartialTermSmtCaseGenerator.Create(factory, 12345);
@@ -86,50 +84,36 @@ public sealed class FuzzInputValidationTests
             1 => scenario.SetItem(variable, null!),
             _ => scenario.SetItem(variable, wrongValue)
         };
-        var exception = ThrowsAsync<ArgumentException>(async () =>
+        await Assert.ThatAsync(async () =>
             await PartialTermSmtDifferentialOracle.CompareAsync(factory,
-                generated with { Scenarios = generated.Scenarios.SetItem(0, invalid) }, cancellationToken: TestContext.CurrentContext.CancellationToken));
-
-        Assert.That(exception.ParamName, Is.EqualTo("scenario"));
-        Assert.That(exception.Message, Does.Contain(invalidKind == 0
+                generated with { Scenarios = generated.Scenarios.SetItem(0, invalid) }, cancellationToken: TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<ArgumentException>().With.Property("ParamName").EqualTo("scenario")
+                .And.Message.Contains(invalidKind == 0
             ? "does not assign every variable" : "wrong type"));
     }
 
     [Test]
-    public void StructuralShrinkerRejectsMissingInputs()
+    public async Task StructuralShrinkerRejectsMissingInputs()
     {
         var factory = new IrFactory();
         var term = factory.Boolean(true);
         Func<IrTerm, CancellationToken, Task<bool>> preserve =
             static (_, _) => Task.FromResult(false);
 
-        Assert.That(ThrowsAsync<ArgumentNullException>(async () =>
-            await IrStructuralShrinker.MinimizeAsync(null!, term, preserve, cancellationToken: TestContext.CurrentContext.CancellationToken))!.ParamName,
-            Is.EqualTo("factory"));
-        Assert.That(ThrowsAsync<ArgumentNullException>(async () =>
-            await IrStructuralShrinker.MinimizeAsync(factory, null!, preserve, cancellationToken: TestContext.CurrentContext.CancellationToken))!.ParamName,
-            Is.EqualTo("term"));
-        Assert.That(ThrowsAsync<ArgumentNullException>(async () =>
-            await IrStructuralShrinker.MinimizeAsync(factory, term, null!, cancellationToken: TestContext.CurrentContext.CancellationToken))!.ParamName,
-            Is.EqualTo("preservesMismatch"));
-        Assert.That(Throws<ArgumentNullException>(() =>
+        await Assert.ThatAsync(async () =>
+            await IrStructuralShrinker.MinimizeAsync(null!, term, preserve, cancellationToken: TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<ArgumentNullException>().With.Property("ParamName").EqualTo("factory"));
+        await Assert.ThatAsync(async () =>
+            await IrStructuralShrinker.MinimizeAsync(factory, null!, preserve, cancellationToken: TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<ArgumentNullException>().With.Property("ParamName").EqualTo("term"));
+        await Assert.ThatAsync(async () =>
+            await IrStructuralShrinker.MinimizeAsync(factory, term, null!, cancellationToken: TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<ArgumentNullException>().With.Property("ParamName").EqualTo("preservesMismatch"));
+        Assert.That(Assert.Throws<ArgumentNullException>(() =>
             IrStructuralShrinker.GetCandidates(null!, term))!.ParamName, Is.EqualTo("factory"));
-        Assert.That(Throws<ArgumentNullException>(() =>
+        Assert.That(Assert.Throws<ArgumentNullException>(() =>
             IrStructuralShrinker.GetCandidates(factory, null!))!.ParamName, Is.EqualTo("term"));
-        Assert.That(Throws<ArgumentNullException>(() =>
+        Assert.That(Assert.Throws<ArgumentNullException>(() =>
             IrStructuralShrinker.StructuralSize(null!))!.ParamName, Is.EqualTo("term"));
-    }
-    private static TException Throws<TException>(Action action)
-        where TException : Exception
-    {
-        System.ArgumentNullException.ThrowIfNull(action);
-        return Assert.Throws<TException>(action)!;
-    }
-
-    private static TException ThrowsAsync<TException>(Func<Task> action)
-        where TException : Exception
-    {
-        System.ArgumentNullException.ThrowIfNull(action);
-        return Assert.ThrowsAsync<TException>(action)!;
     }
 }

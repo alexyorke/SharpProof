@@ -298,13 +298,13 @@ public sealed class FuzzRunnerTests
     }
 
     [Test]
-    public void CancellationPropagates()
+    public async Task CancellationPropagates()
     {
         var cancellation = new CancellationToken(canceled: true);
         Func<Task> run = () => FuzzRunner.RunAsync(
             new FuzzOptions(Cases: 10, Seed: 1),
             cancellation);
-        Assert.ThrowsAsync<OperationCanceledException>(run);
+        await Assert.ThatAsync(run, Throws.TypeOf<OperationCanceledException>());
     }
 
     [Test]
@@ -712,12 +712,12 @@ public sealed class FuzzRunnerTests
 
     [TestCase(0)]
     [TestCase(1000001)]
-    public void DirectRunnerRejectsInvalidOptions(int cases)
+    public async Task DirectRunnerRejectsInvalidOptions(int cases)
     {
         Func<Task> run = () => FuzzRunner.RunAsync(new FuzzOptions(cases, Seed: 1),
             cancellationToken: TestContext.CurrentContext.CancellationToken);
 
-        Assert.ThrowsAsync<ArgumentOutOfRangeException>(run);
+        await Assert.ThatAsync(run, Throws.TypeOf<ArgumentOutOfRangeException>());
     }
 
 }

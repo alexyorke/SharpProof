@@ -13,7 +13,7 @@ public sealed class CompilerLinkedModuleCountWorkflowTests
     private static readonly ImmutableArray<string> ExpectedModuleNames = ["CaptureLinked.dll", "First.netmodule", "Second.netmodule"];
 
     [Test]
-    public void SameGenuineThreeModuleReferenceRejectsCountTwoAndAcceptsCountThree()
+    public async Task SameGenuineThreeModuleReferenceRejectsCountTwoAndAcceptsCountThree()
     {
         var directory = Path.Combine(Path.GetTempPath(), "SharpProofLinkedModuleCount-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
@@ -24,8 +24,8 @@ public sealed class CompilerLinkedModuleCountWorkflowTests
             var manifestPath = Path.Combine(directory, "CaptureLinked.dll");
             var firstImage = EmitModule("First");
             var secondImage = EmitModule("Second");
-            File.WriteAllBytes(firstPath, (firstImage).ToArray());
-            File.WriteAllBytes(secondPath, (secondImage).ToArray());
+            await File.WriteAllBytesAsync(firstPath, (firstImage).ToArray(), TestContext.CurrentContext.CancellationToken);
+            await File.WriteAllBytesAsync(secondPath, (secondImage).ToArray(), TestContext.CurrentContext.CancellationToken);
             var moduleProperties = new MetadataReferenceProperties(MetadataImageKind.Module);
             var firstReference = MetadataReference.CreateFromImage(firstImage, moduleProperties, filePath: firstPath);
             var secondReference = MetadataReference.CreateFromImage(secondImage, moduleProperties, filePath: secondPath);
@@ -33,7 +33,7 @@ public sealed class CompilerLinkedModuleCountWorkflowTests
                 "public static class CaptureLinked { public static int Value => First.Value + Second.Value; }", [])
                 .WithAssemblyName("CaptureLinked").AddReferences(firstReference, secondReference);
             var manifestImage = AnalyzerTestHost.EmitImage(manifest);
-            File.WriteAllBytes(manifestPath, (manifestImage).ToArray());
+            await File.WriteAllBytesAsync(manifestPath, (manifestImage).ToArray(), TestContext.CurrentContext.CancellationToken);
             using var metadata = AssemblyMetadata.Create(ModuleMetadata.CreateFromImage(manifestImage),
                 ModuleMetadata.CreateFromImage(firstImage), ModuleMetadata.CreateFromImage(secondImage));
             var reference = metadata.GetReference(filePath: manifestPath);

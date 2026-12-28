@@ -42,9 +42,9 @@ public sealed class ConditionalMetadataSymbolReaderTests
     }
 
     [Test]
-    public void SdkMethodDefinitionsPreserveExistingSymbols()
+    public async Task SdkMethodDefinitionsPreserveExistingSymbols()
     {
-        using var metadata = LoadSdkMetadata();
+        using var metadata = await LoadSdkMetadataAsync();
         var reader = metadata.GetMetadataReader();
         AssertSdkReader(reader);
         foreach (var handle in reader.MethodDefinitions)
@@ -64,9 +64,9 @@ public sealed class ConditionalMetadataSymbolReaderTests
 
     [TestCase(true)]
     [TestCase(false)]
-    public void UnavailableSdkMethodPreservesPreviouslyDecodedSymbols(bool nilHandle)
+    public async Task UnavailableSdkMethodPreservesPreviouslyDecodedSymbols(bool nilHandle)
     {
-        using var metadata = LoadSdkMetadata();
+        using var metadata = await LoadSdkMetadataAsync();
         var reader = metadata.GetMetadataReader();
         AssertSdkReader(reader);
         var handle = nilHandle
@@ -90,11 +90,11 @@ public sealed class ConditionalMetadataSymbolReaderTests
         Assert.That(symbols[0], Is.EqualTo("existing"));
     }
 
-    private static ModuleMetadata LoadSdkMetadata()
+    private static async Task<ModuleMetadata> LoadSdkMetadataAsync()
     {
         var path = Path.Combine(AppContext.BaseDirectory, "Fixtures",
             "Windows.Media.Capture.CameraCaptureUIContract.winmd");
-        var bytes = File.ReadAllBytes(path).ToImmutableArray();
+        var bytes = (await File.ReadAllBytesAsync(path, TestContext.CurrentContext.CancellationToken)).ToImmutableArray();
         Assert.That(bytes, Has.Length.EqualTo(3072));
         Assert.That(Convert.ToHexString(SHA256.HashData(bytes.AsSpan())),
             Is.EqualTo("5F9EE2BFF39D954EDFDB88E985B7F6F42CBB6DB98D6D2EFE05DB9035B66856FB"));

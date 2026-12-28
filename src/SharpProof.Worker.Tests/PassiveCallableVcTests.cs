@@ -478,7 +478,8 @@ internal sealed class PassiveCallableVcTests
         using var solver = new PassiveCallableSolver(Build(subject.Candidate(subject.Factory.Boolean(false))), queryRlimit: 1, methodRlimit: 1);
         using var cancellation = new CancellationTokenSource();
         await cancellation.CancelAsync();
-        Assert.ThrowsAsync<OperationCanceledException>(new Func<Task>(async () => { await solver.VerifyEntryAsync(cancellation.Token); }));
+        await Assert.ThatAsync(async () => { await solver.VerifyEntryAsync(cancellation.Token); },
+            Throws.TypeOf<OperationCanceledException>());
         Assert.That(solver.ConsumedResourceCount, Is.Zero);
         Assert.That((await solver.VerifyEnsuresAsync(0, cancellationToken: TestContext.CurrentContext.CancellationToken)).Reason, Is.EqualTo(WorkerClaimReason.ResourceLimit));
         Assert.That(solver.ConsumedResourceCount, Is.GreaterThan(0));

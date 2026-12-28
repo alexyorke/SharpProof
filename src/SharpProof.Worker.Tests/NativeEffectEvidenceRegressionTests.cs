@@ -9,21 +9,22 @@ public sealed class NativeEffectEvidenceRegressionTests
 {
     [TestCase("ZeroAllocations")]
     [TestCase("AllowedExceptions(typeof(System.Exception))")]
-    public void CancellationOfALaterClaimKeepsTheCompletedNativePublication(string laterAttribute)
+    public async Task CancellationOfALaterClaimKeepsTheCompletedNativePublication(string laterAttribute)
     {
         ArgumentNullException.ThrowIfNull(laterAttribute);
         var target = Prepare("[DoesNotThrow, " + laterAttribute + "] public static int Target(int value) { return value; }");
         Assert.That(target.EffectClaims, Has.Length.EqualTo(2));
         using var cancellation = new CancellationTokenSource();
         var published = new List<WorkerClaimResult>();
-        Assert.ThrowsAsync<OperationCanceledException>((Func<Task>)(async () =>
+        await Assert.ThatAsync(async () =>
             await NativeEffectClaims.VerifyAsync(target, CallableEntryFeasibility.Feasible, new WorkerBudgets(), cancellation.Token,
                 result =>
                 {
                     ArgumentNullException.ThrowIfNull(result);
                     published.Add(result);
                     cancellation.Cancel();
-                })));
+                }),
+            Throws.TypeOf<OperationCanceledException>());
         Assert.That(published, Has.Count.EqualTo(1));
         Assert.That(published[0].Outcome, Is.EqualTo(WorkerClaimOutcome.Proven));
     }

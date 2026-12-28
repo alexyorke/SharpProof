@@ -365,7 +365,7 @@ public sealed class FinalCompilationCollectorTests
                 Assert.That(location.Column, Is.EqualTo(0));
             }
             Func<Task> capture = async () => { await EmitArtifact(compilation, path, captureRawArtifact: true); };
-            Assert.ThrowsAsync<System.Text.Json.JsonException>(capture);
+            await Assert.ThatAsync(capture, Throws.TypeOf<System.Text.Json.JsonException>());
         }
         Assert.That(await File.ReadAllBytesAsync(dependencyPath), Is.EqualTo(image));
     }

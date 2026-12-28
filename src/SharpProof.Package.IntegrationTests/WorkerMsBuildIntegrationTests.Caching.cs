@@ -277,24 +277,24 @@ public sealed partial class WorkerMsBuildIntegrationTests
     }
 
     [Test]
-    public void PackagePropertiesMatchProtocolDefaults()
+    public async Task PackagePropertiesMatchProtocolDefaults()
     {
         var repository = TestRepository.FindRoot();
-        var portableProps = XDocument.Load(Path.Combine(
+        var portableProps = XDocument.Parse(await File.ReadAllTextAsync(Path.Combine(
             repository,
             "src/SharpProof.Package",
             "build",
-            "SharpProof.props"));
-        var verifierProps = XDocument.Load(Path.Combine(
+            "SharpProof.props"), TestContext.CurrentContext.CancellationToken));
+        var verifierProps = XDocument.Parse(await File.ReadAllTextAsync(Path.Combine(
             repository,
             "src/SharpProof.Verifier",
             "build",
-            "SharpProof.Verifier.props"));
-        var verifierDefaults = XDocument.Load(Path.Combine(
+            "SharpProof.Verifier.props"), TestContext.CurrentContext.CancellationToken));
+        var verifierDefaults = XDocument.Parse(await File.ReadAllTextAsync(Path.Combine(
             repository,
             "src/SharpProof.Verifier",
             "build",
-            "SharpProof.Verifier.defaults.props"));
+            "SharpProof.Verifier.defaults.props"), TestContext.CurrentContext.CancellationToken));
         var properties = verifierDefaults
             .Descendants()
             .Where(static element =>
@@ -366,24 +366,24 @@ public sealed partial class WorkerMsBuildIntegrationTests
     }
 
     [Test]
-    public void CompilerManifestPropertiesAreVisibleBeforeEditorConfigGeneration()
+    public async Task CompilerManifestPropertiesAreVisibleBeforeEditorConfigGeneration()
     {
         var repository = TestRepository.FindRoot();
-        var packageProps = XDocument.Load(Path.Combine(
+        var packageProps = XDocument.Parse(await File.ReadAllTextAsync(Path.Combine(
             repository,
             "src/SharpProof.Verifier",
             "build",
-            "SharpProof.Verifier.props"));
-        var portableTargets = XDocument.Load(Path.Combine(
+            "SharpProof.Verifier.props"), TestContext.CurrentContext.CancellationToken));
+        var portableTargets = XDocument.Parse(await File.ReadAllTextAsync(Path.Combine(
             repository,
             "src/SharpProof.Package",
             "build",
-            "SharpProof.targets"));
-        var targets = XDocument.Load(Path.Combine(
+            "SharpProof.targets"), TestContext.CurrentContext.CancellationToken));
+        var targets = XDocument.Parse(await File.ReadAllTextAsync(Path.Combine(
             repository,
             "src/SharpProof.Verifier",
             "build",
-            "SharpProof.Verifier.targets"));
+            "SharpProof.Verifier.targets"), TestContext.CurrentContext.CancellationToken));
         var initialize = targets
             .Descendants("Target")
             .Single(static target =>
@@ -581,7 +581,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     }
 
     [Test]
-    public void LauncherDistinguishesValidFailedAndMalformedResponses()
+    public async Task LauncherDistinguishesValidFailedAndMalformedResponses()
     {
         var manifest = new WorkerClaimManifest();
         WorkerProtocolJson.SealManifest(manifest);
@@ -617,9 +617,9 @@ public sealed partial class WorkerMsBuildIntegrationTests
         {
             Console.SetOut(output);
             Console.SetError(error);
-            File.WriteAllText(
+            await File.WriteAllTextAsync(
                 path,
-                WorkerProtocolJson.SerializeResponse(response));
+                WorkerProtocolJson.SerializeResponse(response), TestContext.CurrentContext.CancellationToken);
 
             var exitCode = Program.ValidateAndReport(
                 path,
@@ -644,7 +644,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
             }
 
             error.GetStringBuilder().Clear();
-            File.WriteAllText(path, "{}");
+            await File.WriteAllTextAsync(path, "{}", TestContext.CurrentContext.CancellationToken);
             exitCode = Program.ValidateAndReport(
                 path,
                 new WorkerVerifyRequest(),

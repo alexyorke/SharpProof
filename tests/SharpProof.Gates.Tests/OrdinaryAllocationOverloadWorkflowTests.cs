@@ -10,7 +10,7 @@ namespace SharpProof.Gates.Test;
 public sealed class OrdinaryAllocationOverloadWorkflowTests
 {
     [Test]
-    public void ActualGenericOverloadsThatCoincideAfterClosureReportAmbiguousReplay()
+    public async Task ActualGenericOverloadsThatCoincideAfterClosureReportAmbiguousReplay()
     {
         const string source = """
             public static class C {
@@ -32,11 +32,11 @@ public sealed class OrdinaryAllocationOverloadWorkflowTests
         var compilation = OpenSourceCorpusRunner.PrepareExceptionProbe(document, TestContext.CurrentContext.CancellationToken, allocations: true);
         Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error), Is.Empty);
 
-        var error = Assert.ThrowsAsync<InvalidDataException>((Func<Task>)(async () =>
+        await Assert.ThatAsync(async () =>
             await NativeEffectOracleGate.ObserveAsync(compilation, ["sample"],
-                RepositoryLayout.FindRoot(), "ordinary-generic-overloads", 1, allocations: true, cancellationToken: TestContext.CurrentContext.CancellationToken)));
+                RepositoryLayout.FindRoot(), "ordinary-generic-overloads", 1, allocations: true, cancellationToken: TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<InvalidDataException>().With.Message.EqualTo("A source allocation witness has an ambiguous emitted method."));
 
-        Assert.That(error!.Message, Is.EqualTo("A source allocation witness has an ambiguous emitted method."));
     }
 
     [TestCase("private static int Target(string value) => 0;")]

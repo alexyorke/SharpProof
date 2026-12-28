@@ -62,7 +62,7 @@ internal sealed class EvidenceSetCoverageTests
     }
 
     [Test]
-    public void ReadRequiresNonemptyBoundedRegularFilesAndStrictUtf8()
+    public async Task ReadRequiresNonemptyBoundedRegularFilesAndStrictUtf8()
     {
         using var fixture = new StoredEvidenceFixture();
         var token = TestContext.CurrentContext.CancellationToken;
@@ -73,11 +73,11 @@ internal sealed class EvidenceSetCoverageTests
         Assert.Throws<InvalidDataException>(new Action(() => { _ = EvidenceSet.ReadBounded(Path.Combine(fixture.Root, "missing"), 4, token); }));
         Assert.Throws<InvalidDataException>(new Action(() => { _ = EvidenceSet.ReadBounded(fixture.Root, 4, token); }));
         var path = Path.Combine(fixture.Root, "bytes");
-        File.WriteAllBytes(path, []);
+        await File.WriteAllBytesAsync(path, [], TestContext.CurrentContext.CancellationToken);
         Assert.Throws<InvalidDataException>(new Action(() => { _ = EvidenceSet.ReadBounded(path, 4, token); }));
-        File.WriteAllBytes(path, [1, 2, 3, 4, 5]);
+        await File.WriteAllBytesAsync(path, [1, 2, 3, 4, 5], TestContext.CurrentContext.CancellationToken);
         Assert.Throws<InvalidDataException>(new Action(() => { _ = EvidenceSet.ReadBounded(path, 4, token); }));
-        File.WriteAllBytes(path, [0xc3, 0x28]);
+        await File.WriteAllBytesAsync(path, [0xc3, 0x28], TestContext.CurrentContext.CancellationToken);
         Assert.Throws<DecoderFallbackException>(new Action(() => { _ = EvidenceSet.ReadBounded(path, 4, token); }));
     }
 
@@ -91,22 +91,22 @@ internal sealed class EvidenceSetCoverageTests
     }
 
     [Test]
-    public void ExactByteLimitAndMultipleReadChunksPreserveContent()
+    public async Task ExactByteLimitAndMultipleReadChunksPreserveContent()
     {
         using var fixture = new StoredEvidenceFixture();
         var text = new string('a', 65_537) + "\u00e9";
         var path = Path.Combine(fixture.Root, "large.txt");
-        File.WriteAllText(path, text, new UTF8Encoding(false));
+        await File.WriteAllTextAsync(path, text, new UTF8Encoding(false), TestContext.CurrentContext.CancellationToken);
         var bytes = Encoding.UTF8.GetByteCount(text);
         Assert.That(EvidenceSet.ReadBounded(path, bytes, TestContext.CurrentContext.CancellationToken), Is.EqualTo(text));
     }
 
     [TestCase(true)]
     [TestCase(false)]
-    public void JsonNullIsRejectedAsMissingEvidence(bool result)
+    public async Task JsonNullIsRejectedAsMissingEvidence(bool result)
     {
         using var fixture = new StoredEvidenceFixture();
-        File.WriteAllText(result ? fixture.ResultPath : fixture.RequestPath, "null");
+        await File.WriteAllTextAsync(result ? fixture.ResultPath : fixture.RequestPath, "null", TestContext.CurrentContext.CancellationToken);
         var error = Assert.Throws<InvalidDataException>(new Action(() => { _ = fixture.Load(); }));
         Assert.That(error!.Message, Does.Contain(result ? "result is empty" : "request is empty"));
     }
@@ -130,20 +130,20 @@ internal sealed class EvidenceSetCoverageTests
     }
 
     [Test]
-    public void ChangedArtifactBytesCannotReuseRecordedDigest()
+    public async Task ChangedArtifactBytesCannotReuseRecordedDigest()
     {
         using var fixture = new StoredEvidenceFixture();
-        File.AppendAllText(fixture.ManifestPath, " ");
+        await File.AppendAllTextAsync(fixture.ManifestPath, " ", TestContext.CurrentContext.CancellationToken);
         var error = Assert.Throws<InvalidDataException>(new Action(() => { _ = fixture.Load(); }));
         Assert.That(error!.Message, Does.Contain("request digest"));
     }
 
     [Test]
-    public void MatchingDigestCannotMakeMalformedArtifactAuthoritative()
+    public async Task MatchingDigestCannotMakeMalformedArtifactAuthoritative()
     {
         using var fixture = new StoredEvidenceFixture();
         var bytes = Encoding.UTF8.GetBytes("{}").ToImmutableArray();
-        File.WriteAllBytes(fixture.ManifestPath, bytes.ToArray());
+        await File.WriteAllBytesAsync(fixture.ManifestPath, bytes.ToArray(), TestContext.CurrentContext.CancellationToken);
         fixture.WriteRequest(fixture.Request with { CompilerManifest = fixture.Request.CompilerManifest with { Sha256 = ArtifactDigest.Compute(bytes) } });
         Assert.Throws<JsonException>(new Action(() => { _ = fixture.Load(); }));
     }

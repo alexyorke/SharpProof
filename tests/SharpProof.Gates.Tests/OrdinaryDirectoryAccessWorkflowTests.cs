@@ -9,14 +9,14 @@ public sealed class OrdinaryDirectoryAccessWorkflowTests
 {
     [Test]
     [System.Runtime.Versioning.SupportedOSPlatform("linux")]
-    public void UnavailableOwnedDirectoryLookupKeepsTheContainedLexicalPath()
+    public async Task UnavailableOwnedDirectoryLookupKeepsTheContainedLexicalPath()
     {
         using var temporary = new TempDirectory("SharpProof-directory-access-");
         var directory = Path.Combine(temporary.FullName, "ordinary-source");
         Directory.CreateDirectory(directory);
         var path = Path.Combine(directory, "ordinary.cs");
         const string source = "public static class OrdinarySource { public static int Value() => 37; }\n";
-        File.WriteAllText(path, source);
+        await File.WriteAllTextAsync(path, source, TestContext.CurrentContext.CancellationToken);
         var fullPath = Path.GetFullPath(path);
         Assert.That(OpenSourceCorpusCatalog.ResolvePath(path), Is.EqualTo(fullPath));
         var originalMode = File.GetUnixFileMode(directory);
@@ -33,7 +33,7 @@ public sealed class OrdinaryDirectoryAccessWorkflowTests
         {
             File.SetUnixFileMode(directory, originalMode);
         }
-        Assert.That(File.ReadAllText(path), Is.EqualTo(source));
+        Assert.That(await File.ReadAllTextAsync(path, TestContext.CurrentContext.CancellationToken), Is.EqualTo(source));
         Assert.That(OpenSourceCorpusCatalog.ResolvePath(path), Is.EqualTo(fullPath));
     }
 }

@@ -137,7 +137,8 @@ public sealed class WorkerVcCyclicRegionTests
         using var cancellation = new CancellationTokenSource();
         await cancellation.CancelAsync();
         var before = solver.ConsumedResourceCount;
-        Assert.ThrowsAsync<OperationCanceledException>(new Func<Task>(async () => await solver.VerifyEnsuresAsync(0, cancellation.Token)));
+        await Assert.ThatAsync(async () => await solver.VerifyEnsuresAsync(0, cancellation.Token),
+            Throws.TypeOf<OperationCanceledException>());
         Assert.That(solver.ConsumedResourceCount, Is.EqualTo(before));
     }
 

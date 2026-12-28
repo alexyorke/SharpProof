@@ -133,18 +133,18 @@ public sealed class ExtendedCommandRoutingTests
     [TestCase("args")]
     [TestCase("output")]
     [TestCase("error")]
-    public void MissingCommandDependenciesFailBeforeDispatch(string missing)
+    public async Task MissingCommandDependenciesFailBeforeDispatch(string missing)
     {
         ArgumentNullException.ThrowIfNull(missing);
         using var output = new StringWriter(CultureInfo.InvariantCulture);
         using var error = new StringWriter(CultureInfo.InvariantCulture);
-        var failure = Assert.ThrowsAsync<ArgumentNullException>(new Func<Task>(async () =>
+        await Assert.ThatAsync(async () =>
         {
             _ = await DeveloperCommands.RunAsync(missing == "args" ? null! : ["--help"],
                 missing == "output" ? null! : output, missing == "error" ? null! : error,
                 TestContext.CurrentContext.CancellationToken);
-        }));
-        Assert.That(failure!.ParamName, Is.EqualTo(missing));
+        },
+            Throws.TypeOf<ArgumentNullException>().With.Property("ParamName").EqualTo(missing));
         Assert.That(output.ToString(), Is.Empty);
         Assert.That(error.ToString(), Is.Empty);
     }

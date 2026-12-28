@@ -45,11 +45,11 @@ public sealed class ContractApiIdentityResolverTests
     }
 
     [Test]
-    public void ExactInMemoryPackagePayloadIsAccepted()
+    public async Task ExactInMemoryPackagePayloadIsAccepted()
     {
         var assembly = typeof(SharpProof.Attributes.Contract).Assembly;
         var reference = MetadataReference.CreateFromImage(
-            File.ReadAllBytes(assembly.Location));
+            await File.ReadAllBytesAsync(assembly.Location, TestContext.CurrentContext.CancellationToken));
         var resolver = ContractApiIdentityResolver.ForCompilation(
             CreateConsumer(reference));
 
@@ -84,15 +84,15 @@ public sealed class ContractApiIdentityResolverTests
     }
 
     [Test]
-    public void InvalidContractShapeRejectsSamePackageAttributes()
+    public async Task InvalidContractShapeRejectsSamePackageAttributes()
     {
         using var temporary = new TempDirectory("SharpProof.Frontend.Test-");
         var path = Path.Combine(
             temporary.FullName,
             "SharpProof.Attributes.dll");
-        File.WriteAllBytes(
+        await File.WriteAllBytesAsync(
             path,
-            EmitContractImage(validContractShape: false).ToArray());
+            EmitContractImage(validContractShape: false).ToArray(), TestContext.CurrentContext.CancellationToken);
         var reference = MetadataReference.CreateFromFile(path);
         var compilation = CreateConsumer(reference);
         var resolver =

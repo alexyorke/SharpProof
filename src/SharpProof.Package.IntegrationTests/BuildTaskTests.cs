@@ -60,7 +60,7 @@ public sealed class BuildTaskTests
     [TestCase("declared-leaf")]
     [TestCase("launch")]
     [Platform("Linux")]
-    public void RuntimePublicationRejectsBeforeRewritingInvocationArguments(string workerIdentity)
+    public async System.Threading.Tasks.Task RuntimePublicationRejectsBeforeRewritingInvocationArguments(string workerIdentity)
     {
         System.ArgumentNullException.ThrowIfNull(workerIdentity);
         using var directory = new TempDirectory("sharpproof-publication-runtime-");
@@ -68,8 +68,8 @@ public sealed class BuildTaskTests
         Directory.CreateDirectory(runtime);
         var worker = Path.Combine(runtime, "worker.dll");
         var companion = Path.Combine(runtime, "worker.deps.json");
-        File.WriteAllText(worker, "preserved worker");
-        File.WriteAllText(companion, "preserved companion");
+        await File.WriteAllTextAsync(worker, "preserved worker", TestContext.CurrentContext.CancellationToken);
+        await File.WriteAllTextAsync(companion, "preserved companion", TestContext.CurrentContext.CancellationToken);
         var declared = worker;
         if (workerIdentity == "declared-leaf")
         {
@@ -89,13 +89,13 @@ public sealed class BuildTaskTests
         Action prepare = () => { VerificationPublication.Prepare(invocation, directory.FullName); };
         Assert.That(prepare, Throws.ArgumentException);
         Assert.That(invocation, Is.EqualTo(expectedArguments));
-        Assert.That(File.ReadAllText(worker), Is.EqualTo("preserved worker"));
-        Assert.That(File.ReadAllText(companion), Is.EqualTo("preserved companion"));
+        Assert.That(await File.ReadAllTextAsync(worker, TestContext.CurrentContext.CancellationToken), Is.EqualTo("preserved worker"));
+        Assert.That(await File.ReadAllTextAsync(companion, TestContext.CurrentContext.CancellationToken), Is.EqualTo("preserved companion"));
     }
 
     [Test]
     [Platform("Linux")]
-    public void PublicationAliasesThroughDirectoriesRejectBeforeChangingStableFiles()
+    public async System.Threading.Tasks.Task PublicationAliasesThroughDirectoriesRejectBeforeChangingStableFiles()
     {
         using var directory = new TempDirectory("sharpproof-publication-alias-");
         var stable = Path.Combine(directory.FullName, "stable");
@@ -103,13 +103,13 @@ public sealed class BuildTaskTests
         var alias = Path.Combine(directory.FullName, "alias");
         Directory.CreateSymbolicLink(alias, stable);
         var request = Path.Combine(stable, "request.json");
-        File.WriteAllText(request, "baseline");
+        await File.WriteAllTextAsync(request, "baseline", TestContext.CurrentContext.CancellationToken);
         string[] arguments = ["verify", "--request", Path.Combine(directory.FullName, "private-request.json"),
             "--result", Path.Combine(directory.FullName, "private-result.json"), "--publish-request", request,
             "--publish-result", Path.Combine(alias, "request.json"), "--publish-compiler-manifest", Path.Combine(stable, "manifest.json")];
         Action prepare = () => { VerificationPublication.Prepare(arguments, directory.FullName); };
         Assert.That(prepare, Throws.ArgumentException);
-        Assert.That(File.ReadAllText(request), Is.EqualTo("baseline"));
+        Assert.That(await File.ReadAllTextAsync(request, TestContext.CurrentContext.CancellationToken), Is.EqualTo("baseline"));
         Assert.That(File.Exists(Path.Combine(stable, "manifest.json")), Is.False);
     }
 
@@ -127,30 +127,31 @@ public sealed class BuildTaskTests
         var result = Path.Combine(stable, "result.json");
         var manifest = Path.Combine(stable, "manifest.json");
         var sarif = Path.Combine(stable, "result.sarif");
-        var first = Prepare("first", 'a');
-        var second = Prepare("second", 'b');
-        using var promoted = new ManualResetEventSlim();
+        ImmutableArray<string> stablePaths = [request, result, manifest, sarif];
+        var (first, _) = await PreparePublicationAsync(directory.FullName, "first", 'a', stablePaths);
+        var (second, _) = await PreparePublicationAsync(directory.FullName, "second", 'b', stablePaths);
+        var promoted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var release = new ManualResetEventSlim();
-        using var competingStarted = new ManualResetEventSlim();
+        var competingStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         var firstRun = System.Threading.Tasks.Task.Run(() => first.Publish(deadline.Token, () =>
         {
-            promoted.Set();
+            promoted.SetResult();
             Assert.That(release.Wait(TimeSpan.FromSeconds(10)), Is.True);
         }));
         System.Threading.Tasks.Task? competing = null;
         try
         {
-            var reachedPromotion = System.Threading.Tasks.Task.Run(() => promoted.Wait(TimeSpan.FromSeconds(10)));
+            var reachedPromotion = promoted.Task.WaitAsync(TimeSpan.FromSeconds(10), deadline.Token);
             var ready = await System.Threading.Tasks.Task.WhenAny(firstRun, reachedPromotion);
             if (ready == firstRun)
             {
                 await firstRun;
             }
-            Assert.That(await reachedPromotion, Is.True);
+            await reachedPromotion;
             competing = System.Threading.Tasks.Task.Run(() =>
             {
-                competingStarted.Set();
+                competingStarted.SetResult();
                 if (competingAction == "publish")
                 {
                     second.Publish(deadline.Token);
@@ -184,8 +185,9 @@ public sealed class BuildTaskTests
                     Assert.That(task.Execute(), Is.True);
                 }
             });
-            Assert.That(competingStarted.Wait(TimeSpan.FromSeconds(10)), Is.True);
-            Assert.That(competing.Wait(100), Is.False, "A competing operation must wait until the first invocation validates.");
+            await competingStarted.Task.WaitAsync(TimeSpan.FromSeconds(10), deadline.Token);
+            await System.Threading.Tasks.Task.Delay(100, deadline.Token);
+            Assert.That(competing.IsCompleted, Is.False, "A competing operation must wait until the first invocation validates.");
             Assert.That(WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(result))!.InputHash, Is.EqualTo(new string('a', 64)));
         }
         finally
@@ -207,12 +209,6 @@ public sealed class BuildTaskTests
             Assert.That(File.Exists(sarif), Is.False);
             Assert.That(File.Exists(request), Is.EqualTo(competingAction == "invalidate"));
             Assert.That(File.Exists(manifest), Is.EqualTo(competingAction == "invalidate"));
-        }
-
-        VerificationPublication Prepare(string name, char inputIdentity)
-        {
-            System.ArgumentNullException.ThrowIfNull(name);
-            return PreparePublication(directory.FullName, name, inputIdentity, [request, result, manifest, sarif], out _);
         }
     }
 
@@ -240,8 +236,8 @@ public sealed class BuildTaskTests
         Assert.That(invocation, Has.Some.Contains("publication-"));
     }
 
-    private static VerificationPublication PreparePublication(string root, string name, char inputIdentity,
-        ImmutableArray<string> stablePaths, out string[] arguments)
+    private static async System.Threading.Tasks.Task<(VerificationPublication Plan, string[] Arguments)> PreparePublicationAsync(
+        string root, string name, char inputIdentity, ImmutableArray<string> stablePaths)
     {
         if (stablePaths.IsDefault)
         { throw new ArgumentNullException(nameof(stablePaths)); }
@@ -249,16 +245,16 @@ public sealed class BuildTaskTests
         System.ArgumentNullException.ThrowIfNull(root);
         var invocation = Path.Combine(root, name);
         Directory.CreateDirectory(invocation);
-        arguments = ["verify", "--request", Path.Combine(invocation, "request.json"), "--result", Path.Combine(invocation, "result.json"),
+        string[] arguments = ["verify", "--request", Path.Combine(invocation, "request.json"), "--result", Path.Combine(invocation, "result.json"),
                 "--publish-request", stablePaths[0], "--publish-result", stablePaths[1], "--publish-compiler-manifest", stablePaths[2], "--publish-sarif", stablePaths[3]];
         var plan = VerificationPublication.Prepare(arguments, root)!;
         Assert.That(arguments[2], Is.EqualTo(Path.Combine(invocation, "request.json")));
         Assert.That(arguments[4], Is.EqualTo(Path.Combine(invocation, "result.json")));
         var preparedManifest = arguments[10];
         Directory.CreateDirectory(Path.GetDirectoryName(preparedManifest)!);
-        File.WriteAllText(preparedManifest, "{}");
+        await File.WriteAllTextAsync(preparedManifest, "{}", TestContext.CurrentContext.CancellationToken);
         var inputManifest = Path.Combine(invocation, "input-manifest.json");
-        File.WriteAllText(inputManifest, "{}");
+        await File.WriteAllTextAsync(inputManifest, "{}", TestContext.CurrentContext.CancellationToken);
         var boundRequest = new WorkerVerifyRequest
         {
             CompilerManifest = new WorkerFileReference
@@ -280,14 +276,14 @@ public sealed class BuildTaskTests
                 Versions = new WorkerVersionSummary { WorkerVersion = "publication-test", ApiSpecVersion = "publication-test" }
             }
         };
-        File.WriteAllText(arguments[2], WorkerProtocolJson.SerializeRequest(boundRequest));
-        File.WriteAllText(arguments[4], WorkerProtocolJson.SerializeResponse(response));
+        await File.WriteAllTextAsync(arguments[2], WorkerProtocolJson.SerializeRequest(boundRequest), TestContext.CurrentContext.CancellationToken);
+        await File.WriteAllTextAsync(arguments[4], WorkerProtocolJson.SerializeResponse(response), TestContext.CurrentContext.CancellationToken);
         { boundRequest = boundRequest with { CompilerManifest = boundRequest.CompilerManifest with { Path = preparedManifest } }; }
         { response = response with { RequestHash = WorkerProtocolJson.ComputeRequestHash(boundRequest) }; }
-        File.WriteAllText(arguments[6], WorkerProtocolJson.SerializeRequest(boundRequest));
-        File.WriteAllText(arguments[8], WorkerProtocolJson.SerializeResponse(response));
-        File.WriteAllText(arguments[12], "{\"version\":\"2.1.0\",\"runs\":[{}]}");
-        return plan;
+        await File.WriteAllTextAsync(arguments[6], WorkerProtocolJson.SerializeRequest(boundRequest), TestContext.CurrentContext.CancellationToken);
+        await File.WriteAllTextAsync(arguments[8], WorkerProtocolJson.SerializeResponse(response), TestContext.CurrentContext.CancellationToken);
+        await File.WriteAllTextAsync(arguments[12], "{\"version\":\"2.1.0\",\"runs\":[{}]}", TestContext.CurrentContext.CancellationToken);
+        return (plan, arguments);
     }
 
     [TestCase("policy")]
@@ -301,7 +297,7 @@ public sealed class BuildTaskTests
     [TestCase("manifest-hash")]
     [TestCase("published-result-version")]
     [Platform("Linux")]
-    public void PreparedPublicationCannotSubstituteItsPrivateInvocation(string change)
+    public async System.Threading.Tasks.Task PreparedPublicationCannotSubstituteItsPrivateInvocation(string change)
     {
         System.ArgumentNullException.ThrowIfNull(change);
         using var directory = new TempDirectory("sharpproof-publication-binding-");
@@ -309,14 +305,14 @@ public sealed class BuildTaskTests
         Directory.CreateDirectory(stableDirectory);
         ImmutableArray<string> stable = [Path.Combine(stableDirectory, "request.json"), Path.Combine(stableDirectory, "result.json"),
             Path.Combine(stableDirectory, "manifest.json"), Path.Combine(stableDirectory, "result.sarif")];
-        var plan = PreparePublication(directory.FullName, "private", 'a', stable, out var arguments);
+        var (plan, arguments) = await PreparePublicationAsync(directory.FullName, "private", 'a', stable);
         foreach (var path in stable)
         {
-            File.WriteAllText(path, "baseline");
+            await File.WriteAllTextAsync(path, "baseline", TestContext.CurrentContext.CancellationToken);
         }
-        var request = WorkerProtocolJson.DeserializeRequest(File.ReadAllText(arguments[6]))!;
-        var response = WorkerProtocolJson.DeserializeResponse(File.ReadAllText(arguments[8]))!;
-        var privateResponse = WorkerProtocolJson.DeserializeResponse(File.ReadAllText(arguments[4]))!;
+        var request = WorkerProtocolJson.DeserializeRequest(await File.ReadAllTextAsync(arguments[6], TestContext.CurrentContext.CancellationToken))!;
+        var response = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(arguments[8], TestContext.CurrentContext.CancellationToken))!;
+        var privateResponse = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(arguments[4], TestContext.CurrentContext.CancellationToken))!;
         if (change == "policy")
         {
             { request = request with { VerifyPolicy = WorkerVerifyPolicy.RequireProven }; }
@@ -339,13 +335,13 @@ public sealed class BuildTaskTests
         }
         else if (change is "sarif-version" or "sarif-runs")
         {
-            File.WriteAllText(arguments[12], change == "sarif-version"
+            await File.WriteAllTextAsync(arguments[12], change == "sarif-version"
                 ? "{\"version\":\"2.0.0\",\"runs\":[{}]}"
-                : "{\"version\":\"2.1.0\",\"runs\":[]}");
+                : "{\"version\":\"2.1.0\",\"runs\":[]}", TestContext.CurrentContext.CancellationToken);
         }
         else if (change == "manifest-hash")
         {
-            File.WriteAllText(arguments[10], "{\"changed\":true}");
+            await File.WriteAllTextAsync(arguments[10], "{\"changed\":true}", TestContext.CurrentContext.CancellationToken);
         }
         else if (change == "published-result-version")
         {
@@ -357,14 +353,14 @@ public sealed class BuildTaskTests
             privateResponse.Summary.Budgets.MethodRlimit++;
         }
         { response = response with { RequestHash = WorkerProtocolJson.ComputeRequestHash(request) }; }
-        File.WriteAllText(arguments[6], WorkerProtocolJson.SerializeRequest(request));
-        File.WriteAllText(arguments[8], WorkerProtocolJson.SerializeResponse(response));
-        File.WriteAllText(arguments[4], WorkerProtocolJson.SerializeResponse(privateResponse));
+        await File.WriteAllTextAsync(arguments[6], WorkerProtocolJson.SerializeRequest(request), TestContext.CurrentContext.CancellationToken);
+        await File.WriteAllTextAsync(arguments[8], WorkerProtocolJson.SerializeResponse(response), TestContext.CurrentContext.CancellationToken);
+        await File.WriteAllTextAsync(arguments[4], WorkerProtocolJson.SerializeResponse(privateResponse), TestContext.CurrentContext.CancellationToken);
         Action publish = () => plan.Publish(TestContext.CurrentContext.CancellationToken);
         Assert.That(publish, Throws.TypeOf<InvalidDataException>());
         foreach (var path in stable)
         {
-            Assert.That(File.ReadAllText(path), Is.EqualTo("baseline"));
+            Assert.That(await File.ReadAllTextAsync(path, TestContext.CurrentContext.CancellationToken), Is.EqualTo("baseline"));
         }
     }
 
@@ -385,17 +381,17 @@ public sealed class BuildTaskTests
 
     [Test]
     [Platform("Linux")]
-    public void SynchronousPublicationLeaseAllowsPublicationAndReacquisition()
+    public async System.Threading.Tasks.Task SynchronousPublicationLeaseAllowsPublicationAndReacquisition()
     {
         using var directory = new TempDirectory("sharpproof-publication-sync-");
         var path = Path.Combine(directory.FullName, "result.json");
         using (PublicationLease.Acquire([path], TestContext.CurrentContext.CancellationToken))
         {
             PublicationFile.WriteUtf8(path, "published", TestContext.CurrentContext.CancellationToken);
-            Assert.That(File.ReadAllText(path), Is.EqualTo("published"));
+            Assert.That(await File.ReadAllTextAsync(path, TestContext.CurrentContext.CancellationToken), Is.EqualTo("published"));
         }
         using var nextOwner = PublicationLease.Acquire([path], TestContext.CurrentContext.CancellationToken);
-        Assert.That(File.ReadAllText(path), Is.EqualTo("published"));
+        Assert.That(await File.ReadAllTextAsync(path, TestContext.CurrentContext.CancellationToken), Is.EqualTo("published"));
     }
 
     [TestCase(0)]
@@ -421,16 +417,16 @@ public sealed class BuildTaskTests
     [TestCase("stale-request")]
     [TestCase("complete-without-payload")]
     [Platform("Linux")]
-    public void PublishedResultValidatorRejectsInvalidEvidence(string kind)
+    public async System.Threading.Tasks.Task PublishedResultValidatorRejectsInvalidEvidence(string kind)
     {
         System.ArgumentNullException.ThrowIfNull(kind);
         using var directory = new TempDirectory("sharpproof-result-binding-");
         var manifest = Path.Combine(directory.FullName, "compiler-manifest.json");
         var request = Path.Combine(directory.FullName, "request.json");
         var result = Path.Combine(directory.FullName, "result.json");
-        File.WriteAllText(manifest, "{}");
+        await File.WriteAllTextAsync(manifest, "{}", TestContext.CurrentContext.CancellationToken);
         var manifestHash = Convert.ToHexString(
-            SHA256.HashData(File.ReadAllBytes(manifest)));
+            SHA256.HashData(await File.ReadAllBytesAsync(manifest, TestContext.CurrentContext.CancellationToken)));
         var requestJson = JsonSerializer.Serialize(new
         {
             protocolVersion = WorkerProtocolVersions.Current,
@@ -440,26 +436,26 @@ public sealed class BuildTaskTests
             verifyPolicy = "Advisory",
             assumptionPolicy = "Allow"
         });
-        File.WriteAllText(request, requestJson);
+        await File.WriteAllTextAsync(request, requestJson, TestContext.CurrentContext.CancellationToken);
         if (kind == "malformed")
         {
-            File.WriteAllText(result, "not json");
+            await File.WriteAllTextAsync(result, "not json", TestContext.CurrentContext.CancellationToken);
         }
         else if (kind == "stale-request")
         {
-            File.WriteAllText(result, JsonSerializer.Serialize(new
+            await File.WriteAllTextAsync(result, JsonSerializer.Serialize(new
             {
                 protocolVersion = WorkerProtocolVersions.Current,
                 requestHash = new string('0', 64),
                 inputHash = new string('1', 64),
                 runStatus = "Complete"
-            }));
+            }), TestContext.CurrentContext.CancellationToken);
         }
         else if (kind == "complete-without-payload")
         {
             var requestHash = Convert.ToHexString(
-                SHA256.HashData(File.ReadAllBytes(request)));
-            File.WriteAllText(
+                SHA256.HashData(await File.ReadAllBytesAsync(request, TestContext.CurrentContext.CancellationToken)));
+            await File.WriteAllTextAsync(
                 result,
                 JsonSerializer.Serialize(new
                 {
@@ -467,7 +463,7 @@ public sealed class BuildTaskTests
                     requestHash,
                     inputHash = new string('z', 64),
                     runStatus = "Complete"
-                }));
+                }), TestContext.CurrentContext.CancellationToken);
         }
 
         var engine = new RecordingBuildEngine();
@@ -486,7 +482,7 @@ public sealed class BuildTaskTests
     [TestCase(false)]
     [TestCase(true)]
     [Platform("Linux")]
-    public void PublishedResultValidatorBindsResultToPrivateInvocation(
+    public async System.Threading.Tasks.Task PublishedResultValidatorBindsResultToPrivateInvocation(
         bool publishedMatchesInvocation)
     {
         using var directory = new TempDirectory(
@@ -500,7 +496,7 @@ public sealed class BuildTaskTests
             directory.FullName,
             "invocation-result.json");
         var manifestBytes = ImmutableArray.Create<byte>("{}"u8);
-        File.WriteAllBytes(manifestPath, manifestBytes.AsSpan());
+        await File.WriteAllBytesAsync(manifestPath, manifestBytes.AsMemory(), TestContext.CurrentContext.CancellationToken);
         var request = new WorkerVerifyRequest
         {
             CompilerManifest = new WorkerFileReference
@@ -546,15 +542,15 @@ public sealed class BuildTaskTests
         Assert.That(
             WorkerProtocolJson.Validate(publishedResponse).IsValid,
             Is.True);
-        File.WriteAllText(
+        await File.WriteAllTextAsync(
             requestPath,
-            WorkerProtocolJson.SerializeRequest(request));
-        File.WriteAllText(
+            WorkerProtocolJson.SerializeRequest(request), TestContext.CurrentContext.CancellationToken);
+        await File.WriteAllTextAsync(
             invocationResultPath,
-            WorkerProtocolJson.SerializeResponse(invocationResponse));
-        File.WriteAllText(
+            WorkerProtocolJson.SerializeResponse(invocationResponse), TestContext.CurrentContext.CancellationToken);
+        await File.WriteAllTextAsync(
             resultPath,
-            WorkerProtocolJson.SerializeResponse(publishedResponse));
+            WorkerProtocolJson.SerializeResponse(publishedResponse), TestContext.CurrentContext.CancellationToken);
 
         var engine = new RecordingBuildEngine();
         var task = new ValidatePublishedVerificationResult
@@ -578,7 +574,7 @@ public sealed class BuildTaskTests
     [TestCase("result")]
     [TestCase("manifest")]
     [Platform("Linux")]
-    public void PublishedResultValidatorRejectsOversizedProtocolFilesBeforeReading(
+    public async System.Threading.Tasks.Task PublishedResultValidatorRejectsOversizedProtocolFilesBeforeReading(
         string oversizedMember)
     {
         using var directory = new TempDirectory("sharpproof-result-size-");
@@ -595,7 +591,7 @@ public sealed class BuildTaskTests
             directory.FullName,
             "invocation-result.json");
         var manifestBytes = ImmutableArray.Create<byte>("{}"u8);
-        File.WriteAllBytes(manifest, manifestBytes.AsSpan());
+        await File.WriteAllBytesAsync(manifest, manifestBytes.AsMemory(), TestContext.CurrentContext.CancellationToken);
         var request = new WorkerVerifyRequest
         {
             CompilerManifest = new WorkerFileReference
@@ -630,12 +626,12 @@ public sealed class BuildTaskTests
         Assert.That(
             WorkerProtocolJson.Validate(response).IsValid,
             Is.True);
-        File.WriteAllText(
+        await File.WriteAllTextAsync(
             requestPath,
-            WorkerProtocolJson.SerializeRequest(request));
-        File.WriteAllText(
+            WorkerProtocolJson.SerializeRequest(request), TestContext.CurrentContext.CancellationToken);
+        await File.WriteAllTextAsync(
             resultPath,
-            WorkerProtocolJson.SerializeResponse(response));
+            WorkerProtocolJson.SerializeResponse(response), TestContext.CurrentContext.CancellationToken);
 
         var oversizedPath = oversizedMember switch
         {
@@ -682,7 +678,7 @@ public sealed class BuildTaskTests
     // publication validator rejected it with the protocol JSON bound.
     [Test]
     [Platform("Linux")]
-    public void PublishedResultValidatorAcceptsCompilerManifestsAboveTheProtocolJsonBound()
+    public async System.Threading.Tasks.Task PublishedResultValidatorAcceptsCompilerManifestsAboveTheProtocolJsonBound()
     {
         using var directory = new TempDirectory("sharpproof-result-large-manifest-");
         var manifest = Path.Combine(directory.FullName, "compiler-manifest.json");
@@ -692,7 +688,7 @@ public sealed class BuildTaskTests
         manifestBytes.AsSpan().Fill((byte)' ');
         manifestBytes[0] = (byte)'{';
         manifestBytes[^1] = (byte)'}';
-        File.WriteAllBytes(manifest, manifestBytes);
+        await File.WriteAllBytesAsync(manifest, manifestBytes, TestContext.CurrentContext.CancellationToken);
         var request = new WorkerVerifyRequest
         {
             CompilerManifest = new WorkerFileReference
@@ -721,8 +717,8 @@ public sealed class BuildTaskTests
                 Budgets = request.Budgets
             }
         };
-        File.WriteAllText(requestPath, WorkerProtocolJson.SerializeRequest(request));
-        File.WriteAllText(resultPath, WorkerProtocolJson.SerializeResponse(response));
+        await File.WriteAllTextAsync(requestPath, WorkerProtocolJson.SerializeRequest(request), TestContext.CurrentContext.CancellationToken);
+        await File.WriteAllTextAsync(resultPath, WorkerProtocolJson.SerializeResponse(response), TestContext.CurrentContext.CancellationToken);
         var engine = new RecordingBuildEngine();
         var task = new ValidatePublishedVerificationResult
         {
@@ -740,14 +736,14 @@ public sealed class BuildTaskTests
 
     [Test]
     [Platform("Linux")]
-    public void PublishedResultValidatorResolvesRelativePathsAgainstProjectDirectory()
+    public async System.Threading.Tasks.Task PublishedResultValidatorResolvesRelativePathsAgainstProjectDirectory()
     {
         using var parent = new TempDirectory("sharpproof-result-relative-");
         var project = Directory.CreateDirectory(
             Path.Combine(parent.FullName, "project"));
         var evidence = Directory.CreateDirectory(
             Path.Combine(project.FullName, "evidence"));
-        File.WriteAllText(Path.Combine(evidence.FullName, "request.json"), "{}");
+        await File.WriteAllTextAsync(Path.Combine(evidence.FullName, "request.json"), "{}", TestContext.CurrentContext.CancellationToken);
         var engine = new RecordingBuildEngine();
         var task = new ValidatePublishedVerificationResult
         {
@@ -797,7 +793,7 @@ public sealed class BuildTaskTests
         var fixture = GoldenTest.Load("build-task", "active-cancel-readiness");
         var runtime = Path.Combine(directory.FullName, "runtime");
         Directory.CreateDirectory(runtime);
-        var helper = CreateTimedProcessAssembly(runtime, fixture.Source);
+        var helper = await CreateTimedProcessAssemblyAsync(runtime, fixture.Source);
         var marker = Path.Combine(directory.FullName, "ready.pid");
         ImmutableArray<string> stable = [Path.Combine(directory.FullName, "request.json"),
             Path.Combine(directory.FullName, "result.json"), Path.Combine(directory.FullName, "manifest.json")];
@@ -878,7 +874,7 @@ public sealed class BuildTaskTests
         {
             await File.WriteAllTextAsync(Path.Combine(directory.FullName, "hold-partial"), string.Empty);
         }
-        var helper = CreateTimedProcessAssembly(directory.FullName, fixture.Source);
+        var helper = await CreateTimedProcessAssemblyAsync(directory.FullName, fixture.Source);
         var marker = Path.Combine(directory.FullName, "ready.pid");
         using var task = CreateVerifier(directory, helper, 10_000);
         var execution = System.Threading.Tasks.Task.Run(task.Execute);
@@ -990,7 +986,7 @@ public sealed class BuildTaskTests
     [TestCase(42, false)]
     [TestCase(124, false)]
     [Platform("Linux")]
-    public void StructuredErrorsSuppressOnlySemanticVerifierExitDiagnostics(
+    public async System.Threading.Tasks.Task StructuredErrorsSuppressOnlySemanticVerifierExitDiagnostics(
         int exitCode,
         bool suppressExitDiagnostic)
     {
@@ -1003,7 +999,7 @@ public sealed class BuildTaskTests
                 1,
                 1,
                 "strict incomplete"));
-        var helper = CreateTimedProcessAssembly(
+        var helper = await CreateTimedProcessAssemblyAsync(
             directory.FullName,
             "System.Console.Error.WriteLine(" +
             JsonSerializer.Serialize(diagnostic) +
@@ -1103,11 +1099,11 @@ public sealed class BuildTaskTests
 
     [Test]
     [Platform("Linux")]
-    public void VerifierTaskRejectsOverflowingTimeoutBeforeLaunch()
+    public async System.Threading.Tasks.Task VerifierTaskRejectsOverflowingTimeoutBeforeLaunch()
     {
         using var directory = new TempDirectory("sharpproof-launcher-overflow-");
         var marker = Path.Combine(directory.FullName, "started.txt");
-        var helper = CreateTimedProcessAssembly(
+        var helper = await CreateTimedProcessAssemblyAsync(
             directory.FullName,
             "System.IO.File.WriteAllText(\"started.txt\", \"started\"); " +
             "System.Threading.Thread.Sleep(3000);");
@@ -1118,7 +1114,7 @@ public sealed class BuildTaskTests
             1);
 
         Assert.That(task.Execute(), Is.True);
-        Thread.Sleep(250);
+        await System.Threading.Tasks.Task.Delay(250, TestContext.CurrentContext.CancellationToken);
 
         using (Assert.EnterMultipleScope())
         {
@@ -1129,14 +1125,14 @@ public sealed class BuildTaskTests
 
     [Test]
     [Platform("Linux")]
-    public void VerifierTaskDoesNotWaitForOutputHoldingDescendants()
+    public async System.Threading.Tasks.Task VerifierTaskDoesNotWaitForOutputHoldingDescendants()
     {
         using var directory = new TempDirectory("sharpproof-launcher-descendant-");
         int? descendantId = null;
         try
         {
             var pidPath = Path.Combine(directory.FullName, "descendant.pid");
-            var helper = CreateTimedProcessAssembly(
+            var helper = await CreateTimedProcessAssemblyAsync(
                 directory.FullName,
                 "using System.Diagnostics; using System.IO; using System.Threading; " +
                 "var start = new ProcessStartInfo(\"/bin/sleep\"); " +
@@ -1152,7 +1148,7 @@ public sealed class BuildTaskTests
             stopwatch.Stop();
             Assert.That(File.Exists(pidPath), Is.True);
             descendantId = int.Parse(
-                File.ReadAllText(pidPath),
+                await File.ReadAllTextAsync(pidPath, TestContext.CurrentContext.CancellationToken),
                 CultureInfo.InvariantCulture);
 
             using (Assert.EnterMultipleScope())
@@ -1174,10 +1170,10 @@ public sealed class BuildTaskTests
     }
 
     [Test]
-    public void VerifierThatSurvivesTerminationIsReportedAsAbandoned()
+    public async System.Threading.Tasks.Task VerifierThatSurvivesTerminationIsReportedAsAbandoned()
     {
         using var directory = new TempDirectory("sharpproof-abandoned-verifier-");
-        var helper = CreateTimedProcessAssembly(directory.FullName, "using System.Threading; Thread.Sleep(10000);");
+        var helper = await CreateTimedProcessAssemblyAsync(directory.FullName, "using System.Threading; Thread.Sleep(10000);");
         var engine = new RecordingBuildEngine();
         using var task = CreateVerifier(directory, helper, 1, 1, engine);
         task.WaitForExitAfterTermination = static (_, _) => false;
@@ -1190,11 +1186,11 @@ public sealed class BuildTaskTests
     }
 
     [Test]
-    public void CanceledInvalidationDoesNotMutate()
+    public async System.Threading.Tasks.Task CanceledInvalidationDoesNotMutate()
     {
         using var directory = new TempDirectory("sharpproof-invalidation-canceled-");
         var result = Path.Combine(directory.FullName, "result.json");
-        File.WriteAllText(result, "published result");
+        await File.WriteAllTextAsync(result, "published result", TestContext.CurrentContext.CancellationToken);
         var task = new InvalidatePublishedResult
         {
             BuildEngine = new RecordingBuildEngine(),
@@ -1205,11 +1201,11 @@ public sealed class BuildTaskTests
         task.Cancel();
 
         Assert.That(task.Execute(), Is.False);
-        Assert.That(File.ReadAllText(result), Is.EqualTo("published result"));
+        Assert.That(await File.ReadAllTextAsync(result, TestContext.CurrentContext.CancellationToken), Is.EqualTo("published result"));
     }
 
     [Test]
-    public void InvalidationDeletesPublishedOutputsAndPreservesEveryInput()
+    public async System.Threading.Tasks.Task InvalidationDeletesPublishedOutputsAndPreservesEveryInput()
     {
         using var directory = new TempDirectory("sharpproof-invalidation-");
         Directory.CreateDirectory(Path.Combine(directory.FullName, "runtime"));
@@ -1218,7 +1214,7 @@ public sealed class BuildTaskTests
             "compiler.dll", "runtime/worker.dll", "runtime/protocol.dll"];
         foreach (var name in names)
         {
-            File.WriteAllText(Path.Combine(directory.FullName, name), name);
+            await File.WriteAllTextAsync(Path.Combine(directory.FullName, name), name, TestContext.CurrentContext.CancellationToken);
         }
         var engine = new RecordingBuildEngine();
         var task = new InvalidatePublishedResult
@@ -1251,7 +1247,7 @@ public sealed class BuildTaskTests
             }
             else
             {
-                Assert.That(File.ReadAllText(path), Is.EqualTo(name));
+                Assert.That(await File.ReadAllTextAsync(path, TestContext.CurrentContext.CancellationToken), Is.EqualTo(name));
             }
         }
     }
@@ -1261,16 +1257,16 @@ public sealed class BuildTaskTests
     [TestCase("runtime", "must not be inside the worker runtime")]
     [TestCase("cache", "cache, and worker paths must be distinct")]
     [TestCase("compiler", "must not alias compiler-owned outputs")]
-    public void InvalidationPreflightsAllCollisionsBeforeDeletingAnyOutput(
+    public async System.Threading.Tasks.Task InvalidationPreflightsAllCollisionsBeforeDeletingAnyOutput(
         string collision, string expectedError)
     {
         System.ArgumentNullException.ThrowIfNull(collision);
         System.ArgumentNullException.ThrowIfNull(expectedError);
         using var directory = new TempDirectory("sharpproof-invalidation-collision-");
         Directory.CreateDirectory(Path.Combine(directory.FullName, "runtime"));
-        File.WriteAllText(Path.Combine(directory.FullName, "result.json"), "result");
-        File.WriteAllText(Path.Combine(directory.FullName, "result.sarif"), "sarif");
-        File.WriteAllText(Path.Combine(directory.FullName, "runtime/worker.dll"), "worker");
+        await File.WriteAllTextAsync(Path.Combine(directory.FullName, "result.json"), "result", TestContext.CurrentContext.CancellationToken);
+        await File.WriteAllTextAsync(Path.Combine(directory.FullName, "result.sarif"), "sarif", TestContext.CurrentContext.CancellationToken);
+        await File.WriteAllTextAsync(Path.Combine(directory.FullName, "runtime/worker.dll"), "worker", TestContext.CurrentContext.CancellationToken);
         var engine = new RecordingBuildEngine();
         var task = new InvalidatePublishedResult
         {
@@ -1305,20 +1301,20 @@ public sealed class BuildTaskTests
         Assert.That(engine.Errors.Select(static item => item.Message), Has.Some.Contains(expectedError));
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(File.ReadAllText(Path.Combine(directory.FullName, "result.json")), Is.EqualTo("result"));
-            Assert.That(File.ReadAllText(Path.Combine(directory.FullName, "result.sarif")), Is.EqualTo("sarif"));
-            Assert.That(File.ReadAllText(Path.Combine(directory.FullName, "runtime/worker.dll")), Is.EqualTo("worker"));
+            Assert.That(await File.ReadAllTextAsync(Path.Combine(directory.FullName, "result.json"), TestContext.CurrentContext.CancellationToken), Is.EqualTo("result"));
+            Assert.That(await File.ReadAllTextAsync(Path.Combine(directory.FullName, "result.sarif"), TestContext.CurrentContext.CancellationToken), Is.EqualTo("sarif"));
+            Assert.That(await File.ReadAllTextAsync(Path.Combine(directory.FullName, "runtime/worker.dll"), TestContext.CurrentContext.CancellationToken), Is.EqualTo("worker"));
         }
     }
 
     [Test]
-    public void ResetRemovesOnlyTheConfiguredPublicationSet()
+    public async System.Threading.Tasks.Task ResetRemovesOnlyTheConfiguredPublicationSet()
     {
         using var directory = new TempDirectory("sharpproof-reset-publication-");
         ImmutableArray<string> names = ["request.json", "result.json", "manifest.json", "result.sarif", "unrelated.txt"];
         foreach (var name in names)
         {
-            File.WriteAllText(Path.Combine(directory.FullName, name), name);
+            await File.WriteAllTextAsync(Path.Combine(directory.FullName, name), name, TestContext.CurrentContext.CancellationToken);
         }
         var engine = new RecordingBuildEngine();
         var task = new ResetPublishedVerification
@@ -1333,16 +1329,16 @@ public sealed class BuildTaskTests
         Assert.That(task.Execute(), Is.True);
         Assert.That(task.Execute(), Is.True);
         Assert.That(engine.Errors, Is.Empty);
-        Assert.That(File.ReadAllText(Path.Combine(directory.FullName, "unrelated.txt")), Is.EqualTo("unrelated.txt"));
+        Assert.That(await File.ReadAllTextAsync(Path.Combine(directory.FullName, "unrelated.txt"), TestContext.CurrentContext.CancellationToken), Is.EqualTo("unrelated.txt"));
         Assert.That(names.Take(4).Select(name => File.Exists(Path.Combine(directory.FullName, name))), Is.All.False);
     }
 
     [Test]
-    public void ResetRejectsInvalidPathsBeforeDeletingExistingPublication()
+    public async System.Threading.Tasks.Task ResetRejectsInvalidPathsBeforeDeletingExistingPublication()
     {
         using var directory = new TempDirectory("sharpproof-reset-invalid-");
         var result = Path.Combine(directory.FullName, "result.json");
-        File.WriteAllText(result, "preserved result");
+        await File.WriteAllTextAsync(result, "preserved result", TestContext.CurrentContext.CancellationToken);
         var engine = new RecordingBuildEngine();
         var task = new ResetPublishedVerification
         {
@@ -1355,7 +1351,7 @@ public sealed class BuildTaskTests
 
         Assert.That(task.Execute(), Is.False);
         Assert.That(engine.Errors, Has.Length.EqualTo(1));
-        Assert.That(File.ReadAllText(result), Is.EqualTo("preserved result"));
+        Assert.That(await File.ReadAllTextAsync(result, TestContext.CurrentContext.CancellationToken), Is.EqualTo("preserved result"));
     }
 
     [Test]
@@ -1426,11 +1422,11 @@ public sealed class BuildTaskTests
     }
 
     [Test]
-    public void ResetReportsAnUnusablePublicationDirectory()
+    public async System.Threading.Tasks.Task ResetReportsAnUnusablePublicationDirectory()
     {
         using var directory = new TempDirectory("sharpproof-reset-io-");
         var blocker = Path.Combine(directory.FullName, "blocked");
-        File.WriteAllText(blocker, "preserved blocker");
+        await File.WriteAllTextAsync(blocker, "preserved blocker", TestContext.CurrentContext.CancellationToken);
         var engine = new RecordingBuildEngine();
         var task = new ResetPublishedVerification
         {
@@ -1442,7 +1438,7 @@ public sealed class BuildTaskTests
 
         Assert.That(task.Execute(), Is.False);
         Assert.That(engine.Errors, Has.Length.EqualTo(1));
-        Assert.That(File.ReadAllText(blocker), Is.EqualTo("preserved blocker"));
+        Assert.That(await File.ReadAllTextAsync(blocker, TestContext.CurrentContext.CancellationToken), Is.EqualTo("preserved blocker"));
     }
 
     [TestCase("--publish-request")]
@@ -1463,18 +1459,18 @@ public sealed class BuildTaskTests
 
     [Test]
     [Platform("Linux")]
-    public void CompletedVerifierWithoutPreparedEvidenceReportsPublicationFailure()
+    public async System.Threading.Tasks.Task CompletedVerifierWithoutPreparedEvidenceReportsPublicationFailure()
     {
         using var directory = new TempDirectory("sharpproof-launcher-missing-publication-");
         var runtime = Path.Combine(directory.FullName, "runtime");
         Directory.CreateDirectory(runtime);
-        var helper = CreateTimedProcessAssembly(runtime,
+        var helper = await CreateTimedProcessAssemblyAsync(runtime,
             "System.IO.File.WriteAllText(\"completed.txt\", \"completed\"); return 0;");
         ImmutableArray<string> stable = [Path.Combine(directory.FullName, "request.json"),
             Path.Combine(directory.FullName, "result.json"), Path.Combine(directory.FullName, "manifest.json")];
         foreach (var path in stable)
         {
-            File.WriteAllText(path, "preserved publication");
+            await File.WriteAllTextAsync(path, "preserved publication", TestContext.CurrentContext.CancellationToken);
         }
         var engine = new RecordingBuildEngine();
         using var task = CreateVerifier(directory, helper, buildEngine: engine);
@@ -1485,7 +1481,7 @@ public sealed class BuildTaskTests
             new TaskItem("--publish-compiler-manifest"), new TaskItem(stable[2])];
 
         Assert.That(task.Execute(), Is.True);
-        Assert.That(File.ReadAllText(Path.Combine(directory.FullName, "completed.txt")), Is.EqualTo("completed"));
+        Assert.That(await File.ReadAllTextAsync(Path.Combine(directory.FullName, "completed.txt"), TestContext.CurrentContext.CancellationToken), Is.EqualTo("completed"));
         Assert.That(task.ExitCode, Is.EqualTo(3));
         Assert.That(task.HasStructuredError, Is.False);
         Assert.That(engine.Messages.Select(static item => item.Message),
@@ -1494,7 +1490,7 @@ public sealed class BuildTaskTests
             Has.None.Contains("SharpProof evidence:"));
         foreach (var path in stable)
         {
-            Assert.That(File.ReadAllText(path), Is.EqualTo("preserved publication"));
+            Assert.That(await File.ReadAllTextAsync(path, TestContext.CurrentContext.CancellationToken), Is.EqualTo("preserved publication"));
         }
     }
 
@@ -1506,7 +1502,7 @@ public sealed class BuildTaskTests
         ImmutableArray<string> stable = [Path.Combine(directory.FullName, "a-request.json"),
             Path.Combine(directory.FullName, "b-result.json"), Path.Combine(directory.FullName, "z-manifest.json"),
             Path.Combine(directory.FullName, "c-result.sarif")];
-        PreparePublication(directory.FullName, "private", 'a', stable, out var fixtureArguments);
+        var (_, fixtureArguments) = await PreparePublicationAsync(directory.FullName, "private", 'a', stable);
         foreach (var path in stable)
         {
             await File.WriteAllTextAsync(path, "preserved publication");
@@ -1514,7 +1510,7 @@ public sealed class BuildTaskTests
         var runtime = Path.Combine(directory.FullName, "runtime");
         Directory.CreateDirectory(runtime);
         var preparedResponse = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(fixtureArguments[8]))!;
-        var helper = CreateTimedProcessAssembly(runtime, $$"""
+        var helper = await CreateTimedProcessAssemblyAsync(runtime, $$"""
             using System;
             using System.IO;
             using System.Linq;
@@ -1593,12 +1589,12 @@ public sealed class BuildTaskTests
 
     [Test]
     [Platform("Linux")]
-    public void OutputDrainPastThePublicationDeadlinePreservesThePreviousPublication()
+    public async System.Threading.Tasks.Task OutputDrainPastThePublicationDeadlinePreservesThePreviousPublication()
     {
         using var directory = new TempDirectory("sharpproof-publication-drain-deadline-");
         var runtime = Path.Combine(directory.FullName, "runtime");
         Directory.CreateDirectory(runtime);
-        var helper = CreateTimedProcessAssembly(runtime, """
+        var helper = await CreateTimedProcessAssemblyAsync(runtime, """
             using System;
             using System.Diagnostics;
             using System.Globalization;
@@ -1625,7 +1621,7 @@ public sealed class BuildTaskTests
             Path.Combine(directory.FullName, "result.json"), Path.Combine(directory.FullName, "manifest.json")];
         foreach (var path in stable)
         {
-            File.WriteAllText(path, "preserved publication");
+            await File.WriteAllTextAsync(path, "preserved publication", TestContext.CurrentContext.CancellationToken);
         }
         var engine = new RecordingBuildEngine();
         using var task = CreateVerifier(directory, helper, 1, 1, engine);
@@ -1638,10 +1634,10 @@ public sealed class BuildTaskTests
         {
             // Anchor completion to the parent operation so helper startup consumes
             // the sleep interval rather than delaying completion past the deadline.
-            File.WriteAllText(Path.Combine(directory.FullName, "completion-deadline.txt"),
-                (Stopwatch.GetTimestamp() + Stopwatch.Frequency * 29).ToString(CultureInfo.InvariantCulture));
+            await File.WriteAllTextAsync(Path.Combine(directory.FullName, "completion-deadline.txt"),
+                (Stopwatch.GetTimestamp() + Stopwatch.Frequency * 29).ToString(CultureInfo.InvariantCulture), TestContext.CurrentContext.CancellationToken);
             Assert.That(task.Execute(), Is.True);
-            Assert.That(File.ReadAllText(Path.Combine(directory.FullName, "completed.txt")), Is.EqualTo("completed"),
+            Assert.That(await File.ReadAllTextAsync(Path.Combine(directory.FullName, "completed.txt"), TestContext.CurrentContext.CancellationToken), Is.EqualTo("completed"),
                 "The verifier child must exit successfully before its process wait times out.");
             Assert.That(task.ExitCode, Is.EqualTo(LinuxProcessControlConstants.TimeoutExitCode));
             Assert.That(task.HasStructuredError, Is.False);
@@ -1650,7 +1646,7 @@ public sealed class BuildTaskTests
                 Has.Some.Contains("descendant holding its output"));
             foreach (var path in stable)
             {
-                Assert.That(File.ReadAllText(path), Is.EqualTo("preserved publication"));
+                Assert.That(await File.ReadAllTextAsync(path, TestContext.CurrentContext.CancellationToken), Is.EqualTo("preserved publication"));
             }
         }
         finally
@@ -1658,7 +1654,7 @@ public sealed class BuildTaskTests
             var marker = Path.Combine(directory.FullName, "descendant.pid");
             if (File.Exists(marker))
             {
-                var descendantId = int.Parse(File.ReadAllText(marker), CultureInfo.InvariantCulture);
+                var descendantId = int.Parse(await File.ReadAllTextAsync(marker, TestContext.CurrentContext.CancellationToken), CultureInfo.InvariantCulture);
                 if (IsProcessRunning(descendantId))
                 {
                     using var descendant = Process.GetProcessById(descendantId);
@@ -1669,11 +1665,11 @@ public sealed class BuildTaskTests
     }
 
     [Test]
-    public void PublicationCannotOverwriteAnExplicitCompilerManifest()
+    public async System.Threading.Tasks.Task PublicationCannotOverwriteAnExplicitCompilerManifest()
     {
         using var directory = new TempDirectory("sharpproof-publication-input-manifest-");
         var manifest = Path.Combine(directory.FullName, "manifest.json");
-        File.WriteAllText(manifest, "preserved compiler manifest");
+        await File.WriteAllTextAsync(manifest, "preserved compiler manifest", TestContext.CurrentContext.CancellationToken);
         string[] arguments = ["verify", "--request", Path.Combine(directory.FullName, "private-request.json"),
             "--result", Path.Combine(directory.FullName, "private-result.json"),
             "--publish-request", Path.Combine(directory.FullName, "request.json"),
@@ -1684,7 +1680,7 @@ public sealed class BuildTaskTests
 
         Assert.That(prepare, Throws.ArgumentException);
         Assert.That(arguments, Is.EqualTo(original));
-        Assert.That(File.ReadAllText(manifest), Is.EqualTo("preserved compiler manifest"));
+        Assert.That(await File.ReadAllTextAsync(manifest, TestContext.CurrentContext.CancellationToken), Is.EqualTo("preserved compiler manifest"));
     }
 
     [TestCase("")]
@@ -1699,36 +1695,36 @@ public sealed class BuildTaskTests
     }
 
     [Test]
-    public void VerifierRejectsAnIncompleteDotNetInstallation()
+    public async System.Threading.Tasks.Task VerifierRejectsAnIncompleteDotNetInstallation()
     {
         using var directory = new TempDirectory("sharpproof-muxer-incomplete-");
         var executable = Path.Combine(directory.FullName, "dotnet");
-        File.WriteAllText(executable, "untrusted muxer");
+        await File.WriteAllTextAsync(executable, "untrusted muxer", TestContext.CurrentContext.CancellationToken);
 
         Action resolve = () => { RunVerifier.ResolveDotNetHost(executable); };
         Assert.That(resolve, Throws.InvalidOperationException);
-        Assert.That(File.ReadAllText(executable), Is.EqualTo("untrusted muxer"));
+        Assert.That(await File.ReadAllTextAsync(executable, TestContext.CurrentContext.CancellationToken), Is.EqualTo("untrusted muxer"));
     }
 
     [Test]
-    public void VerifierRejectsACompleteInstallationOtherThanItsCurrentMuxer()
+    public async System.Threading.Tasks.Task VerifierRejectsACompleteInstallationOtherThanItsCurrentMuxer()
     {
         using var directory = new TempDirectory("sharpproof-muxer-other-");
         var executable = Path.Combine(directory.FullName, "dotnet");
-        File.WriteAllText(executable, "untrusted muxer");
+        await File.WriteAllTextAsync(executable, "untrusted muxer", TestContext.CurrentContext.CancellationToken);
         Directory.CreateDirectory(Path.Combine(directory.FullName, "host", "fxr"));
 
         Action resolve = () => { RunVerifier.ResolveDotNetHost(executable); };
         Assert.That(resolve, Throws.InvalidOperationException);
-        Assert.That(File.ReadAllText(executable), Is.EqualTo("untrusted muxer"));
+        Assert.That(await File.ReadAllTextAsync(executable, TestContext.CurrentContext.CancellationToken), Is.EqualTo("untrusted muxer"));
     }
 
     [TestCase(false)]
     [TestCase(true)]
-    public void VerifierResolvesSdkTaskHostMuxerFromItsLoadedRuntime(bool configureAbsoluteMuxer)
+    public async System.Threading.Tasks.Task VerifierResolvesSdkTaskHostMuxerFromItsLoadedRuntime(bool configureAbsoluteMuxer)
     {
         using var directory = new TempDirectory("sharpproof-taskhost-muxer-");
-        var installation = CreateTaskHostInstallation(directory.FullName);
+        var installation = await CreateTaskHostInstallationAsync(directory.FullName);
         var executable = configureAbsoluteMuxer ? installation.Muxer : "dotnet";
         Assert.That(RunVerifier.ResolveDotNetHost(executable, installation.AppHost,
                 installation.CoreLibrary, installation.EntryAssembly), Is.EqualTo(installation.Muxer));
@@ -1752,11 +1748,11 @@ public sealed class BuildTaskTests
     [TestCase("missing-muxer")]
     [TestCase("missing-fxr")]
     [TestCase("other-configured-muxer")]
-    public void VerifierRejectsTaskHostRuntimeAndSdkIdentityMismatches(string mismatch)
+    public async System.Threading.Tasks.Task VerifierRejectsTaskHostRuntimeAndSdkIdentityMismatches(string mismatch)
     {
         ArgumentNullException.ThrowIfNull(mismatch);
         using var directory = new TempDirectory("sharpproof-taskhost-mismatch-");
-        var installation = CreateTaskHostInstallation(directory.FullName);
+        var installation = await CreateTaskHostInstallationAsync(directory.FullName);
         string? process = installation.AppHost;
         var coreLibrary = installation.CoreLibrary;
         string? entryAssembly = installation.EntryAssembly;
@@ -1815,7 +1811,7 @@ public sealed class BuildTaskTests
                 Directory.Delete(Path.Combine(directory.FullName, "host", "fxr"));
                 break;
             case "other-configured-muxer":
-                executable = CreateTaskHostInstallation(Path.Combine(directory.FullName, "other-installation")).Muxer;
+                executable = (await CreateTaskHostInstallationAsync(Path.Combine(directory.FullName, "other-installation"))).Muxer;
                 break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(mismatch));
@@ -1823,16 +1819,16 @@ public sealed class BuildTaskTests
         if (mismatch is "wrong-core-name" or "wrong-framework" or "wrong-shared")
         {
             Directory.CreateDirectory(Path.GetDirectoryName(coreLibrary)!);
-            File.WriteAllText(coreLibrary, "mismatched runtime identity; never executed");
+            await File.WriteAllTextAsync(coreLibrary, "mismatched runtime identity; never executed", TestContext.CurrentContext.CancellationToken);
         }
         if (mismatch is "outside-sdk" or "nested-sdk")
         {
             Directory.CreateDirectory(Path.GetDirectoryName(process!)!);
-            File.WriteAllText(process!, "mismatched process identity; never executed");
+            await File.WriteAllTextAsync(process!, "mismatched process identity; never executed", TestContext.CurrentContext.CancellationToken);
         }
         if (mismatch == "wrong-entry")
         {
-            File.WriteAllText(entryAssembly!, "mismatched entry assembly; never executed");
+            await File.WriteAllTextAsync(entryAssembly!, "mismatched entry assembly; never executed", TestContext.CurrentContext.CancellationToken);
         }
         Action resolve = () => RunVerifier.ResolveDotNetHost(executable, process, coreLibrary, entryAssembly);
         Assert.That(resolve, Throws.InvalidOperationException);
@@ -1843,12 +1839,12 @@ public sealed class BuildTaskTests
     [TestCase("runtime")]
     [TestCase("muxer")]
     [Platform("Linux")]
-    public void VerifierRejectsTaskHostLinksIntoAnotherInstallation(string linkedMember)
+    public async System.Threading.Tasks.Task VerifierRejectsTaskHostLinksIntoAnotherInstallation(string linkedMember)
     {
         ArgumentNullException.ThrowIfNull(linkedMember);
         using var directory = new TempDirectory("sharpproof-taskhost-link-");
-        var installation = CreateTaskHostInstallation(Path.Combine(directory.FullName, "trusted"));
-        var other = CreateTaskHostInstallation(Path.Combine(directory.FullName, "other"));
+        var installation = await CreateTaskHostInstallationAsync(Path.Combine(directory.FullName, "trusted"));
+        var other = await CreateTaskHostInstallationAsync(Path.Combine(directory.FullName, "other"));
         var member = linkedMember switch
         {
             "process" => (installation.AppHost, other.AppHost),
@@ -1864,8 +1860,8 @@ public sealed class BuildTaskTests
         Assert.That(resolve, Throws.InvalidOperationException);
     }
 
-    private static (string Muxer, string AppHost, string CoreLibrary, string EntryAssembly)
-        CreateTaskHostInstallation(string root)
+    private static async System.Threading.Tasks.Task<(string Muxer, string AppHost, string CoreLibrary, string EntryAssembly)>
+        CreateTaskHostInstallationAsync(string root)
     {
         ArgumentNullException.ThrowIfNull(root);
         var muxer = Path.Combine(root, OperatingSystem.IsWindows() ? "dotnet.exe" : "dotnet");
@@ -1876,12 +1872,12 @@ public sealed class BuildTaskTests
         foreach (var file in ImmutableArray.Create<string>(muxer, appHost, coreLibrary, entryAssembly))
         {
             Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-            File.WriteAllText(file, "filesystem identity fixture; never executed");
+            await File.WriteAllTextAsync(file, "filesystem identity fixture; never executed", TestContext.CurrentContext.CancellationToken);
         }
         return (muxer, appHost, coreLibrary, entryAssembly);
     }
 
-    private static string CreateTimedProcessAssembly(
+    private static async System.Threading.Tasks.Task<string> CreateTimedProcessAssemblyAsync(
         string directory,
         string source = "using System.Threading; Thread.Sleep(3000);")
     {
@@ -1906,7 +1902,7 @@ public sealed class BuildTaskTests
         // Platform metadata references come from this test host's runtime. The
         // generated executable must select that same framework.
         var runtimeVersion = Environment.Version;
-        File.WriteAllText(
+        await File.WriteAllTextAsync(
             Path.ChangeExtension(assemblyPath, ".runtimeconfig.json"),
             JsonSerializer.Serialize(new
             {
@@ -1919,7 +1915,7 @@ public sealed class BuildTaskTests
                         version = FormattableString.Invariant($"{runtimeVersion.Major}.{runtimeVersion.Minor}.0")
                     }
                 }
-            }));
+            }), TestContext.CurrentContext.CancellationToken);
         return assemblyPath;
     }
 

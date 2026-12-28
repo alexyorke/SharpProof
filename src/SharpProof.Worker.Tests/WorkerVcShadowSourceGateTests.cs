@@ -215,7 +215,7 @@ public sealed class WorkerVcShadowSourceGateTests
     public async Task NativeEntryQualificationAccountsForEveryCallableInTheSourceAndGoldenUniverse()
     {
         var cases = QualificationCases();
-        var baseline = QualificationBaseline("entries", "CallableId");
+        var baseline = await QualificationBaselineAsync("entries", "CallableId");
         var sourceCount = 0;
         var callableCount = 0;
         var enrolledCount = 0;
@@ -300,7 +300,7 @@ public sealed class WorkerVcShadowSourceGateTests
     public async Task NativePostconditionQualificationRetainsProofsAcrossTheSourceAndGoldenUniverse()
     {
         var cases = QualificationCases();
-        var baseline = QualificationBaseline("postconditions", "CallableId");
+        var baseline = await QualificationBaselineAsync("postconditions", "CallableId");
         var proofLossBuilder = ImmutableArray.CreateBuilder<string>();
         var callableCount = 0;
         var postconditions = 0;
@@ -372,12 +372,12 @@ public sealed class WorkerVcShadowSourceGateTests
         Assert.That(proofLosses, Is.Empty, string.Join(", ", proofLosses));
     }
 
-    private static ImmutableDictionary<string, JsonElement> QualificationBaseline(string section, string id)
+    private static async Task<ImmutableDictionary<string, JsonElement>> QualificationBaselineAsync(string section, string id)
     {
         System.ArgumentNullException.ThrowIfNull(id);
         System.ArgumentNullException.ThrowIfNull(section);
-        using var document = JsonDocument.Parse(File.ReadAllText(Path.Combine(TestRepository.FindRoot(),
-            "tests", "qualification", "phase2-native-authority-baseline.json")));
+        using var document = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(TestRepository.FindRoot(),
+            "tests", "qualification", "phase2-native-authority-baseline.json"), TestContext.CurrentContext.CancellationToken));
         Assert.That(document.RootElement.GetProperty("commit").GetString(), Is.EqualTo("86fa6ea9039a0883e1a8f2baf492738b8224fba6"));
         return document.RootElement.GetProperty(section).EnumerateArray().ToImmutableDictionary(
             item => ((item.ValueKind == System.Text.Json.JsonValueKind.Undefined) ? throw new System.ArgumentException("Value must be initialized.", nameof(item)) : (item.GetProperty("Fixture").GetString() + ":" + item.GetProperty(id).GetString() +

@@ -10,7 +10,7 @@ namespace SharpProof.Analyzer.Test;
 public sealed class CompilerReferenceKindBoundaryTests
 {
     [Test]
-    public void PublicSdkPropertyClonePreservesBackingMetadataAndRejectsMismatchedKind()
+    public async Task PublicSdkPropertyClonePreservesBackingMetadataAndRejectsMismatchedKind()
     {
         var compilation = AnalyzerTestHost.CreateCompilation(
             "public static class Subject { public static int Root(int value) => value; }", []);
@@ -22,7 +22,7 @@ public sealed class CompilerReferenceKindBoundaryTests
         try
         {
             var path = Path.Combine(directory, "Subject.dll");
-            File.WriteAllBytes(path, (image).ToArray());
+            await File.WriteAllBytesAsync(path, (image).ToArray(), TestContext.CurrentContext.CancellationToken);
             var reference = MetadataReference.CreateFromImage(image, filePath: path);
             var captured = CompilerCompilationCapture.CaptureReferences([reference],
                 CompilerCompilationCapture.ReferenceCaptureLimits.Default, TestContext.CurrentContext.CancellationToken).Single();
@@ -47,7 +47,7 @@ public sealed class CompilerReferenceKindBoundaryTests
                 Assert.That(mismatched.FilePath, Is.EqualTo(path));
                 Assert.That(reference.GetMetadata(), Is.InstanceOf<AssemblyMetadata>());
                 Assert.That(mismatched.GetMetadata(), Is.InstanceOf<AssemblyMetadata>());
-                Assert.That(File.ReadAllBytes(path), Is.EqualTo(image));
+                Assert.That(await File.ReadAllBytesAsync(path, TestContext.CurrentContext.CancellationToken), Is.EqualTo(image));
             }
             var exception = Assert.Throws<InvalidDataException>((Action)(() =>
                 CompilerCompilationCapture.CaptureReferences([mismatched],

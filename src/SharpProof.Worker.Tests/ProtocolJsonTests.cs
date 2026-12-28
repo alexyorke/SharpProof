@@ -459,7 +459,7 @@ internal sealed class ProtocolJsonTests
     }
 
     [Test]
-    public void BoundedUtf8FileReaderRejectsOversizedAndInvalidFiles()
+    public async Task BoundedUtf8FileReaderRejectsOversizedAndInvalidFiles()
     {
         using var temporary = new TempDirectory(
             "protocol-json-",
@@ -467,14 +467,14 @@ internal sealed class ProtocolJsonTests
         var path = Path.Combine(
             temporary.FullName,
             "manifest.json");
-        File.WriteAllBytes(path, new byte[WorkerProtocolJson.MaximumJsonBytes + 1]);
+        await File.WriteAllBytesAsync(path, new byte[WorkerProtocolJson.MaximumJsonBytes + 1], TestContext.CurrentContext.CancellationToken);
 
         Assert.Throws<InvalidDataException>(
             (Action)(() => WorkerProtocolJson.ReadUtf8File(path)));
         Func<Task> readAsync = () => WorkerProtocolJson.ReadUtf8FileAsync(path, cancellationToken: TestContext.CurrentContext.CancellationToken);
-        Assert.ThrowsAsync<InvalidDataException>(readAsync);
+        await Assert.ThatAsync(readAsync, Throws.TypeOf<InvalidDataException>());
 
-        File.WriteAllBytes(path, [0xff]);
+        await File.WriteAllBytesAsync(path, [0xff], TestContext.CurrentContext.CancellationToken);
         Assert.Throws<DecoderFallbackException>(
             (Action)(() => WorkerProtocolJson.ReadUtf8File(path)));
     }
@@ -501,7 +501,7 @@ internal sealed class ProtocolJsonTests
 
     [Test]
     [Platform("Linux")]
-    public void BoundedUtf8FileReaderRejectsGrowthAfterOpen()
+    public async Task BoundedUtf8FileReaderRejectsGrowthAfterOpen()
     {
         using var temporary = new TempDirectory(
             "protocol-json-growth-",
@@ -509,9 +509,9 @@ internal sealed class ProtocolJsonTests
         var path = Path.Combine(
             temporary.FullName,
             "manifest.json");
-        File.WriteAllBytes(
+        await File.WriteAllBytesAsync(
             path,
-            new byte[WorkerProtocolJson.MaximumJsonBytes]);
+            new byte[WorkerProtocolJson.MaximumJsonBytes], TestContext.CurrentContext.CancellationToken);
 
         using (var reader = OpenReader())
         {
@@ -520,16 +520,15 @@ internal sealed class ProtocolJsonTests
                 (Action)(() => reader.ReadToEnd()));
         }
 
-        File.WriteAllBytes(
+        await File.WriteAllBytesAsync(
             path,
-            new byte[WorkerProtocolJson.MaximumJsonBytes]);
+            new byte[WorkerProtocolJson.MaximumJsonBytes], TestContext.CurrentContext.CancellationToken);
         using (var reader = OpenReader())
         {
             AppendByte();
             Func<Task> readAsync = async () =>
                 await reader.ReadToEndAsync();
-            Assert.ThrowsAsync<InvalidDataException>(
-                readAsync);
+            await Assert.ThatAsync(readAsync, Throws.TypeOf<InvalidDataException>());
         }
 
         StreamReader OpenReader()

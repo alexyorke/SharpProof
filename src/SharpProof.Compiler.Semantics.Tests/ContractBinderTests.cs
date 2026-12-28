@@ -1671,7 +1671,7 @@ internal sealed class ContractBinderTests
     }
 
     [Test]
-    public void ProductionBinderContainsNoTextualOrSpeculativeBindingEscapeHatches()
+    public async Task ProductionBinderContainsNoTextualOrSpeculativeBindingEscapeHatches()
     {
         var root = TestRepository.FindRoot();
         var files = Directory.GetFiles(
@@ -1686,7 +1686,7 @@ internal sealed class ContractBinderTests
 );
         foreach (var file in files)
         {
-            var text = File.ReadAllText(file);
+            var text = await File.ReadAllTextAsync(file, TestContext.CurrentContext.CancellationToken);
             foreach (var token in forbidden)
             {
                 Assert.That(text, Does.Not.Contain(token), file);

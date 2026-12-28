@@ -85,12 +85,12 @@ internal sealed class CallPreconditionReportingTests
         };
     }
 
-    private static (int ExitCode, string Output, string Error) Report(WorkerVerifyResponse response, WorkerVerifyPolicy policy)
+    private static async Task<(int ExitCode, string Output, string Error)> ReportAsync(WorkerVerifyResponse response, WorkerVerifyPolicy policy)
     {
         System.ArgumentNullException.ThrowIfNull(response);
         using var temporary = new TempDirectory("sharpproof-call-precondition-", TestContext.CurrentContext.WorkDirectory);
         var resultPath = Path.Combine(temporary.FullName, "result.json");
-        File.WriteAllText(resultPath, WorkerProtocolJson.SerializeResponse(response));
+        await File.WriteAllTextAsync(resultPath, WorkerProtocolJson.SerializeResponse(response), TestContext.CurrentContext.CancellationToken);
         var originalOutput = Console.Out;
         var originalError = Console.Error;
         using var output = new StringWriter();
@@ -113,9 +113,9 @@ internal sealed class CallPreconditionReportingTests
     [TestCase(WorkerVerifyPolicy.Advisory)]
     [TestCase(WorkerVerifyPolicy.WarnOnUnknown)]
     [TestCase(WorkerVerifyPolicy.RequireProven)]
-    public void ViolationIsAnErrorAtTheCallUnderEveryPolicy(WorkerVerifyPolicy policy)
+    public async Task ViolationIsAnErrorAtTheCallUnderEveryPolicy(WorkerVerifyPolicy policy)
     {
-        var (exitCode, _, error) = Report(CreateResponse(WorkerClaimOutcome.Refuted), policy);
+        var (exitCode, _, error) = await ReportAsync(CreateResponse(WorkerClaimOutcome.Refuted), policy);
         var line = error.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries)
             .Single(static line => line.StartsWith(VerifierDiagnosticTransport.Prefix, StringComparison.Ordinal));
         using var diagnostic = JsonDocument.Parse(line[VerifierDiagnosticTransport.Prefix.Length..]);
@@ -132,12 +132,12 @@ internal sealed class CallPreconditionReportingTests
     }
 
     [Test]
-    public void PassReportsTheCallsNoClaimChecked()
+    public async Task PassReportsTheCallsNoClaimChecked()
     {
         var response = CreateResponse(WorkerClaimOutcome.Proven);
         var manifest = response.Manifest with { UncheckedCallSites = 3 };
         WorkerProtocolJson.SealManifest(manifest);
-        var (exitCode, output, _) = Report(response with { Manifest = manifest }, WorkerVerifyPolicy.RequireProven);
+        var (exitCode, output, _) = await ReportAsync(response with { Manifest = manifest }, WorkerVerifyPolicy.RequireProven);
         using var document = JsonDocument.Parse(SarifProjection.Serialize(new WorkerVerifyRequest(), response with { Manifest = manifest }, "/workspace/consumer"));
         using (Assert.EnterMultipleScope())
         {
@@ -150,9 +150,9 @@ internal sealed class CallPreconditionReportingTests
     [TestCase(WorkerVerifyPolicy.Advisory, 0)]
     [TestCase(WorkerVerifyPolicy.WarnOnUnknown, 0)]
     [TestCase(WorkerVerifyPolicy.RequireProven, 6)]
-    public void UnprovableObligationFailsOnlyRequireProven(WorkerVerifyPolicy policy, int expected)
+    public async Task UnprovableObligationFailsOnlyRequireProven(WorkerVerifyPolicy policy, int expected)
     {
-        var (exitCode, output, error) = Report(CreateResponse(WorkerClaimOutcome.Unknown), policy);
+        var (exitCode, output, error) = await ReportAsync(CreateResponse(WorkerClaimOutcome.Unknown), policy);
         using (Assert.EnterMultipleScope())
         {
             Assert.That(exitCode, Is.EqualTo(expected));
@@ -182,10 +182,10 @@ internal sealed class CallPreconditionReportingTests
     // Machine load alone must not decide a strict build.
     [TestCase(WorkerClaimReason.MethodTimeout)]
     [TestCase(WorkerClaimReason.ProjectTimeout)]
-    public void TimedOutCallDoesNotFailRequireProven(WorkerClaimReason reason)
+    public async Task TimedOutCallDoesNotFailRequireProven(WorkerClaimReason reason)
     {
         var response = CreateResponse(WorkerClaimOutcome.Unknown, reason);
-        var (exitCode, output, error) = Report(response, WorkerVerifyPolicy.RequireProven);
+        var (exitCode, output, error) = await ReportAsync(response, WorkerVerifyPolicy.RequireProven);
         var diagnostic = Diagnostics(error).Single();
         using var document = JsonDocument.Parse(SarifProjection.Serialize(new WorkerVerifyRequest { VerifyPolicy = WorkerVerifyPolicy.RequireProven },
             response, "/workspace/consumer"));
@@ -204,10 +204,10 @@ internal sealed class CallPreconditionReportingTests
 
     [TestCase(WorkerVerifyPolicy.Advisory, "info")]
     [TestCase(WorkerVerifyPolicy.WarnOnUnknown, "warning")]
-    public void TimedOutCallReportsAtItsPolicyLevel(WorkerVerifyPolicy policy, string severity)
+    public async Task TimedOutCallReportsAtItsPolicyLevel(WorkerVerifyPolicy policy, string severity)
     {
         System.ArgumentNullException.ThrowIfNull(severity);
-        var (exitCode, output, error) = Report(CreateResponse(WorkerClaimOutcome.Unknown, WorkerClaimReason.MethodTimeout), policy);
+        var (exitCode, output, error) = await ReportAsync(CreateResponse(WorkerClaimOutcome.Unknown, WorkerClaimReason.MethodTimeout), policy);
         using (Assert.EnterMultipleScope())
         {
             Assert.That(exitCode, Is.Zero);
@@ -217,7 +217,7 @@ internal sealed class CallPreconditionReportingTests
     }
 
     [Test]
-    public void DeclaredClaimThatTimesOutStillFailsRequireProven()
+    public async Task DeclaredClaimThatTimesOutStillFailsRequireProven()
     {
         var response = CreateResponse(WorkerClaimOutcome.Unknown, WorkerClaimReason.MethodTimeout);
         var callable = response.Manifest.Callables[0];
@@ -238,7 +238,7 @@ internal sealed class CallPreconditionReportingTests
         };
         WorkerProtocolJson.SealManifest(manifest);
         var declared = response.ClaimResults[0] with { ClaimId = "claim-0" };
-        var (exitCode, output, error) = Report(response with { Manifest = manifest, ClaimResults = [declared, response.ClaimResults[0]] },
+        var (exitCode, output, error) = await ReportAsync(response with { Manifest = manifest, ClaimResults = [declared, response.ClaimResults[0]] },
             WorkerVerifyPolicy.RequireProven);
         using (Assert.EnterMultipleScope())
         {

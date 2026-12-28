@@ -34,7 +34,7 @@ public sealed class FuzzSourceBooleanInputControls
     }
 
     [Test]
-    public void ActualSeventeenBooleanParametersRespectTheExistingFiniteDomainCap()
+    public async Task ActualSeventeenBooleanParametersRespectTheExistingFiniteDomainCap()
     {
         var names = Enumerable.Range(0, 17).Select(index =>
             FormattableString.Invariant($"value{index}")).ToImmutableArray();
@@ -47,8 +47,8 @@ public sealed class FuzzSourceBooleanInputControls
         Func<Task> replay = async () => await FuzzRunner.ReplaySourceCasesAsync(
             [new(positive, finite, inputs.Select(input => (object?)input).ToImmutableArray(),
                 Partial, [[false, false]])], cancellationToken: TestContext.CurrentContext.CancellationToken);
-        var exception = Assert.ThrowsAsync<InvalidOperationException>(replay);
-        Assert.That(exception!.Message, Is.EqualTo(
+        await Assert.ThatAsync(replay,
+            Throws.TypeOf<InvalidOperationException>().With.Message.EqualTo(
             "The finite source safety condition is not defined and true for every bounded assignment."));
     }
 

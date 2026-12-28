@@ -43,12 +43,12 @@ public sealed class CorpusDeclarationWorkflowTests
     }
 
     [Test]
-    public void CatalogRejectsAnEmptyManifest()
+    public async Task CatalogRejectsAnEmptyManifest()
     {
         using var temporary = new TempDirectory("SharpProof-empty-corpus-manifest-");
         var directory = OpenSourceCorpusCatalog.GetCorpusDirectory(temporary.FullName);
         Directory.CreateDirectory(directory);
-        File.WriteAllText(Path.Combine(directory, "oss-methods.json"), "null");
+        await File.WriteAllTextAsync(Path.Combine(directory, "oss-methods.json"), "null", TestContext.CurrentContext.CancellationToken);
         var error = Assert.Throws<InvalidDataException>((Action)(() => OpenSourceCorpusCatalog.Load(temporary.FullName)));
         Assert.That(error!.Message, Is.EqualTo("The OSS corpus manifest is empty."));
     }

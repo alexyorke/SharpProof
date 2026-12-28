@@ -53,7 +53,7 @@ public sealed class DeveloperErgonomicsTests
     }
 
     [Test]
-    public void DiscoverUniqueResultPathFindsArtifactsOrObjOrReportsAmbiguity()
+    public async Task DiscoverUniqueResultPathFindsArtifactsOrObjOrReportsAmbiguity()
     {
         var root = Path.Combine(Path.GetTempPath(), "sharpproof-discover-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
@@ -64,12 +64,12 @@ public sealed class DeveloperErgonomicsTests
 
             var objResult = Path.Combine(root, "obj", "Debug", "net10.0", "SharpProof", "result.json");
             Directory.CreateDirectory(Path.GetDirectoryName(objResult)!);
-            File.WriteAllText(objResult, "{}");
+            await File.WriteAllTextAsync(objResult, "{}", TestContext.CurrentContext.CancellationToken);
             Assert.That(DeveloperCommands.DiscoverUniqueResultPath(root), Is.EqualTo(objResult));
 
             var artifactResult = Path.Combine(root, "artifacts", "sharpproof", "result.json");
             Directory.CreateDirectory(Path.GetDirectoryName(artifactResult)!);
-            File.WriteAllText(artifactResult, "{}");
+            await File.WriteAllTextAsync(artifactResult, "{}", TestContext.CurrentContext.CancellationToken);
             var multiple = Assert.Throws<ArgumentException>((Action)(() => DeveloperCommands.DiscoverUniqueResultPath(root)));
             Assert.That(multiple!.Message, Does.Contain("Multiple result.json files were found"));
         }
@@ -228,11 +228,11 @@ public sealed class DeveloperErgonomicsTests
         await File.WriteAllTextAsync(projectPath, "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>", TestContext.CurrentContext.CancellationToken);
         try
         {
-            var missing = Assert.ThrowsAsync<ArgumentException>(new Func<Task>(async () =>
+            await Assert.ThatAsync(async () =>
             {
                 _ = await SetupInitializer.InitializeAsync(projectPath, "portable", false, null, Path.Combine(root, "missing"), TestContext.CurrentContext.CancellationToken);
-            }));
-            Assert.That(missing!.Message, Does.Contain("--local-feed"));
+            },
+                Throws.TypeOf<ArgumentException>().With.Message.Contains("--local-feed"));
 
             var result = await SetupInitializer.InitializeAsync(projectPath, "portable", true, null, feedDir, TestContext.CurrentContext.CancellationToken);
             Assert.That(result.Files.Any(static f => f.Path.EndsWith("NuGet.Config", StringComparison.OrdinalIgnoreCase)), Is.True);
@@ -241,10 +241,11 @@ public sealed class DeveloperErgonomicsTests
 
             var otherFeed = Path.Combine(root, "other-feed");
             Directory.CreateDirectory(otherFeed);
-            Assert.ThrowsAsync<InvalidOperationException>(new Func<Task>(async () =>
+            await Assert.ThatAsync(async () =>
             {
                 _ = await SetupInitializer.InitializeAsync(projectPath, "portable", false, null, otherFeed, TestContext.CurrentContext.CancellationToken);
-            }));
+            },
+                Throws.TypeOf<InvalidOperationException>());
         }
         finally
         {

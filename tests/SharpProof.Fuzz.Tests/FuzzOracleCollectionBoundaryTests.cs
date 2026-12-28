@@ -23,13 +23,13 @@ public sealed class FuzzOracleCollectionBoundaryTests
     }
 
     [Test]
-    public void SourceCampaignRejectsDefaultCases()
+    public async Task SourceCampaignRejectsDefaultCases()
     {
         Func<Task> replay = async () =>
             await FuzzRunner.ReplaySourceCasesAsync(default,
                 cancellationToken: TestContext.CurrentContext.CancellationToken);
-        var error = Assert.ThrowsAsync<ArgumentNullException>(replay);
-        Assert.That(error!.ParamName, Is.EqualTo("sourceCases"));
+        await Assert.ThatAsync(replay,
+            Throws.TypeOf<ArgumentNullException>().With.Property("ParamName").EqualTo("sourceCases"));
     }
 
     [Test]
@@ -44,28 +44,28 @@ public sealed class FuzzOracleCollectionBoundaryTests
     }
 
     [Test]
-    public void MetadataReplayRejectsDefaultCasesWithoutChangingResults()
+    public async Task MetadataReplayRejectsDefaultCasesWithoutChangingResults()
     {
         var replay = new MetadataProgramSourceReplay(12345);
         var before = replay.Result;
         Func<Task> compare = async () =>
             await replay.CompareBatchAsync(default, 0,
                 TestContext.CurrentContext.CancellationToken);
-        var error = Assert.ThrowsAsync<ArgumentNullException>(compare);
-        Assert.That(error!.ParamName, Is.EqualTo("cases"));
+        await Assert.ThatAsync(compare,
+            Throws.TypeOf<ArgumentNullException>().With.Property("ParamName").EqualTo("cases"));
         Assert.That(replay.Result, Is.EqualTo(before));
     }
 
     [Test]
-    public void TotalReplayRejectsDefaultCasesWithoutChangingResults()
+    public async Task TotalReplayRejectsDefaultCasesWithoutChangingResults()
     {
         var replay = new TotalProgramSourceReplay(12345);
         var before = replay.Result;
         Func<Task> compare = async () =>
             await replay.CompareBatchAsync(default, 0,
                 TestContext.CurrentContext.CancellationToken);
-        var error = Assert.ThrowsAsync<ArgumentNullException>(compare);
-        Assert.That(error!.ParamName, Is.EqualTo("cases"));
+        await Assert.ThatAsync(compare,
+            Throws.TypeOf<ArgumentNullException>().With.Property("ParamName").EqualTo("cases"));
         Assert.That(replay.Result, Is.EqualTo(before));
     }
 

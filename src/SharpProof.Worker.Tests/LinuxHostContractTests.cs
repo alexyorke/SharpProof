@@ -111,11 +111,11 @@ public sealed class LinuxHostContractTests
     [TestCase(false, true)]
     [TestCase(true, false)]
     [TestCase(true, true)]
-    public void ChangedNativeOrManagedPayloadCannotBeLoaded(bool managed, bool size)
+    public async Task ChangedNativeOrManagedPayloadCannotBeLoaded(bool managed, bool size)
     {
         using var payload = new Payload();
         var path = managed ? payload.ManagedPath : payload.NativePath;
-        var bytes = File.ReadAllBytes(path);
+        var bytes = await File.ReadAllBytesAsync(path, TestContext.CurrentContext.CancellationToken);
         if (size)
         {
             bytes = [.. bytes, 0];
@@ -124,15 +124,15 @@ public sealed class LinuxHostContractTests
         {
             bytes[0] ^= 1;
         }
-        File.WriteAllBytes(path, bytes);
+        await File.WriteAllBytesAsync(path, bytes, TestContext.CurrentContext.CancellationToken);
         var error = Assert.Throws<InvalidDataException>((Action)(() => payload.Contract.LoadZ3LibraryRequired()));
         Assert.That(error!.Message, Does.Contain("pinned digest"));
     }
 
     [Test]
-    public void LoaderUsesTheVerifiedDescriptorEvenIfThePathIsReplaced()
+    public async Task LoaderUsesTheVerifiedDescriptorEvenIfThePathIsReplaced()
     {
-        using var payload = new Payload(nativeBytes: File.ReadAllBytes(ContainerContract.ResolveZ3LibraryRequired()).ToImmutableArray(),
+        using var payload = new Payload(nativeBytes: (await File.ReadAllBytesAsync(ContainerContract.ResolveZ3LibraryRequired(), TestContext.CurrentContext.CancellationToken)).ToImmutableArray(),
             loadVerified: static stream =>
             {
                 ArgumentNullException.ThrowIfNull(stream);
@@ -153,9 +153,9 @@ public sealed class LinuxHostContractTests
     }
 
     [Test]
-    public void DefaultLoaderLoadsTheValidatedNativePayload()
+    public async Task DefaultLoaderLoadsTheValidatedNativePayload()
     {
-        using var payload = new Payload(nativeBytes: File.ReadAllBytes(ContainerContract.ResolveZ3LibraryRequired()).ToImmutableArray());
+        using var payload = new Payload(nativeBytes: (await File.ReadAllBytesAsync(ContainerContract.ResolveZ3LibraryRequired(), TestContext.CurrentContext.CancellationToken)).ToImmutableArray());
         var handle = payload.Contract.LoadZ3LibraryRequired();
         try
         {

@@ -80,7 +80,7 @@ public sealed class FuzzSourceCampaignReplayTests
     }
 
     [Test]
-    public void ActualFaultDoesNotAdmitAnIncorrectNormalCompletionSource()
+    public async Task ActualFaultDoesNotAdmitAnIncorrectNormalCompletionSource()
     {
         var positive = new GeneratedCSharpCase(GeneratedCSharpExpression.Boolean(true), 0, 0, true);
         const string partial = "public static bool Target(long value) => 1L / value == 0; " +
@@ -88,9 +88,8 @@ public sealed class FuzzSourceCampaignReplayTests
         AssertActualFaultSource(partial);
         Func<Task> replay = async () => await FuzzRunner.ReplaySourceCasesAsync(
             [new(positive, HealthyFinite, [0L], partial, [[0L]])], cancellationToken: TestContext.CurrentContext.CancellationToken);
-        var exception = Assert.ThrowsAsync<InvalidOperationException>(replay);
-        Assert.That(exception!.Message,
-            Is.EqualTo("Actual C# normal completion disagrees with its reference execution."));
+        await Assert.ThatAsync(replay,
+            Throws.TypeOf<InvalidOperationException>().With.Message.EqualTo("Actual C# normal completion disagrees with its reference execution."));
     }
 
     [Test]
@@ -106,15 +105,15 @@ public sealed class FuzzSourceCampaignReplayTests
     }
 
     [Test]
-    public void ActualNormalDivisionSampleCannotAdmitAnUnsafeFiniteDomain()
+    public async Task ActualNormalDivisionSampleCannotAdmitAnUnsafeFiniteDomain()
     {
         const string finite = "public static bool Target(long value) => 1L / value == 0;";
         AssertActualBooleanSource(finite, "Target", 1L, false);
         var positive = new GeneratedCSharpCase(GeneratedCSharpExpression.Boolean(true), 0, 0, true);
         Func<Task> replay = async () => await FuzzRunner.ReplaySourceCasesAsync(
             [new(positive, finite, [1L], HealthyPartial, [[0L]])], cancellationToken: TestContext.CurrentContext.CancellationToken);
-        var exception = Assert.ThrowsAsync<InvalidOperationException>(replay);
-        Assert.That(exception!.Message, Is.EqualTo(
+        await Assert.ThatAsync(replay,
+            Throws.TypeOf<InvalidOperationException>().With.Message.EqualTo(
             "The finite source safety condition is not defined and true for every bounded assignment."));
     }
 
@@ -138,19 +137,19 @@ public sealed class FuzzSourceCampaignReplayTests
     }
 
     [Test]
-    public void ActualBlockBodyRejectsTheExpressionOnlySourceContract()
+    public async Task ActualBlockBodyRejectsTheExpressionOnlySourceContract()
     {
         const string finite = "public static bool Target(long value) { return value >= 0; }";
         AssertActualBooleanSource(finite, "Target", 0L, true);
         var positive = new GeneratedCSharpCase(GeneratedCSharpExpression.Boolean(true), 0, 0, true);
         Func<Task> replay = async () => await FuzzRunner.ReplaySourceCasesAsync(
             [new(positive, finite, [0L], HealthyPartial, [[0L]])], cancellationToken: TestContext.CurrentContext.CancellationToken);
-        var exception = Assert.ThrowsAsync<InvalidOperationException>(replay);
-        Assert.That(exception!.Message, Is.EqualTo("The source method has no expression operation."));
+        await Assert.ThatAsync(replay,
+            Throws.TypeOf<InvalidOperationException>().With.Message.EqualTo("The source method has no expression operation."));
     }
 
     [Test]
-    public void ActualFiniteSampleFaultRejectsTheBooleanSampleContract()
+    public async Task ActualFiniteSampleFaultRejectsTheBooleanSampleContract()
     {
         const string finite = "public static bool Target(long value) => 1L / value == 0; " +
             "public static bool NormalCompletion(long value) => true;";
@@ -158,13 +157,12 @@ public sealed class FuzzSourceCampaignReplayTests
         var positive = new GeneratedCSharpCase(GeneratedCSharpExpression.Boolean(true), 0, 0, true);
         Func<Task> replay = async () => await FuzzRunner.ReplaySourceCasesAsync(
             [new(positive, finite, [0L], HealthyPartial, [[0L]])], cancellationToken: TestContext.CurrentContext.CancellationToken);
-        var exception = Assert.ThrowsAsync<InvalidOperationException>(replay);
-        Assert.That(exception!.Message, Is.EqualTo("The finite source sample did not return a Boolean."));
-        Assert.That(exception.InnerException, Is.TypeOf<DivideByZeroException>());
+        await Assert.ThatAsync(replay,
+            Throws.TypeOf<InvalidOperationException>().With.Message.EqualTo("The finite source sample did not return a Boolean.").And.InnerException.TypeOf<DivideByZeroException>());
     }
 
     [Test]
-    public void ActualSdkCompilationFailureRejectsTheSourceCampaign()
+    public async Task ActualSdkCompilationFailureRejectsTheSourceCampaign()
     {
         const string finite = "\n#error actual_source_compile_control\n" + HealthyFinite;
         var tree = CSharpSyntaxTree.ParseText(
@@ -183,9 +181,8 @@ public sealed class FuzzSourceCampaignReplayTests
         var positive = new GeneratedCSharpCase(GeneratedCSharpExpression.Boolean(true), 0, 0, true);
         Func<Task> replay = async () => await FuzzRunner.ReplaySourceCasesAsync(
             [new(positive, finite, [0L], HealthyPartial, [[0L]])], cancellationToken: TestContext.CurrentContext.CancellationToken);
-        var exception = Assert.ThrowsAsync<InvalidOperationException>(replay);
-        Assert.That(exception!.Message, Does.StartWith("Source campaign C# did not compile: "));
-        Assert.That(exception.Message, Does.Contain("CS1029"));
+        await Assert.ThatAsync(replay,
+            Throws.TypeOf<InvalidOperationException>().With.Message.StartsWith("Source campaign C# did not compile: ").And.Message.Contains("CS1029"));
     }
 
     private static void AssertActualBooleanSource(string members, string name, long input, bool expected)

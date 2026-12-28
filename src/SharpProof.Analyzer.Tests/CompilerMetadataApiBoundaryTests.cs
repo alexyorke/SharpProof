@@ -11,7 +11,7 @@ namespace SharpProof.Analyzer.Test;
 public sealed class CompilerMetadataApiBoundaryTests
 {
     [Test]
-    public void ActualPlainMetadataBodyRequiresAvailableContractApiWhenBindingIsEnabled()
+    public async Task ActualPlainMetadataBodyRequiresAvailableContractApiWhenBindingIsEnabled()
     {
         var library = AnalyzerTestHost.CreateCompilation(
             "public static class PlainLibrary { public static int Value(int value) => value; }", [])
@@ -25,7 +25,7 @@ public sealed class CompilerMetadataApiBoundaryTests
                 diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
             var libraryImage = AnalyzerTestHost.EmitImage(library);
             var path = Path.Combine(directory, "PlainMetadataApiLibrary.dll");
-            File.WriteAllBytes(path, (libraryImage).ToArray());
+            await File.WriteAllBytesAsync(path, (libraryImage).ToArray(), TestContext.CurrentContext.CancellationToken);
             var reference = MetadataReference.CreateFromFile(path);
             const string source = "public static class Caller { public static int Root() => PlainLibrary.Value(7); }";
             var unavailable = AnalyzerTestHost.CreateCompilation(source, [])
@@ -46,7 +46,7 @@ public sealed class CompilerMetadataApiBoundaryTests
                 Assert.That(available.GetTypeByMetadataName("SharpProof.Attributes.PositiveAttribute"), Is.Not.Null);
                 Assert.That(unavailable.GetTypeByMetadataName("PlainLibrary")!.GetMembers("Value")
                     .OfType<IMethodSymbol>().Single().GetAttributes(), Is.Empty);
-                Assert.That(File.ReadAllBytes(path), Is.EqualTo(libraryImage));
+                Assert.That(await File.ReadAllBytesAsync(path, TestContext.CurrentContext.CancellationToken), Is.EqualTo(libraryImage));
             }
             var loadContext = new System.Runtime.Loader.AssemblyLoadContext("MetadataApiControl", isCollectible: true);
             try
@@ -91,7 +91,7 @@ public sealed class CompilerMetadataApiBoundaryTests
                     }
                 }
             }
-            Assert.That(File.ReadAllBytes(path), Is.EqualTo(libraryImage));
+            Assert.That(await File.ReadAllBytesAsync(path, TestContext.CurrentContext.CancellationToken), Is.EqualTo(libraryImage));
         }
         finally
         {

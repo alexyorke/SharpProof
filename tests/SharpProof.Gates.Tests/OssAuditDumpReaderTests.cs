@@ -30,35 +30,35 @@ public sealed class OssAuditDumpReaderTests
     [TestCase("WARNINGS", NullableContextOptions.Warnings)]
     [TestCase("disable", NullableContextOptions.Disable)]
     [TestCase("", NullableContextOptions.Disable)]
-    public void ReadDumpPreservesNullableMode(string value, NullableContextOptions expected)
+    public async Task ReadDumpPreservesNullableMode(string value, NullableContextOptions expected)
     {
         using var directory = new TempDirectory("oss-dump-nullable-");
         var path = Path.Combine(directory.FullName, "project.txt");
-        File.WriteAllLines(path, ["PROJECT=/work/src/Sample.csproj", $"NULLABLE={value}"]);
+        await File.WriteAllLinesAsync(path, ["PROJECT=/work/src/Sample.csproj", $"NULLABLE={value}"], TestContext.CurrentContext.CancellationToken);
 
         Assert.That(OssAudit.ReadDump(path).Nullable, Is.EqualTo(expected));
     }
 
     [Test]
-    public void CompilationPreservesCSharp8NullableAnnotations()
+    public async Task CompilationPreservesCSharp8NullableAnnotations()
     {
         using var directory = new TempDirectory("oss-replay-nullable-");
         const string sourcePath = "/fixture/Client.cs";
         const string corePath = "/fixture/Core.dll";
         var files = Directory.CreateDirectory(Path.Combine(directory.FullName, "files")).FullName;
         var refs = Directory.CreateDirectory(Path.Combine(directory.FullName, "refs")).FullName;
-        File.WriteAllText(Path.Combine(files, Hash(sourcePath)),
-            "public class Client { public T? Identity<T>(T? value) where T : class => value; }");
+        await File.WriteAllTextAsync(Path.Combine(files, Hash(sourcePath)),
+            "public class Client { public T? Identity<T>(T? value) where T : class => value; }", TestContext.CurrentContext.CancellationToken);
         File.Copy(typeof(object).Assembly.Location, Path.Combine(refs, Hash(corePath)));
         var path = Path.Combine(directory.FullName, "project.txt");
-        File.WriteAllLines(path,
+        await File.WriteAllLinesAsync(path,
         [
             "PROJECT=/fixture/Client.csproj",
             "LANG=8.0",
             "NULLABLE=annotations",
             $"COMPILE={sourcePath}",
             $"REF={corePath}",
-        ]);
+        ], TestContext.CurrentContext.CancellationToken);
 
         var cache = new Dictionary<string, MetadataReference>(StringComparer.Ordinal);
         var compilation = OssAudit.BuildCompilation(directory.FullName, OssAudit.ReadDump(path), cache).Compilation;
@@ -73,13 +73,13 @@ public sealed class OssAuditDumpReaderTests
     }
 
     [Test]
-    public void ReadDumpJoinsMultiLineNoWarnToItsKey()
+    public async Task ReadDumpJoinsMultiLineNoWarnToItsKey()
     {
         // MSBuild writes a long NoWarn list across lines. SKEXP0080 sits on a continuation line
         // that carries no key, and it must still reach the audit's suppressions.
         using var directory = new TempDirectory("oss-dump-");
         var path = Path.Combine(directory.FullName, "project.txt");
-        File.WriteAllLines(path,
+        await File.WriteAllLinesAsync(path,
         [
             "PROJECT=/work/src/Sample.csproj",
             "TFM=net10.0",
@@ -88,7 +88,7 @@ public sealed class OssAuditDumpReaderTests
             "      ,IDE0290,SKEXP0080,OPENAI001",
             "    ,1701,1702,8002",
             "COMPILE=/work/src/Program.cs",
-        ]);
+        ], TestContext.CurrentContext.CancellationToken);
 
         var dump = OssAudit.ReadDump(path);
 
@@ -102,13 +102,13 @@ public sealed class OssAuditDumpReaderTests
     }
 
     [Test]
-    public void ReadDumpMapsOutputStartupAndFeatures()
+    public async Task ReadDumpMapsOutputStartupAndFeatures()
     {
         // The dump writes each list on one line, comma-separated. The output kind, the entry
         // point and the features reach the compilation the audit builds.
         using var directory = new TempDirectory("oss-dump-");
         var path = Path.Combine(directory.FullName, "project.txt");
-        File.WriteAllLines(path,
+        await File.WriteAllLinesAsync(path,
         [
             "PROJECT=/work/src/App.csproj",
             "TFM=net10.0",
@@ -119,7 +119,7 @@ public sealed class OssAuditDumpReaderTests
             "FEATURES=run-nullable-analysis=never,strict",
             "INTERCEPTORS=,Sample.Generated,Other.Generated",
             "COMPILE=/work/src/Program.cs",
-        ]);
+        ], TestContext.CurrentContext.CancellationToken);
 
         var dump = OssAudit.ReadDump(path);
 
@@ -135,35 +135,35 @@ public sealed class OssAuditDumpReaderTests
     }
 
     [Test]
-    public void ReadDumpRejectsUnkeyedLineOutsideAList()
+    public async Task ReadDumpRejectsUnkeyedLineOutsideAList()
     {
         // A line with no key that does not continue a list is not a reader case we handle, so
         // it must fail the audit rather than vanish from the dump.
         using var directory = new TempDirectory("oss-dump-");
         var path = Path.Combine(directory.FullName, "project.txt");
-        File.WriteAllLines(path,
+        await File.WriteAllLinesAsync(path,
         [
             "PROJECT=/work/src/Sample.csproj",
             "TFM=net10.0",
             "stray line with no key",
-        ]);
+        ], TestContext.CurrentContext.CancellationToken);
 
         Assert.Throws<InvalidDataException>((Action)(() => OssAudit.ReadDump(path)));
     }
 
     [Test]
-    public void ReferenceAliasesAreAlignedWithTheirReferences()
+    public async Task ReferenceAliasesAreAlignedWithTheirReferences()
     {
         using var directory = new TempDirectory("oss-dump-aliases-");
         var path = Path.Combine(directory.FullName, "project.txt");
-        File.WriteAllLines(path,
+        await File.WriteAllLinesAsync(path,
         [
             "REFERENCEALIASES=1",
             "REF=/first.dll",
             "REF=/second.dll",
             "REFALIAS=first,global",
             "REFALIAS=",
-        ]);
+        ], TestContext.CurrentContext.CancellationToken);
 
         var dump = OssAudit.ReadDump(path);
         Assert.That(dump.References, Has.Count.EqualTo(2));
@@ -174,16 +174,16 @@ public sealed class OssAuditDumpReaderTests
     [TestCase("REFERENCEALIASES=1\nREF=/first.dll\n")]
     [TestCase("REF=/first.dll\nREFALIAS=alias\n")]
     [TestCase("REFERENCEALIASES=1\nREFERENCEALIASES=1\n")]
-    public void IncompleteOrAmbiguousReferenceAliasesFailClosed(string text)
+    public async Task IncompleteOrAmbiguousReferenceAliasesFailClosed(string text)
     {
         using var directory = new TempDirectory("oss-dump-aliases-");
         var path = Path.Combine(directory.FullName, "project.txt");
-        File.WriteAllText(path, text);
+        await File.WriteAllTextAsync(path, text, TestContext.CurrentContext.CancellationToken);
         Assert.Throws<InvalidDataException>((Action)(() => OssAudit.ReadDump(path)));
     }
 
     [Test]
-    public void CompilationUsesAliasesWithoutChangingCachedReferences()
+    public async Task CompilationUsesAliasesWithoutChangingCachedReferences()
     {
         using var directory = new TempDirectory("oss-reference-aliases-");
         var core = MetadataReference.CreateFromFile(typeof(object).Assembly.Location);
@@ -199,7 +199,7 @@ public sealed class OssAuditDumpReaderTests
         const string aliasPath = "/fixture/Alias.dll";
         WriteHashed("files", sourcePath, Encoding.UTF8.GetBytes(
             "extern alias pkg; public class Client { public pkg::AliasFixture.Widget Value; }"));
-        WriteHashed("refs", corePath, File.ReadAllBytes(typeof(object).Assembly.Location));
+        WriteHashed("refs", corePath, await File.ReadAllBytesAsync(typeof(object).Assembly.Location, TestContext.CurrentContext.CancellationToken));
         WriteHashed("refs", aliasPath, image.ToArray());
         var dump = new OssAudit.ProjectDump
         {
@@ -234,14 +234,14 @@ public sealed class OssAuditDumpReaderTests
     // it is loaded from, so the audit's reference keeps the path the build
     // recorded, not the hash its copy is named by.
     [Test]
-    public void AReferenceKeepsThePathTheBuildRecorded()
+    public async Task AReferenceKeepsThePathTheBuildRecorded()
     {
         using var directory = new TempDirectory("oss-reference-paths-");
         const string corePath = "/usr/share/dotnet/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Runtime.dll";
         var target = Path.Combine(directory.FullName, "refs");
         Directory.CreateDirectory(target);
         var name = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(corePath)));
-        File.WriteAllBytes(Path.Combine(target, name), File.ReadAllBytes(typeof(object).Assembly.Location));
+        await File.WriteAllBytesAsync(Path.Combine(target, name), await File.ReadAllBytesAsync(typeof(object).Assembly.Location, TestContext.CurrentContext.CancellationToken), TestContext.CurrentContext.CancellationToken);
         var dump = new OssAudit.ProjectDump { AssemblyName = "Recorded", Compile = [], References = [corePath] };
         var cache = new Dictionary<string, MetadataReference>(StringComparer.Ordinal);
         var built = OssAudit.BuildCompilation(directory.FullName, dump, cache);

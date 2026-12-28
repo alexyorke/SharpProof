@@ -2436,15 +2436,22 @@ public sealed class ClaimManifestBuilderTests
                 parameter.GetGenericTypeDefinition() == typeof(IEnumerable<>))
             .MakeGenericMethod(seedType);
         var seeds = createRange.Invoke(null, [seedArray])!;
-        ImmutableDictionary<IMethodSymbol, string>? ids = null;
-        var thread = new Thread(
-            () => ids =
-                (ImmutableDictionary<IMethodSymbol, string>)createIds.Invoke(
-                    builder,
-                    [seeds])!,
-            128 * 1024);
+        var completed = new TaskCompletionSource<ImmutableDictionary<IMethodSymbol, string>>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        // The small stack is part of the regression this test exercises.
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                completed.SetResult((ImmutableDictionary<IMethodSymbol, string>)createIds.Invoke(builder, [seeds])!);
+            }
+            catch (Exception exception)
+            {
+                completed.SetException(exception);
+            }
+        }, 128 * 1024);
         thread.Start();
-        thread.Join();
+        var ids = await completed.Task.WaitAsync(TestContext.CurrentContext.CancellationToken);
 
         using (Assert.EnterMultipleScope())
         {

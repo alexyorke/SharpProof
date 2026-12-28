@@ -107,7 +107,7 @@ public sealed class TotalProgramSourceReplayTests
     }
 
     [Test]
-    public void ActualConstantOverflowReportsItsRealCompilerDiagnostic()
+    public async Task ActualConstantOverflowReportsItsRealCompilerDiagnostic()
     {
         const string member = "public static long Target0(long value) => long.MaxValue + 1L;";
         var compilation = Compile([member]);
@@ -123,12 +123,12 @@ public sealed class TotalProgramSourceReplayTests
         var replay = new TotalProgramSourceReplay(12348);
         Func<Task> compare = () => replay.CompareBatchAsync([new(member, [7L], false)], 0, cancellationToken: TestContext.CurrentContext.CancellationToken);
 
-        var exception = Assert.ThrowsAsync<InvalidOperationException>(compare);
-        Assert.That(exception!.Message, Does.Contain("CS0220"));
+        await Assert.ThatAsync(compare,
+            Throws.TypeOf<InvalidOperationException>().With.Message.Contains("CS0220"));
     }
 
     [Test]
-    public void ActualExtraTargetFailsTheOwnedCaseUniverseBoundary()
+    public async Task ActualExtraTargetFailsTheOwnedCaseUniverseBoundary()
     {
         const string member = "public static long Target0(long value) => value; " +
             "public static long Target1(long value) => value + 1L;";
@@ -139,9 +139,8 @@ public sealed class TotalProgramSourceReplayTests
         var replay = new TotalProgramSourceReplay(12349);
         Func<Task> compare = () => replay.CompareBatchAsync([new(member, [7L], false)], 0, cancellationToken: TestContext.CurrentContext.CancellationToken);
 
-        var exception = Assert.ThrowsAsync<InvalidOperationException>(compare);
-        Assert.That(exception!.Message,
-            Is.EqualTo("Generated Total method count does not match its case universe."));
+        await Assert.ThatAsync(compare,
+            Throws.TypeOf<InvalidOperationException>().With.Message.EqualTo("Generated Total method count does not match its case universe."));
     }
 
     [Test]

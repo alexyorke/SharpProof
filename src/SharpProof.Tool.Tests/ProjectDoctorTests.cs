@@ -149,12 +149,13 @@ public sealed class ProjectDoctorTests
     }
 
     [Test]
-    public void AlreadyCanceledProcessDoesNotStartAnExecutable()
+    public async Task AlreadyCanceledProcessDoesNotStartAnExecutable()
     {
         using var cancellation = new CancellationTokenSource();
         cancellation.Cancel();
-        Assert.ThrowsAsync<OperationCanceledException>(new Func<Task>(async () =>
-            _ = await ToolProcess.RunAsync("must-not-start", Path.GetTempPath(), cancellation.Token)));
+        await Assert.ThatAsync(async () =>
+            _ = await ToolProcess.RunAsync("must-not-start", Path.GetTempPath(), cancellation.Token),
+            Throws.TypeOf<OperationCanceledException>());
     }
 
     [Test]
@@ -170,14 +171,14 @@ public sealed class ProjectDoctorTests
     }
 
     [Test]
-    public void OutputOverflowStopsTheChildWithoutWaitingForItsDeadline()
+    public async Task OutputOverflowStopsTheChildWithoutWaitingForItsDeadline()
     {
         if (!OperatingSystem.IsLinux())
         { Assert.Ignore("The process workflow runs in the canonical Linux container."); }
-        var failure = Assert.ThrowsAsync<IOException>(new Func<Task>(async () =>
+        await Assert.ThatAsync(async () =>
             _ = await ToolProcess.RunAsync("/bin/sh", Path.GetTempPath(), TestContext.CurrentContext.CancellationToken,
-                "-c", "printf '%16777217s' x; sleep 60")));
-        Assert.That(failure!.Message, Does.Contain("output exceeded"));
+                "-c", "printf '%16777217s' x; sleep 60"),
+            Throws.TypeOf<IOException>().With.Message.Contains("output exceeded"));
     }
 
     [Test]
@@ -188,9 +189,10 @@ public sealed class ProjectDoctorTests
         using var fixture = new DoctorFixture();
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.CurrentContext.CancellationToken);
         cancellation.CancelAfter(TimeSpan.FromSeconds(1));
-        Assert.ThrowsAsync<OperationCanceledException>(new Func<Task>(async () =>
+        await Assert.ThatAsync(async () =>
             _ = await ToolProcess.RunAsync("/bin/sh", fixture.DirectoryPath, cancellation.Token,
-                "-c", "printf '%s' \"$$\" > process.pid; exec sleep 60")));
+                "-c", "printf '%s' \"$$\" > process.pid; exec sleep 60"),
+            Throws.TypeOf<OperationCanceledException>());
         var processId = int.Parse(await File.ReadAllTextAsync(Path.Combine(fixture.DirectoryPath, "process.pid")), CultureInfo.InvariantCulture);
         var alive = false;
         try
@@ -555,49 +557,57 @@ public sealed class ProjectDoctorTests
     }
 
     [Test]
-    public void ProjectDoctorRejectsInvalidArgumentsBeforeStartingTheRunner()
+    public async Task ProjectDoctorRejectsInvalidArgumentsBeforeStartingTheRunner()
     {
         using var fixture = new DoctorFixture();
-        Assert.ThrowsAsync<ArgumentException>(new Func<Task>(async () => _ = await fixture.RunAsync("unsupported")));
-        Assert.ThrowsAsync<ArgumentException>(new Func<Task>(async () => _ = await SetupDoctor.RunAsync(
-            Path.Combine(fixture.DirectoryPath, "missing.csproj"), null, fixture.Output, TestContext.CurrentContext.CancellationToken)));
+        await Assert.ThatAsync(async () => _ = await fixture.RunAsync("unsupported"),
+            Throws.TypeOf<ArgumentException>());
+        await Assert.ThatAsync(async () => _ = await SetupDoctor.RunAsync(
+            Path.Combine(fixture.DirectoryPath, "missing.csproj"), null, fixture.Output, TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<ArgumentException>());
         var wrongExtension = Path.Combine(fixture.DirectoryPath, "consumer.txt");
-        File.WriteAllText(wrongExtension, string.Empty);
-        Assert.ThrowsAsync<ArgumentException>(new Func<Task>(async () => _ = await SetupDoctor.RunAsync(
-            wrongExtension, null, fixture.Output, TestContext.CurrentContext.CancellationToken)));
+        await File.WriteAllTextAsync(wrongExtension, string.Empty, TestContext.CurrentContext.CancellationToken);
+        await Assert.ThatAsync(async () => _ = await SetupDoctor.RunAsync(
+            wrongExtension, null, fixture.Output, TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<ArgumentException>());
         Assert.That(fixture.Commands, Is.Empty);
     }
 
     [Test]
-    public void ProjectDoctorRejectsNullBoundaryArguments()
+    public async Task ProjectDoctorRejectsNullBoundaryArguments()
     {
         using var output = new StringWriter(CultureInfo.InvariantCulture);
-        Assert.ThrowsAsync<ArgumentNullException>(new Func<Task>(async () =>
-            _ = await SetupDoctor.RunAsync(null!, null, output, TestContext.CurrentContext.CancellationToken)));
-        Assert.ThrowsAsync<ArgumentNullException>(new Func<Task>(async () =>
-            _ = await SetupDoctor.RunAsync("project.csproj", null, null!, TestContext.CurrentContext.CancellationToken)));
-        Assert.ThrowsAsync<ArgumentNullException>(new Func<Task>(async () => _ = await SetupDoctor.RunAsync(
-            "project.csproj", null, output, null!, false, TestContext.CurrentContext.CancellationToken)));
+        await Assert.ThatAsync(async () =>
+            _ = await SetupDoctor.RunAsync(null!, null, output, TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<ArgumentNullException>());
+        await Assert.ThatAsync(async () =>
+            _ = await SetupDoctor.RunAsync("project.csproj", null, null!, TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<ArgumentNullException>());
+        await Assert.ThatAsync(async () => _ = await SetupDoctor.RunAsync(
+            "project.csproj", null, output, null!, false, TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<ArgumentNullException>());
     }
 
     [Test]
-    public void AlreadyCanceledProjectDoctorDoesNotInvokeTheRunner()
+    public async Task AlreadyCanceledProjectDoctorDoesNotInvokeTheRunner()
     {
         using var fixture = new DoctorFixture();
         using var cancellation = new CancellationTokenSource();
         cancellation.Cancel();
-        Assert.ThrowsAsync<OperationCanceledException>(new Func<Task>(async () => _ = await SetupDoctor.RunAsync(
+        await Assert.ThatAsync(async () => _ = await SetupDoctor.RunAsync(
             Path.Combine(fixture.DirectoryPath, "Consumer.csproj"), null, fixture.Output,
-            static (_, _, _, _) => throw new AssertionException("Runner must not start."), false, cancellation.Token)));
+            static (_, _, _, _) => throw new AssertionException("Runner must not start."), false, cancellation.Token),
+            Throws.TypeOf<OperationCanceledException>());
         Assert.That(fixture.Output.ToString(), Is.Empty);
     }
 
     [Test]
-    public void RunnerCancellationIsNotConvertedToAnInspectionFailure()
+    public async Task RunnerCancellationIsNotConvertedToAnInspectionFailure()
     {
         using var fixture = new DoctorFixture();
         fixture.RunnerFailure = new OperationCanceledException(TestContext.CurrentContext.CancellationToken);
-        Assert.ThrowsAsync<OperationCanceledException>(new Func<Task>(async () => _ = await fixture.RunAsync("portable")));
+        await Assert.ThatAsync(async () => _ = await fixture.RunAsync("portable"),
+            Throws.TypeOf<OperationCanceledException>());
         Assert.That(fixture.Output.ToString(), Is.Empty);
     }
 

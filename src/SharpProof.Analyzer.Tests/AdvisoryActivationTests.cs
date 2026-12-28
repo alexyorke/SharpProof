@@ -306,7 +306,7 @@ public sealed class AdvisoryActivationTests
     }
 
     [Test]
-    public void AdvisoryTextScanObservesCancellationWithinBoundedReads()
+    public async Task AdvisoryTextScanObservesCancellationWithinBoundedReads()
     {
         using var cancellation = new CancellationTokenSource();
         var text = new CancellingSourceText(
@@ -334,7 +334,7 @@ public sealed class AdvisoryActivationTests
                 cancellationToken: cancellation.Token);
         };
 
-        Assert.ThrowsAsync<OperationCanceledException>(analyze);
+        await Assert.ThatAsync(analyze, Throws.TypeOf<OperationCanceledException>());
         Assert.That(
             text.ReadsAfterCancellation,
             Is.LessThanOrEqualTo(512));

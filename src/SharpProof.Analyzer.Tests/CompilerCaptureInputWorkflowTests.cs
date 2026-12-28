@@ -75,7 +75,7 @@ public sealed class CompilerCaptureInputWorkflowTests
     }
 
     [Test]
-    public void GenuineEmittedNetmoduleCapturesItsModuleIdentityAndImage()
+    public async Task GenuineEmittedNetmoduleCapturesItsModuleIdentityAndImage()
     {
         var directory = Path.Combine(Path.GetTempPath(), "SharpProofCaptureModule-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
@@ -86,7 +86,7 @@ public sealed class CompilerCaptureInputWorkflowTests
             compilation = compilation.WithOptions(compilation.Options.WithOutputKind(OutputKind.NetModule));
             var image = AnalyzerTestHost.EmitImage(compilation);
             var path = Path.Combine(directory, "CaptureModule.netmodule");
-            File.WriteAllBytes(path, (image).ToArray());
+            await File.WriteAllBytesAsync(path, (image).ToArray(), TestContext.CurrentContext.CancellationToken);
             var reference = MetadataReference.CreateFromImage(image,
                 new MetadataReferenceProperties(MetadataImageKind.Module), filePath: path);
             var captured = CompilerCompilationCapture.CaptureReferences([reference],

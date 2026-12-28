@@ -8,13 +8,13 @@ namespace SharpProof.Ir.Test;
 public sealed class IrStagingAllocationTests
 {
     [Test]
-    public void AllocationSkipsRealFileAndDirectoryCollisions()
+    public async Task AllocationSkipsRealFileAndDirectoryCollisions()
     {
         using var temporary = new TempDirectory("SharpProof.Ir.StagingAllocation.");
         var identities = ImmutableQueue.CreateRange(Enumerable.Range(1, 3).Select(Identity));
         var existingFile = Name(temporary.FullName, Identity(1));
         var existingDirectory = Name(temporary.FullName, Identity(2));
-        File.WriteAllText(existingFile, "original");
+        await File.WriteAllTextAsync(existingFile, "original", TestContext.CurrentContext.CancellationToken);
         Directory.CreateDirectory(existingDirectory);
         var destination = Path.Combine(temporary.FullName, "output.txt");
         var allocated = AtomicFile.PrepareStaged(destination, () => { var identity = identities.Peek(); identities = identities.Dequeue(); return identity; });
@@ -22,24 +22,24 @@ public sealed class IrStagingAllocationTests
         Assert.That(identities, Is.Empty);
         Assert.That(File.Exists(allocated), Is.False);
         Assert.That(Directory.Exists(allocated), Is.False);
-        Assert.That(File.ReadAllText(existingFile), Is.EqualTo("original"));
+        Assert.That(await File.ReadAllTextAsync(existingFile, TestContext.CurrentContext.CancellationToken), Is.EqualTo("original"));
         Assert.That(Directory.Exists(existingDirectory), Is.True);
         Assert.That(File.Exists(destination), Is.False);
     }
 
     [Test]
-    public void AllocationExhaustsExactlyEightRealCollisions()
+    public async Task AllocationExhaustsExactlyEightRealCollisions()
     {
         using var temporary = new TempDirectory("SharpProof.Ir.StagingExhaustion.");
         var identities = ImmutableQueue.CreateRange(Enumerable.Range(1, 8).Select(Identity));
         foreach (var identity in identities)
-        { File.WriteAllText(Name(temporary.FullName, identity), "original"); }
+        { await File.WriteAllTextAsync(Name(temporary.FullName, identity), "original", TestContext.CurrentContext.CancellationToken); }
         var destination = Path.Combine(temporary.FullName, "output.txt");
         var failure = Assert.Throws<IOException>((Action)(() => AtomicFile.PrepareStaged(destination, () => { var identity = identities.Peek(); identities = identities.Dequeue(); return identity; })));
         Assert.That(failure!.Message, Is.EqualTo("Could not allocate a SharpProof staging path."));
         Assert.That(identities, Is.Empty);
         foreach (var identity in Enumerable.Range(1, 8).Select(Identity))
-        { Assert.That(File.ReadAllText(Name(temporary.FullName, identity)), Is.EqualTo("original")); }
+        { Assert.That(await File.ReadAllTextAsync(Name(temporary.FullName, identity), TestContext.CurrentContext.CancellationToken), Is.EqualTo("original")); }
         Assert.That(File.Exists(destination), Is.False);
     }
 

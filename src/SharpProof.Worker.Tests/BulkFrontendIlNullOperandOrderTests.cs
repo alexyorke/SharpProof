@@ -24,7 +24,7 @@ public sealed class BulkFrontendIlNullOperandOrderTests
 
     [TestCase(true)]
     [TestCase(false)]
-    public void FixedPersistedNullComparisonMatchesClrAndWholeIr(bool nullOnLeft)
+    public async Task FixedPersistedNullComparisonMatchesClrAndWholeIr(bool nullOnLeft)
     {
         using var directory = new TempDirectory("sharpproof-persisted-null-");
         var runtime = new AssemblyLoadContext("persisted-null-" + Guid.NewGuid().ToString("N"),
@@ -49,7 +49,7 @@ public sealed class BulkFrontendIlNullOperandOrderTests
             builder.Save(emitted);
             var image = ImmutableArray.Create<byte>(emitted.GetBuffer().AsSpan(0, checked((int)emitted.Length)));
             var imagePath = Path.Combine(directory.FullName, "implementation.dll");
-            File.WriteAllBytes(imagePath, image.AsSpan());
+            await File.WriteAllBytesAsync(imagePath, image.AsMemory(), TestContext.CurrentContext.CancellationToken);
 
             using var runtimeImage = new MemoryStream(image.ToArray(), writable: false);
             var runtimeAssembly = runtime.LoadFromStream(runtimeImage);

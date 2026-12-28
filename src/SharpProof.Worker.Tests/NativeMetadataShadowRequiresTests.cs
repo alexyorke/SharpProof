@@ -137,12 +137,12 @@ public sealed class NativeMetadataShadowRequiresTests
     [TestCase("duplicate")]
     [TestCase("reversed-range")]
     [TestCase("lookalike")]
-    public void MalformedImportedClaimsDoNotBecomeNativeRows(string mode)
+    public async Task MalformedImportedClaimsDoNotBecomeNativeRows(string mode)
     {
         System.ArgumentNullException.ThrowIfNull(mode);
         using var directory = new TempDirectory("sharpproof-native-metadata-invalid-");
         var path = Path.Combine(directory.FullName, "MetadataTarget.dll");
-        File.WriteAllBytes(path, MetadataClosedAttributeEvidenceTests.CreateImage(mode).AsSpan());
+        await File.WriteAllBytesAsync(path, MetadataClosedAttributeEvidenceTests.CreateImage(mode).AsMemory(), TestContext.CurrentContext.CancellationToken);
         var compilation = CSharpCompilation.Create("MalformedShadowCaller",
             [CSharpSyntaxTree.ParseText("public static class Subject { public static int Target(int value) => MetadataTarget.Read(value, value); }",
                 path: "Subject.cs")],

@@ -167,7 +167,7 @@ public sealed class IrFactoryInvariantRegressionTests
     }
 
     [Test]
-    public void OpaqueArgumentsCannotChangeAfterValidation()
+    public async Task OpaqueArgumentsCannotChangeAfterValidation()
     {
         const int argumentCount = 4096;
         const int maximumAttempts = 256;
@@ -190,10 +190,10 @@ public sealed class IrFactoryInvariantRegressionTests
                 argumentCount)
             .ToArray();
         using var stop = new CancellationTokenSource();
-        using var started = new ManualResetEventSlim();
-        var mutator = new Thread(() =>
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var mutator = Task.Run(() =>
         {
-            started.Set();
+            started.SetResult();
             while (!stop.IsCancellationRequested)
             {
                 Volatile.Write(ref arguments[0], invalid);
@@ -201,18 +201,13 @@ public sealed class IrFactoryInvariantRegressionTests
                 Volatile.Write(ref arguments[0], valid);
                 Thread.SpinWait(64);
             }
-        })
-        {
-            IsBackground = true
-        };
+        });
 
         IrOpaqueTerm? poisoned = null;
         var successfulConstructions = 0;
-        var joined = false;
         try
         {
-            mutator.Start();
-            started.Wait();
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.CurrentContext.CancellationToken);
             for (var attempt = 0;
                  attempt < maximumAttempts && poisoned == null;
                  attempt++)
@@ -237,13 +232,12 @@ public sealed class IrFactoryInvariantRegressionTests
         }
         finally
         {
-            stop.Cancel();
-            joined = mutator.Join(TimeSpan.FromSeconds(5));
+            await stop.CancelAsync();
+            await mutator.WaitAsync(TimeSpan.FromSeconds(5));
         }
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(joined, Is.True, "The argument mutator did not stop.");
             Assert.That(
                 successfulConstructions,
                 Is.GreaterThan(0),

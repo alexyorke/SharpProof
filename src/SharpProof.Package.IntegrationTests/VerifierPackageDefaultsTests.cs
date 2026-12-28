@@ -111,7 +111,7 @@ public sealed class VerifierPackageDefaultsTests
         using var directory = new TempDirectory("sharpproof-verifier-explicit-");
         await WriteConsumerAsync(directory.FullName, "net10.0", profile: null, Source, packageId);
         var path = Path.Combine(directory.FullName, "Consumer.csproj");
-        var project = XDocument.Load(path);
+        var project = XDocument.Parse(await File.ReadAllTextAsync(path, TestContext.CurrentContext.CancellationToken));
         project.Root!.Element("PropertyGroup")!.Add(
             new XElement("SharpProofVerify", "false"),
             new XElement("SharpProofVerifyPolicy", "advisory"),
@@ -161,9 +161,12 @@ public sealed class VerifierPackageDefaultsTests
         var libraryFeed = Directory.CreateDirectory(Path.Combine(directory.FullName, "feed")).FullName;
         await WriteConsumerAsync(library, "net10.0", profile: null, Source, "SharpProof");
         var libraryProject = Path.Combine(library, "Consumer.csproj");
-        var project = XDocument.Load(libraryProject);
+        var project = XDocument.Parse(await File.ReadAllTextAsync(libraryProject, TestContext.CurrentContext.CancellationToken));
         project.Root!.Element("PropertyGroup")!.Add(new XElement("PackageId", "TransitiveLibrary"), new XElement("Version", "1.0.0"));
-        project.Save(libraryProject);
+        await using (var output = File.Create(libraryProject))
+        {
+            await project.SaveAsync(output, SaveOptions.None, TestContext.CurrentContext.CancellationToken);
+        }
         await RestoreAsync(library);
         var pack = await RunDotNetAsync(library, ["pack", "Consumer.csproj", "-c", "Release", "--no-restore", "--nologo", "-o", libraryFeed]);
         Assert.That(pack.ExitCode, Is.Zero, pack.CombinedOutput);

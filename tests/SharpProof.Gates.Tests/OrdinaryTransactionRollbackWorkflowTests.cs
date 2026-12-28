@@ -7,12 +7,12 @@ namespace SharpProof.Gates.Test;
 public sealed class OrdinaryTransactionRollbackWorkflowTests
 {
     [Test]
-    public void InterruptedSecondPublicationRemovesBothNewDestinationsAndStaging()
+    public async Task InterruptedSecondPublicationRemovesBothNewDestinationsAndStaging()
     {
         using var temporary = new TempDirectory("SharpProof-new-corpus-rollback-");
         var first = Path.Combine(temporary.FullName, "first.txt");
         var second = Path.Combine(temporary.FullName, "second.txt");
-        var error = Assert.ThrowsAsync<IOException>((Func<Task>)(async () =>
+        await Assert.ThatAsync(async () =>
             await CorpusFileTransaction.WriteAllAsync(temporary.FullName,
                 [new CorpusFileUpdate(first, "first\n"), new CorpusFileUpdate(second, "second\n")],
                 TestContext.CurrentContext.CancellationToken, beforePublish: index =>
@@ -22,11 +22,11 @@ public sealed class OrdinaryTransactionRollbackWorkflowTests
                         Assert.That(File.ReadAllText(first), Is.EqualTo("first\n"));
                         throw new IOException("Ordinary interrupted publication.");
                     }
-                })));
+                }),
+            Throws.TypeOf<IOException>().With.Message.EqualTo("Ordinary interrupted publication."));
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(error!.Message, Is.EqualTo("Ordinary interrupted publication."));
             Assert.That(File.Exists(first), Is.False);
             Assert.That(File.Exists(second), Is.False);
             Assert.That(Directory.EnumerateFiles(temporary.FullName), Is.Empty);
@@ -34,13 +34,13 @@ public sealed class OrdinaryTransactionRollbackWorkflowTests
     }
 
     [Test]
-    public void UnavailableActualBackupPreservesDestinationAndRecoveryMarker()
+    public async Task UnavailableActualBackupPreservesDestinationAndRecoveryMarker()
     {
         using var temporary = new TempDirectory("SharpProof-unavailable-corpus-backup-");
         var destination = Path.Combine(temporary.FullName, "snapshot.txt");
-        File.WriteAllText(destination, "reviewed snapshot\n");
+        await File.WriteAllTextAsync(destination, "reviewed snapshot\n", TestContext.CurrentContext.CancellationToken);
         var markerPath = Path.Combine(temporary.FullName, ".sharpproof-corpus-transaction.json");
-        var error = Assert.ThrowsAsync<InvalidDataException>((Func<Task>)(async () =>
+        await Assert.ThatAsync(async () =>
             await CorpusFileTransaction.WriteAllAsync(temporary.FullName,
                 [new CorpusFileUpdate(destination, "replacement\n")], TestContext.CurrentContext.CancellationToken,
                 beforePublish: index =>
@@ -51,17 +51,17 @@ public sealed class OrdinaryTransactionRollbackWorkflowTests
                     Assert.That(File.Exists(markerPath), Is.True);
                     File.Delete(backup);
                     throw new IOException("Ordinary interrupted publication.");
-                })));
-        var marker = File.ReadAllText(markerPath);
+                }),
+            Throws.TypeOf<InvalidDataException>().With.Message.EqualTo("A corpus transaction backup is unavailable."));
+        var marker = await File.ReadAllTextAsync(markerPath, TestContext.CurrentContext.CancellationToken);
         var recoveryError = Assert.Throws<InvalidDataException>((Action)(() =>
             CorpusFileTransaction.Recover(temporary.FullName)));
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(error!.Message, Is.EqualTo("A corpus transaction backup is unavailable."));
             Assert.That(recoveryError!.Message, Is.EqualTo("A corpus transaction backup is unavailable."));
-            Assert.That(File.ReadAllText(destination), Is.EqualTo("reviewed snapshot\n"));
-            Assert.That(File.ReadAllText(markerPath), Is.EqualTo(marker));
+            Assert.That(await File.ReadAllTextAsync(destination, TestContext.CurrentContext.CancellationToken), Is.EqualTo("reviewed snapshot\n"));
+            Assert.That(await File.ReadAllTextAsync(markerPath, TestContext.CurrentContext.CancellationToken), Is.EqualTo(marker));
             Assert.That(Directory.EnumerateFiles(temporary.FullName, "*.new").Count(), Is.EqualTo(1));
             Assert.That(Directory.EnumerateFiles(temporary.FullName, "*.restore"), Is.Empty);
         }

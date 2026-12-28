@@ -29,7 +29,7 @@ public sealed class CorpusPolicyWorkflowTests
         "Corpus Unknown-reason maxima need a name and a non-negative count.")]
     [TestCase("unknown-reason-ratchet.json", "{\"schemaVersion\":2,\"minimumSupportedCases\":0,\"minimumSupportedOpenSourceMethods\":0,\"maximumTotalUnknown\":0,\"maximumByReason\":{\"Unsupported\":0,\"Unsupported\":1}}",
         "Duplicate corpus Unknown reason: Unsupported.")]
-    public void GateRejectsInvalidPolicyBeforeRunningCases(
+    public async Task GateRejectsInvalidPolicyBeforeRunningCases(
         string policyFile, string contents, string expectedMessage)
     {
         System.ArgumentNullException.ThrowIfNull(contents);
@@ -44,17 +44,16 @@ public sealed class CorpusPolicyWorkflowTests
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
             File.Copy(file, target);
         }
-        File.WriteAllText(Path.Combine(destination, policyFile), contents);
+        await File.WriteAllTextAsync(Path.Combine(destination, policyFile), contents, TestContext.CurrentContext.CancellationToken);
 
-        var error = Assert.ThrowsAsync<InvalidDataException>(
-            (Func<Task>)(async () => await CorpusGate.RunAsync(temporary.FullName, cancellationToken: TestContext.CurrentContext.CancellationToken)));
+        await Assert.ThatAsync(async () => await CorpusGate.RunAsync(temporary.FullName, cancellationToken: TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<InvalidDataException>().With.Message.EqualTo(expectedMessage));
 
-        Assert.That(error!.Message, Is.EqualTo(expectedMessage));
-        Assert.That(File.ReadAllText(Path.Combine(destination, policyFile)), Is.EqualTo(contents));
+        Assert.That(await File.ReadAllTextAsync(Path.Combine(destination, policyFile), TestContext.CurrentContext.CancellationToken), Is.EqualTo(contents));
     }
 
     [Test]
-    public void GateRejectsRepeatedCanonicalSnapshotCaseBeforeRunningCases()
+    public async Task GateRejectsRepeatedCanonicalSnapshotCaseBeforeRunningCases()
     {
         using var temporary = new TempDirectory("SharpProof-duplicate-snapshot-");
         var source = Path.Combine(RepositoryLayout.FindRoot(), "tests/SharpProof.Gates", "Corpus");
@@ -70,15 +69,14 @@ public sealed class CorpusPolicyWorkflowTests
         var repeatedRow = rows.Single(static row => row.StartsWith("E01.baseline|", StringComparison.Ordinal));
         rows.Add(repeatedRow);
         var contents = CorpusSnapshotFormat.Render(rows.ToImmutable().OrderBy(static row => row, StringComparer.Ordinal));
-        File.WriteAllText(snapshotPath, contents);
+        await File.WriteAllTextAsync(snapshotPath, contents, TestContext.CurrentContext.CancellationToken);
 
-        var error = Assert.ThrowsAsync<InvalidDataException>(
-            (Func<Task>)(async () => await CorpusGate.RunAsync(temporary.FullName, cancellationToken: TestContext.CurrentContext.CancellationToken)));
+        await Assert.ThatAsync(async () => await CorpusGate.RunAsync(temporary.FullName, cancellationToken: TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<InvalidDataException>().With.Message.EqualTo("Duplicate corpus snapshot case: E01.baseline"));
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(error!.Message, Is.EqualTo("Duplicate corpus snapshot case: E01.baseline"));
-            Assert.That(File.ReadAllText(snapshotPath), Is.EqualTo(contents));
+            Assert.That(await File.ReadAllTextAsync(snapshotPath, TestContext.CurrentContext.CancellationToken), Is.EqualTo(contents));
             Assert.That(Directory.EnumerateFiles(destination, ".sharpproof-corpus-*", SearchOption.AllDirectories), Is.Empty);
         }
     }

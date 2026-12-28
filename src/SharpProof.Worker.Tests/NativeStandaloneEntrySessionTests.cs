@@ -54,17 +54,17 @@ public sealed class NativeStandaloneEntrySessionTests
 
     [TestCase(false)]
     [TestCase(true)]
-    public void NativeBackendAndItsMethodBudgetMustBeSuppliedTogether(bool backendPresent)
+    public async Task NativeBackendAndItsMethodBudgetMustBeSuppliedTogether(bool backendPresent)
     {
         var preparation = Prepare(Source(false));
         var budgets = new WorkerBudgets();
         ContainerNativeLibrary.InstallZ3ResolverRequired(typeof(Microsoft.Z3.Context).Assembly);
         using var session = new CallableSolverSession(preparation.TotalEntry!.Factory, new IrSmtBackendOptions(budgets.QueryRlimit));
         var resource = new MethodResourceBudget(() => session.ConsumedResourceCount, budgets.QueryRlimit, budgets.MethodRlimit);
-        var exception = Assert.ThrowsAsync<ArgumentException>(new Func<Task>(async () =>
+        await Assert.ThatAsync(async () =>
             await TotalCallableVerifier.VerifyEntryAsync(preparation, budgets, TestContext.CurrentContext.CancellationToken,
-                backendPresent ? session : null, backendPresent ? null : resource)));
-        Assert.That(exception!.ParamName, Is.EqualTo("backend"));
+                backendPresent ? session : null, backendPresent ? null : resource),
+            Throws.TypeOf<ArgumentException>().With.Property("ParamName").EqualTo("backend"));
         Assert.That(session.ConsumedResourceCount, Is.Zero);
     }
 

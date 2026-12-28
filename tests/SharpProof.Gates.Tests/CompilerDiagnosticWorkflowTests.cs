@@ -77,13 +77,12 @@ public sealed class CompilerDiagnosticWorkflowTests
     }
 
     [Test]
-    public void SemanticAnalysisRejectsAnOrdinaryUnresolvedNameBeforeRunningTheAnalyzer()
+    public async Task SemanticAnalysisRejectsAnOrdinaryUnresolvedNameBeforeRunningTheAnalyzer()
     {
-        var error = Assert.ThrowsAsync<InvalidOperationException>((Func<Task>)(async () =>
+        await Assert.ThatAsync(async () =>
             await AnalyzerGateHost.AnalyzeWithSemanticOutcomesAsync(
-                "public static class C { public static int Value() => MissingValue; }", "effects", TestContext.CurrentContext.CancellationToken)));
-        Assert.That(error!.Message, Does.Contain("CS0103"));
-        Assert.That(error.Message, Does.Contain("MissingValue"));
+                "public static class C { public static int Value() => MissingValue; }", "effects", TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<InvalidOperationException>().With.Message.Contains("CS0103").And.Message.Contains("MissingValue"));
     }
 
     [Test]

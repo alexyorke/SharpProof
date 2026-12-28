@@ -342,17 +342,21 @@ internal sealed class CommandPresentationFormattingTests
     }
 
     [Test]
-    public void InvalidOrCanceledWritesLeaveTheOutputEmpty()
+    public async Task InvalidOrCanceledWritesLeaveTheOutputEmpty()
     {
         using var output = new StringWriter(CultureInfo.InvariantCulture);
         var presentation = CommandPresentation.CreateMessage("init", 0, "No partial output");
         var token = TestContext.CurrentContext.CancellationToken;
-        Assert.ThrowsAsync<ArgumentNullException>(new Func<Task>(async () => await CommandPresentationFormatter.WriteAsync(null!, presentation, CommandOutputFormat.Json, token)));
-        Assert.ThrowsAsync<ArgumentNullException>(new Func<Task>(async () => await CommandPresentationFormatter.WriteAsync(output, null!, CommandOutputFormat.Json, token)));
-        Assert.ThrowsAsync<ArgumentOutOfRangeException>(new Func<Task>(async () => await CommandPresentationFormatter.WriteAsync(output, presentation, (CommandOutputFormat)999, token)));
+        await Assert.ThatAsync(async () => await CommandPresentationFormatter.WriteAsync(null!, presentation, CommandOutputFormat.Json, token),
+            Throws.TypeOf<ArgumentNullException>());
+        await Assert.ThatAsync(async () => await CommandPresentationFormatter.WriteAsync(output, null!, CommandOutputFormat.Json, token),
+            Throws.TypeOf<ArgumentNullException>());
+        await Assert.ThatAsync(async () => await CommandPresentationFormatter.WriteAsync(output, presentation, (CommandOutputFormat)999, token),
+            Throws.TypeOf<ArgumentOutOfRangeException>());
         using var cancellation = new CancellationTokenSource();
         cancellation.Cancel();
-        Assert.ThrowsAsync<OperationCanceledException>(new Func<Task>(async () => await CommandPresentationFormatter.WriteAsync(output, presentation, CommandOutputFormat.Json, cancellation.Token)));
+        await Assert.ThatAsync(async () => await CommandPresentationFormatter.WriteAsync(output, presentation, CommandOutputFormat.Json, cancellation.Token),
+            Throws.TypeOf<OperationCanceledException>());
         Assert.That(output.ToString(), Is.Empty);
     }
 

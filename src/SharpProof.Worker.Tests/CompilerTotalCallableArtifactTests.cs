@@ -843,13 +843,14 @@ public sealed class CompilerTotalCallableArtifactTests
     }
 
     [Test]
-    public void IndependentEntryHonorsCancellation()
+    public async Task IndependentEntryHonorsCancellation()
     {
         var preparation = RoundTrip(EntryOnlySource);
         using var cancellation = new CancellationTokenSource();
         cancellation.Cancel();
-        Assert.ThrowsAsync<OperationCanceledException>(new Func<Task>(async () =>
-            await TotalCallableVerifier.VerifyEntryAsync(preparation, new WorkerBudgets(), cancellation.Token)));
+        await Assert.ThatAsync(async () =>
+            await TotalCallableVerifier.VerifyEntryAsync(preparation, new WorkerBudgets(), cancellation.Token),
+            Throws.TypeOf<OperationCanceledException>());
     }
 
     [Test]

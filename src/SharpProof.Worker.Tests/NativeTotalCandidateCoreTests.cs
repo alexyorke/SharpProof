@@ -178,21 +178,21 @@ public sealed class NativeTotalCandidateCoreTests
     [TestCase("candidate")]
     [TestCase("budgets")]
     [TestCase("publish")]
-    public void OrdinaryRequiredArgumentsFailBeforeAnyNativeWorkflow(string argument)
+    public async Task OrdinaryRequiredArgumentsFailBeforeAnyNativeWorkflow(string argument)
     {
         System.ArgumentNullException.ThrowIfNull(argument);
         var candidate = BooleanCandidate(true);
         Action<TotalCandidateCheck> publish = static _ => { };
-        var error = Assert.ThrowsAsync<ArgumentNullException>(new Func<Task>(() => TotalCallableVerifier.VerifyCandidateAsync(
+        await Assert.ThatAsync(() => TotalCallableVerifier.VerifyCandidateAsync(
             argument == "candidate" ? null! : candidate, argument == "budgets" ? null! : new WorkerBudgets(),
-            argument == "publish" ? null! : publish, null, TestContext.CurrentContext.CancellationToken)));
-        Assert.That(error!.ParamName, Is.EqualTo(argument));
+            argument == "publish" ? null! : publish, null, TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<ArgumentNullException>().With.Property("ParamName").EqualTo(argument));
     }
 
     [TestCase("before")]
     [TestCase("enrolled")]
     [TestCase("checked")]
-    public void CallerCancellationKeepsExactlyTheAlreadyPublishedModuleEvidence(string stage)
+    public async Task CallerCancellationKeepsExactlyTheAlreadyPublishedModuleEvidence(string stage)
     {
         System.ArgumentNullException.ThrowIfNull(stage);
         var candidate = BooleanCandidate(true, 2);
@@ -204,13 +204,14 @@ public sealed class NativeTotalCandidateCoreTests
         var checkBuilder = ImmutableArray.CreateBuilder<TotalCandidateCheck>();
         if (stage == "before")
         { cancellation.Cancel(); }
-        Assert.ThrowsAsync<OperationCanceledException>(new Func<Task>(() => TotalCallableVerifier.VerifyCandidateAsync(candidate, budgets, check =>
+        await Assert.ThatAsync(() => TotalCallableVerifier.VerifyCandidateAsync(candidate, budgets, check =>
         {
             System.ArgumentNullException.ThrowIfNull(check);
             checkBuilder.Add(check);
             if (stage == "enrolled" || stage == "checked" && check.Checked)
             { cancellation.Cancel(); }
-        }, null, cancellation.Token, session, resource, () => session.ConsumedResourceCount)));
+        }, null, cancellation.Token, session, resource, () => session.ConsumedResourceCount),
+            Throws.TypeOf<OperationCanceledException>());
         var checks = checkBuilder.ToImmutable();
         Assert.That(checks, Has.Length.EqualTo(stage == "before" ? 0 : stage == "enrolled" ? 1 : 3));
         Assert.That(checks.Take(stage == "checked" ? 2 : checks.Length).All(check => check.Enrolled && !check.Checked &&
@@ -251,7 +252,7 @@ public sealed class NativeTotalCandidateCoreTests
     }
 
     [Test]
-    public void ActualCompilerProjectionRetainsItsFirstProofWhenCallerCancels()
+    public async Task ActualCompilerProjectionRetainsItsFirstProofWhenCallerCancels()
     {
         var preparation = Prepare("using SharpProof.Attributes; public static class Subject { public static int Target(int x) { " +
             "Contract.Requires(x >= 0 && x <= 3); Contract.Ensures(Contract.Result<int>() == x); " +
@@ -262,13 +263,14 @@ public sealed class NativeTotalCandidateCoreTests
         var resource = new MethodResourceBudget(() => session.ConsumedResourceCount, budgets.QueryRlimit, budgets.MethodRlimit);
         using var cancellation = new CancellationTokenSource();
         var checkBuilder = ImmutableArray.CreateBuilder<TotalCallableClaimCheck>();
-        Assert.ThrowsAsync<OperationCanceledException>(new Func<Task>(() => TotalCallableVerifier.VerifyAsync(preparation, budgets, check =>
+        await Assert.ThatAsync(() => TotalCallableVerifier.VerifyAsync(preparation, budgets, check =>
         {
             System.ArgumentNullException.ThrowIfNull(check);
             checkBuilder.Add(check);
             if (check.Checked)
             { cancellation.Cancel(); }
-        }, null, cancellation.Token, session, resource, () => session.ConsumedResourceCount)));
+        }, null, cancellation.Token, session, resource, () => session.ConsumedResourceCount),
+            Throws.TypeOf<OperationCanceledException>());
         var checks = checkBuilder.ToImmutable();
         Assert.That(checks, Has.Length.EqualTo(3));
         Assert.That(checks.Take(2).Select(check => check.ClaimId), Is.EqualTo(preparation.Entry.ClaimIds));

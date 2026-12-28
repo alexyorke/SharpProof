@@ -67,16 +67,17 @@ internal sealed partial class WorkerTests
             "--publish-result", aliasing.PublishResultPath!,
             "--publish-compiler-manifest", aliasing.PublishCompilerManifestPath!
         ], out var aliased), Is.True);
-        Assert.ThrowsAsync<ArgumentException>((Func<Task>)(() => Launcher.Program.PublishOutputsAsync(aliased!, request,
+        await Assert.ThatAsync(() => Launcher.Program.PublishOutputsAsync(aliased!, request,
             snapshot.CompilerManifest, artifactBytes, snapshot.InputHash, Launcher.Program.ExpectedVersions(), actual,
-            TestContext.CurrentContext.CancellationToken)));
+            TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<ArgumentException>());
         var negativeRequest = WorkerProtocolJson.DeserializeRequest(originalRequestJson)
             ?? throw new AssertionException("The original actual request did not deserialize.");
         var negative = Arguments("rejected");
         // Wrong actual owner at the raw binding boundary; never admitted as first-project evidence.
         Func<Task> reject = () => Launcher.Program.PublishOutputsAsync(negative, negativeRequest,
             snapshot.CompilerManifest, artifactBytes, snapshot.InputHash, Launcher.Program.ExpectedVersions(), foreign, TestContext.CurrentContext.CancellationToken);
-        Assert.ThrowsAsync<IOException>(reject);
+        await Assert.ThatAsync(reject, Throws.TypeOf<IOException>());
         Assert.That(File.Exists(negative.PublishRequestPath!), Is.False);
         Assert.That(File.Exists(negative.PublishResultPath!), Is.False);
         Assert.That(File.Exists(negative.PublishCompilerManifestPath!), Is.False);

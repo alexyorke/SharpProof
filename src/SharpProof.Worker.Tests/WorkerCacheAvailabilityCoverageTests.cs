@@ -30,10 +30,11 @@ internal sealed partial class WorkerTests
                 UnixFileMode.UserRead | UnixFileMode.UserExecute);
             using (File.Open(cacheFile, FileMode.Open, FileAccess.Read, FileShare.None))
             {
-                Assert.ThrowsAsync<IOException>((Func<Task>)(async () =>
+                await Assert.ThatAsync(async () =>
                 {
                     await File.ReadAllTextAsync(cacheFile);
-                }));
+                },
+                    Throws.TypeOf<IOException>());
                 unavailable = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
                 Assert.That(unavailable.Summary.CacheStatus, Is.EqualTo(WorkerCacheStatus.Unavailable));
             }

@@ -8,7 +8,7 @@ namespace SharpProof.Fuzz.Test;
 public sealed class FuzzUnsupportedScenarioTests
 {
     [Test]
-    public void PartialOracleRejectsAStringScenarioOutsideItsBooleanIntegerContract()
+    public async Task PartialOracleRejectsAStringScenarioOutsideItsBooleanIntegerContract()
     {
         var factory = new IrFactory();
         var variable = factory.CreateVariable("text", factory.StringType);
@@ -23,8 +23,7 @@ public sealed class FuzzUnsupportedScenarioTests
         Func<Task> compare = async () =>
             await PartialTermSmtDifferentialOracle.CompareAsync(factory, generated, cancellationToken: TestContext.CurrentContext.CancellationToken);
 
-        var exception = Assert.ThrowsAsync<ArgumentException>(compare);
-        Assert.That(exception!.ParamName, Is.EqualTo("value"));
-        Assert.That(exception.Message, Does.Contain("only Boolean and integer values"));
+        await Assert.ThatAsync(compare,
+            Throws.TypeOf<ArgumentException>().With.Property("ParamName").EqualTo("value").And.Message.Contains("only Boolean and integer values"));
     }
 }

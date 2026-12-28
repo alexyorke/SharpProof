@@ -9,16 +9,16 @@ namespace SharpProof.Fuzz.Test;
 public sealed class FuzzCliTests
 {
     [Test]
-    public void DefaultArgumentVectorRejectsBeforeLogging()
+    public async Task DefaultArgumentVectorRejectsBeforeLogging()
     {
         using var output = new StringWriter(CultureInfo.InvariantCulture);
         using var error = new StringWriter(CultureInfo.InvariantCulture);
-        var failure = Assert.ThrowsAsync<ArgumentNullException>(new Func<Task>(async () =>
+        await Assert.ThatAsync(async () =>
         {
             _ = await FuzzRunner.RunCliAsync(default, output, error,
                 TestContext.CurrentContext.CancellationToken);
-        }));
-        Assert.That(failure!.ParamName, Is.EqualTo("arguments"));
+        },
+            Throws.TypeOf<ArgumentNullException>().With.Property("ParamName").EqualTo("arguments"));
         Assert.That(output.ToString(), Is.Empty);
         Assert.That(error.ToString(), Is.Empty);
     }

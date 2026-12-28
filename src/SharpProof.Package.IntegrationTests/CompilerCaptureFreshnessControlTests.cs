@@ -16,13 +16,13 @@ public sealed class CompilerCaptureFreshnessControlTests
     [TestCase(null, false)]
     [TestCase("invalid", false)]
     [TestCase("0123456789abcdef0123456789abcdef", true)]
-    public void CaptureRequestValidationPrecedesPublishedOutputMutation(string? nonce, bool valid)
+    public async Task CaptureRequestValidationPrecedesPublishedOutputMutation(string? nonce, bool valid)
     {
         using var directory = new TempDirectory("sharpproof-capture-task-");
         var result = Path.Combine(directory.FullName, "result.json");
         var capture = Path.Combine(directory.FullName, "capture.request");
-        File.WriteAllText(result, "prior result");
-        File.WriteAllText(capture, "prior capture");
+        await File.WriteAllTextAsync(result, "prior result", TestContext.CurrentContext.CancellationToken);
+        await File.WriteAllTextAsync(capture, "prior capture", TestContext.CurrentContext.CancellationToken);
         var engine = new BuildTaskTests.RecordingBuildEngine();
         var task = new SharpProof.BuildTasks.InvalidatePublishedResult
         {
@@ -36,11 +36,11 @@ public sealed class CompilerCaptureFreshnessControlTests
             CompilerCaptureNonce = nonce,
         };
         Assert.That(task.Execute(), Is.EqualTo(valid));
-        Assert.That(File.ReadAllText(capture), Is.EqualTo(valid ? nonce : "prior capture"));
+        Assert.That(await File.ReadAllTextAsync(capture, TestContext.CurrentContext.CancellationToken), Is.EqualTo(valid ? nonce : "prior capture"));
         Assert.That(File.Exists(result), Is.EqualTo(!valid));
         if (!valid)
         {
-            Assert.That(File.ReadAllText(result), Is.EqualTo("prior result"));
+            Assert.That(await File.ReadAllTextAsync(result, TestContext.CurrentContext.CancellationToken), Is.EqualTo("prior result"));
             Assert.That(engine.Errors, Has.Length.EqualTo(1));
         }
     }
@@ -60,18 +60,18 @@ public sealed class CompilerCaptureFreshnessControlTests
 
     [TestCase(false)]
     [TestCase(true)]
-    public void CaptureSidecarRuntimeLinksRejectBeforeAnyMutation(bool completed)
+    public async Task CaptureSidecarRuntimeLinksRejectBeforeAnyMutation(bool completed)
     {
         using var directory = new TempDirectory("sharpproof-capture-link-");
         var runtime = Path.Combine(directory.FullName, "runtime");
         Directory.CreateDirectory(runtime);
         var worker = Path.Combine(runtime, "worker.dll");
         var companion = Path.Combine(runtime, "worker.deps.json");
-        File.WriteAllText(worker, "preserved worker");
-        File.WriteAllText(companion, "preserved companion");
+        await File.WriteAllTextAsync(worker, "preserved worker", TestContext.CurrentContext.CancellationToken);
+        await File.WriteAllTextAsync(companion, "preserved companion", TestContext.CurrentContext.CancellationToken);
         var result = Path.Combine(directory.FullName, "result.json");
         var capture = Path.Combine(directory.FullName, "capture.request");
-        File.WriteAllText(result, "prior result");
+        await File.WriteAllTextAsync(result, "prior result", TestContext.CurrentContext.CancellationToken);
         File.CreateSymbolicLink(completed ? capture + ".completed" : capture, companion);
         var engine = new BuildTaskTests.RecordingBuildEngine();
         var task = new SharpProof.BuildTasks.InvalidatePublishedResult
@@ -86,9 +86,9 @@ public sealed class CompilerCaptureFreshnessControlTests
             CompilerCaptureNonce = "0123456789abcdef0123456789abcdef",
         };
         Assert.That(task.Execute(), Is.False);
-        Assert.That(File.ReadAllText(result), Is.EqualTo("prior result"));
-        Assert.That(File.ReadAllText(companion), Is.EqualTo("preserved companion"));
-        Assert.That(File.ReadAllText(worker), Is.EqualTo("preserved worker"));
+        Assert.That(await File.ReadAllTextAsync(result, TestContext.CurrentContext.CancellationToken), Is.EqualTo("prior result"));
+        Assert.That(await File.ReadAllTextAsync(companion, TestContext.CurrentContext.CancellationToken), Is.EqualTo("preserved companion"));
+        Assert.That(await File.ReadAllTextAsync(worker, TestContext.CurrentContext.CancellationToken), Is.EqualTo("preserved worker"));
         Assert.That(engine.Errors, Has.Length.EqualTo(1));
     }
 

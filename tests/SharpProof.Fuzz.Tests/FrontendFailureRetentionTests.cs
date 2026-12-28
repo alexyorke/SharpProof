@@ -21,7 +21,7 @@ public sealed class FrontendFailureRetentionTests
     }
 
     [Test]
-    public void EntireFrozenBatchAgreesWithCompiledCSharp()
+    public async Task EntireFrozenBatchAgreesWithCompiledCSharp()
     {
         var cases = FrozenRecursiveCases();
         var results = FrontendDifferentialOracle.CompareBatch(cases, cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -49,7 +49,7 @@ public sealed class FrontendFailureRetentionTests
             ?? Directory.GetCurrentDirectory();
         var evidenceDirectory = Path.Combine(evidenceRoot, "artifacts", "fuzz-retention");
         Directory.CreateDirectory(evidenceDirectory);
-        File.WriteAllText(Path.Combine(evidenceDirectory, "whole-family.json"), census);
+        await File.WriteAllTextAsync(Path.Combine(evidenceDirectory, "whole-family.json"), census, TestContext.CurrentContext.CancellationToken);
     }
 
     [Test]

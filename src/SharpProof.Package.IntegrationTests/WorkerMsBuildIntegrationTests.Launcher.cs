@@ -143,8 +143,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
         var resultPath = project.VerifyOutputPath(
             "net8.0", "in-process-canceled-result.json");
 
-        Assert.ThrowsAsync<OperationCanceledException>(
-            (Func<Task>)(async () => await Program.RunMain(
+        await Assert.ThatAsync(async () => await Program.RunMain(
                 [
                     "verify",
                     "--worker", WorkerOutputPath(),
@@ -155,7 +154,8 @@ public sealed partial class WorkerMsBuildIntegrationTests
                     "--assumption-policy", "allow"
                 ],
                 static (_, _) => throw new OperationCanceledException(
-                    "canceled"), validatePreflight: null, cancellationToken: TestContext.CurrentContext.CancellationToken)));
+                    "canceled"), validatePreflight: null, cancellationToken: TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<OperationCanceledException>());
 
         Assert.That(File.Exists(resultPath), Is.False);
     }

@@ -22,15 +22,14 @@ internal sealed partial class WorkerTests
         Assert.That(snapshot.InputHash, Is.EqualTo(original.InputHash));
         var manifest = snapshot.CompilerManifest.Manifest;
         var cache = new VerificationCache(project.CacheDirectory, request.Cache.MaximumBytes);
-        var exception = Assert.ThrowsAsync<ArgumentException>((Func<Task>)(async () =>
+        await Assert.ThatAsync(async () =>
         {
             await cache.TryReadAsync(inputHash, manifest, request.Budgets, TestContext.CurrentContext.CancellationToken);
-        }));
+        },
+            Throws.TypeOf<ArgumentException>().With.Property("ParamName").EqualTo("inputHash").And.Message.Contains("A SHA-256 input hash is required"));
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(exception!.ParamName, Is.EqualTo("inputHash"));
-            Assert.That(exception.Message, Does.Contain("A SHA-256 input hash is required"));
             Assert.That(cache.LastReadUnavailable, Is.False);
         }
 

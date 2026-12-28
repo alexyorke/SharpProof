@@ -59,7 +59,7 @@ public sealed partial class PackageLayoutSmokeTests
             "SP0045"
 ]);
 
-        var consumerProject = XDocument.Load(workspace.ConsumerProject);
+        var consumerProject = XDocument.Parse(await File.ReadAllTextAsync(workspace.ConsumerProject, TestContext.CurrentContext.CancellationToken));
         var consumerProperties = consumerProject.Root!
             .Elements("PropertyGroup")
             .Single();
@@ -67,7 +67,10 @@ public sealed partial class PackageLayoutSmokeTests
         consumerProperties.SetElementValue(
             "DefineConstants",
             "$(DefineConstants);SHARPPROOF_CONTRACTS");
-        consumerProject.Save(workspace.ConsumerProject);
+        await using (var output = File.Create(workspace.ConsumerProject))
+        {
+            await consumerProject.SaveAsync(output, SaveOptions.None, TestContext.CurrentContext.CancellationToken);
+        }
 
         var restore = await BuildOkAsync(RestoreConsumerAsync(workspace, feed));
         var build = await RunDotNetAsync(
@@ -764,7 +767,7 @@ public sealed partial class PackageLayoutSmokeTests
         await using var archive = await ZipFile.OpenReadAsync(packagePath, ct);
         var nuspecEntry = archive.Entries.Single(static entry => entry.FullName.EndsWith(".nuspec", StringComparison.OrdinalIgnoreCase));
         await using var stream = await nuspecEntry.OpenAsync(ct);
-        var nuspec = XDocument.Load(stream);
+        var nuspec = await XDocument.LoadAsync(stream, LoadOptions.None, TestContext.CurrentContext.CancellationToken);
         var dependencyIds = nuspec.Descendants()
             .Where(static element => element.Name.LocalName == "dependency")
             .Select(static element => element.Attribute("id")?.Value)

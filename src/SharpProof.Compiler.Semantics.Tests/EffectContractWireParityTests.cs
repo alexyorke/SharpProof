@@ -60,12 +60,12 @@ internal sealed class EffectContractWireParityTests
     ];
 
     [Test]
-    public void GeneratedEffectCatalogContainsOnlyDeclarationsAndData()
+    public async Task GeneratedEffectCatalogContainsOnlyDeclarationsAndData()
     {
-        var source = File.ReadAllText(Path.Combine(
+        var source = await File.ReadAllTextAsync(Path.Combine(
             TestRepository.FindRoot(),
             "src/SharpProof.Compiler.Semantics/Effects",
-            "EffectContractMappingCatalog.cs"));
+            "EffectContractMappingCatalog.cs"), TestContext.CurrentContext.CancellationToken);
         var syntaxTree = CSharpSyntaxTree.ParseText(
             source,
             new CSharpParseOptions(LanguageVersion.Preview));

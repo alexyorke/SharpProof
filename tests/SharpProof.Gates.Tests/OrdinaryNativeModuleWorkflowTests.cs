@@ -35,9 +35,10 @@ public sealed class OrdinaryNativeModuleWorkflowTests
             if (outputKind == OutputKind.NetModule)
             {
                 Assert.Throws<BadImageFormatException>((Action)(() => context.LoadFromStream(image)));
-                Assert.ThrowsAsync<BadImageFormatException>((Func<Task>)(async () =>
+                await Assert.ThatAsync(async () =>
                     await NativeEffectOracleGate.ObserveAsync(compilation, ["sample"], RepositoryLayout.FindRoot(),
-                        "ordinary-sdk-module", 1, allocations: true, cancellationToken: TestContext.CurrentContext.CancellationToken)));
+                        "ordinary-sdk-module", 1, allocations: true, cancellationToken: TestContext.CurrentContext.CancellationToken),
+                    Throws.TypeOf<BadImageFormatException>());
             }
             else
             {

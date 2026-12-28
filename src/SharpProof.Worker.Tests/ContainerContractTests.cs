@@ -118,19 +118,19 @@ public sealed class ContainerContractTests
     }
 
     [Test]
-    public void RequiredContractNormalizesMalformedJsonAsInvalidData()
+    public async Task RequiredContractNormalizesMalformedJsonAsInvalidData()
     {
-        AssertInvalidContractPayload("{");
+        await AssertInvalidContractPayloadAsync("{");
     }
 
     [Test]
-    public void RequiredContractNormalizesNonObjectJsonAsInvalidData()
+    public async Task RequiredContractNormalizesNonObjectJsonAsInvalidData()
     {
-        AssertInvalidContractPayload("[]");
+        await AssertInvalidContractPayloadAsync("[]");
     }
 
     [Test]
-    public void RequiredContractRejectsMissingAndMalformedMarkers()
+    public async Task RequiredContractRejectsMissingAndMalformedMarkers()
     {
         Assert.That(RuntimeInformation.ProcessArchitecture, Is.EqualTo(
             Architecture.X64));
@@ -141,7 +141,7 @@ public sealed class ContainerContractTests
         var canonicalContract = string.IsNullOrWhiteSpace(originalContract)
             ? "/etc/sharpproof/container-contract.json"
             : originalContract;
-        var canonicalJson = File.ReadAllText(canonicalContract);
+        var canonicalJson = await File.ReadAllTextAsync(canonicalContract, TestContext.CurrentContext.CancellationToken);
         using var temporaryDirectory = new TempDirectory(
             "SharpProof.ContainerContract.");
         var root = temporaryDirectory.FullName;
@@ -161,7 +161,7 @@ public sealed class ContainerContractTests
                 (Action)(() => ContainerContract.ValidateRequired()));
 
             var candidate = Path.Combine(root, "contract.json");
-            File.WriteAllText(candidate, string.Empty);
+            await File.WriteAllTextAsync(candidate, string.Empty, TestContext.CurrentContext.CancellationToken);
             Environment.SetEnvironmentVariable(
                 "SHARPPROOF_CONTAINER_CONTRACT",
                 candidate);
@@ -190,15 +190,15 @@ public sealed class ContainerContractTests
             {
                 var contract = JsonNode.Parse(canonicalJson)!.AsObject();
                 mutate(contract);
-                File.WriteAllText(candidate, contract.ToJsonString());
+                await File.WriteAllTextAsync(candidate, contract.ToJsonString(), TestContext.CurrentContext.CancellationToken);
                 Assert.Throws<InvalidDataException>(
                     (Action)(() => ContainerContract.ValidateRequired()));
             }
 
-            File.WriteAllText(
+            await File.WriteAllTextAsync(
                 candidate,
                 canonicalJson.TrimEnd('}', '\n', '\r') +
-                ",\"unexpected\":true}");
+                ",\"unexpected\":true}", TestContext.CurrentContext.CancellationToken);
             Assert.Throws<InvalidDataException>(
                 (Action)(() => ContainerContract.ValidateRequired()));
 
@@ -219,7 +219,7 @@ public sealed class ContainerContractTests
     }
 
     [Test]
-    public void Z3PayloadUsesTheDefaultRootAndRejectsTheWrongSize()
+    public async Task Z3PayloadUsesTheDefaultRootAndRejectsTheWrongSize()
     {
         var originalRoot = Environment.GetEnvironmentVariable(
             "SHARPPROOF_NATIVE_ROOT");
@@ -253,7 +253,7 @@ public sealed class ContainerContractTests
             var missingFile = Assert.Throws<InvalidDataException>(
                 (Action)(() => ContainerContract.ResolveZ3LibraryRequired()));
             Assert.That(missingFile!.InnerException, Is.TypeOf<FileNotFoundException>());
-            File.WriteAllText(library, string.Empty);
+            await File.WriteAllTextAsync(library, string.Empty, TestContext.CurrentContext.CancellationToken);
             Assert.Throws<InvalidDataException>(
                 (Action)(() =>
                     ContainerContract.ResolveZ3LibraryRequired()));
@@ -284,7 +284,7 @@ public sealed class ContainerContractTests
         }
     }
 
-    private static void AssertInvalidContractPayload(string payload)
+    private static async Task AssertInvalidContractPayloadAsync(string payload)
     {
         System.ArgumentNullException.ThrowIfNull(payload);
         var originalContainer = Environment.GetEnvironmentVariable(
@@ -298,7 +298,7 @@ public sealed class ContainerContractTests
 
         try
         {
-            File.WriteAllText(candidate, payload);
+            await File.WriteAllTextAsync(candidate, payload, TestContext.CurrentContext.CancellationToken);
             Environment.SetEnvironmentVariable("SHARPPROOF_CONTAINER", "1");
             Environment.SetEnvironmentVariable(
                 "SHARPPROOF_CONTAINER_CONTRACT",

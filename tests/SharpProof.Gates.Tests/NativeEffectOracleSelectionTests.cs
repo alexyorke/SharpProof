@@ -87,10 +87,10 @@ public sealed class NativeEffectOracleSelectionTests
     }
     [TestCase(-1)]
     [TestCase(501)]
-    public void LimitsOutsidePinnedUniverseAreRejected(int maximumMethods)
+    public async Task LimitsOutsidePinnedUniverseAreRejected(int maximumMethods)
     {
-        var error = Assert.ThrowsAsync<ArgumentOutOfRangeException>(new Func<Task>(() =>
-            NativeEffectOracleGate.RunAsync(RepositoryLayout.FindRoot(), maximumMethods: maximumMethods, cancellationToken: TestContext.CurrentContext.CancellationToken)));
-        Assert.That(error!.ParamName, Is.EqualTo(nameof(maximumMethods)));
+        await Assert.ThatAsync(() =>
+            NativeEffectOracleGate.RunAsync(RepositoryLayout.FindRoot(), maximumMethods: maximumMethods, cancellationToken: TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<ArgumentOutOfRangeException>().With.Property("ParamName").EqualTo(nameof(maximumMethods)));
     }
 }

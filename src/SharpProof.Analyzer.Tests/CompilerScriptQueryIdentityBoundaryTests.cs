@@ -16,11 +16,8 @@ public sealed class CompilerScriptQueryIdentityBoundaryTests
     [Test]
     public async Task EmittedScriptQueryRetainsMissingSourceDeclarationRejection()
     {
-        var exception = Assert.ThrowsAsync<InvalidOperationException>((Func<Task>)(async () =>
-        {
-            await FingerprintAsync(querySyntax: true);
-        }));
-        Assert.That(exception!.Message, Is.EqualTo("A nested method target has no lexical sibling role."));
+        await Assert.ThatAsync(() => FingerprintAsync(querySyntax: true),
+            Throws.TypeOf<InvalidOperationException>().With.Message.EqualTo("A nested method target has no lexical sibling role."));
         Assert.That(await FingerprintAsync(querySyntax: false), Has.Length.EqualTo(64));
     }
 

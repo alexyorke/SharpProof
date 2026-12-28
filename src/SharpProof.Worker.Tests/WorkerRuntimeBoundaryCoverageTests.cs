@@ -91,19 +91,19 @@ internal sealed partial class WorkerTests
     }
 
     [Test]
-    public void AggregateBackendFailuresPreserveTheThrownException()
+    public async Task AggregateBackendFailuresPreserveTheThrownException()
     {
         using var project = TestProject.Create(TautologySource);
         var request = project.CreateRequest(cacheEnabled: false);
         var failure = new AggregateException(new InvalidOperationException("Backend aggregate failure."));
         using var worker = new SharpProofWorker(new QueryExceptionBackend(failure));
 
-        var thrown = Assert.ThrowsAsync<AggregateException>((Func<Task>)(async () =>
+        await Assert.ThatAsync(async () =>
         {
             await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
-        }));
+        },
+            Throws.TypeOf<AggregateException>().And.SameAs(failure));
 
-        Assert.That(thrown, Is.SameAs(failure));
     }
 
     private sealed class QueryExceptionBackend(Exception failure) : ISmtBackend

@@ -14,7 +14,7 @@ public sealed class CompilerImplicitSliceSourceCoverageTests
 {
     [TestCase(false, true)]
     [TestCase(true, false)]
-    public void GenuineInheritedLengthDistinguishesMetadataAndSourceSlice(bool sourceSlice, bool expectedComplete)
+    public async Task GenuineInheritedLengthDistinguishesMetadataAndSourceSlice(bool sourceSlice, bool expectedComplete)
     {
         var directory = Path.Combine(Path.GetTempPath(), "SharpProofImplicitSlice-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
@@ -30,7 +30,7 @@ public sealed class CompilerImplicitSliceSourceCoverageTests
             Assert.That(emittedDependency.Success, Is.True, string.Join(Environment.NewLine, emittedDependency.Diagnostics));
             Assert.That(dependencyImage.Length, Is.GreaterThan(0));
             var dependencyPath = Path.Combine(directory, "dependency.dll");
-            File.WriteAllBytes(dependencyPath, dependencyImage.GetBuffer().AsSpan(0, checked((int)dependencyImage.Length)));
+            await File.WriteAllBytesAsync(dependencyPath, dependencyImage.GetBuffer().AsMemory(0, checked((int)dependencyImage.Length)), TestContext.CurrentContext.CancellationToken);
             var reference = MetadataReference.CreateFromFile(dependencyPath);
             var source = "#undef SHARPPROOF_CONTRACTS\nusing SharpProof.Attributes; public sealed class Value:ExternalBase { " +
                 (sourceSlice ? "public new Value Slice(int start,int length) => this;" : string.Empty) +

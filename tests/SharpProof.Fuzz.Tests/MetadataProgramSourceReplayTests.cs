@@ -80,9 +80,8 @@ public sealed class MetadataProgramSourceReplayTests
         }
         var replay = new MetadataProgramSourceReplay(12347);
         Func<Task> compare = () => replay.CompareBatchAsync(cases, 0, cancellationToken: TestContext.CurrentContext.CancellationToken);
-        var exception = Assert.ThrowsAsync<InvalidOperationException>(compare);
-        Assert.That(exception!.Message,
-            Is.EqualTo("Metadata case universe does not match collected callables."));
+        await Assert.ThatAsync(compare,
+            Throws.TypeOf<InvalidOperationException>().With.Message.EqualTo("Metadata case universe does not match collected callables."));
     }
 
     [Test]

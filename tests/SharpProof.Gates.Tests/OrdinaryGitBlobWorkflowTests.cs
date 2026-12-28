@@ -36,14 +36,15 @@ public sealed class OrdinaryGitBlobWorkflowTests
         {
             using var cancellation = new CancellationTokenSource();
             await cancellation.CancelAsync();
-            Assert.CatchAsync<OperationCanceledException>((Func<Task>)(async () =>
-                await OpenSourceCorpusImporter.ReadGitBlobAsync(repository.FullName, commit, "ordinary.cs", cancellation.Token)));
+            await Assert.ThatAsync(async () =>
+                await OpenSourceCorpusImporter.ReadGitBlobAsync(repository.FullName, commit, "ordinary.cs", cancellation.Token),
+                Throws.InstanceOf<OperationCanceledException>());
         }
         else if (scenario == "missing")
         {
-            var error = Assert.ThrowsAsync<InvalidOperationException>((Func<Task>)(async () =>
-                await OpenSourceCorpusImporter.ReadGitBlobAsync(repository.FullName, commit, "missing.cs", TestContext.CurrentContext.CancellationToken)));
-            Assert.That(error!.Message, Does.StartWith("git cat-file blob " + commit + ":missing.cs failed: "));
+            await Assert.ThatAsync(async () =>
+                await OpenSourceCorpusImporter.ReadGitBlobAsync(repository.FullName, commit, "missing.cs", TestContext.CurrentContext.CancellationToken),
+                Throws.TypeOf<InvalidOperationException>().With.Message.StartsWith("git cat-file blob " + commit + ":missing.cs failed: "));
         }
         else
         {

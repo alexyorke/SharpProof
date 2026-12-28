@@ -108,30 +108,30 @@ public sealed class MacOsHostContractTests
     [TestCase(false, true)]
     [TestCase(true, false)]
     [TestCase(true, true)]
-    public void ChangedSizeOrDigestOfEitherPayloadIsRejected(bool managed, bool changeSize)
+    public async Task ChangedSizeOrDigestOfEitherPayloadIsRejected(bool managed, bool changeSize)
     {
         using var payload = new Payload();
         var path = managed ? payload.ManagedPath : payload.NativePath;
-        var bytes = File.ReadAllBytes(path);
+        var bytes = await File.ReadAllBytesAsync(path, TestContext.CurrentContext.CancellationToken);
         if (changeSize)
         {
-            File.WriteAllBytes(path, [.. bytes, 0]);
+            await File.WriteAllBytesAsync(path, [.. bytes, 0], TestContext.CurrentContext.CancellationToken);
         }
         else
         {
             bytes[0] ^= 1;
-            File.WriteAllBytes(path, bytes);
+            await File.WriteAllBytesAsync(path, bytes, TestContext.CurrentContext.CancellationToken);
         }
         var exception = Assert.Throws<InvalidDataException>((Action)(() => payload.Contract.ResolveZ3LibraryRequired()));
         Assert.That(exception!.Message, Does.Contain("pinned digest"));
     }
 
     [Test]
-    public void LoaderLoadsTheVerifiedAbsolutePath()
+    public async Task LoaderLoadsTheVerifiedAbsolutePath()
     {
         // Exercise the loading mechanism with a library this Linux host can load.
         // Native macOS consumers separately exercise the pinned Mach-O libraries.
-        using var payload = new Payload(nativeBytes: File.ReadAllBytes(ContainerContract.ResolveZ3LibraryRequired()).ToImmutableArray());
+        using var payload = new Payload(nativeBytes: (await File.ReadAllBytesAsync(ContainerContract.ResolveZ3LibraryRequired(), TestContext.CurrentContext.CancellationToken)).ToImmutableArray());
         var handle = payload.Contract.LoadZ3LibraryRequired();
         try
         {
@@ -144,7 +144,7 @@ public sealed class MacOsHostContractTests
     }
 
     [Test]
-    public void LoaderUsesVerifiedSnapshotWhenThePackagePathIsReplaced()
+    public async Task LoaderUsesVerifiedSnapshotWhenThePackagePathIsReplaced()
     {
         string? loadedPath = null;
         string? nativePath = null;
@@ -161,7 +161,7 @@ public sealed class MacOsHostContractTests
         nativePath = payload.NativePath;
 
         Assert.That(payload.Contract.LoadZ3LibraryRequired(), Is.EqualTo(new IntPtr(1)));
-        Assert.That(File.ReadAllText(nativePath), Is.EqualTo("replacement"));
+        Assert.That(await File.ReadAllTextAsync(nativePath, TestContext.CurrentContext.CancellationToken), Is.EqualTo("replacement"));
         Assert.That(File.Exists(loadedPath), Is.False, "The loaded snapshot must not remain writable by pathname.");
     }
 

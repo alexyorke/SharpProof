@@ -18,7 +18,7 @@ public sealed class FuzzSourceLifecycleControls
     private const string LayoutSuffix = " First; [System.Runtime.InteropServices.FieldOffset(0)] public long Second; }";
 
     [Test]
-    public void ActualInt64ReturnRejectsTheBooleanSourceContract()
+    public async Task ActualInt64ReturnRejectsTheBooleanSourceContract()
     {
         const string finite = "public static long Target(bool value) => 7L;";
         var actual = CompileActualSource(finite);
@@ -28,12 +28,12 @@ public sealed class FuzzSourceLifecycleControls
         var positive = new GeneratedCSharpCase(GeneratedCSharpExpression.Boolean(true), 0, 0, true);
         Func<Task> replay = async () => await FuzzRunner.ReplaySourceCasesAsync(
             [new(positive, finite, [true], Partial, [[true]])], cancellationToken: TestContext.CurrentContext.CancellationToken);
-        var exception = Assert.ThrowsAsync<InvalidOperationException>(replay);
-        Assert.That(exception!.Message, Is.EqualTo("Source campaign methods require static Boolean return values."));
+        await Assert.ThatAsync(replay,
+            Throws.TypeOf<InvalidOperationException>().With.Message.EqualTo("Source campaign methods require static Boolean return values."));
     }
 
     [Test]
-    public void ActualOverlappingManagedLayoutRejectsClrTypeLoad()
+    public async Task ActualOverlappingManagedLayoutRejectsClrTypeLoad()
     {
         const string finite = LayoutPrefix + "object?" + LayoutSuffix;
         var actual = CompileActualSource(finite);
@@ -56,7 +56,7 @@ public sealed class FuzzSourceLifecycleControls
         var positive = new GeneratedCSharpCase(GeneratedCSharpExpression.Boolean(true), 0, 0, true);
         Func<Task> replay = async () => await FuzzRunner.ReplaySourceCasesAsync(
             [new(positive, finite, [true], Partial, [[true]])], cancellationToken: TestContext.CurrentContext.CancellationToken);
-        Assert.ThrowsAsync<TypeLoadException>(replay);
+        await Assert.ThatAsync(replay, Throws.TypeOf<TypeLoadException>());
     }
 
     [Test]

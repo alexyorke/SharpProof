@@ -316,13 +316,13 @@ public sealed class MetadataClosedAttributeEvidenceTests
     [TestCase("wrong-constructor", 0)]
     [TestCase("lookalike", 0)]
     [TestCase("reversed-range", 0)]
-    public void CapturesOwnedRowsFromAuthenticatedImage(string mode, int expectedCount)
+    public async Task CapturesOwnedRowsFromAuthenticatedImage(string mode, int expectedCount)
     {
         System.ArgumentNullException.ThrowIfNull(mode);
         using var directory = new TempDirectory("sharpproof-evidence-prototype-");
         var bytes = CreateImage(mode);
         var path = Path.Combine(directory.FullName, "MetadataTarget.dll");
-        File.WriteAllBytes(path, bytes.AsSpan());
+        await File.WriteAllBytesAsync(path, bytes.AsMemory(), TestContext.CurrentContext.CancellationToken);
         var compilation = CSharpCompilation.Create("MetadataConsumer",
             [CSharpSyntaxTree.ParseText("public static class Consumer { }")],
             TestMetadataReferences.WithSharpProof.Add(MetadataReference.CreateFromFile(path)),
@@ -425,12 +425,12 @@ public sealed class MetadataClosedAttributeEvidencePairingTests
 {
     [TestCase(false)]
     [TestCase(true)]
-    public void UnrelatedLocalAttributesRemainAdmitted(bool generic)
+    public async Task UnrelatedLocalAttributesRemainAdmitted(bool generic)
     {
         using var directory = new TempDirectory("sharpproof-evidence-pairing-");
         var attribute = generic ? "Local<int>" : "Local";
         var definition = generic ? "LocalAttribute<T>" : "LocalAttribute";
-        var (compilation, method, image) = CreateSubject(directory.FullName,
+        var (compilation, method, image) = await CreateSubjectAsync(directory.FullName,
             "using System; public sealed class " + definition + " : Attribute { } public static class Library { public static int Target([" + attribute + "] int value) => value; }");
         using var readerImage = new PEReader(image);
         var reader = readerImage.GetMetadataReader();
@@ -448,10 +448,10 @@ public sealed class MetadataClosedAttributeEvidencePairingTests
     }
 
     [Test]
-    public void BoundClausesPairByIdentityWithDistinctTokensWhenOrderChanges()
+    public async Task BoundClausesPairByIdentityWithDistinctTokensWhenOrderChanges()
     {
         using var directory = new TempDirectory("sharpproof-evidence-pairing-");
-        var (compilation, method, _) = CreateSubject(directory.FullName,
+        var (compilation, method, _) = await CreateSubjectAsync(directory.FullName,
             "using SharpProof.Attributes; public static class Library { public static int Target([InRange(1L, 10L), Positive] int value) => value; }");
         var body = new CompilerTotalIlBodyProvider(compilation, null).Resolve(method, TestContext.CurrentContext.CancellationToken);
         Assert.That(body, Is.Not.Null);
@@ -482,10 +482,10 @@ public sealed class MetadataClosedAttributeEvidencePairingTests
     }
 
     [Test]
-    public void InvalidLaterAttributeDiscardsEarlierBindings()
+    public async Task InvalidLaterAttributeDiscardsEarlierBindings()
     {
         using var directory = new TempDirectory("sharpproof-evidence-pairing-");
-        var (compilation, method, _) = CreateSubject(directory.FullName,
+        var (compilation, method, _) = await CreateSubjectAsync(directory.FullName,
             "using SharpProof.Attributes; public static class Library { public static int Target([Positive, InRange(10L, 1L)] int value) => value; }");
         var factory = new IrFactory();
         var binding = new TotalContractBinder(compilation, factory).BindTotalMetadataRequires(new(factory, method), cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -494,7 +494,7 @@ public sealed class MetadataClosedAttributeEvidencePairingTests
         Assert.That(new CompilerTotalIlBodyProvider(compilation, null).Resolve(method, TestContext.CurrentContext.CancellationToken), Is.Null);
     }
 
-    private static (CSharpCompilation Compilation, IMethodSymbol Method, ImmutableArray<byte> Image) CreateSubject(string directory, string source)
+    private static async Task<(CSharpCompilation Compilation, IMethodSymbol Method, ImmutableArray<byte> Image)> CreateSubjectAsync(string directory, string source)
     {
         System.ArgumentNullException.ThrowIfNull(directory);
         System.ArgumentNullException.ThrowIfNull(source);
@@ -504,7 +504,7 @@ public sealed class MetadataClosedAttributeEvidencePairingTests
         Assert.That(emitted.Success, Is.True);
         var bytes = ImmutableArray.Create<byte>(image.GetBuffer().AsSpan(0, checked((int)image.Length)));
         var path = Path.Combine(directory, "EvidencePairingLibrary.dll");
-        File.WriteAllBytes(path, bytes.AsSpan());
+        await File.WriteAllBytesAsync(path, bytes.AsMemory(), TestContext.CurrentContext.CancellationToken);
         var compilation = CSharpCompilation.Create("EvidencePairingConsumer",
             [CSharpSyntaxTree.ParseText("public static class Consumer { }")],
             TestMetadataReferences.WithSharpProof.Add(MetadataReference.CreateFromFile(path)),

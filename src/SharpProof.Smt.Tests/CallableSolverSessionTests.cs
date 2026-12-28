@@ -366,7 +366,8 @@ public sealed class CallableSolverSessionTests
         {
             var queued = session.CheckAsync(Query(factory, [], factory.Boolean(false)), cancellation.Token);
             await cancellation.CancelAsync();
-            Assert.CatchAsync<OperationCanceledException>(async () => await queued.WaitAsync(TimeSpan.FromSeconds(5)));
+            await Assert.ThatAsync(async () => await queued.WaitAsync(TimeSpan.FromSeconds(5)),
+                Throws.InstanceOf<OperationCanceledException>());
         }
         finally
         {
@@ -384,18 +385,18 @@ public sealed class CallableSolverSessionTests
         using var session = new CallableSolverSession(factory, new IrSmtBackendOptions());
         using var cancellation = new CancellationTokenSource();
         var runner = GetRunner(session);
-        using var entered = new ManualResetEventSlim();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var check = runner.CheckAsync(() =>
         {
-            entered.Set();
+            entered.SetResult();
             Assert.That(cancellation.Token.WaitHandle.WaitOne(TimeSpan.FromSeconds(5)), Is.True);
             cancellation.Token.ThrowIfCancellationRequested();
             return BackendCheckResult.Unsatisfiable([]);
         }, cancellation.Token);
-        Assert.That(entered.Wait(TimeSpan.FromSeconds(5)), Is.True);
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.CurrentContext.CancellationToken);
         await cancellation.CancelAsync();
         Func<Task> canceledCheck = async () => await check;
-        Assert.CatchAsync<OperationCanceledException>(canceledCheck);
+        await Assert.ThatAsync(canceledCheck, Throws.InstanceOf<OperationCanceledException>());
         Assert.That((await session.CheckAsync(Query(factory, [], factory.Boolean(false)), TestContext.CurrentContext.CancellationToken)).FailureReason,
             Is.EqualTo(BackendFailureReason.Unavailable));
         using var fresh = new CallableSolverSession(factory, new IrSmtBackendOptions());
@@ -409,7 +410,12 @@ public sealed class CallableSolverSessionTests
         var disposal = Task.Run(fresh.Dispose);
         try
         {
-            Assert.That(SpinWait.SpinUntil(() => (int)disposeStarted.GetValue(freshRunner)! != 0, TimeSpan.FromSeconds(5)), Is.True);
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.CurrentContext.CancellationToken);
+            timeout.CancelAfter(TimeSpan.FromSeconds(5));
+            while ((int)disposeStarted.GetValue(freshRunner)! == 0)
+            {
+                await Task.Delay(10, timeout.Token);
+            }
         }
         finally
         {

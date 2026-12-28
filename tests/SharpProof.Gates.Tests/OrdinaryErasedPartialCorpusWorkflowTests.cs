@@ -89,9 +89,9 @@ public sealed class OrdinaryErasedPartialCorpusWorkflowTests
         Assert.That(native.Single().Outcome, Is.EqualTo(selectControl ? WorkerClaimOutcome.Proven : WorkerClaimOutcome.Unknown));
         if (!selectControl)
         {
-            var error = Assert.ThrowsAsync<InvalidDataException>((Func<Task>)(async () =>
-                await OpenSourceCorpusRunner.ObserveAsync(document, TestContext.CurrentContext.CancellationToken)));
-            Assert.That(error!.Message, Is.EqualTo("Analyzer did not record an outcome for OSS method " + method.Id + "."));
+            await Assert.ThatAsync(async () =>
+                await OpenSourceCorpusRunner.ObserveAsync(document, TestContext.CurrentContext.CancellationToken),
+                Throws.TypeOf<InvalidDataException>().With.Message.EqualTo("Analyzer did not record an outcome for OSS method " + method.Id + "."));
             return;
         }
         var observation = (await OpenSourceCorpusRunner.ObserveAsync(document, TestContext.CurrentContext.CancellationToken)).Single();

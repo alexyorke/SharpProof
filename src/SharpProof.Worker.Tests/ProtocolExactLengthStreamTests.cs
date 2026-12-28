@@ -43,11 +43,11 @@ public sealed class ProtocolExactLengthStreamTests
         {
             Assert.That(await ReadOne(bounded, mode), Is.EqualTo(20));
         }
-        var error = Assert.ThrowsAsync<InvalidDataException>((Func<Task>)(async () =>
+        await Assert.ThatAsync(async () =>
         {
             await ReadOne(bounded, mode);
-        }));
-        Assert.That(error!.Message, Is.EqualTo("length changed"));
+        },
+            Throws.TypeOf<InvalidDataException>().With.Message.EqualTo("length changed"));
     }
 
     [Test]

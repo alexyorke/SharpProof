@@ -50,9 +50,9 @@ public sealed class CorpusImportWorkflowTests
         await GitAsync(upstream.FullName, ["commit", "--quiet", "-m", "ordinary source fixture"]);
         var commit = await GitAsync(upstream.FullName, ["rev-parse", "HEAD"]);
         Assert.That(commit, Has.Length.EqualTo(64));
-        var error = Assert.ThrowsAsync<InvalidDataException>((Func<Task>)(async () =>
-            await OpenSourceCorpusImporter.PrepareAsync(upstream.FullName, upstream.FullName, TestContext.CurrentContext.CancellationToken)));
-        Assert.That(error!.Message, Is.EqualTo($"Upstream HEAD is not a full Git commit: {commit}"));
+        await Assert.ThatAsync(async () =>
+            await OpenSourceCorpusImporter.PrepareAsync(upstream.FullName, upstream.FullName, TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<InvalidDataException>().With.Message.EqualTo($"Upstream HEAD is not a full Git commit: {commit}"));
         Assert.That(await GitAsync(upstream.FullName, ["status", "--porcelain"]), Is.Empty);
     }
 
@@ -70,11 +70,11 @@ public sealed class CorpusImportWorkflowTests
         await GitAsync(upstream.FullName, ["add", "."]);
         await GitAsync(upstream.FullName, ["commit", "--quiet", "-m", "ordinary source fixture"]);
         var commit = await GitAsync(upstream.FullName, ["rev-parse", "HEAD"]);
-        var error = Assert.ThrowsAsync<InvalidDataException>((Func<Task>)(async () =>
+        await Assert.ThatAsync(async () =>
             await OpenSourceCorpusImporter.DiscoverSourcesAsync(upstream.FullName,
                 OpenSourceCorpusImporterTests.TestSource(commit, ApprovedRepository, "license\n"),
-                TestContext.CurrentContext.CancellationToken)));
-        Assert.That(error!.Message, Is.EqualTo(
+                TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<InvalidDataException>().With.Message.EqualTo(
             $"Expected upstream source directory is missing: {Path.Combine(upstream.FullName, "DataStructures")}"));
         Assert.That(await GitAsync(upstream.FullName, ["status", "--porcelain"]), Is.Empty);
     }
@@ -164,11 +164,11 @@ public sealed class CorpusImportWorkflowTests
             }
             if (review != "reviewed")
             {
-                var error = Assert.ThrowsAsync<InvalidDataException>((Func<Task>)(async () =>
-                    await OpenSourceCorpusImporter.PrepareIfRequestedAsync(target.FullName, TestContext.CurrentContext.CancellationToken)));
-                Assert.That(error!.Message, review == "empty-manifest"
+                await Assert.ThatAsync(async () =>
+                    await OpenSourceCorpusImporter.PrepareIfRequestedAsync(target.FullName, TestContext.CurrentContext.CancellationToken),
+                    Throws.TypeOf<InvalidDataException>().With.Message.Matches(review == "empty-manifest"
                     ? Is.EqualTo("The existing OSS corpus manifest is empty.")
-                    : Does.Contain("methods without a reviewed support classification"));
+                    : Does.Contain("methods without a reviewed support classification")));
                 Assert.That(File.Exists(manifestPath), Is.EqualTo(existingManifest is not null));
                 if (existingManifest is not null)
                 {
@@ -178,10 +178,9 @@ public sealed class CorpusImportWorkflowTests
                 {
                     const string missingMethodsManifest = "{\"schemaVersion\":2}";
                     await File.WriteAllTextAsync(manifestPath, missingMethodsManifest);
-                    var missingMethodsError = Assert.ThrowsAsync<InvalidDataException>((Func<Task>)(async () =>
-                        await OpenSourceCorpusImporter.PrepareIfRequestedAsync(target.FullName, TestContext.CurrentContext.CancellationToken)));
-                    Assert.That(missingMethodsError!.Message,
-                        Is.EqualTo("The existing OSS corpus manifest has no methods array."));
+                    await Assert.ThatAsync(async () =>
+                        await OpenSourceCorpusImporter.PrepareIfRequestedAsync(target.FullName, TestContext.CurrentContext.CancellationToken),
+                        Throws.TypeOf<InvalidDataException>().With.Message.EqualTo("The existing OSS corpus manifest has no methods array."));
                     Assert.That(await File.ReadAllTextAsync(manifestPath), Is.EqualTo(missingMethodsManifest));
                     Assert.That(await GitAsync(upstream.FullName, ["status", "--porcelain"]), Is.Empty);
                 }

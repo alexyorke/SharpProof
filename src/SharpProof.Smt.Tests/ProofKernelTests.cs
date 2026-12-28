@@ -387,14 +387,14 @@ internal sealed class ProofKernelTests
     }
 
     [Test]
-    public void AggregateCancellationPropagatesInsteadOfBecomingSemanticUnknown()
+    public async Task AggregateCancellationPropagatesInsteadOfBecomingSemanticUnknown()
     {
         var fixture = CreateFixture();
         Func<Task> action = () => new ProofKernel(
                 new AggregateCancellationBackend())
             .VerifyAsync(fixture.Query, TestContext.CurrentContext.CancellationToken);
 
-        Assert.ThrowsAsync<AggregateException>(action);
+        await Assert.ThatAsync(action, Throws.TypeOf<AggregateException>());
     }
 
     [Test]
@@ -411,7 +411,7 @@ internal sealed class ProofKernelTests
     }
 
     [Test]
-    public void CancellationPropagatesInsteadOfBecomingSemanticUnknown()
+    public async Task CancellationPropagatesInsteadOfBecomingSemanticUnknown()
     {
         var fixture = CreateFixture();
         using var cancellation = new CancellationTokenSource();
@@ -420,7 +420,7 @@ internal sealed class ProofKernelTests
                 new StubBackend(BackendCheckResult.Unsatisfiable([])))
             .VerifyAsync(fixture.Query, cancellation.Token);
 
-        Assert.ThrowsAsync<OperationCanceledException>(action);
+        await Assert.ThatAsync(action, Throws.TypeOf<OperationCanceledException>());
     }
 
     private static Fixture CreateFixture()

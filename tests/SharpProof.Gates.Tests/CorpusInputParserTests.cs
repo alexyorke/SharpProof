@@ -29,12 +29,12 @@ public sealed class CorpusInputParserTests
 
     [TestCase("missing", "The existing OSS corpus manifest has no methods array.")]
     [TestCase("null-entry", "The existing OSS corpus manifest contains a null method entry.")]
-    public void ExistingSupportRequiresAnInitializedArrayOfMethods(string input, string message)
+    public async Task ExistingSupportRequiresAnInitializedArrayOfMethods(string input, string message)
     {
         System.ArgumentNullException.ThrowIfNull(input);
         System.ArgumentNullException.ThrowIfNull(message);
         var path = Path.Combine(RepositoryLayout.FindRoot(), "tests/SharpProof.Gates", "Corpus", "oss-methods.json");
-        var json = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
+        var json = JsonNode.Parse(await File.ReadAllTextAsync(path, TestContext.CurrentContext.CancellationToken))!.AsObject();
         if (input == "missing")
         {
             json.Remove("methods");
@@ -50,10 +50,10 @@ public sealed class CorpusInputParserTests
     }
 
     [Test]
-    public void ReviewedAllowancesRemainEmpty()
+    public async Task ReviewedAllowancesRemainEmpty()
     {
         var path = Path.Combine(RepositoryLayout.FindRoot(), "tests/SharpProof.Gates", "Corpus", "proven-to-unknown.json");
-        using var document = JsonDocument.Parse(File.ReadAllText(path));
+        using var document = JsonDocument.Parse(await File.ReadAllTextAsync(path, TestContext.CurrentContext.CancellationToken));
         var actual = CorpusInputParsers.ReadAllowances(document.RootElement);
         Assert.That(actual, Is.Empty);
         Assert.That(actual.KeyComparer, Is.SameAs(StringComparer.Ordinal));

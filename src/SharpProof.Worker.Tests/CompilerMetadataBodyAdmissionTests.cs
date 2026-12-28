@@ -58,27 +58,27 @@ public sealed class CompilerMetadataBodyAdmissionTests
     [TestCase("private static int State; static Dependency() { State = 1; }", false)]
     [TestCase("[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.Synchronized)] static Dependency() { }", false)]
     [TestCase("[System.Runtime.CompilerServices.ModuleInitializer] public static void Initialize() { }", false)]
-    public void OrdinaryInitializationPreservesMetadataBodyAdmission(string initialization, bool expectedAdmitted)
+    public async Task OrdinaryInitializationPreservesMetadataBodyAdmission(string initialization, bool expectedAdmitted)
     {
-        CheckAdmission(initialization, "return value;", expectedAdmitted);
+        await CheckAdmissionAsync(initialization, "return value;", expectedAdmitted);
     }
 
     [TestCase(512, true)]
     [TestCase(1100, false)]
-    public void OrdinaryInstructionCountsRespectTheExistingDecodeLimit(int increments, bool expectedAdmitted)
+    public async Task OrdinaryInstructionCountsRespectTheExistingDecodeLimit(int increments, bool expectedAdmitted)
     {
         var statements = string.Concat(Enumerable.Repeat("value += 1;\n", increments));
-        CheckAdmission("", statements + "return value;", expectedAdmitted);
+        await CheckAdmissionAsync("", statements + "return value;", expectedAdmitted);
     }
 
     [Test]
-    public void ReturnAttributeDoesNotBecomeAnInputPrecondition()
+    public async Task ReturnAttributeDoesNotBecomeAnInputPrecondition()
     {
-        CheckAdmission("", "return value;", true, "[return: Positive] ");
+        await CheckAdmissionAsync("", "return value;", true, "[return: Positive] ");
     }
 
     [Test]
-    public void OrdinaryScalarDependencyWithoutTheContractApiHasNoInputPreconditions()
+    public async Task OrdinaryScalarDependencyWithoutTheContractApiHasNoInputPreconditions()
     {
         var directory = Path.Combine(Path.GetTempPath(), "SharpProofPlainMetadata-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
@@ -88,7 +88,7 @@ public sealed class CompilerMetadataBodyAdmissionTests
                 "public static class Dependency { public static int Identity(int value) => value; }", ImmutableArray<MetadataReference>.Empty)
                 .WithAssemblyName("PlainMetadataDependency");
             var path = Path.Combine(directory, "dependency.dll");
-            File.WriteAllBytes(path, EmitImage(dependency).AsSpan());
+            await File.WriteAllBytesAsync(path, EmitImage(dependency).AsMemory(), TestContext.CurrentContext.CancellationToken);
             var compilation = CreatePlatformCompilation(
                 "internal static class Subject { internal static int Identity(int value) => Dependency.Identity(value); }",
                 [MetadataReference.CreateFromFile(path)]);
@@ -119,7 +119,7 @@ public sealed class CompilerMetadataBodyAdmissionTests
     [TestCase(3, 1022, false)]
     [TestCase(1, 1023, true)]
     [TestCase(1, 1024, false)]
-    public void OrdinaryAnnotationRowsRespectTheClosedAttributeInventoryLimit(
+    public async Task OrdinaryAnnotationRowsRespectTheClosedAttributeInventoryLimit(
         int parameters, int annotations, bool expectedAdmitted)
     {
         var directory = Path.Combine(Path.GetTempPath(), "SharpProofAnnotationRows-" + Guid.NewGuid().ToString("N"));
@@ -136,7 +136,7 @@ public sealed class CompilerMetadataBodyAdmissionTests
                 .WithAssemblyName("OrdinaryAnnotationDependency");
             var image = EmitImage(dependency);
             var path = Path.Combine(directory, "dependency.dll");
-            File.WriteAllBytes(path, image.AsSpan());
+            await File.WriteAllBytesAsync(path, image.AsMemory(), TestContext.CurrentContext.CancellationToken);
             var arguments = string.Join(",", Enumerable.Range(0, parameters).Select(_ => "1"));
             var compilation = CreateCompilation(
                 $"internal static class Caller {{ internal static int Invoke() => AnnotationSubject.Identity({arguments}); }}",
@@ -186,7 +186,7 @@ public sealed class CompilerMetadataBodyAdmissionTests
 
     [TestCase(128, true)]
     [TestCase(129, false)]
-    public void OrdinaryOwnerAncestryRespectsTheInitializationLimit(int owners, bool expectedAdmitted)
+    public async Task OrdinaryOwnerAncestryRespectsTheInitializationLimit(int owners, bool expectedAdmitted)
     {
         var directory = Path.Combine(Path.GetTempPath(), "SharpProofOwnerAncestry-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
@@ -200,7 +200,7 @@ public sealed class CompilerMetadataBodyAdmissionTests
             dependency = dependency.WithOptions(dependency.Options.WithOptimizationLevel(OptimizationLevel.Debug));
             var image = EmitImage(dependency);
             var path = Path.Combine(directory, "dependency.dll");
-            File.WriteAllBytes(path, image.AsSpan());
+            await File.WriteAllBytesAsync(path, image.AsMemory(), TestContext.CurrentContext.CancellationToken);
             var compilation = CreateCompilation(
                 $"internal static class Subject {{ internal static int Identity(int value) => {string.Join('.', names)}.Identity(value); }}",
                 [MetadataReference.CreateFromFile(path)]);
@@ -245,7 +245,7 @@ public sealed class CompilerMetadataBodyAdmissionTests
         }
     }
 
-    private static void CheckAdmission(string initialization, string statements, bool expectedAdmitted,
+    private static async Task CheckAdmissionAsync(string initialization, string statements, bool expectedAdmitted,
         string returnAttributes = "")
     {
         System.ArgumentNullException.ThrowIfNull(initialization);
@@ -267,7 +267,7 @@ public sealed class CompilerMetadataBodyAdmissionTests
                 """, ImmutableArray<MetadataReference>.Empty).WithAssemblyName("MetadataAdmissionDependency");
             dependency = dependency.WithOptions(dependency.Options.WithOptimizationLevel(OptimizationLevel.Debug));
             var path = Path.Combine(directory, "dependency.dll");
-            File.WriteAllBytes(path, EmitImage(dependency).AsSpan());
+            await File.WriteAllBytesAsync(path, EmitImage(dependency).AsMemory(), TestContext.CurrentContext.CancellationToken);
             var compilation = CreateCompilation(
                 "internal static class Subject { internal static int Identity(int value) => Dependency.Identity(value); }",
                 [MetadataReference.CreateFromFile(path)]);

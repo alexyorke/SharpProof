@@ -11,7 +11,7 @@ public sealed class AnalyzerCoreOwnedMultiModuleLifetimeTests
     [TestCase(true, false)]
     [TestCase(false, true)]
     [TestCase(true, true)]
-    public void RealAdditionalModuleLifetimeRetainsClosedPreconditionAdmission(bool closedPrecondition, bool removeModule)
+    public async Task RealAdditionalModuleLifetimeRetainsClosedPreconditionAdmission(bool closedPrecondition, bool removeModule)
     {
         const string moduleName = "OwnedAdditionalModule.netmodule";
         var parameter = closedPrecondition ? "[Positive] int value" : "int value";
@@ -31,8 +31,8 @@ public sealed class AnalyzerCoreOwnedMultiModuleLifetimeTests
         Assert.That(assemblyPath.StartsWith(directory + Path.DirectorySeparatorChar, StringComparison.Ordinal), Is.True);
         try
         {
-            File.WriteAllBytes(modulePath, (moduleImage).ToArray());
-            Assert.That(File.ReadAllBytes(modulePath), Is.EqualTo(moduleImage));
+            await File.WriteAllBytesAsync(modulePath, (moduleImage).ToArray(), TestContext.CurrentContext.CancellationToken);
+            Assert.That(await File.ReadAllBytesAsync(modulePath, TestContext.CurrentContext.CancellationToken), Is.EqualTo(moduleImage));
             var moduleReference = MetadataReference.CreateFromFile(modulePath, MetadataReferenceProperties.Module);
             Assert.That(moduleReference.Properties.Kind, Is.EqualTo(MetadataImageKind.Module));
             var assemblyCompilation = AnalyzerTestHost.CreateCompilation(
@@ -41,8 +41,8 @@ public sealed class AnalyzerCoreOwnedMultiModuleLifetimeTests
             Assert.That(assemblyCompilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
             var assemblyImage = AnalyzerTestHost.EmitImage(assemblyCompilation);
             Assert.That(assemblyImage, Is.Not.Empty);
-            File.WriteAllBytes(assemblyPath, (assemblyImage).ToArray());
-            Assert.That(File.ReadAllBytes(assemblyPath), Is.EqualTo(assemblyImage));
+            await File.WriteAllBytesAsync(assemblyPath, (assemblyImage).ToArray(), TestContext.CurrentContext.CancellationToken);
+            Assert.That(await File.ReadAllBytesAsync(assemblyPath, TestContext.CurrentContext.CancellationToken), Is.EqualTo(assemblyImage));
             var reference = MetadataReference.CreateFromFile(assemblyPath);
             Assert.That(reference.FilePath, Is.EqualTo(assemblyPath));
             if (removeModule)
@@ -51,7 +51,7 @@ public sealed class AnalyzerCoreOwnedMultiModuleLifetimeTests
             }
 
             Assert.That(File.Exists(modulePath), Is.EqualTo(!removeModule));
-            Assert.That(File.ReadAllBytes(assemblyPath), Is.EqualTo(assemblyImage));
+            Assert.That(await File.ReadAllBytesAsync(assemblyPath, TestContext.CurrentContext.CancellationToken), Is.EqualTo(assemblyImage));
             var result = SharpProofAnalyzerEngine.PortableReferenceContainsClosedPrecondition(reference);
             TestContext.Progress.WriteLine($"closed={closedPrecondition}; removed={removeModule}; helper={result}; moduleBytes={moduleImage.Length}; assemblyBytes={assemblyImage.Length}");
             Assert.That(result, Is.EqualTo(removeModule || closedPrecondition));

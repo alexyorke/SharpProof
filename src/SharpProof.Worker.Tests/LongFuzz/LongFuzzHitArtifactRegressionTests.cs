@@ -8,7 +8,7 @@ namespace SharpProof.Worker.Test.LongFuzz;
 public sealed class LongFuzzHitArtifactRegressionTests
 {
     [Test]
-    public void DistinctFindingsWithTheSameSeedAndKindKeepTheirOwnSources()
+    public async Task DistinctFindingsWithTheSameSeedAndKindKeepTheirOwnSources()
     {
         using var output = new TempDirectory("longfuzz-hit-artifacts-");
         var previousOutput = Environment.GetEnvironmentVariable(LongFuzzSession.OutputVariable);
@@ -23,13 +23,13 @@ public sealed class LongFuzzHitArtifactRegressionTests
             session.RecordHit(new LongFuzzHit("HarnessException", LongFuzzHit.Error, 56, "spec-abs",
                 "", "", "", "second failure", secondSource));
 
-            var records = File.ReadAllLines(Path.Combine(output.FullName, "hits.jsonl"))
+            var records = (await File.ReadAllLinesAsync(Path.Combine(output.FullName, "hits.jsonl"), TestContext.CurrentContext.CancellationToken))
                 .Select(line => JsonSerializer.Deserialize<LongFuzzHitRecord>(line)!).ToImmutableArray();
             Assert.That(records, Has.Length.EqualTo(2));
             Assert.That(records[0].SourceFile, Is.Not.EqualTo(records[1].SourceFile));
-            Assert.That(File.ReadAllText(Path.Combine(output.FullName, records[0].SourceFile)),
+            Assert.That(await File.ReadAllTextAsync(Path.Combine(output.FullName, records[0].SourceFile), TestContext.CurrentContext.CancellationToken),
                 Does.Contain(firstSource));
-            Assert.That(File.ReadAllText(Path.Combine(output.FullName, records[1].SourceFile)),
+            Assert.That(await File.ReadAllTextAsync(Path.Combine(output.FullName, records[1].SourceFile), TestContext.CurrentContext.CancellationToken),
                 Does.Contain(secondSource));
         }
         finally
@@ -39,7 +39,7 @@ public sealed class LongFuzzHitArtifactRegressionTests
     }
 
     [Test]
-    public void ReusedOutputPreservesPreviousHitAndDistinctKindsKeepTheirLegacyNames()
+    public async Task ReusedOutputPreservesPreviousHitAndDistinctKindsKeepTheirLegacyNames()
     {
         using var output = new TempDirectory("longfuzz-hit-artifacts-");
         var previousOutput = Environment.GetEnvironmentVariable(LongFuzzSession.OutputVariable);
@@ -55,15 +55,15 @@ public sealed class LongFuzzHitArtifactRegressionTests
             secondRun.RecordHit(new LongFuzzHit("FalseProven", LongFuzzHit.Error, 56, "third",
                 "", "", "", "", "public class DifferentKind {}"));
 
-            var records = File.ReadAllLines(Path.Combine(output.FullName, "hits.jsonl"))
+            var records = (await File.ReadAllLinesAsync(Path.Combine(output.FullName, "hits.jsonl"), TestContext.CurrentContext.CancellationToken))
                 .Select(line => JsonSerializer.Deserialize<LongFuzzHitRecord>(line)!).ToImmutableArray();
             Assert.That(records, Has.Length.EqualTo(3));
             Assert.That(records[0].SourceFile, Is.EqualTo("hits/contract-matrix-seed56-HarnessException.cs"));
             Assert.That(records[1].SourceFile, Is.EqualTo("hits/contract-matrix-seed56-HarnessException-1.cs"));
             Assert.That(records[2].SourceFile, Is.EqualTo("hits/contract-matrix-seed56-FalseProven.cs"));
-            Assert.That(File.ReadAllText(Path.Combine(output.FullName, records[0].SourceFile)),
+            Assert.That(await File.ReadAllTextAsync(Path.Combine(output.FullName, records[0].SourceFile), TestContext.CurrentContext.CancellationToken),
                 Does.Contain("public class FirstRun {}"));
-            Assert.That(File.ReadAllText(Path.Combine(output.FullName, records[1].SourceFile)),
+            Assert.That(await File.ReadAllTextAsync(Path.Combine(output.FullName, records[1].SourceFile), TestContext.CurrentContext.CancellationToken),
                 Does.Contain("public class SecondRun {}"));
         }
         finally
@@ -74,7 +74,7 @@ public sealed class LongFuzzHitArtifactRegressionTests
 
     // The run log must be enough to reproduce a failure, without its files.
     [Test]
-    public void TheEventLogCarriesTheSourceOfTheFirstFailuresOfEachKind()
+    public async Task TheEventLogCarriesTheSourceOfTheFirstFailuresOfEachKind()
     {
         using var output = new TempDirectory("longfuzz-hit-artifacts-");
         var previousOutput = Environment.GetEnvironmentVariable(LongFuzzSession.OutputVariable);
@@ -90,7 +90,7 @@ public sealed class LongFuzzHitArtifactRegressionTests
                     "", "", "", "", "public class Failed" + seed + " {}"));
             }
 
-            var log = File.ReadAllText(Path.Combine(output.FullName, "events.log"));
+            var log = await File.ReadAllTextAsync(Path.Combine(output.FullName, "events.log"), TestContext.CurrentContext.CancellationToken);
             Assert.That(log, Does.Contain("public class Failed1 {}").And.Contain("public class Failed3 {}"));
             Assert.That(log, Does.Not.Contain("public class Failed4 {}").And.Not.Contain("public class Warned {}"));
             Assert.That(log, Does.Contain("::endgroup::"));
