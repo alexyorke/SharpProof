@@ -486,6 +486,13 @@ internal static partial class CSharpOperationSemantics
         return name;
     }
 
+    internal static bool IsFrameworkTaskFacade(INamedTypeSymbol type)
+    {
+        type = RepositoryParameterGuard.NotNull(type, nameof(type));
+        return type is { Name: "Task", TypeKind: TypeKind.Class, ContainingAssembly.Name: "System.Threading.Tasks" } &&
+            IsFrameworkSymbol(type);
+    }
+
     private static bool IsFrameworkSymbol(ISymbol symbol)
     {
         if (!symbol.DeclaringSyntaxReferences.IsEmpty)
