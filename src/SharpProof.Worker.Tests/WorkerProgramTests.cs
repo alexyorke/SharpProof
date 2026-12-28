@@ -70,7 +70,7 @@ public sealed class WorkerProgramTests
         Assert.That(exitCode, Is.EqualTo(2));
         Assert.That(File.Exists(requestPath), Is.False);
 
-        arguments[^1] = "1";
+        arguments[^1] = WorkerBudgets.DefaultMaximumExpressionDepth.ToString(System.Globalization.CultureInfo.InvariantCulture);
         var validExitCode = await InvokeLauncherAsync(arguments.ToImmutable());
 
         Assert.That(validExitCode, Is.Zero);
