@@ -163,6 +163,9 @@ public sealed class DeconstructionAssignmentLoweringTests
     [TestCase("string version; int downloads; async System.Threading.Tasks.Task Target() { (version, downloads) = await Read(); } async System.Threading.Tasks.Task<(string, int)> Read() { await System.Threading.Tasks.Task.Yield(); return (null, 1); }")]
     [TestCase("System.Uri index; bool cached; void Target(System.Uri uri) { (index, cached) = (uri, true); }")]
     [TestCase("int x, y; void Target() { (this.x, this.y) = (1, 2); }")]
+    [TestCase("bool WelcomeShown { get; set; } string ReleaseNotesShown { get; set; } void Target(string version) { (WelcomeShown, ReleaseNotesShown) = (true, version); }")]
+    [TestCase("int X { get; set; } int Y { get; set; } void Target() { (X, Y) = Read(); } (int, int) Read() => (1, 2);")]
+    [TestCase("int x; int Y { get; set; } void Target() { (this.x, this.Y) = (1, 2); }")]
     public void TupleStoresToThisKeepBothFieldWrites(string member)
     {
         var lowering = LowerInstance(member);
@@ -174,6 +177,9 @@ public sealed class DeconstructionAssignmentLoweringTests
     [TestCase("int x; static int y; void Target() { (x, y) = (1, 2); }")]
     [TestCase("int x; volatile int y; void Target() { (x, y) = (1, 2); }")]
     [TestCase("int x; void Target(int[] values) { (x, values[0]) = (1, 2); }")]
+    [TestCase("int X { get; set; } int Y { get => 1; set { } } void Target() { (X, Y) = (1, 2); }")]
+    [TestCase("static int X { get; set; } int Y { get; set; } void Target() { (X, Y) = (1, 2); }")]
+    [TestCase("int X { get; set; } int Y { get; set; } void Target(Subject other) { (X, other.Y) = (1, 2); }")]
     [TestCase("int x, y; void Target(int z) { (x, y) = (1, __refvalue(__makeref(z), int)); }")]
     public void TupleFieldStoresRequireSupportedInstanceTargets(string member)
     {
@@ -183,6 +189,7 @@ public sealed class DeconstructionAssignmentLoweringTests
     [TestCase("int x; void Target(int y) { (x, y) = (1, 2); }")]
     [TestCase("int x; int Target() { int y; (x, y) = (1, 2); return y; }")]
     [TestCase("int x; void Target(int y) { (x, _) = Pick(y); } static (int, int) Pick(int n) => (n, 2);")]
+    [TestCase("int X { get; set; } void Target(int y) { (X, _) = Pick(y); } static (int, int) Pick(int n) => (n, 2);")]
     [TestCase("string text; async System.Threading.Tasks.Task Target(string input) { (text, input) = await Read(input); } async System.Threading.Tasks.Task<(string, string)> Read(string input) { await System.Threading.Tasks.Task.Yield(); return (input, input); }")]
     public void FieldTuplesKeepTheOtherTargetsInOrder(string member)
     {
