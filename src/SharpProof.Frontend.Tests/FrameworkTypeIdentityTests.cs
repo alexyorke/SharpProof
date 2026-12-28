@@ -78,20 +78,7 @@ public sealed class FrameworkTypeIdentityTests
             "public static class C { public static object Target(System.Type type) { " +
             "if (System.Nullable.GetUnderlyingType(type) is not null) return null; " +
             "byte[] bytes = new byte[RuntimeHelpers.SizeOf(type.TypeHandle)]; " + body + " } }";
-        var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.Preview), "runtime-box.cs");
-        var directory = Directory.GetDirectories("/usr/share/dotnet/packs/Microsoft.NETCore.App.Ref", "10.*").Order(StringComparer.Ordinal).Last();
-        var references = Directory.GetFiles(Path.Combine(directory, "ref", "net10.0"), "*.dll")
-            .Select(static path => MetadataReference.CreateFromFile(path));
-        var compilation = CSharpCompilation.Create("RuntimeBoxSubject", [tree], references,
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
-        Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
-        var method = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
-        var model = compilation.GetSemanticModel(tree);
-        var factory = new IrFactory();
-        var context = new TotalLoweringContext(factory, (IMethodSymbol)model.GetDeclaredSymbol(method)!);
-        var graph = ControlFlowGraph.Create(method, model)!;
-        var lowered = RoslynProgramLowering.LowerCandidate(graph, context, static _ => true, null,
-            TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
+        var (lowered, factory) = LowerNet10(source);
         Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
         if (admitted)
         {
@@ -101,6 +88,39 @@ public sealed class FrameworkTypeIdentityTests
             Assert.That(lowered.Program.Blocks.Select(static block => block.Terminator).OfType<IrThrowInstruction>()
                 .Any(static thrown => thrown.ExceptionKind == IrExceptionKind.NullReference), Is.True);
         }
+    }
+
+    [TestCase("Base64Url.TryDecodeFromUtf8(input, output, out count)", true)]
+    [TestCase("Base64Url.TryEncodeToUtf8(input, output, out count)", true)]
+    [TestCase("Base64Url.IsValid(input, out count)", true)]
+    [TestCase("Base64Url.TryDecodeFromUtf8(input, output, out counts[0])", false)]
+    public void Base64UrlUsesTheFrameworkSpanOverloads(string expression, bool admitted)
+    {
+        System.ArgumentNullException.ThrowIfNull(expression);
+        var (lowered, _) = LowerNet10("using System; using System.Buffers.Text; public class C { " +
+            "public bool Target(ReadOnlySpan<byte> input, Span<byte> output, int[] counts) { " +
+            "int count = 0; try { return " + expression + "; } catch { return false; } } }");
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+    }
+
+    private static (FrontendProgramLoweringResult Lowered, IrFactory Factory) LowerNet10(string source)
+    {
+        System.ArgumentNullException.ThrowIfNull(source);
+        var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.Preview), "framework.cs");
+        var directory = Directory.GetDirectories("/usr/share/dotnet/packs/Microsoft.NETCore.App.Ref", "10.*").Order(StringComparer.Ordinal).Last();
+        var references = Directory.GetFiles(Path.Combine(directory, "ref", "net10.0"), "*.dll")
+            .Select(static path => MetadataReference.CreateFromFile(path));
+        var compilation = CSharpCompilation.Create("FrameworkSubject", [tree], references,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        var method = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var model = compilation.GetSemanticModel(tree);
+        var factory = new IrFactory();
+        var context = new TotalLoweringContext(factory, (IMethodSymbol)model.GetDeclaredSymbol(method)!);
+        var graph = ControlFlowGraph.Create(method, model)!;
+        var lowered = RoslynProgramLowering.LowerCandidate(graph, context, static _ => true, null,
+            TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
+        return (lowered, factory);
     }
 
     // The .NET Framework signs mscorlib with the ECMA key.

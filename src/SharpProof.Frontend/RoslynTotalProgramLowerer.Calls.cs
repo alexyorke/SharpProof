@@ -138,7 +138,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             } ||
             method.ReturnType.IsRefLikeType || !timestampFormat &&
             !readerCall && !jsonReader && !sequenceRead && !IsBinaryPrimitiveRead(method) && !IsUtf8NumberParser(method) &&
-            !IsUtf8Formatter(method) &&
+            !IsUtf8Formatter(method) && !IsBase64Codec(method) &&
             !IsSpanNumberParser(method) && !IsDateOnlyParser(method) && !IsDateTimeParser(method) &&
             !IsDateTimeOffsetParser(method) && !IsEnumSpanParser(method) && !memoryWrite && !IsBase64Conversion(method) &&
             method.Parameters.Any(static parameter =>
@@ -419,6 +419,22 @@ internal sealed partial class RoslynTotalProgramLowerer
                 method is { Name: "CopyTo", ReturnsVoid: true, Parameters.Length: 2 } &&
                 method.Parameters[1] is { RefKind: RefKind.None, Type: INamedTypeSymbol span } &&
                 CSharpOperationSemantics.IsBoundFrameworkType(span, "System.Span`1", _context.Compilation));
+    }
+
+    // The codec may write to a destination span or the input buffer itself.
+    // Its counts are ordinary out variables, including on partial progress.
+    private bool IsBase64Codec(IMethodSymbol method)
+    {
+        return method is { IsStatic: true, Arity: 0 } &&
+            (CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Buffers.Text.Base64", _context.Compilation) ||
+                CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Buffers.Text.Base64Url", _context.Compilation)) &&
+            method.Parameters.Any(static p => p.RefKind == RefKind.Out) &&
+            method.Parameters.All(p => p is { RefKind: RefKind.Out, Type.SpecialType: SpecialType.System_Int32 } ||
+                p.RefKind == RefKind.None && (p.Type.SpecialType is SpecialType.System_Boolean or SpecialType.System_Int32 ||
+                    p.Type is INamedTypeSymbol { Arity: 1 } span &&
+                    span.TypeArguments[0].SpecialType is SpecialType.System_Byte or SpecialType.System_Char &&
+                    (CSharpOperationSemantics.IsBoundFrameworkType(span, "System.Span`1", _context.Compilation) ||
+                        CSharpOperationSemantics.IsBoundFrameworkType(span, "System.ReadOnlySpan`1", _context.Compilation))));
     }
 
     // The formatter can write through the span but cannot retain it in
