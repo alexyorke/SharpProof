@@ -288,6 +288,23 @@ public sealed class NullableValueLoweringTests
         Assert.That(lowered.Program.Blocks.Select(block => block.Terminator).OfType<IrBranchInstruction>().Count(), Is.GreaterThanOrEqualTo(2));
     }
 
+    [TestCase("int? Target(H h) => h.N++; public sealed class H { public int? N; }")]
+    [TestCase("int? Target(H h) => --h.N; public sealed class H { public int? N { get; set; } }")]
+    [TestCase("int? Target(H h) => checked(h.N++); public sealed class H { public int? N { get; set; } }")]
+    [TestCase("int? Target(Model m) => m.H.N++; public sealed class Model { public H H { get; set; } } public sealed class H { public int? N { get; set; } }")]
+    public void LiftedMemberUpdatesReadOnceAndRecordTheReceiverWrite(string member)
+    {
+        System.ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var instructions = lowered.Program.Blocks.SelectMany(block => block.Instructions).ToArray();
+        Assert.That(instructions.OfType<IrHavocInstruction>(), Has.Exactly(1).Items);
+        var write = instructions.OfType<IrWriteInstruction>().Single(item => item.Region == IrWriteRegion.Field && !item.IsStore);
+        Assert.That(write.Target, Is.Not.Null);
+        Assert.That(lowered.Program.Blocks.Select(block => block.Terminator).OfType<IrBranchInstruction>().Count(), Is.GreaterThanOrEqualTo(2));
+    }
+
     // Equals with an argument of another type, hash codes whose formula
     // depends on the runtime, conversions into enums, byte-sized enum arithmetic (which promotes and narrows),
     // and other underlying types stay closed.
