@@ -502,6 +502,15 @@ internal static partial class CSharpOperationSemantics
         return name;
     }
 
+    // System.Console also defines an internal EncodingExtensions. Use the
+    // selected symbol's assembly rather than a compilation-wide name lookup.
+    internal static bool IsFrameworkEncodingExtensions(INamedTypeSymbol type)
+    {
+        type = RepositoryParameterGuard.NotNull(type, nameof(type));
+        return type is { ContainingAssembly.Name: "System.Memory", ContainingType: null } &&
+            MetadataFullName(type) == "System.Text.EncodingExtensions" && IsFrameworkSymbol(type);
+    }
+
     internal static bool IsFrameworkTaskFacade(INamedTypeSymbol type)
     {
         type = RepositoryParameterGuard.NotNull(type, nameof(type));

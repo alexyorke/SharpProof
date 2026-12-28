@@ -127,7 +127,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         invocation = RepositoryParameterGuard.NotNull(invocation, nameof(invocation));
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         var method = invocation.TargetMethod;
-        var sequenceRead = IsReadOnlySequenceCall(method);
+        var sequenceRead = IsReadOnlySequenceCall(method) || IsSequenceEncodingCall(method);
         var readerCall = IsSequenceReaderCall(method);
         var jsonReader = IsJsonReaderCall(method);
         var memoryWrite = IsMemoryWrite(method);
@@ -429,6 +429,23 @@ internal sealed partial class RoslynTotalProgramLowerer
             method.Parameters[1] is { RefKind: RefKind.In or RefKind.Ref, Type: { IsUnmanagedType: true, IsRefLikeType: false } value } &&
             value is not ITypeParameterSymbol { AllowsRefLikeType: true } &&
             SymbolEqualityComparer.Default.Equals(value, method.TypeArguments[0]);
+    }
+
+    // Encoding extensions take the sequence by readonly reference after the
+    // encoding. A span or writer destination may be modified on either exit.
+    private bool IsSequenceEncodingCall(IMethodSymbol method)
+    {
+        return method is { IsStatic: true, Arity: 0, Name: "GetString" or "GetBytes" or "GetChars", Parameters.Length: 2 or 3 } &&
+            method.Parameters[0] is { RefKind: RefKind.None } encoding &&
+            method.Parameters[1] is { RefKind: RefKind.In, Type: INamedTypeSymbol { Arity: 1 } sequence } &&
+            sequence.TypeArguments[0].SpecialType is SpecialType.System_Byte or SpecialType.System_Char &&
+            CSharpOperationSemantics.IsFrameworkEncodingExtensions(method.ContainingType) &&
+            CSharpOperationSemantics.IsBoundFrameworkType(encoding.Type, "System.Text.Encoding", _context.Compilation) &&
+            CSharpOperationSemantics.IsBoundFrameworkType(sequence, "System.Buffers.ReadOnlySequence`1", _context.Compilation) &&
+            (method.Parameters.Length == 2 ||
+                method.Parameters[2] is { RefKind: RefKind.None, Type: INamedTypeSymbol destination } &&
+                (CSharpOperationSemantics.IsBoundFrameworkType(destination, "System.Span`1", _context.Compilation) ||
+                    CSharpOperationSemantics.IsBoundFrameworkType(destination, "System.Buffers.IBufferWriter`1", _context.Compilation)));
     }
 
     // The decoder writes through its byte span and reports the source
