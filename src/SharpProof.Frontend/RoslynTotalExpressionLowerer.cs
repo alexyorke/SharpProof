@@ -3702,12 +3702,13 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
 
         if (block is { } arrayBlock && input is IArrayTypeSymbol
             {
-                IsSZArray: true, ElementType.SpecialType: SpecialType.System_Int32 or SpecialType.System_Char
+                IsSZArray: true,
+                ElementType.SpecialType: SpecialType.System_Int32 or SpecialType.System_Char or SpecialType.System_Boolean
             } array &&
             pattern is IListPatternOperation arrayList &&
             (arrayList.DeclaredSymbol == null || arrayList is { Parent: IIsPatternOperation, DeclaredSymbol: ILocalSymbol }) &&
             _factory.GetTypeInfo(value.Type).ElementType == _context.Type(array.ElementType))
-        { return IntegerArrayListPattern(arrayList, array.ElementType, value, arrayBlock, depth); }
+        { return ScalarArrayListPattern(arrayList, array.ElementType, value, arrayBlock, depth); }
 
         if (pattern is IConstantPatternOperation constant &&
             CSharpOperationSemantics.IsScalar(input) &&
@@ -3745,7 +3746,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
 
     // A bare slice separates fixed offsets from the start and end. Guard the
     // reads with short-circuiting tests so null and short arrays never fault.
-    private IrTerm? IntegerArrayListPattern(IListPatternOperation list, ITypeSymbol elementType, IrTerm value, IrBlockId block, int depth)
+    private IrTerm? ScalarArrayListPattern(IListPatternOperation list, ITypeSymbol elementType, IrTerm value, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         var slice = -1;
