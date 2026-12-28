@@ -11,7 +11,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         var targets = CSharpOperationSemantics.FrameworkDeconstruction(operation);
-        if (targets.IsDefault || targets.Any(target => target is not (IDiscardOperation or IArrayElementReferenceOperation or IFieldReferenceOperation) && !TryStorage(target, out _)))
+        if (targets.IsDefault || targets.Any(target => target is not (IDiscardOperation or IArrayElementReferenceOperation or IFieldReferenceOperation or IPropertyReferenceOperation) && !TryStorage(target, out _)))
         { return targets.IsDefault ? DeconstructCall(operation, block, depth) : null; }
         var hasParameters = targets.Any(static target => target is IParameterReferenceOperation);
         if (hasParameters)
@@ -21,12 +21,13 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 captures.Contains(parameter.Parameter, SymbolEqualityComparer.Default)))
             { return null; }
         }
-        if (targets.Any(static target => target is IFieldReferenceOperation))
+        if (targets.Any(static target => target is IFieldReferenceOperation or IPropertyReferenceOperation))
         {
             if (RootBody?.Invoke() != true || operation.Parent is not IExpressionStatementOperation ||
                 targets.Any(target => target is IArrayElementReferenceOperation ||
-                    target is IFieldReferenceOperation field && (!IsImplicitThis(field.Instance) ||
-                        !CSharpOperationSemantics.IsSupportedFieldWrite(BoundField(field.Field), _context.Target.ContainingAssembly, simpleAssignment: true))))
+                    target is IFieldReferenceOperation or IPropertyReferenceOperation &&
+                    (TupleTargetField(target) is not { } field ||
+                        !CSharpOperationSemantics.IsSupportedFieldWrite(BoundField(field), _context.Target.ContainingAssembly, simpleAssignment: true))))
             { return null; }
             if (CSharpOperationSemantics.FrameworkTupleLiteral(operation.Value) is { } literal)
             { return LowerTupleLiteral(literal, block, depth + 1, targets, discardResult: true); }
@@ -120,8 +121,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
                     { return store; }
                     block = store.Continuation;
                 }
-                else if (targets[i] is IFieldReferenceOperation field)
-                { StoreTupleField(field, values[i], block); }
+                else if (TupleTargetField(targets[i]) is { } field)
+                { Store(block, _context.Site(targets[i]), IrWriteRegion.Field, field, _context.ReceiverValue(), values[i]); }
                 else if (TryStorage(targets[i], out var storage))
                 { StoreLocal(targets[i], targets[i], storage, new(values[i], block, FrontendSubsetClassification.Exact)); }
             }
@@ -133,9 +134,14 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return new(_factory.Variable(value), block, FrontendSubsetClassification.Exact);
     }
 
-    private void StoreTupleField(IFieldReferenceOperation field, IrTerm value, IrBlockId block)
+    private IFieldSymbol? TupleTargetField(IOperation target)
     {
-        Store(block, _context.Site(field), IrWriteRegion.Field, field.Field, ImplicitReceiver(field.Instance), value);
+        return target switch
+        {
+            IFieldReferenceOperation field when IsImplicitThis(field.Instance) => field.Field,
+            IPropertyReferenceOperation property when IsImplicitThis(property.Instance) => CSharpOperationSemantics.SetterField(property.Property),
+            _ => null
+        };
     }
 
     // Each target of a computed tuple takes an unknown value of its type.
@@ -143,9 +149,9 @@ internal sealed partial class RoslynTotalExpressionLowerer
     {
         foreach (var target in targets)
         {
-            if (target is IFieldReferenceOperation field)
+            if (TupleTargetField(target) is { } field)
             {
-                StoreTupleField(field, UnknownTupleElement(field, block), block);
+                Store(block, _context.Site(target), IrWriteRegion.Field, field, _context.ReceiverValue(), UnknownTupleElement(target, block));
                 continue;
             }
             if (!TryStorage(target, out var storage))

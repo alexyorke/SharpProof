@@ -30,6 +30,8 @@ public sealed class DeconstructionAssignmentTests
     [TestCase("int x; public int M() { Contract.Ensures(Contract.Result<int>() == 2); (x, x) = (1, 2); return x; }")]
     [TestCase("int x; public int M(int n) { Contract.Requires(n == 2); Contract.Ensures(Contract.Result<int>() == 3); (x, n) = (n + 1, n + 2); return x; }")]
     [TestCase("int x; public int M() { Contract.Ensures(Contract.Result<int>() == 2); x = 2; int y; (x, y) = (1, x); return y; }")]
+    [TestCase("int X { get; set; } int Y { get; set; } public int M() { Contract.Ensures(Contract.Result<int>() == 2); X = 1; Y = 2; (X, Y) = (Y, X); return X; }")]
+    [TestCase("int X { get; set; } int Y { get; set; } public int M() { Contract.Ensures(Contract.Result<int>() == 1); X = 1; Y = 2; (X, Y) = (Y, X); return Y; }")]
     public async Task AClaimThatDoesNotDependOnTheElementsIsProven(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -53,6 +55,7 @@ public sealed class DeconstructionAssignmentTests
     [TestCase("int x, y; [EnforcePure] public void M() { (x, y) = (1, 2); }")]
     [TestCase("int x, y; [DoesNotThrow] public void M() { (x, y) = Globals.Fails(); }")]
     [TestCase("int x; [EnforcePure] public void M() { (x, _) = Globals.Counted(); }")]
+    [TestCase("int X { get; set; } int Y { get; set; } [EnforcePure] public void M() { (X, Y) = (1, 2); }")]
     public async Task TheDeconstructionProvesNothingAboutWhatItWritesOrRuns(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
