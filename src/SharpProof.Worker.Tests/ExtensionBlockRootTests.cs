@@ -10,8 +10,9 @@ namespace SharpProof.Worker.Test;
 [TestFixture]
 public sealed class ExtensionBlockRootTests
 {
-    private const string Types = "public sealed class Box { public int N; } public struct Pt { public int X; public int Y; } " +
-        "public interface ICounted<T> { int Count(); } ";
+    private const string Types =
+        "public sealed class Box { public int N; } public struct Pt { public int X; public int Y; } "
+        + "public interface ICounted<T> { int Count(); } ";
 
     // A claim about the receiver's fields or length.
     [TestCase("Box b", "public int Get() { Contract.Ensures(Contract.Result<int>() == 7); return b.N; }", "Refuted")]
@@ -29,6 +30,7 @@ public sealed class ExtensionBlockRootTests
     public async Task AnExtensionMemberIsVerifiedWithItsReceiverAsAnInput(string receiver, string member, string outcome)
     {
         var claim = await VerifyAsync(receiver, member);
+
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
@@ -38,35 +40,70 @@ public sealed class ExtensionBlockRootTests
     [TestCase("Box b", "public bool IsNull() { Contract.Ensures(Contract.Result<bool>() == false); return b == null; }", "Refuted")]
     [TestCase("Box b", "public bool IsNull() { Contract.Ensures(Contract.Result<bool>() == true); return b == null; }", "Refuted")]
     [TestCase("string s", "public bool IsNull() { Contract.Ensures(Contract.Result<bool>() == false); return s == null; }", "Refuted")]
-    [TestCase("System.Collections.Generic.IEnumerable<int> xs", "public bool Has() { Contract.Ensures(Contract.Result<bool>() == true); return xs != null; }", "Refuted")]
-    [TestCase("Box b", "public int Get() { Contract.Requires(b != null); Contract.Ensures(Contract.Result<int>() == b.N); return b.N; }", "Proven")]
+    [TestCase(
+        "System.Collections.Generic.IEnumerable<int> xs",
+        "public bool Has() { Contract.Ensures(Contract.Result<bool>() == true); return xs != null; }",
+        "Refuted"
+    )]
+    [TestCase(
+        "Box b",
+        "public int Get() { Contract.Requires(b != null); Contract.Ensures(Contract.Result<int>() == b.N); return b.N; }",
+        "Proven"
+    )]
     [TestCase("Box b", "public int Get() { Contract.Ensures(Contract.Result<int>() == 3); b.N = 3; return b.N; }", "Proven")]
     public async Task TheReceiverOfAnExtensionMemberMayBeNull(string receiver, string member, string outcome)
     {
         var claim = await VerifyAsync(receiver, member);
+
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
     // The receiver and a reference parameter of the same type may be one object.
     [TestCase("Box b", "public int Get(Box c) { Contract.Ensures(Contract.Result<int>() == 1); b.N = 1; c.N = 2; return b.N; }", "Refuted")]
     [TestCase("Box b", "public int Get(Box c) { Contract.Ensures(Contract.Result<int>() == 2); b.N = 1; c.N = 2; return c.N; }", "Proven")]
-    [TestCase("Box b", "public bool Same(object o) { Contract.Ensures(Contract.Result<bool>() == false); return ReferenceEquals(b, o); }", "Refuted")]
+    [TestCase(
+        "Box b",
+        "public bool Same(object o) { Contract.Ensures(Contract.Result<bool>() == false); return ReferenceEquals(b, o); }",
+        "Refuted"
+    )]
     public async Task TheReceiverOfAnExtensionMemberMayAliasAnArgument(string receiver, string member, string outcome)
     {
         var claim = await VerifyAsync(receiver, member);
+
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
     // A block's own type parameter is opaque: the receiver may be null, a
     // claim that holds for every value is proved, and one about what a call on
     // the receiver returns is not.
-    [TestCase("<T>", "System.Collections.Generic.IEnumerable<T> xs", "public bool Has() { Contract.Ensures(Contract.Result<bool>() == (xs != null)); return xs != null; }", "Proven")]
-    [TestCase("<T>", "System.Collections.Generic.IEnumerable<T> xs", "public bool Has() { Contract.Ensures(Contract.Result<bool>() == true); return xs != null; }", "Refuted")]
-    [TestCase("<T>", "System.Collections.Generic.IList<T> xs", "public int Get(int i) { Contract.Ensures(Contract.Result<int>() == i); return i; }", "Proven")]
-    [TestCase("<T>", "System.Collections.Generic.IList<T> xs", "public int Get(int i) { Contract.Ensures(Contract.Result<int>() == i + 1); return i; }", "Refuted")]
+    [TestCase(
+        "<T>",
+        "System.Collections.Generic.IEnumerable<T> xs",
+        "public bool Has() { Contract.Ensures(Contract.Result<bool>() == (xs != null)); return xs != null; }",
+        "Proven"
+    )]
+    [TestCase(
+        "<T>",
+        "System.Collections.Generic.IEnumerable<T> xs",
+        "public bool Has() { Contract.Ensures(Contract.Result<bool>() == true); return xs != null; }",
+        "Refuted"
+    )]
+    [TestCase(
+        "<T>",
+        "System.Collections.Generic.IList<T> xs",
+        "public int Get(int i) { Contract.Ensures(Contract.Result<int>() == i); return i; }",
+        "Proven"
+    )]
+    [TestCase(
+        "<T>",
+        "System.Collections.Generic.IList<T> xs",
+        "public int Get(int i) { Contract.Ensures(Contract.Result<int>() == i + 1); return i; }",
+        "Refuted"
+    )]
     public async Task AMemberOfAGenericBlockIsVerifiedWithItsReceiver(string typeParameters, string receiver, string member, string outcome)
     {
         var claim = await VerifyAsync(receiver, member, typeParameters);
+
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
@@ -75,6 +112,7 @@ public sealed class ExtensionBlockRootTests
     public async Task AResultOfACallOnAGenericReceiverIsNotDecided(string member)
     {
         var claim = await VerifyAsync("ICounted<T> source", member, "<T>");
+
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), claim.Reason.ToString());
     }
 
@@ -85,13 +123,18 @@ public sealed class ExtensionBlockRootTests
     public async Task AnUnsupportedReceiverOrBodyKeepsItsClaimUnknown(string receiver, string member)
     {
         var claim = await VerifyAsync(receiver, member);
+
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), claim.Reason.ToString());
     }
 
     [Test]
     public async Task CounterexampleNamesIncludeTheReceiverAfterExplicitParameters()
     {
-        var claim = await VerifyAsync("int value", "public int Get(int other) { Contract.Ensures(Contract.Result<int>() == other); return value; }");
+        var claim = await VerifyAsync(
+            "int value",
+            "public int Get(int other) { Contract.Ensures(Contract.Result<int>() == other); return value; }"
+        );
+
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted));
         Assert.That(claim.Presentation!.ParameterNames, Is.EqualTo(System.Collections.Immutable.ImmutableArray.Create("other", "value")));
     }
@@ -101,6 +144,7 @@ public sealed class ExtensionBlockRootTests
     public async Task AStaticMemberOfAnExtensionBlockIsVerifiedWithoutAReceiver()
     {
         var claim = await VerifyAsync("Box b", "public static int Id(int x) { Contract.Ensures(Contract.Result<int>() == x); return x; }");
+
         Assert.That(claim.Presentation!.ParameterNames, Is.EqualTo(System.Collections.Immutable.ImmutableArray.Create("x")));
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());
     }
@@ -109,13 +153,34 @@ public sealed class ExtensionBlockRootTests
     {
         ArgumentNullException.ThrowIfNull(receiver);
         ArgumentNullException.ThrowIfNull(member);
-        var source = "using SharpProof.Attributes; " + Types + "public static class E { extension" + typeParameters + "(" + receiver + ") { " + member + " } }";
-        var compilation = TestCompilation.Create("ExtensionBlock", [("Subject.cs", source)],
-            Microsoft.CodeAnalysis.CSharp.LanguageVersion.Preview);
+        var source =
+            "using SharpProof.Attributes; "
+            + Types
+            + "public static class E { extension"
+            + typeParameters
+            + "("
+            + receiver
+            + ") { "
+            + member
+            + " } }";
+        var compilation = TestCompilation.Create(
+            "ExtensionBlock",
+            [("Subject.cs", source)],
+            Microsoft.CodeAnalysis.CSharp.LanguageVersion.Preview
+        );
         TestCompilation.AssertNoErrors(compilation);
         var discovery = new ClaimManifestBuilder(compilation).Build();
-        using var project = await ShadowTestProject.CreateAsync(CompilerManifestArtifactProducer.Create(compilation, "/project", "net10.0",
-            WorkerFeatureSet.All, discovery, WorkerBudgets.DefaultMaximumExpressionDepth, TestContext.CurrentContext.CancellationToken));
+        using var project = await ShadowTestProject.CreateAsync(
+            CompilerManifestArtifactProducer.Create(
+                compilation,
+                "/project",
+                "net10.0",
+                WorkerFeatureSet.All,
+                discovery,
+                WorkerBudgets.DefaultMaximumExpressionDepth,
+                TestContext.CurrentContext.CancellationToken
+            )
+        );
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.Errors, Is.Empty);

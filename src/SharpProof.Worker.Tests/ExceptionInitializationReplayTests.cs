@@ -4,6 +4,7 @@ using SharpProof.Ir;
 
 namespace SharpProof.Worker.Test;
 
+[TestFixture]
 internal sealed class ExceptionInitializationReplayTests
 {
     [TestCase("Argument")]
@@ -24,6 +25,7 @@ internal sealed class ExceptionInitializationReplayTests
     public void NormalReplayRequiresAnActualInvariantFrameworkObservation(string kind)
     {
         ArgumentNullException.ThrowIfNull(kind);
+
         var previousUi = CultureInfo.CurrentUICulture;
         var previous = CultureInfo.CurrentCulture;
         try
@@ -31,7 +33,11 @@ internal sealed class ExceptionInitializationReplayTests
             CultureInfo.CurrentUICulture = CultureInfo.InvariantCulture;
             CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
             var (factory, request) = Request(kind, IrHavocOrigin.Approximation, false);
-            var observed = PassiveCallableVcPlan.ObserveExceptionInitialization(factory, request, PassiveCallableVcPlan.WarmExceptionConstructor);
+            var observed = PassiveCallableVcPlan.ObserveExceptionInitialization(
+                factory,
+                request,
+                PassiveCallableVcPlan.WarmExceptionConstructor
+            );
             Assert.That(observed, Is.Not.Null);
             Assert.That(observed!.Boolean, Is.False);
         }
@@ -65,6 +71,7 @@ internal sealed class ExceptionInitializationReplayTests
             CultureInfo.CurrentUICulture = previousUi;
             CultureInfo.CurrentCulture = previous;
         }
+
         Assert.That(observed, Is.False);
         Assert.That(resourceLock, Is.Null);
         Assert.That(culture.Reads, Is.Zero);
@@ -77,12 +84,13 @@ internal sealed class ExceptionInitializationReplayTests
     {
         var (factory, request) = Request("ArgumentNull", origin, wrongType);
         var invoked = false;
+
         Assert.That(PassiveCallableVcPlan.ObserveExceptionInitialization(factory, request, kind =>
-        {
-            ArgumentNullException.ThrowIfNull(kind);
-            invoked = true;
-            return true;
-        }), Is.Null);
+            {
+                ArgumentNullException.ThrowIfNull(kind);
+                invoked = true;
+                return true;
+            }), Is.Null);
         Assert.That(invoked, Is.False);
     }
 
@@ -90,11 +98,12 @@ internal sealed class ExceptionInitializationReplayTests
     public void DisagreeingObservationAndUnknownKindsNeverCertifyReplay()
     {
         var (factory, request) = Request("ArgumentNull", IrHavocOrigin.Approximation, false);
+
         Assert.That(PassiveCallableVcPlan.ObserveExceptionInitialization(factory, request, kind =>
-        {
-            ArgumentNullException.ThrowIfNull(kind);
-            return false;
-        }), Is.Null);
+            {
+                ArgumentNullException.ThrowIfNull(kind);
+                return false;
+            }), Is.Null);
         Assert.Throws<ArgumentOutOfRangeException>((Action)(() => IrOpaqueCallSite.ExceptionInitialization("UserConstructor")));
         Assert.Throws<ArgumentOutOfRangeException>((Action)(() => PassiveCallableVcPlan.WarmExceptionConstructor("UserConstructor")));
     }
@@ -106,13 +115,15 @@ internal sealed class ExceptionInitializationReplayTests
     public void UnownedDescriptionsNeverInvokeExceptionObservation(string description)
     {
         ArgumentNullException.ThrowIfNull(description);
+
         var (factory, request) = Request("ArgumentNull", IrHavocOrigin.Approximation, false, description);
+
         Assert.That(PassiveCallableVcPlan.ObserveExceptionInitialization(factory, request, kind =>
-        {
-            ArgumentNullException.ThrowIfNull(kind);
-            Assert.Fail("Unowned site executed a framework observation.");
-            return true;
-        }), Is.Null);
+            {
+                ArgumentNullException.ThrowIfNull(kind);
+                Assert.Fail("Unowned site executed a framework observation.");
+                return true;
+            }), Is.Null);
     }
 
     [TestCase("initialization")]
@@ -121,18 +132,20 @@ internal sealed class ExceptionInitializationReplayTests
     public void FailedFrameworkObservationsRemainApproximate(string failure)
     {
         ArgumentNullException.ThrowIfNull(failure);
+
         var (factory, request) = Request("ArgumentNull", IrHavocOrigin.Approximation, false);
+
         Assert.That(PassiveCallableVcPlan.ObserveExceptionInitialization(factory, request, kind =>
-        {
-            ArgumentNullException.ThrowIfNull(kind);
-            throw failure switch
             {
-                "initialization" => new TypeInitializationException("Probe", new InvalidOperationException("probe")),
-                "allocation" => Activator.CreateInstance<OutOfMemoryException>(),
-                "resource" => new System.Resources.MissingManifestResourceException("probe"),
-                _ => new ArgumentOutOfRangeException(nameof(failure))
-            };
-        }), Is.Null);
+                ArgumentNullException.ThrowIfNull(kind);
+                throw failure switch
+                {
+                    "initialization" => new TypeInitializationException("Probe", new InvalidOperationException("probe")),
+                    "allocation" => Activator.CreateInstance<OutOfMemoryException>(),
+                    "resource" => new System.Resources.MissingManifestResourceException("probe"),
+                    _ => new ArgumentOutOfRangeException(nameof(failure)),
+                };
+            }), Is.Null);
     }
 
     [Test]
@@ -145,7 +158,11 @@ internal sealed class ExceptionInitializationReplayTests
             CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo("en-US");
             observed = PassiveCallableVcPlan.WarmExceptionConstructor("ArgumentNull");
         }
-        finally { CultureInfo.CurrentUICulture = previous; }
+        finally
+        {
+            CultureInfo.CurrentUICulture = previous;
+        }
+
         Assert.That(observed, Is.False);
     }
 
@@ -153,8 +170,13 @@ internal sealed class ExceptionInitializationReplayTests
     public void ExceptionObservationArgumentsAreValidated()
     {
         var (factory, request) = Request("ArgumentNull", IrHavocOrigin.Approximation, false);
-        Assert.Throws<ArgumentNullException>((Action)(() => PassiveCallableVcPlan.ObserveExceptionInitialization(null!, request, _ => true)));
-        Assert.Throws<ArgumentNullException>((Action)(() => PassiveCallableVcPlan.ObserveExceptionInitialization(factory, null!, _ => true)));
+
+        Assert.Throws<ArgumentNullException>(
+            (Action)(() => PassiveCallableVcPlan.ObserveExceptionInitialization(null!, request, _ => true))
+        );
+        Assert.Throws<ArgumentNullException>(
+            (Action)(() => PassiveCallableVcPlan.ObserveExceptionInitialization(factory, null!, _ => true))
+        );
         Assert.Throws<ArgumentNullException>((Action)(() => PassiveCallableVcPlan.ObserveExceptionInitialization(factory, request, null!)));
         Assert.Throws<ArgumentNullException>((Action)(() => PassiveCallableVcPlan.WarmExceptionConstructor(null!)));
         Assert.Throws<ArgumentNullException>((Action)(() => IrOpaqueCallSite.IsExceptionInitializationKind(null!)));
@@ -163,7 +185,12 @@ internal sealed class ExceptionInitializationReplayTests
         Assert.Throws<ArgumentOutOfRangeException>((Action)(() => IrOpaqueCallSite.ExceptionInitializationKind(factory, default)));
     }
 
-    private static (IrFactory Factory, IrHavocRequest Request) Request(string kind, IrHavocOrigin origin, bool wrongType, string? description = null)
+    private static (IrFactory Factory, IrHavocRequest Request) Request(
+        string kind,
+        IrHavocOrigin origin,
+        bool wrongType,
+        string? description = null
+    )
     {
         ArgumentNullException.ThrowIfNull(kind);
         var factory = new IrFactory();

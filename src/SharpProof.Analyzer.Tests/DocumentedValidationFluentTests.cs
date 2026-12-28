@@ -99,12 +99,17 @@ public sealed class DocumentedValidationFluentTests
     public async Task AValidatorsRuleIsEvidenceForTheRequestProperty(string bounds)
     {
         ArgumentNullException.ThrowIfNull(bounds);
+
         var diagnostics = await Analyze(
             Validator("RuleFor(x => x.Quantity).InclusiveBetween(" + bounds + ");"),
-            OpenApi("\"quantity\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":100}"));
+            OpenApi("\"quantity\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":100}")
+        );
+
         AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
-        AnalyzerTestHost.AssertMessageContains(diagnostics[0],
-            "OpenAPI declares 1 through 100 for 'Quantity' in the request body of POST /items, but the HTTP entry admits 1 through 40");
+        AnalyzerTestHost.AssertMessageContains(
+            diagnostics[0],
+            "OpenAPI declares 1 through 100 for 'Quantity' in the request body of POST /items, but the HTTP entry admits 1 through 40"
+        );
     }
 
     [Test]
@@ -112,12 +117,17 @@ public sealed class DocumentedValidationFluentTests
     {
         var diagnostics = await Analyze(
             Validator(
-                "CascadeMode = CascadeMode.Stop;" +
-                "RuleFor(x => x.Quantity).NotNull().GreaterThan(0).LessThanOrEqualTo(40).WithMessage(\"Quantity is out of range.\");"),
-            OpenApi("\"quantity\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":100}"));
+                "CascadeMode = CascadeMode.Stop;"
+                    + "RuleFor(x => x.Quantity).NotNull().GreaterThan(0).LessThanOrEqualTo(40).WithMessage(\"Quantity is out of range.\");"
+            ),
+            OpenApi("\"quantity\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":100}")
+        );
+
         AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
-        AnalyzerTestHost.AssertMessageContains(diagnostics[0],
-            "OpenAPI declares 1 through 100 for 'Quantity' in the request body of POST /items, but the HTTP entry admits 1 through 40");
+        AnalyzerTestHost.AssertMessageContains(
+            diagnostics[0],
+            "OpenAPI declares 1 through 100 for 'Quantity' in the request body of POST /items, but the HTTP entry admits 1 through 40"
+        );
     }
 
     [Test]
@@ -125,10 +135,14 @@ public sealed class DocumentedValidationFluentTests
     {
         var diagnostics = await Analyze(
             Validator("RuleFor(x => x.Page).GreaterThanOrEqualTo(1).LessThan(10);"),
-            OpenApi("\"page\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":10}"));
+            OpenApi("\"page\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":10}")
+        );
+
         AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
-        AnalyzerTestHost.AssertMessageContains(diagnostics[0],
-            "OpenAPI declares 1 through 10 for 'Page' in the request body of POST /items, but the HTTP entry admits 1 through 9");
+        AnalyzerTestHost.AssertMessageContains(
+            diagnostics[0],
+            "OpenAPI declares 1 through 10 for 'Page' in the request body of POST /items, but the HTTP entry admits 1 through 9"
+        );
     }
 
     [Test]
@@ -136,9 +150,11 @@ public sealed class DocumentedValidationFluentTests
     {
         var diagnostics = await Analyze(
             Validator(
-                "RuleFor(x => x.Quantity).InclusiveBetween(1, 40).When(x => x.Page > 0);" +
-                "RuleFor(x => x.Name).GreaterThan(\"a\");"),
-            OpenApi("\"quantity\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":100}"));
+                "RuleFor(x => x.Quantity).InclusiveBetween(1, 40).When(x => x.Page > 0);" + "RuleFor(x => x.Name).GreaterThan(\"a\");"
+            ),
+            OpenApi("\"quantity\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":100}")
+        );
+
         AnalyzerTestHost.AssertIds(diagnostics, []);
     }
 
@@ -147,7 +163,9 @@ public sealed class DocumentedValidationFluentTests
     {
         var diagnostics = await Analyze(
             Validator("ApplyRules(); RuleFor(x => x.Quantity).InclusiveBetween(1, 40);"),
-            OpenApi("\"quantity\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":100}"));
+            OpenApi("\"quantity\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":100}")
+        );
+
         AnalyzerTestHost.AssertIds(diagnostics, []);
     }
 
@@ -161,6 +179,7 @@ public sealed class DocumentedValidationFluentTests
             }
             """;
         var diagnostics = await Analyze(arrow, OpenApi("\"quantity\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":100}"));
+
         AnalyzerTestHost.AssertIds(diagnostics, []);
     }
 
@@ -175,6 +194,7 @@ public sealed class DocumentedValidationFluentTests
             }
             """;
         var diagnostics = await Analyze(generic, OpenApi("\"quantity\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":100}"));
+
         AnalyzerTestHost.AssertIds(diagnostics, []);
     }
 
@@ -183,10 +203,14 @@ public sealed class DocumentedValidationFluentTests
     {
         var diagnostics = await Analyze(
             Validator("RuleFor(x => x.Page).Equal(5);"),
-            OpenApi("\"page\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":10}"));
+            OpenApi("\"page\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":10}")
+        );
+
         AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
-        AnalyzerTestHost.AssertMessageContains(diagnostics[0],
-            "OpenAPI declares 1 through 10 for 'Page' in the request body of POST /items, but the HTTP entry admits 5 through 5");
+        AnalyzerTestHost.AssertMessageContains(
+            diagnostics[0],
+            "OpenAPI declares 1 through 10 for 'Page' in the request body of POST /items, but the HTTP entry admits 5 through 5"
+        );
     }
 
     [Test]
@@ -201,9 +225,8 @@ public sealed class DocumentedValidationFluentTests
             public sealed class OtherRequest { }
             public sealed class OtherValidator : Validator<OtherRequest> { }
             """;
-        var diagnostics = await Analyze(
-            validators,
-            OpenApi("\"quantity\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":100}"));
+        var diagnostics = await Analyze(validators, OpenApi("\"quantity\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":100}"));
+
         AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
         AnalyzerTestHost.AssertMessageContains(diagnostics[0], "the HTTP entry admits 1 through 40");
     }
@@ -219,7 +242,9 @@ public sealed class DocumentedValidationFluentTests
             """;
         var diagnostics = await Analyze(
             Validator("RuleFor(x => x.Quantity).InclusiveBetween(1, 40);") + second,
-            OpenApi("\"quantity\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":100}"));
+            OpenApi("\"quantity\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":100}")
+        );
+
         AnalyzerTestHost.AssertIds(diagnostics, []);
     }
 
@@ -235,9 +260,8 @@ public sealed class DocumentedValidationFluentTests
                 public InheritingValidator() { RuleFor(x => x.Quantity).InclusiveBetween(1, 40); }
             }
             """;
-        var diagnostics = await Analyze(
-            inherited,
-            OpenApi("\"quantity\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":100}"));
+        var diagnostics = await Analyze(inherited, OpenApi("\"quantity\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":100}"));
+
         AnalyzerTestHost.AssertIds(diagnostics, []);
     }
 
@@ -259,10 +283,14 @@ public sealed class DocumentedValidationFluentTests
     {
         var diagnostics = await Analyze(
             Validator("RuleFor(x => x.Quantity).InclusiveBetween(1, 60);") + EnableDataAnnotations,
-            OpenApi("\"quantity\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":100}"));
+            OpenApi("\"quantity\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":100}")
+        );
+
         AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
-        AnalyzerTestHost.AssertMessageContains(diagnostics[0],
-            "OpenAPI declares 1 through 100 for 'Quantity' in the request body of POST /items, but the HTTP entry admits 1 through 60");
+        AnalyzerTestHost.AssertMessageContains(
+            diagnostics[0],
+            "OpenAPI declares 1 through 100 for 'Quantity' in the request body of POST /items, but the HTTP entry admits 1 through 60"
+        );
     }
 
     // Without a validator, FastEndpoints runs the annotation once DataAnnotations support is enabled.
@@ -271,22 +299,27 @@ public sealed class DocumentedValidationFluentTests
     {
         var diagnostics = await Analyze(
             EnableDataAnnotations,
-            OpenApi("\"quantity\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":100}"));
+            OpenApi("\"quantity\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":100}")
+        );
+
         AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
-        AnalyzerTestHost.AssertMessageContains(diagnostics[0],
-            "OpenAPI declares 1 through 100 for 'Quantity' in the request body of POST /items, but the HTTP entry admits 1 through 50");
+        AnalyzerTestHost.AssertMessageContains(
+            diagnostics[0],
+            "OpenAPI declares 1 through 100 for 'Quantity' in the request body of POST /items, but the HTTP entry admits 1 through 50"
+        );
     }
 
     // Without a validator or the option, FastEndpoints does not run the annotation.
     [Test]
     public async Task AnAnnotationIsNotEvidenceWhenFastEndpointsDoesNotRunDataAnnotations()
     {
-        var diagnostics = await Analyze(
-            string.Empty,
-            OpenApi("\"quantity\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":100}"));
+        var diagnostics = await Analyze(string.Empty, OpenApi("\"quantity\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":100}"));
+
         AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
-        AnalyzerTestHost.AssertMessageContains(diagnostics[0],
-            "OpenAPI declares 1 through 100 for 'Quantity' in the request body of POST /items, but the HTTP entry admits no bound");
+        AnalyzerTestHost.AssertMessageContains(
+            diagnostics[0],
+            "OpenAPI declares 1 through 100 for 'Quantity' in the request body of POST /items, but the HTTP entry admits no bound"
+        );
     }
 
     private static string Validator(string rules)
@@ -305,9 +338,11 @@ public sealed class DocumentedValidationFluentTests
     // The OpenAPI document of the endpoint's request body, with the given property schemas.
     private static string OpenApi(string properties)
     {
-        return "{\"openapi\":\"3.0.1\",\"paths\":{\"/items\":{\"post\":{\"requestBody\":{\"content\":{\"application/json\":{" +
-            "\"schema\":{\"$ref\":\"#/components/schemas/CreateItem\"}}}}}}}," +
-            "\"components\":{\"schemas\":{\"CreateItem\":{\"type\":\"object\",\"properties\":{" + properties + "}}}}}";
+        return "{\"openapi\":\"3.0.1\",\"paths\":{\"/items\":{\"post\":{\"requestBody\":{\"content\":{\"application/json\":{"
+            + "\"schema\":{\"$ref\":\"#/components/schemas/CreateItem\"}}}}}}},"
+            + "\"components\":{\"schemas\":{\"CreateItem\":{\"type\":\"object\",\"properties\":{"
+            + properties
+            + "}}}}}";
     }
 
     private static Task<ImmutableArray<Diagnostic>> Analyze(string validators, string openApi)
@@ -316,6 +351,7 @@ public sealed class DocumentedValidationFluentTests
             Stubs + RequestEndpoint + validators,
             [OpenApiRule],
             "strict",
-            DocumentedValidationSidecar.Named("openapi.json", openApi));
+            DocumentedValidationSidecar.Named("openapi.json", openApi)
+        );
     }
 }

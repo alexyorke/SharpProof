@@ -11,10 +11,10 @@ internal sealed partial class WorkerTests
     [TestCase("[AllowedCapabilities(SharpProofCapability.None)]", true)]
     [TestCase("[EffectContract(SharpProofEffect.None, Complete = true)]", false)]
     [TestCase("[EffectContract(SharpProofEffect.None, Complete = true)]", true)]
-    public async Task EntryInitializationCompletenessDistinguishesMutableAndReadonlyScalarState(
-        string attribute, bool readonlyState)
+    public async Task EntryInitializationCompletenessDistinguishesMutableAndReadonlyScalarState(string attribute, bool readonlyState)
     {
         System.ArgumentNullException.ThrowIfNull(attribute);
+
         var modifier = readonlyState ? "readonly " : "";
         var source = $$"""
             using SharpProof.Attributes;
@@ -26,6 +26,7 @@ internal sealed partial class WorkerTests
             """;
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(source);
         var target = artifact.Callables.Single(callable => callable.EffectClaims.Length != 0);
+
         Assert.That(target.Total, Is.Not.Null);
         Assert.That(target.Total!.EffectsCompleteAtEntry, Is.EqualTo(readonlyState));
 
@@ -44,8 +45,11 @@ internal sealed partial class WorkerTests
             // capability claims accept it, while allocation and complete
             // effect contracts count it.
             var proven = readonlyState || attribute.StartsWith("[AllowedCapabilities", StringComparison.Ordinal);
-            Assert.That(result.Outcome, Is.EqualTo(proven ? WorkerClaimOutcome.Proven : WorkerClaimOutcome.Unknown),
-                WorkerProtocolJson.SerializeResponse(response));
+            Assert.That(
+                result.Outcome,
+                Is.EqualTo(proven ? WorkerClaimOutcome.Proven : WorkerClaimOutcome.Unknown),
+                WorkerProtocolJson.SerializeResponse(response)
+            );
             Assert.That(result.Reason, Is.EqualTo(proven ? WorkerClaimReason.None : WorkerClaimReason.UnsupportedBody));
             Assert.That(WorkerProtocolJson.Validate(response).IsValid, Is.True);
         }

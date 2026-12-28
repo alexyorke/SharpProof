@@ -19,9 +19,10 @@ public sealed class CompilerOrdinaryControlAndAbstractionCoverageTests
     [TestCase(true)]
     public async Task CompilerValidEmptySuppressionReasonCannotSuppressItsOwnClaim(bool emptyReason)
     {
-        var source = "#undef SHARPPROOF_CONTRACTS\nusing SharpProof.Attributes; public static class Subject { " +
-            (emptyReason ? "[SharpProofSuppress(\"\")]" : string.Empty) +
-            "public static int Root() { Contract.Ensures(Contract.Result<int>()==1); return 1; } }";
+        var source =
+            "#undef SHARPPROOF_CONTRACTS\nusing SharpProof.Attributes; public static class Subject { "
+            + (emptyReason ? "[SharpProofSuppress(\"\")]" : string.Empty)
+            + "public static int Root() { Contract.Ensures(Contract.Result<int>()==1); return 1; } }";
         var compilation = TestCompilation.CreateExact("ControlReasonBoundary", [("control-reason.cs", source)]);
         TestCompilation.AssertNoErrors(compilation);
         EmitAndInvoke(compilation, false);
@@ -29,6 +30,7 @@ public sealed class CompilerOrdinaryControlAndAbstractionCoverageTests
         var model = compilation.GetSemanticModel(tree);
         var declaration = (await tree.GetRootAsync()).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var method = (IMethodSymbol)model.GetDeclaredSymbol(declaration)!;
+
         Assert.That(model.GetOperation(declaration), Is.InstanceOf<IMethodBodyOperation>());
         if (emptyReason)
         {
@@ -39,26 +41,42 @@ public sealed class CompilerOrdinaryControlAndAbstractionCoverageTests
         }
         var diagnosticBuilder = ImmutableArray.CreateBuilder<Diagnostic>();
         var session = new AnalyzerSession(compilation, CompilerConfiguration.AdvisoryAll, TestContext.CurrentContext.CancellationToken);
-        Assert.That(SharpProofControlAttributePolicy.ValidateAndShouldSuppress(method, session,
-            diagnosticBuilder.Add, TestContext.CurrentContext.CancellationToken), Is.False);
+
+        Assert.That(
+            SharpProofControlAttributePolicy.ValidateAndShouldSuppress(
+                method,
+                session,
+                diagnosticBuilder.Add,
+                TestContext.CurrentContext.CancellationToken
+            ),
+            Is.False
+        );
+
         var diagnostics = diagnosticBuilder.ToImmutable();
+
         Assert.That(diagnostics, Has.Length.EqualTo(emptyReason ? 1 : 0));
         if (emptyReason)
         {
-            Assert.That(diagnostics.Single().GetMessage(System.Globalization.CultureInfo.InvariantCulture), Does.Contain("expected a non-empty reason"));
+            Assert.That(
+                diagnostics.Single().GetMessage(System.Globalization.CultureInfo.InvariantCulture),
+                Does.Contain("expected a non-empty reason")
+            );
             Assert.That(diagnostics.Single().Location.IsInSource, Is.True);
         }
         var artifact = CreateArtifact(compilation);
         var claim = artifact.Manifest.Claims.Single();
         var callable = artifact.Callables.Single();
+
         Assert.That(callable.CallableId, Is.EqualTo(claim.CallableId));
         Assert.That(callable.FailureReason, Is.EqualTo(WorkerClaimReason.None));
         Assert.That(callable.Total, Is.Not.Null);
         Assert.That(callable.Total!.IsBodyAbstraction, Is.False);
+
         using var project = await ShadowTestProject.CreateAsync(artifact, cacheEnabled: false);
         artifact = project.Artifact;
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+
         Assert.That(response.Errors, Is.Empty);
         Assert.That(response.ClaimResults.Single().ClaimId, Is.EqualTo(claim.ClaimId));
         Assert.That(response.ClaimResults.Single().Outcome, Is.EqualTo(WorkerClaimOutcome.Proven));
@@ -67,8 +85,15 @@ public sealed class CompilerOrdinaryControlAndAbstractionCoverageTests
     private static CompilerManifestArtifact CreateArtifact(Microsoft.CodeAnalysis.CSharp.CSharpCompilation compilation)
     {
         System.ArgumentNullException.ThrowIfNull(compilation);
-        return CompilerManifestArtifactProducer.Create(compilation, "/project", "net9.0", WorkerFeatureSet.All,
-            new ClaimManifestBuilder(compilation).Build(), WorkerBudgets.DefaultMaximumExpressionDepth, TestContext.CurrentContext.CancellationToken);
+        return CompilerManifestArtifactProducer.Create(
+            compilation,
+            "/project",
+            "net9.0",
+            WorkerFeatureSet.All,
+            new ClaimManifestBuilder(compilation).Build(),
+            WorkerBudgets.DefaultMaximumExpressionDepth,
+            TestContext.CurrentContext.CancellationToken
+        );
     }
 
     private static void EmitAndInvoke(Microsoft.CodeAnalysis.CSharp.CSharpCompilation compilation, bool instance)
@@ -90,6 +115,9 @@ public sealed class CompilerOrdinaryControlAndAbstractionCoverageTests
             }
             Assert.That(type.GetMethod("Root")!.Invoke(receiver, null), Is.EqualTo(instance ? 3 : 1));
         }
-        finally { runtime.Unload(); }
+        finally
+        {
+            runtime.Unload();
+        }
     }
 }

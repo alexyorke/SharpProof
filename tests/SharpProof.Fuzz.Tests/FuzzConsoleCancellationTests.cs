@@ -6,6 +6,7 @@ using SharpProof.Fuzz;
 
 namespace SharpProof.Fuzz.Test;
 
+[TestFixture]
 public sealed class FuzzConsoleCancellationTests
 {
     [Test]
@@ -13,8 +14,13 @@ public sealed class FuzzConsoleCancellationTests
     public async Task ConsoleInterruptCancelsOfficialExecutableEntryPoint()
     {
         TestRepository.RequireCanonicalContainer();
-        Assert.That(Environment.GetEnvironmentVariable("SHARPPROOF_FUZZ_CONSOLE_ISOLATED"),
-            Is.EqualTo("1"), "This fixture requires its sole isolated testhost.");
+
+        Assert.That(
+            Environment.GetEnvironmentVariable("SHARPPROOF_FUZZ_CONSOLE_ISOLATED"),
+            Is.EqualTo("1"),
+            "This fixture requires its sole isolated testhost."
+        );
+
         var originalOutput = Console.Out;
         var originalError = Console.Error;
         using var output = new StringWriter(CultureInfo.InvariantCulture);
@@ -41,15 +47,14 @@ public sealed class FuzzConsoleCancellationTests
             {
                 Task<int> task => await task,
                 int code => code,
-                _ => throw new InvalidOperationException("Unexpected executable entrypoint result.")
+                _ => throw new InvalidOperationException("Unexpected executable entrypoint result."),
             };
             await signalTask;
 
             Assert.That(observedSignal, Is.EqualTo(1));
             Assert.That(exitCode, Is.EqualTo(130));
             Assert.That(output.ToString(), Is.Empty);
-            Assert.That(error.ToString(), Is.EqualTo("SharpProof fuzz run cancelled." +
-                Environment.NewLine));
+            Assert.That(error.ToString(), Is.EqualTo("SharpProof fuzz run cancelled." + Environment.NewLine));
         }
         finally
         {
@@ -58,9 +63,7 @@ public sealed class FuzzConsoleCancellationTests
             {
                 await signalTask;
             }
-            catch (OperationCanceledException) when (stopSignalTimer.IsCancellationRequested)
-            {
-            }
+            catch (OperationCanceledException) when (stopSignalTimer.IsCancellationRequested) { }
             finally
             {
                 Console.CancelKeyPress -= protectHost;
@@ -73,16 +76,12 @@ public sealed class FuzzConsoleCancellationTests
     private static async Task SendInterruptAsync(CancellationToken cancellationToken)
     {
         await Task.Delay(TimeSpan.FromSeconds(2), cancellationToken).ConfigureAwait(false);
-        var start = new ProcessStartInfo("/bin/bash")
-        {
-            UseShellExecute = false
-        };
+        var start = new ProcessStartInfo("/bin/bash") { UseShellExecute = false };
         start.ArgumentList.Add("-c");
         start.ArgumentList.Add("kill -INT \"$1\"");
         start.ArgumentList.Add("fuzz-console-interrupt");
         start.ArgumentList.Add(Environment.ProcessId.ToString(CultureInfo.InvariantCulture));
-        using var signal = Process.Start(start) ??
-            throw new InvalidOperationException("Could not start the isolated host interrupt.");
+        using var signal = Process.Start(start) ?? throw new InvalidOperationException("Could not start the isolated host interrupt.");
         await signal.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
         Assert.That(signal.ExitCode, Is.Zero);
     }

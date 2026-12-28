@@ -15,15 +15,20 @@ public sealed class IdeEditingResilienceTests
 {
     private static readonly ImmutableArray<(string Name, string Source)> BrokenSources =
     [
-        ("HalfTypedMethod", """
+        (
+            "HalfTypedMethod",
+            """
             using SharpProof.Attributes;
             public static class HalfTyped
             {
                 public static int Compute(int x)
                 {
                     Contract.Requires(x >
-            """),
-        ("MissingBracesAndSemicolons", """
+            """
+        ),
+        (
+            "MissingBracesAndSemicolons",
+            """
             using SharpProof.Attributes;
             public class MissingDelimiters
             {
@@ -32,8 +37,11 @@ public sealed class IdeEditingResilienceTests
                     if (x < 0) throw new ArgumentOutOfRangeException(nameof(x))
                     Contract.Ensures(Contract.Result<string>() ==
                     return x
-            """),
-        ("BrokenAttributesAndCompanion", """
+            """
+        ),
+        (
+            "BrokenAttributesAndCompanion",
+            """
             using SharpProof.Attributes;
             public interface IBroken
             {
@@ -44,8 +52,11 @@ public sealed class IdeEditingResilienceTests
             {
                 [EnforcePure(
                 public static int Step(IBroken self, int
-            """),
-        ("UnresolvedTypes", """
+            """
+        ),
+        (
+            "UnresolvedTypes",
+            """
             public static class Unresolved
             {
                 public static MissingType Call(UnknownInput input)
@@ -55,8 +66,11 @@ public sealed class IdeEditingResilienceTests
                     return default;
                 }
             }
-            """),
-        ("IncompleteContractCalls", """
+            """
+        ),
+        (
+            "IncompleteContractCalls",
+            """
             using SharpProof.Attributes;
             public static class Incomplete
             {
@@ -68,8 +82,9 @@ public sealed class IdeEditingResilienceTests
                     return y;
                 }
             }
-            """),
-        ("EmptyDocument", string.Empty)
+            """
+        ),
+        ("EmptyDocument", string.Empty),
     ];
 
     private static readonly ImmutableArray<CodeFixProvider> AllCodeFixProviders =
@@ -77,14 +92,14 @@ public sealed class IdeEditingResilienceTests
         new ResultTypeCodeFixProvider(),
         new MoveContractClauseToPrologueCodeFixProvider(),
         new GenerateCompanionCodeFixProvider(),
-        new MissingCompanionMemberCodeFixProvider()
+        new MissingCompanionMemberCodeFixProvider(),
     ];
 
     private static readonly ImmutableArray<CodeRefactoringProvider> AllRefactoringProviders =
     [
         new CompanionRefactoringProvider(),
         new ContractPrologueRefactoringProvider(),
-        new MirrorGuardAsRequiresRefactoringProvider()
+        new MirrorGuardAsRequiresRefactoringProvider(),
     ];
 
     [Test]
@@ -104,15 +119,19 @@ public sealed class IdeEditingResilienceTests
                 foreach (var diagnosticId in provider.FixableDiagnosticIds)
                 {
                     var descriptor = new DiagnosticDescriptor(
-                        diagnosticId, "Test", "Test", "Usage", DiagnosticSeverity.Error, isEnabledByDefault: true);
+                        diagnosticId,
+                        "Test",
+                        "Test",
+                        "Usage",
+                        DiagnosticSeverity.Error,
+                        isEnabledByDefault: true
+                    );
                     var diagnostic = Diagnostic.Create(descriptor, location);
                     var actions = new List<CodeAction>();
 
-                    await provider.RegisterCodeFixesAsync(new CodeFixContext(
-                        document,
-                        diagnostic,
-                        (action, _) => actions.Add(action),
-                        ct)).ConfigureAwait(false);
+                    await provider
+                        .RegisterCodeFixesAsync(new CodeFixContext(document, diagnostic, (action, _) => actions.Add(action), ct))
+                        .ConfigureAwait(false);
                 }
             }
         }
@@ -139,11 +158,9 @@ public sealed class IdeEditingResilienceTests
                 foreach (var span in spans.ToImmutable())
                 {
                     var actions = new List<CodeAction>();
-                    await provider.ComputeRefactoringsAsync(new CodeRefactoringContext(
-                        document,
-                        span,
-                        actions.Add,
-                        ct)).ConfigureAwait(false);
+                    await provider
+                        .ComputeRefactoringsAsync(new CodeRefactoringContext(document, span, actions.Add, ct))
+                        .ConfigureAwait(false);
                 }
             }
         }
@@ -164,15 +181,19 @@ public sealed class IdeEditingResilienceTests
         foreach (var provider in AllCodeFixProviders)
         {
             var descriptor = new DiagnosticDescriptor(
-                provider.FixableDiagnosticIds[0], "Test", "Test", "Usage", DiagnosticSeverity.Error, isEnabledByDefault: true);
+                provider.FixableDiagnosticIds[0],
+                "Test",
+                "Test",
+                "Usage",
+                DiagnosticSeverity.Error,
+                isEnabledByDefault: true
+            );
             var diagnostic = Diagnostic.Create(descriptor, location);
             try
             {
-                await provider.RegisterCodeFixesAsync(new CodeFixContext(
-                    document,
-                    diagnostic,
-                    (_, _) => { },
-                    canceled.Token)).ConfigureAwait(false);
+                await provider
+                    .RegisterCodeFixesAsync(new CodeFixContext(document, diagnostic, (_, _) => { }, canceled.Token))
+                    .ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
@@ -184,11 +205,9 @@ public sealed class IdeEditingResilienceTests
         {
             try
             {
-                await provider.ComputeRefactoringsAsync(new CodeRefactoringContext(
-                    document,
-                    span,
-                    _ => { },
-                    canceled.Token)).ConfigureAwait(false);
+                await provider
+                    .ComputeRefactoringsAsync(new CodeRefactoringContext(document, span, _ => { }, canceled.Token))
+                    .ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
@@ -201,8 +220,8 @@ public sealed class IdeEditingResilienceTests
     {
         var projectId = ProjectId.CreateNewId();
         var documentId = DocumentId.CreateNewId(projectId);
-        var solution = workspace.CurrentSolution
-            .AddProject(projectId, "IdeResilienceCodeFixProject", "IdeResilienceCodeFixProject", LanguageNames.CSharp)
+        var solution = workspace
+            .CurrentSolution.AddProject(projectId, "IdeResilienceCodeFixProject", "IdeResilienceCodeFixProject", LanguageNames.CSharp)
             .WithProjectCompilationOptions(projectId, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary))
             .WithProjectParseOptions(projectId, new CSharpParseOptions(LanguageVersion.Preview))
             .AddMetadataReferences(projectId, TestMetadataReferences.WithSharpProof)

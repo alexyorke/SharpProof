@@ -31,6 +31,7 @@ public sealed class ResourceMemoryTraceTests
     public void RootOverwriteSeparatesCumulativePeakAndRetainedStorage()
     {
         var result = Check(2, Allocate(1, 0, 24, 24), Allocate(2, 0, 32, 32));
+
         Assert.That(result.Verified, Is.True, result.UnknownReason);
         Assert.That(result.Bounds, Is.EqualTo(new ResourceMemoryBounds(56, 56, 24, 24, 32, 32)));
     }
@@ -38,28 +39,37 @@ public sealed class ResourceMemoryTraceTests
     [Test]
     public void AliasesKeepStorageLiveWithoutDoubleCounting()
     {
-        var result = Check(0, Allocate(1, 0, 24, 24), Root(1, 1), Root(0, 0),
-            Allocate(2, 2, 32, 32), Root(1, 0), Root(2, 0));
+        var result = Check(0, Allocate(1, 0, 24, 24), Root(1, 1), Root(0, 0), Allocate(2, 2, 32, 32), Root(1, 0), Root(2, 0));
+
         Assert.That(result.Bounds, Is.EqualTo(new ResourceMemoryBounds(56, 56, 56, 56, 0, 0)));
     }
 
     [Test]
     public void ReturnedGraphIncludesSharedChildrenAndCyclesOnce()
     {
-        var result = Check(1, Allocate(1, 0, 24, 24), Allocate(2, 1, 32, 32),
-            Store(1, 0, 2), Store(1, 1, 2), Store(2, 0, 1), Root(1, 0), Root(0, 0));
+        var result = Check(
+            1,
+            Allocate(1, 0, 24, 24),
+            Allocate(2, 1, 32, 32),
+            Store(1, 0, 2),
+            Store(1, 1, 2),
+            Store(2, 0, 1),
+            Root(1, 0),
+            Root(0, 0)
+        );
+
         Assert.That(result.Verified, Is.False);
         Assert.That(result.UnknownReason, Is.EqualTo("UnownedMemoryOutput"));
-        result = Check(1, Allocate(1, 0, 24, 24), Allocate(2, 1, 32, 32),
-            Store(1, 0, 2), Store(1, 1, 2), Store(2, 0, 1), Root(1, 0));
+        result = Check(1, Allocate(1, 0, 24, 24), Allocate(2, 1, 32, 32), Store(1, 0, 2), Store(1, 1, 2), Store(2, 0, 1), Root(1, 0));
+
         Assert.That(result.Bounds, Is.EqualTo(new ResourceMemoryBounds(56, 56, 0, 0, 56, 56)));
     }
 
     [Test]
     public void RemovedEdgesDoNotRetainFormerChildren()
     {
-        var result = Check(1, Allocate(1, 0, 24, 24), Allocate(2, 1, 32, 32),
-            Store(1, 0, 2), Root(1, 0), Store(1, 0, 0));
+        var result = Check(1, Allocate(1, 0, 24, 24), Allocate(2, 1, 32, 32), Store(1, 0, 2), Root(1, 0), Store(1, 0, 0));
+
         Assert.That(result.Bounds, Is.EqualTo(new ResourceMemoryBounds(56, 56, 32, 32, 24, 24)));
     }
 
@@ -67,6 +77,7 @@ public sealed class ResourceMemoryTraceTests
     public void PackingIntervalsRemainIntervalsForEveryMemoryMetric()
     {
         var result = Check(2, Allocate(1, 0, 24, 32), Allocate(2, 1, 24, 40));
+
         Assert.That(result.Bounds, Is.EqualTo(new ResourceMemoryBounds(48, 72, 24, 32, 24, 40)));
     }
 
@@ -95,9 +106,10 @@ public sealed class ResourceMemoryTraceTests
             7 => [new(ResourceMemoryEventKind.Escape, 0, 0, 0)],
             8 => [new((ResourceMemoryEventKind)99, 0, 0, 0)],
             9 => [Root(-1, 0)],
-            _ => [new(ResourceMemoryEventKind.BindRoot, 0, 0, 0, 1, 1)]
+            _ => [new(ResourceMemoryEventKind.BindRoot, 0, 0, 0, 1, 1)],
         };
         var result = Check(0, events);
+
         Assert.That(result.Verified, Is.False);
         Assert.That(result.Bounds, Is.Null);
         Assert.That(result.UnknownReason, Is.Not.Null.And.Not.Empty);
@@ -118,7 +130,10 @@ public sealed class ResourceMemoryTraceTests
         {
             var events = Enumerable.Range(1, count).Select(static identity => Allocate(identity, 0, 24, 24)).ToImmutableArray();
             var result = ResourceMemoryTrace.Evaluate(events, 0, TestContext.CurrentContext.CancellationToken);
-            Assert.That(result.Bounds, Is.EqualTo(new ResourceMemoryBounds(count * 24, count * 24, count == 1 ? 24 : 48, count == 1 ? 24 : 48, 0, 0)));
+            Assert.That(
+                result.Bounds,
+                Is.EqualTo(new ResourceMemoryBounds(count * 24, count * 24, count == 1 ? 24 : 48, count == 1 ? 24 : 48, 0, 0))
+            );
         }
     }
 
@@ -126,17 +141,17 @@ public sealed class ResourceMemoryTraceTests
     [TestCase(707, false)]
     public void LateSnapshotAggregationCannotPublishComputedCumulativeStorage(int count, bool fits)
     {
-        var events = Enumerable.Range(1, count)
-            .Select(static identity => Allocate(identity, identity, 24, 24)).ToImmutableArray();
+        var events = Enumerable.Range(1, count).Select(static identity => Allocate(identity, identity, 24, 24)).ToImmutableArray();
+
         Assert.That(events.Length, Is.LessThanOrEqualTo(ResourceMemoryTrace.MaximumEvents));
+
         // Distinct permanent roots keep every fresh object live. Allocation and
         // reachability finish before the later snapshot-size aggregation limit.
         var result = ResourceMemoryTrace.Evaluate(events, 0, TestContext.CurrentContext.CancellationToken);
         if (fits)
         {
             Assert.That(result.UnknownReason, Is.Null);
-            Assert.That(result.Bounds, Is.EqualTo(new ResourceMemoryBounds(count * 24, count * 24,
-                count * 24, count * 24, 0, 0)));
+            Assert.That(result.Bounds, Is.EqualTo(new ResourceMemoryBounds(count * 24, count * 24, count * 24, count * 24, 0, 0)));
         }
         else
         {
@@ -150,25 +165,40 @@ public sealed class ResourceMemoryTraceTests
     public async Task EventBudgetAndCancellationDoNotYieldPartialResults()
     {
         var events = Enumerable.Repeat(Root(0, 0), ResourceMemoryTrace.MaximumEvents + 1).ToImmutableArray();
-        Assert.That(ResourceMemoryTrace.Evaluate(events, 0, TestContext.CurrentContext.CancellationToken).UnknownReason,
-            Is.EqualTo("MemoryTraceBudgetExceeded"));
-        events = Enumerable.Range(1, ResourceMemoryTrace.MaximumEvents)
-            .Select(static identity => Allocate(identity, identity, 24, 24)).ToImmutableArray();
+
+        Assert.That(
+            ResourceMemoryTrace.Evaluate(events, 0, TestContext.CurrentContext.CancellationToken).UnknownReason,
+            Is.EqualTo("MemoryTraceBudgetExceeded")
+        );
+        events = Enumerable
+            .Range(1, ResourceMemoryTrace.MaximumEvents)
+            .Select(static identity => Allocate(identity, identity, 24, 24))
+            .ToImmutableArray();
         var exhausted = ResourceMemoryTrace.Evaluate(events, 0, TestContext.CurrentContext.CancellationToken);
+
         Assert.That(exhausted.UnknownReason, Is.EqualTo("MemoryTraceBudgetExceeded"));
         Assert.That(exhausted.Bounds, Is.Null);
+
         using var source = new CancellationTokenSource();
         await source.CancelAsync();
+
         Assert.Throws<OperationCanceledException>((Action)(() => ResourceMemoryTrace.Evaluate([], 0, source.Token)));
-        Assert.Throws<ArgumentException>((Action)(() => ResourceMemoryTrace.Evaluate(default, 0, TestContext.CurrentContext.CancellationToken)));
+        Assert.Throws<ArgumentException>(
+            (Action)(() => ResourceMemoryTrace.Evaluate(default, 0, TestContext.CurrentContext.CancellationToken))
+        );
     }
+
     [TestCase(0)]
     [TestCase(1)]
     [TestCase(2)]
     public void MemoryVerdictsCannotBeMissingOrContradictory(int mutation)
     {
         ResourceMemoryBounds? bounds = mutation == 2 ? new ResourceMemoryBounds(0, 0, 0, 0, 0, 0) : null;
-        var reason = mutation == 0 ? null : mutation == 1 ? " " : "contradiction";
+        var reason =
+            mutation == 0 ? null
+            : mutation == 1 ? " "
+            : "contradiction";
+
         Assert.Throws<ArgumentException>((Action)(() => new ResourceMemoryCheck(bounds, reason)));
     }
 
@@ -176,8 +206,11 @@ public sealed class ResourceMemoryTraceTests
     public void MixedStorageIntervalsKeepEveryPublishedBoundDistinct()
     {
         var check = Check(2, Allocate(1, 0, 24, 32), Allocate(2, 1, 32, 40));
+
         Assert.That(check.Verified, Is.True, check.UnknownReason);
+
         var bounds = check.Bounds!.Value;
+
         Assert.That(bounds.CumulativeLower, Is.EqualTo(new System.Numerics.BigInteger(56)));
         Assert.That(bounds.CumulativeUpper, Is.EqualTo(new System.Numerics.BigInteger(72)));
         Assert.That(bounds.PeakAuxiliaryLower, Is.EqualTo(new System.Numerics.BigInteger(24)));

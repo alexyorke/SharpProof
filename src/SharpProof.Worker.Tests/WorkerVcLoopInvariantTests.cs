@@ -8,8 +8,7 @@ namespace SharpProof.Worker.Test;
 [TestFixture]
 public sealed class WorkerVcLoopInvariantTests
 {
-    private const string Source =
-        """
+    private const string Source = """
         using SharpProof.Attributes;
         public static class Subject {
             public static int CountUp(int n) {
@@ -127,7 +126,9 @@ public sealed class WorkerVcLoopInvariantTests
     public void InductiveInvariantProvesThePostcondition(string method)
     {
         System.ArgumentNullException.ThrowIfNull(method);
+
         var claim = Claim(method);
+
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());
     }
 
@@ -137,6 +138,7 @@ public sealed class WorkerVcLoopInvariantTests
     public void SpacerProposalProvesThePostcondition()
     {
         var claim = Claim("DoubleCount");
+
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());
     }
 
@@ -159,6 +161,7 @@ public sealed class WorkerVcLoopInvariantTests
     public void InductiveInvariantProvesAnEffectClaim()
     {
         var claim = Claim("Sum");
+
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());
     }
 
@@ -175,7 +178,9 @@ public sealed class WorkerVcLoopInvariantTests
     public void InductiveInvariantProvesEffectSiteClaims(string method)
     {
         System.ArgumentNullException.ThrowIfNull(method);
+
         var claim = Claim(method);
+
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());
     }
 
@@ -198,9 +203,9 @@ public sealed class WorkerVcLoopInvariantTests
     public void InvariantPremisesAreUsedAssumptions()
     {
         var response = s_response!;
-        var callable = response.Manifest.Callables.Single(callable =>
-            callable.CallableId.Contains(".CountUp(", StringComparison.Ordinal));
+        var callable = response.Manifest.Callables.Single(callable => callable.CallableId.Contains(".CountUp(", StringComparison.Ordinal));
         var claim = response.ClaimResults.Single(result => callable.ClaimIds.Contains(result.ClaimId));
+
         Assert.That(claim.Assumptions.Single().Used, Is.True);
     }
 
@@ -209,7 +214,8 @@ public sealed class WorkerVcLoopInvariantTests
         System.ArgumentNullException.ThrowIfNull(method);
         var response = s_response!;
         var callable = response.Manifest.Callables.Single(callable =>
-            callable.CallableId.Contains("." + method + "(", StringComparison.Ordinal));
+            callable.CallableId.Contains("." + method + "(", StringComparison.Ordinal)
+        );
         return response.ClaimResults.Single(result => callable.ClaimIds.Contains(result.ClaimId));
     }
 }

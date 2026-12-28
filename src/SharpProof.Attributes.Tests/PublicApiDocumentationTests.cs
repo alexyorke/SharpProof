@@ -13,10 +13,13 @@ internal sealed class PublicApiDocumentationTests
     public async Task IntelliSenseFileExactlyDocumentsTheSupportedPublicApi()
     {
         var documentedBuilder = ImmutableDictionary.CreateBuilder<string, XElement>(StringComparer.Ordinal);
-        foreach (var element in XDocument.Parse(await File.ReadAllTextAsync(GetDocumentationPath(), TestContext.CurrentContext.CancellationToken)).Descendants("member"))
+        foreach (
+            var element in XDocument
+                .Parse(await File.ReadAllTextAsync(GetDocumentationPath(), TestContext.CurrentContext.CancellationToken))
+                .Descendants("member")
+        )
         {
-            var name = (string?)element.Attribute("name") ??
-                throw new InvalidOperationException("A documentation member has no name.");
+            var name = (string?)element.Attribute("name") ?? throw new InvalidOperationException("A documentation member has no name.");
             if (!documentedBuilder.TryAdd(name, element))
             {
                 throw new ArgumentException("An item with the same key has already been added. Key: " + name);
@@ -28,16 +31,13 @@ internal sealed class PublicApiDocumentationTests
         Assert.That(
             documented.Keys,
             Is.EquivalentTo(expected.Keys),
-            "The IntelliSense XML member set must exactly match the supported " +
-            "SharpProof.Attributes public surface.");
+            "The IntelliSense XML member set must exactly match the supported " + "SharpProof.Attributes public surface."
+        );
 
         foreach (var (id, member) in expected)
         {
             var element = documented[id];
-            Assert.That(
-                element.Element("summary")?.Value,
-                Is.Not.Null.And.Not.Empty,
-                id + " must have a nonempty summary.");
+            Assert.That(element.Element("summary")?.Value, Is.Not.Null.And.Not.Empty, id + " must have a nonempty summary.");
             foreach (var parameter in GetParameters(member))
             {
                 AssertNamedElement(element, "param", parameter.Name!, id);
@@ -51,18 +51,12 @@ internal sealed class PublicApiDocumentationTests
 
                 if (method.ReturnType != typeof(void))
                 {
-                    Assert.That(
-                        element.Element("returns")?.Value,
-                        Is.Not.Null.And.Not.Empty,
-                        id + " must document its return value.");
+                    Assert.That(element.Element("returns")?.Value, Is.Not.Null.And.Not.Empty, id + " must document its return value.");
                 }
             }
             if (member is PropertyInfo)
             {
-                Assert.That(
-                    element.Element("value")?.Value,
-                    Is.Not.Null.And.Not.Empty,
-                    id + " must document its property value.");
+                Assert.That(element.Element("value")?.Value, Is.Not.Null.And.Not.Empty, id + " must document its property value.");
             }
         }
     }
@@ -82,42 +76,30 @@ internal sealed class PublicApiDocumentationTests
         foreach (var type in typeof(Contract).Assembly.GetExportedTypes())
         {
             AddMember("T:" + GetTypeName(type), type);
-            foreach (var constructor in type.GetConstructors(
-                         BindingFlags.Public |
-                         BindingFlags.Instance |
-                         BindingFlags.DeclaredOnly))
+            foreach (var constructor in type.GetConstructors(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly))
             {
                 AddMember(GetMethodId(constructor), constructor);
             }
-            foreach (var method in type.GetMethods(
-                         BindingFlags.Public |
-                         BindingFlags.Static |
-                         BindingFlags.Instance |
-                         BindingFlags.DeclaredOnly))
+            foreach (
+                var method in type.GetMethods(BindingFlags.Public | BindingFlags.Static | BindingFlags.Instance | BindingFlags.DeclaredOnly)
+            )
             {
                 if (!method.IsSpecialName)
                 {
                     AddMember(GetMethodId(method), method);
                 }
             }
-            foreach (var property in type.GetProperties(
-                         BindingFlags.Public |
-                         BindingFlags.Static |
-                         BindingFlags.Instance |
-                         BindingFlags.DeclaredOnly))
+            foreach (
+                var property in type.GetProperties(
+                    BindingFlags.Public | BindingFlags.Static | BindingFlags.Instance | BindingFlags.DeclaredOnly
+                )
+            )
             {
-                AddMember(
-                    "P:" + GetTypeName(type) + "." + property.Name,
-                    property);
+                AddMember("P:" + GetTypeName(type) + "." + property.Name, property);
             }
-            foreach (var field in type.GetFields(
-                         BindingFlags.Public |
-                         BindingFlags.Static |
-                         BindingFlags.DeclaredOnly))
+            foreach (var field in type.GetFields(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly))
             {
-                AddMember(
-                    "F:" + GetTypeName(type) + "." + field.Name,
-                    field);
+                AddMember("F:" + GetTypeName(type) + "." + field.Name, field);
             }
         }
         return result.ToImmutable();
@@ -125,9 +107,7 @@ internal sealed class PublicApiDocumentationTests
 
     private static string GetMethodId(MethodBase method)
     {
-        var declaringType = method.DeclaringType ??
-            throw new InvalidOperationException(
-                "A public method has no declaring type.");
+        var declaringType = method.DeclaringType ?? throw new InvalidOperationException("A public method has no declaring type.");
         var name = method.IsConstructor ? "#ctor" : method.Name;
         if (method.IsGenericMethodDefinition)
         {
@@ -135,12 +115,10 @@ internal sealed class PublicApiDocumentationTests
         }
 
         var parameters = method.GetParameters().ToImmutableArray();
-        var parameterList = parameters.Length == 0
-            ? string.Empty
-            : "(" + string.Join(
-                ",",
-                parameters.Select(static parameter =>
-                    GetParameterTypeName(parameter.ParameterType))) + ")";
+        var parameterList =
+            parameters.Length == 0
+                ? string.Empty
+                : "(" + string.Join(",", parameters.Select(static parameter => GetParameterTypeName(parameter.ParameterType))) + ")";
         return "M:" + GetTypeName(declaringType) + "." + name + parameterList;
     }
 
@@ -159,12 +137,9 @@ internal sealed class PublicApiDocumentationTests
         {
             return GetParameterTypeName(type.GetElementType()!) + "@";
         }
-        return type.IsArray
-            ? GetParameterTypeName(type.GetElementType()!) + "[]"
-            : type.IsGenericParameter
-                ? (type.DeclaringMethod == null ? "`" : "``") +
-                    type.GenericParameterPosition
-                : GetTypeName(type);
+        return type.IsArray ? GetParameterTypeName(type.GetElementType()!) + "[]"
+            : type.IsGenericParameter ? (type.DeclaringMethod == null ? "`" : "``") + type.GenericParameterPosition
+            : GetTypeName(type);
     }
 
     private static ImmutableArray<ParameterInfo> GetParameters(MemberInfo member)
@@ -173,37 +148,31 @@ internal sealed class PublicApiDocumentationTests
         return member is MethodBase method ? method.GetParameters().ToImmutableArray() : [];
     }
 
-    private static void AssertNamedElement(
-        XElement member,
-        string elementName,
-        string name,
-        string id)
+    private static void AssertNamedElement(XElement member, string elementName, string name, string id)
     {
         System.ArgumentNullException.ThrowIfNull(elementName);
         System.ArgumentNullException.ThrowIfNull(id);
         System.ArgumentNullException.ThrowIfNull(member);
         System.ArgumentNullException.ThrowIfNull(name);
         Assert.That(
-            member.Elements(elementName).Any(element =>
-                string.Equals(
-                    (string?)element.Attribute("name"),
-                    name,
-                    StringComparison.Ordinal) &&
-                !string.IsNullOrWhiteSpace(element.Value)),
+            member
+                .Elements(elementName)
+                .Any(element =>
+                    string.Equals((string?)element.Attribute("name"), name, StringComparison.Ordinal)
+                    && !string.IsNullOrWhiteSpace(element.Value)
+                ),
             Is.True,
-            id + " must document " + elementName + " '" + name + "'.");
+            id + " must document " + elementName + " '" + name + "'."
+        );
     }
 
     private static string GetDocumentationPath()
     {
-        var candidate = Path.Combine(
-            AppContext.BaseDirectory,
-            "SharpProof.Attributes.xml");
+        var candidate = Path.Combine(AppContext.BaseDirectory, "SharpProof.Attributes.xml");
         if (File.Exists(candidate))
         {
             return candidate;
         }
-        throw new InvalidOperationException(
-            "Could not find generated SharpProof.Attributes.xml.");
+        throw new InvalidOperationException("Could not find generated SharpProof.Attributes.xml.");
     }
 }

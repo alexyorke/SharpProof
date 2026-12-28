@@ -15,11 +15,20 @@ public sealed class AggregateExceptionConstructorTests
     public async Task NullInnerExceptionCannotProveOnlyAggregateExceptionEscapes(string arguments)
     {
         System.ArgumentNullException.ThrowIfNull(arguments);
-        var source = "using SharpProof.Attributes; public static class Subject { " +
-            "[AllowedExceptions(typeof(System.AggregateException))] public static void Target() { " +
-            "throw new System.AggregateException(" + arguments + "); } }";
+
+        var source =
+            "using SharpProof.Attributes; public static class Subject { "
+            + "[AllowedExceptions(typeof(System.AggregateException))] public static void Target() { "
+            + "throw new System.AggregateException("
+            + arguments
+            + "); } }";
         AssertRuntimeException<ArgumentNullException>(source);
-        var result = await NativeExceptionEffectVerifier.VerifyAsync(Prepare(source), new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var result = await NativeExceptionEffectVerifier.VerifyAsync(
+            Prepare(source),
+            new WorkerBudgets(),
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+
         Assert.That(result.Outcome, Is.Not.TypeOf<ProvenOutcome>(), result.Reason.ToString());
     }
 
@@ -27,12 +36,18 @@ public sealed class AggregateExceptionConstructorTests
     [TestCase(true)]
     public async Task PossiblyNullInnerExceptionCannotProveConstructionDoesNotThrow(bool requireNull)
     {
-        var source = "using SharpProof.Attributes; public static class Subject { " +
-            "[DoesNotThrow] public static object Target(System.Exception inner) { " +
-            (requireNull ? "Contract.Requires(inner == null); " : "") +
-            "return new System.AggregateException(\"outer\", inner); } }";
+        var source =
+            "using SharpProof.Attributes; public static class Subject { "
+            + "[DoesNotThrow] public static object Target(System.Exception inner) { "
+            + (requireNull ? "Contract.Requires(inner == null); " : "")
+            + "return new System.AggregateException(\"outer\", inner); } }";
         AssertRuntimeException<ArgumentNullException>(source, [null]);
-        var result = await NativeExceptionEffectVerifier.VerifyAsync(Prepare(source), new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var result = await NativeExceptionEffectVerifier.VerifyAsync(
+            Prepare(source),
+            new WorkerBudgets(),
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+
         Assert.That(result.Outcome, Is.Not.TypeOf<ProvenOutcome>(), result.Reason.ToString());
     }
 
@@ -43,30 +58,51 @@ public sealed class AggregateExceptionConstructorTests
     public async Task AggregateConstructionSeparatesResourceAndExplicitMessageProofs(string expression, bool proven)
     {
         System.ArgumentNullException.ThrowIfNull(expression);
-        var source = "using SharpProof.Attributes; public static class Subject { " +
-            "[AllowedExceptions(typeof(System.AggregateException))] public static void Target() { throw " + expression + "; } }";
+
+        var source =
+            "using SharpProof.Attributes; public static class Subject { "
+            + "[AllowedExceptions(typeof(System.AggregateException))] public static void Target() { throw "
+            + expression
+            + "; } }";
         AssertRuntimeException<AggregateException>(source);
-        var result = await NativeExceptionEffectVerifier.VerifyAsync(Prepare(source), new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var result = await NativeExceptionEffectVerifier.VerifyAsync(
+            Prepare(source),
+            new WorkerBudgets(),
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+
         Assert.That(result.Outcome, proven ? Is.TypeOf<ProvenOutcome>() : Is.Null, result.Reason.ToString());
     }
 
     [Test]
     public async Task OrdinaryExceptionConstructorStillAcceptsNullInnerException()
     {
-        const string source = "using SharpProof.Attributes; public static class Subject { " +
-            "[DoesNotThrow] public static object Target() { return new System.Exception(\"outer\", (System.Exception)null); } }";
+        const string source =
+            "using SharpProof.Attributes; public static class Subject { "
+            + "[DoesNotThrow] public static object Target() { return new System.Exception(\"outer\", (System.Exception)null); } }";
         AssertRuntimeReturnsException(source);
-        var result = await NativeExceptionEffectVerifier.VerifyAsync(Prepare(source), new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var result = await NativeExceptionEffectVerifier.VerifyAsync(
+            Prepare(source),
+            new WorkerBudgets(),
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+
         Assert.That(result.Outcome, Is.TypeOf<ProvenOutcome>(), result.Reason.ToString());
     }
 
     [Test]
     public async Task DisallowedOrdinaryExceptionRetainsConcreteRefutation()
     {
-        const string source = "using SharpProof.Attributes; public static class Subject { " +
-            "[AllowedExceptions(typeof(System.AggregateException))] public static void Target() { throw new System.ArgumentNullException(\"inner\"); } }";
+        const string source =
+            "using SharpProof.Attributes; public static class Subject { "
+            + "[AllowedExceptions(typeof(System.AggregateException))] public static void Target() { throw new System.ArgumentNullException(\"inner\"); } }";
         AssertRuntimeException<ArgumentNullException>(source);
-        var result = await NativeExceptionEffectVerifier.VerifyAsync(Prepare(source), new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var result = await NativeExceptionEffectVerifier.VerifyAsync(
+            Prepare(source),
+            new WorkerBudgets(),
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+
         Assert.That(result.Outcome, Is.TypeOf<RefutedOutcome>(), result.Reason.ToString());
     }
 
@@ -74,17 +110,27 @@ public sealed class AggregateExceptionConstructorTests
     {
         System.ArgumentNullException.ThrowIfNull(source);
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(source);
-        CompilerManifestArtifactJson.DeserializePrepared(CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken), out var preparations, cancellationToken: TestContext.CurrentContext.CancellationToken);
+        CompilerManifestArtifactJson.DeserializePrepared(
+            CompilerManifestArtifactJson.SerializeProducerValidated(
+                artifact,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            ),
+            out var preparations,
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
         return preparations.Single();
     }
 
-    private static void AssertRuntimeException<TException>(string source, ImmutableArray<object?> arguments = default) where TException : Exception
+    private static void AssertRuntimeException<TException>(string source, ImmutableArray<object?> arguments = default)
+        where TException : Exception
     {
         System.ArgumentNullException.ThrowIfNull(source);
         WithRuntimeTarget(source, target =>
         {
             System.ArgumentNullException.ThrowIfNull(target);
-            var error = Assert.Throws<System.Reflection.TargetInvocationException>(new Action(() => target.Invoke(null, arguments.IsDefault ? null : arguments.ToArray())));
+            var error = Assert.Throws<System.Reflection.TargetInvocationException>(
+                new Action(() => target.Invoke(null, arguments.IsDefault ? null : arguments.ToArray()))
+            );
             Assert.That(error!.InnerException, Is.TypeOf<TException>());
         });
     }
@@ -92,7 +138,11 @@ public sealed class AggregateExceptionConstructorTests
     private static void AssertRuntimeReturnsException(string source)
     {
         System.ArgumentNullException.ThrowIfNull(source);
-        WithRuntimeTarget(source, target => { System.ArgumentNullException.ThrowIfNull(target); Assert.That(target.Invoke(null, null), Is.TypeOf<Exception>()); });
+        WithRuntimeTarget(source, target =>
+        {
+            System.ArgumentNullException.ThrowIfNull(target);
+            Assert.That(target.Invoke(null, null), Is.TypeOf<Exception>());
+        });
     }
 
     private static void WithRuntimeTarget(string source, Action<System.Reflection.MethodInfo> check)
@@ -105,7 +155,12 @@ public sealed class AggregateExceptionConstructorTests
         image.Position = 0;
         var context = new System.Runtime.Loader.AssemblyLoadContext("AggregateExceptionConstructorOracle", isCollectible: true);
         try
-        { check(context.LoadFromStream(image).GetType("Subject")!.GetMethod("Target")!); }
-        finally { context.Unload(); }
+        {
+            check(context.LoadFromStream(image).GetType("Subject")!.GetMethod("Target")!);
+        }
+        finally
+        {
+            context.Unload();
+        }
     }
 }

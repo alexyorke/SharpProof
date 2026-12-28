@@ -23,6 +23,7 @@ public sealed class IrStringConcatEvaluationTests
 
         // A substitution keeps the evaluation.
         var replaced = (IrBinaryTerm)IrSubstitution.Substitute(factory, first, variable, factory.String("a"));
+
         Assert.That(replaced.Allocation, Is.EqualTo(first.Allocation));
     }
 }

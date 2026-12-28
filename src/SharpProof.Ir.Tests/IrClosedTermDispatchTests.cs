@@ -16,7 +16,14 @@ internal sealed class IrClosedTermDispatchTests
         var owner = factory.Variable(factory.CreateVariable("owner", ownerType));
         var sequenceType = factory.GetOrCreateSequenceType(factory.IntegerType);
         var sequence = factory.Variable(factory.CreateVariable("sequence", sequenceType));
-        var member = factory.GetOrCreateMember(factory.CreateIdentity(), ownerType, "Read", factory.IntegerType, false, factory.IntegerType);
+        var member = factory.GetOrCreateMember(
+            factory.CreateIdentity(),
+            ownerType,
+            "Read",
+            factory.IntegerType,
+            false,
+            factory.IntegerType
+        );
         var shapes = ImmutableArray.Create<(IrTerm Term, string Text)>(
             (factory.Boolean(true), "true"),
             (factory.Integer(2), "2"),
@@ -33,13 +40,16 @@ internal sealed class IrClosedTermDispatchTests
             (factory.SequenceAccess(sequence, integer), "v3[v1]"),
             (factory.TypeTest(owner, ownerType, exact: false), "is-type(v2, " + TypeName(factory, ownerType) + ")")
         );
+
         Assert.That(shapes.Select(shape => shape.Term.Kind), Is.EquivalentTo(Enum.GetValues<IrTermKind>()));
+
         var printer = new IrPrinter(factory);
         foreach (var shape in shapes)
         {
             Assert.That(printer.Print(shape.Term), Is.EqualTo(shape.Text), shape.Term.Kind.ToString());
         }
         var foreign = new IrFactory();
+
         Assert.That(Assert.Throws<ArgumentException>((Action)(() => printer.Print(foreign.Integer(1))))!.ParamName, Is.EqualTo("term"));
         Assert.That(Assert.Throws<ArgumentNullException>((Action)(() => printer.Print(null!)))!.ParamName, Is.EqualTo("term"));
     }

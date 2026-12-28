@@ -9,7 +9,12 @@ internal sealed partial class NativeResourceContractTests
 {
     private static CompilerCallablePreparation TaskBindingTarget()
     {
-        return Read(CreateArtifact("using SharpProof.Attributes; using System.Threading.Tasks; public static class C { [ResourceUpperBound(ResourceMetric.LoopBodyEntries,100)] public static Task Target(int n) => Task.WhenAll(Task.Run(()=>Child(n)),Task.Run(()=>Child(3))); static void Child(int count) {for(int i=0;i<count;i++){}} }", reviewedRuntime: true));
+        return Read(
+            CreateArtifact(
+                "using SharpProof.Attributes; using System.Threading.Tasks; public static class C { [ResourceUpperBound(ResourceMetric.LoopBodyEntries,100)] public static Task Target(int n) => Task.WhenAll(Task.Run(()=>Child(n)),Task.Run(()=>Child(3))); static void Child(int count) {for(int i=0;i<count;i++){}} }",
+                reviewedRuntime: true
+            )
+        );
     }
 
     [Test]
@@ -17,16 +22,27 @@ internal sealed partial class NativeResourceContractTests
     {
         var target = TaskBindingTarget();
         var dependency = NativeResourceTaskBinding.Bind(target, TestContext.CurrentContext.CancellationToken);
+
         Assert.That(dependency, Is.Not.Null);
-        Assert.That(dependency!.AssumptionId, Is.EqualTo(ResourceTaskCatalog.AssumptionId(target.Entry.CallableId,
-            target.ForkJoinProjection!.FrameworkAssemblyIdentity)));
+        Assert.That(
+            dependency!.AssumptionId,
+            Is.EqualTo(ResourceTaskCatalog.AssumptionId(target.Entry.CallableId, target.ForkJoinProjection!.FrameworkAssemblyIdentity))
+        );
         Assert.That(dependency.CatalogSha256, Is.EqualTo(ResourceTaskCatalog.ContentSha256));
         Assert.That(dependency.ReferenceSha256, Is.EqualTo(target.Compilation.ResourceMetadataReferences.Single().Modules.Single().Sha256));
         Assert.That(dependency.WitnessIdentifier, Is.EqualTo(ResourceTaskCatalog.Witness));
         Assert.That(dependency.RuntimeModel, Is.EqualTo(ResourceTaskCatalog.Model));
         Assert.That(dependency.EvidenceSource, Is.EqualTo(ResourceTaskCatalog.EvidenceSource));
-        var result = (await NativeEffectClaims.VerifyAsync(target, CallableEntryFeasibility.Feasible,
-            new WorkerBudgets(), TestContext.CurrentContext.CancellationToken)).Single();
+
+        var result = (
+            await NativeEffectClaims.VerifyAsync(
+                target,
+                CallableEntryFeasibility.Feasible,
+                new WorkerBudgets(),
+                TestContext.CurrentContext.CancellationToken
+            )
+        ).Single();
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
         Assert.That(result.ResourceBound!.MetadataAssumptions, Is.Empty);
         Assert.That(result.Assumptions.All(static assumption => !assumption.Used), Is.True);
@@ -55,6 +71,7 @@ internal sealed partial class NativeResourceContractTests
     public void TaskRuntimeBindingRejectsMissingForeignOrAmbiguousEvidence(string mutation)
     {
         ArgumentNullException.ThrowIfNull(mutation);
+
         var target = TaskBindingTarget();
         var projection = target.ForkJoinProjection!;
         var compilation = target.Compilation;
@@ -78,16 +95,38 @@ internal sealed partial class NativeResourceContractTests
                 target = target with { ForkJoinProjection = projection with { FrameworkAssemblyIdentity = "foreign" } };
                 break;
             case "framework-version":
-                target = target with { ForkJoinProjection = projection with { FrameworkAssemblyIdentity = projection.FrameworkAssemblyIdentity.Replace("8.0.0.0", "9.0.0.0", StringComparison.Ordinal) } };
+                target = target with
+                {
+                    ForkJoinProjection = projection with
+                    {
+                        FrameworkAssemblyIdentity = projection.FrameworkAssemblyIdentity.Replace(
+                            "8.0.0.0",
+                            "9.0.0.0",
+                            StringComparison.Ordinal
+                        ),
+                    },
+                };
                 break;
             case "assumption":
                 entry = entry with { Assumptions = [] };
                 break;
             case "assumption-kind":
-                entry = entry with { Assumptions = entry.Assumptions.SetItem(0, entry.Assumptions.Single() with { Kind = WorkerAssumptionKind.Unspecified }) };
+                entry = entry with
+                {
+                    Assumptions = entry.Assumptions.SetItem(0, entry.Assumptions.Single() with { Kind = WorkerAssumptionKind.Unspecified }),
+                };
                 break;
             case "assumption-owner":
-                entry = entry with { Assumptions = entry.Assumptions.SetItem(0, entry.Assumptions.Single() with { Id = ResourceTaskCatalog.AssumptionId("other", projection.FrameworkAssemblyIdentity) }) };
+                entry = entry with
+                {
+                    Assumptions = entry.Assumptions.SetItem(
+                        0,
+                        entry.Assumptions.Single() with
+                        {
+                            Id = ResourceTaskCatalog.AssumptionId("other", projection.FrameworkAssemblyIdentity),
+                        }
+                    ),
+                };
                 break;
             case "duplicate-assumption":
                 entry = entry with { Assumptions = [.. entry.Assumptions, entry.Assumptions.Single()] };
@@ -116,11 +155,16 @@ internal sealed partial class NativeResourceContractTests
             case "conflicting-hash":
                 compilation = compilation with
                 {
-                    ResourceMetadataReferences = [reference, new CompilerReferenceSnapshot
-                {
-                    Kind = reference.Kind, Identity = reference.Identity,
-                    Modules = [new CompilerReferenceModuleSnapshot { Sha256 = new string('a', 64) }]
-                }]
+                    ResourceMetadataReferences =
+                    [
+                        reference,
+                        new CompilerReferenceSnapshot
+                        {
+                            Kind = reference.Kind,
+                            Identity = reference.Identity,
+                            Modules = [new CompilerReferenceModuleSnapshot { Sha256 = new string('a', 64) }],
+                        },
+                    ],
                 };
                 break;
             case "target-framework":
@@ -134,8 +178,11 @@ internal sealed partial class NativeResourceContractTests
                 break;
         }
         if (mutation is "reference-identity" or "reference-kind" or "reference-hash" or "module-count" or "null-module")
-        { compilation = compilation with { ResourceMetadataReferences = [reference] }; }
+        {
+            compilation = compilation with { ResourceMetadataReferences = [reference] };
+        }
         target = target with { Compilation = compilation, Entry = entry };
+
         Assert.That(NativeResourceTaskBinding.Bind(target, TestContext.CurrentContext.CancellationToken), Is.Null);
     }
 
@@ -145,7 +192,14 @@ internal sealed partial class NativeResourceContractTests
         var target = TaskBindingTarget();
         target = target with { Compilation = target.Compilation with { TargetFramework = "net8.0-windows" } };
         var reference = target.Compilation.ResourceMetadataReferences.Single();
-        target = target with { Compilation = target.Compilation with { ResourceMetadataReferences = [reference, reference, new CompilerReferenceSnapshot { Identity = "unrelated" }] } };
+        target = target with
+        {
+            Compilation = target.Compilation with
+            {
+                ResourceMetadataReferences = [reference, reference, new CompilerReferenceSnapshot { Identity = "unrelated" }],
+            },
+        };
+
         Assert.That(NativeResourceTaskBinding.Bind(target, TestContext.CurrentContext.CancellationToken), Is.Not.Null);
     }
 
@@ -155,9 +209,18 @@ internal sealed partial class NativeResourceContractTests
         var target = TaskBindingTarget();
         using var source = new CancellationTokenSource();
         await source.CancelAsync();
-        Action canceled = () => { _ = NativeResourceTaskBinding.Bind(target, source.Token); };
+        Action canceled = () =>
+        {
+            _ = NativeResourceTaskBinding.Bind(target, source.Token);
+        };
+
         Assert.Throws<OperationCanceledException>(canceled);
-        Action missing = () => { _ = NativeResourceTaskBinding.Bind(null!, default); };
+
+        Action missing = () =>
+        {
+            _ = NativeResourceTaskBinding.Bind(null!, default);
+        };
+
         Assert.Throws<ArgumentNullException>(missing);
     }
 
@@ -168,8 +231,12 @@ internal sealed partial class NativeResourceContractTests
     public void TaskRuntimeCatalogRequiresReviewedIdentity(string identity, bool expected)
     {
         ArgumentNullException.ThrowIfNull(identity);
+
         Assert.That(ResourceTaskCatalog.IsReviewedReference(identity), Is.EqualTo(expected));
         Assert.That(ResourceTaskCatalog.ContentSha256, Does.Match("^[A-F0-9]{64}$"));
-        Assert.That(ResourceTaskCatalog.AssumptionId("left", identity), Is.Not.EqualTo(ResourceTaskCatalog.AssumptionId("right", identity)));
+        Assert.That(
+            ResourceTaskCatalog.AssumptionId("left", identity),
+            Is.Not.EqualTo(ResourceTaskCatalog.AssumptionId("right", identity))
+        );
     }
 }

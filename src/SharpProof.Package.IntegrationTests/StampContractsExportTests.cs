@@ -30,18 +30,27 @@ public sealed class StampContractsExportTests
 
         Assert.That(engine.Errors, Is.Empty);
         Assert.That(engine.Warnings, Is.Empty);
+
         var output = OutputPath(directory);
         var text = await File.ReadAllTextAsync(output, TestContext.CurrentContext.CancellationToken);
+
         Assert.That(text, Does.EndWith("\n"));
+
         using var document = JsonDocument.Parse(text);
         var root = document.RootElement;
+
         Assert.That(root.GetProperty("schema").GetString(), Is.EqualTo("SharpProof.ContractsExport.Stamped"));
         Assert.That(root.GetProperty("version").GetInt32(), Is.EqualTo(1));
         Assert.That(root.GetProperty("export").GetRawText(), Is.EqualTo(Export));
+
         var images = ReadImages(root);
-        Assert.That(images, Is.EqualTo(ImmutableArray.Create(
-            await IdentityAsync("implementation", implementation),
-            await IdentityAsync("reference", reference))));
+
+        Assert.That(
+            images,
+            Is.EqualTo(
+                ImmutableArray.Create(await IdentityAsync("implementation", implementation), await IdentityAsync("reference", reference))
+            )
+        );
         Assert.That(images[1].Sha256, Is.Not.EqualTo(images[0].Sha256));
         Assert.That(Directory.GetFiles(Path.GetDirectoryName(output)!), Is.EqualTo(ImmutableArray.Create(output)));
     }
@@ -60,9 +69,15 @@ public sealed class StampContractsExportTests
         Assert.That(task.Execute(), Is.True);
 
         Assert.That(engine.Errors, Is.Empty);
-        using var document = JsonDocument.Parse(await File.ReadAllTextAsync(OutputPath(directory), TestContext.CurrentContext.CancellationToken));
-        Assert.That(ReadImages(document.RootElement), Is.EqualTo(ImmutableArray.Create(
-            await IdentityAsync("implementation", implementation))));
+
+        using var document = JsonDocument.Parse(
+            await File.ReadAllTextAsync(OutputPath(directory), TestContext.CurrentContext.CancellationToken)
+        );
+
+        Assert.That(
+            ReadImages(document.RootElement),
+            Is.EqualTo(ImmutableArray.Create(await IdentityAsync("implementation", implementation)))
+        );
     }
 
     [TestCase("capture-incomplete", 0)]
@@ -78,17 +93,21 @@ public sealed class StampContractsExportTests
     {
         using var directory = new TempDirectory("sharpproof-stamp-unusable-");
         var engine = new BuildTaskTests.RecordingBuildEngine();
-        var task = await CreateTaskAsync(directory, engine, kind switch
-        {
-            "missing-export" => null,
-            "empty-export" => string.Empty,
-            "non-object-export" => "[]",
-            "missing-schema" => """{"version":1}""",
-            "unknown-schema" => """{"schema":"SharpProof.ContractsExport.Stamped","version":1}""",
-            "missing-version" => """{"schema":"SharpProof.ContractsExport"}""",
-            "unknown-version" => """{"schema":"SharpProof.ContractsExport","version":2}""",
-            _ => Export
-        });
+        var task = await CreateTaskAsync(
+            directory,
+            engine,
+            kind switch
+            {
+                "missing-export" => null,
+                "empty-export" => string.Empty,
+                "non-object-export" => "[]",
+                "missing-schema" => """{"version":1}""",
+                "unknown-schema" => """{"schema":"SharpProof.ContractsExport.Stamped","version":1}""",
+                "missing-version" => """{"schema":"SharpProof.ContractsExport"}""",
+                "unknown-version" => """{"schema":"SharpProof.ContractsExport","version":2}""",
+                _ => Export,
+            }
+        );
         task.CaptureCompleted = kind != "capture-incomplete";
         if (kind == "oversized-export")
         {
@@ -116,12 +135,16 @@ public sealed class StampContractsExportTests
     {
         using var directory = new TempDirectory("sharpproof-stamp-failure-");
         var engine = new BuildTaskTests.RecordingBuildEngine();
-        var task = await CreateTaskAsync(directory, engine, kind switch
-        {
-            "malformed-export" => "{",
-            "non-numeric-version" => """{"schema":"SharpProof.ContractsExport","version":"1"}""",
-            _ => Export
-        });
+        var task = await CreateTaskAsync(
+            directory,
+            engine,
+            kind switch
+            {
+                "malformed-export" => "{",
+                "non-numeric-version" => """{"schema":"SharpProof.ContractsExport","version":"1"}""",
+                _ => Export,
+            }
+        );
         var implementation = Path.Combine(directory.FullName, "bin", "Stamped.dll");
         Directory.CreateDirectory(Path.GetDirectoryName(implementation)!);
         switch (kind)
@@ -140,7 +163,9 @@ public sealed class StampContractsExportTests
         }
         var output = OutputPath(directory);
         if (kind == "output-is-directory")
-        { Directory.CreateDirectory(output); }
+        {
+            Directory.CreateDirectory(output);
+        }
 
         Assert.That(task.Execute(), Is.False);
 
@@ -165,7 +190,10 @@ public sealed class StampContractsExportTests
 
         Assert.That(task.Execute(), Is.False);
         Assert.That(engine.Errors, Is.Empty);
-        Assert.That(await File.ReadAllTextAsync(output, TestContext.CurrentContext.CancellationToken), Is.EqualTo("export of an earlier compilation"));
+        Assert.That(
+            await File.ReadAllTextAsync(output, TestContext.CurrentContext.CancellationToken),
+            Is.EqualTo("export of an earlier compilation")
+        );
     }
 
     [Test]
@@ -176,13 +204,16 @@ public sealed class StampContractsExportTests
         var image = await File.ReadAllBytesAsync(EmitLibrary(directory, "source/Stamped.dll", metadataOnly: false));
         var pipe = Path.Combine(directory.FullName, "bin", "Stamped.dll");
         Directory.CreateDirectory(Path.GetDirectoryName(pipe)!);
-        using (var mkfifo = System.Diagnostics.Process.Start(
-            new System.Diagnostics.ProcessStartInfo
-            {
-                FileName = "mkfifo",
-                UseShellExecute = false,
-                ArgumentList = { pipe }
-            })!)
+        using (
+            var mkfifo = System.Diagnostics.Process.Start(
+                new System.Diagnostics.ProcessStartInfo
+                {
+                    FileName = "mkfifo",
+                    UseShellExecute = false,
+                    ArgumentList = { pipe },
+                }
+            )!
+        )
         {
             await mkfifo.WaitForExitAsync();
             Assert.That(mkfifo.ExitCode, Is.Zero);
@@ -192,8 +223,11 @@ public sealed class StampContractsExportTests
         var execution = System.Threading.Tasks.Task.Run(task.Execute);
 
         // A pipe opens for writing only once the task is reading the image.
-        await using (var writer = await System.Threading.Tasks.Task.Run(() =>
-            new FileStream(pipe, FileMode.Open, FileAccess.Write, FileShare.ReadWrite)).WaitAsync(TimeSpan.FromSeconds(30)))
+        await using (
+            var writer = await System
+                .Threading.Tasks.Task.Run(() => new FileStream(pipe, FileMode.Open, FileAccess.Write, FileShare.ReadWrite))
+                .WaitAsync(TimeSpan.FromSeconds(30))
+        )
         {
             // Supply a valid image, then cancel while the reader still awaits EOF.
             // Once canceled the reader can close its end of the pipe immediately.
@@ -215,12 +249,21 @@ public sealed class StampContractsExportTests
 
     // A null export leaves the unstamped file absent.
     private static async System.Threading.Tasks.Task<StampContractsExport> CreateTaskAsync(
-        TempDirectory directory, BuildTaskTests.RecordingBuildEngine engine, string? export)
+        TempDirectory directory,
+        BuildTaskTests.RecordingBuildEngine engine,
+        string? export
+    )
     {
         System.ArgumentNullException.ThrowIfNull(directory);
         System.ArgumentNullException.ThrowIfNull(engine);
         if (export is not null)
-        { await File.WriteAllTextAsync(Path.Combine(directory.FullName, "export.json"), export, TestContext.CurrentContext.CancellationToken); }
+        {
+            await File.WriteAllTextAsync(
+                Path.Combine(directory.FullName, "export.json"),
+                export,
+                TestContext.CurrentContext.CancellationToken
+            );
+        }
         return new StampContractsExport
         {
             BuildEngine = engine,
@@ -228,7 +271,7 @@ public sealed class StampContractsExportTests
             UnstampedPath = "export.json",
             OutputPath = "obj/contracts-export.json",
             ImplementationAssembly = "bin/Stamped.dll",
-            CaptureCompleted = true
+            CaptureCompleted = true,
         };
     }
 
@@ -242,7 +285,8 @@ public sealed class StampContractsExportTests
             "Stamped",
             [CSharpSyntaxTree.ParseText("public static class Stamped { public static int One() => 1; }")],
             TestMetadataReferences.Platform,
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
         using var stream = File.Create(path);
         var result = compilation.Emit(stream, options: new EmitOptions(metadataOnly: metadataOnly));
         Assert.That(result.Success, Is.True, string.Join(Environment.NewLine, result.Diagnostics));
@@ -254,17 +298,27 @@ public sealed class StampContractsExportTests
         System.ArgumentNullException.ThrowIfNull(role);
         System.ArgumentNullException.ThrowIfNull(path);
         using var metadata = AssemblyMetadata.CreateFromFile(path);
-        return (role,
+        return (
+            role,
             metadata.GetModules()[0].GetModuleVersionId().ToString("D"),
-            Convert.ToHexStringLower(SHA256.HashData(await File.ReadAllBytesAsync(path, TestContext.CurrentContext.CancellationToken))));
+            Convert.ToHexStringLower(SHA256.HashData(await File.ReadAllBytesAsync(path, TestContext.CurrentContext.CancellationToken)))
+        );
     }
 
     private static ImmutableArray<(string Role, string Mvid, string Sha256)> ReadImages(JsonElement root)
     {
-        return [.. root.GetProperty("images").EnumerateArray().Select(image => (
-            image.GetProperty("role").GetString()!,
-            image.GetProperty("mvid").GetString()!,
-            image.GetProperty("sha256").GetString()!))];
+        return
+        [
+            .. root.GetProperty("images")
+                .EnumerateArray()
+                .Select(image =>
+                    (
+                        image.GetProperty("role").GetString()!,
+                        image.GetProperty("mvid").GetString()!,
+                        image.GetProperty("sha256").GetString()!
+                    )
+                ),
+        ];
     }
 
     // A PE32 image with no sections and no CLI header.

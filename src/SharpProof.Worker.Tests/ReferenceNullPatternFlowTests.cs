@@ -12,8 +12,10 @@ internal sealed class ReferenceNullPatternFlowTests
     [Test]
     public async Task NullPatternGuardsStringLength()
     {
-        const string source = "using SharpProof.Attributes; public static class C { " +
-            "[DoesNotThrow] public static int Target(string? s) { return s is null ? 0 : s.Length; } }";
+        const string source =
+            "using SharpProof.Attributes; public static class C { "
+            + "[DoesNotThrow] public static int Target(string? s) { return s is null ? 0 : s.Length; } }";
+
         Assert.That(Execute(source, null), Is.Zero);
         Assert.That(Execute(source, ""), Is.Zero);
         Assert.That(Execute(source, "abc"), Is.EqualTo(3));
@@ -21,6 +23,7 @@ internal sealed class ReferenceNullPatternFlowTests
         using var project = await ShadowTestProject.CreateAsync(source, cacheEnabled: false);
         using var worker = SharpProofWorker.Create(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+
         Assert.That(response.Errors, Is.Empty);
         Assert.That(WorkerProtocolJson.Validate(response).IsValid, Is.True);
         Assert.That(response.ClaimResults.Single().Outcome, Is.EqualTo(WorkerClaimOutcome.Proven));
@@ -38,8 +41,12 @@ internal sealed class ReferenceNullPatternFlowTests
     public async Task RelatedReferencePatterns(string body, WorkerClaimOutcome expected, bool throwsForNull)
     {
         System.ArgumentNullException.ThrowIfNull(body);
-        var source = "using SharpProof.Attributes; public static class C { " +
-            "[DoesNotThrow] public static int Target(string? s) { " + body + " } }";
+
+        var source =
+            "using SharpProof.Attributes; public static class C { "
+            + "[DoesNotThrow] public static int Target(string? s) { "
+            + body
+            + " } }";
         if (throwsForNull)
         {
             Assert.Throws<TargetInvocationException>((Action)(() => Execute(source, null)));
@@ -48,11 +55,13 @@ internal sealed class ReferenceNullPatternFlowTests
         {
             Assert.DoesNotThrow((Action)(() => Execute(source, null)));
         }
+
         Assert.DoesNotThrow((Action)(() => Execute(source, "abc")));
 
         using var project = await ShadowTestProject.CreateAsync(source, cacheEnabled: false);
         using var worker = SharpProofWorker.Create(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+
         Assert.That(response.Errors, Is.Empty);
         Assert.That(WorkerProtocolJson.Validate(response).IsValid, Is.True);
         Assert.That(response.ClaimResults.Single().Outcome, Is.EqualTo(expected), body);
@@ -62,9 +71,12 @@ internal sealed class ReferenceNullPatternFlowTests
     {
         System.ArgumentNullException.ThrowIfNull(source);
         var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp12));
-        var compilation = CSharpCompilation.Create("NullPatternOracle" + Guid.NewGuid().ToString("N"),
-            [tree], TestMetadataReferences.WithSharpProof,
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var compilation = CSharpCompilation.Create(
+            "NullPatternOracle" + Guid.NewGuid().ToString("N"),
+            [tree],
+            TestMetadataReferences.WithSharpProof,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
         using var stream = new MemoryStream();
         var emitted = compilation.Emit(stream);
         Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));

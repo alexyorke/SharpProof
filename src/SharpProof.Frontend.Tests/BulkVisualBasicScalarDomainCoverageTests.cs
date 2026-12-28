@@ -13,13 +13,26 @@ public sealed class BulkVisualBasicScalarDomainCoverageTests
     [Test]
     public async Task ActualIntegerDivideClosesWholeScalarRuleAndOrdinaryAdditionRemainsExact()
     {
-        const string source = "Public Class Subject\nPublic Shared Function Target(ByVal value As Integer, ByVal divisor As Integer) As Integer\nReturn value \\ divisor\nEnd Function\nPublic Shared Function Add(ByVal value As Integer, ByVal divisor As Integer) As Integer\nReturn value + divisor\nEnd Function\nEnd Class";
+        const string source =
+            "Public Class Subject\nPublic Shared Function Target(ByVal value As Integer, ByVal divisor As Integer) As Integer\nReturn value \\ divisor\nEnd Function\nPublic Shared Function Add(ByVal value As Integer, ByVal divisor As Integer) As Integer\nReturn value + divisor\nEnd Function\nEnd Class";
         var tree = VisualBasicSyntaxTree.ParseText(source, path: "integer-division.vb");
-        var compilation = VisualBasicCompilation.Create("ActualIntegerDivision", [tree], TestMetadataReferences.Platform,
-            new VisualBasicCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optionStrict: OptionStrict.On, optimizationLevel: OptimizationLevel.Release));
+        var compilation = VisualBasicCompilation.Create(
+            "ActualIntegerDivision",
+            [tree],
+            TestMetadataReferences.Platform,
+            new VisualBasicCompilationOptions(
+                OutputKind.DynamicallyLinkedLibrary,
+                optionStrict: OptionStrict.On,
+                optimizationLevel: OptimizationLevel.Release
+            )
+        );
+
         Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+
         using var image = new System.IO.MemoryStream();
+
         Assert.That(compilation.Emit(image).Success, Is.True);
+
         var runtime = new System.Runtime.Loader.AssemblyLoadContext("ActualIntegerDivision", isCollectible: true);
         try
         {
@@ -28,7 +41,9 @@ public sealed class BulkVisualBasicScalarDomainCoverageTests
             var divide = type.GetMethod("Target")!;
             Assert.That(divide.Invoke(null, [7, 2]), Is.EqualTo(3));
             Assert.That(divide.Invoke(null, [-7, 2]), Is.EqualTo(-3));
-            var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<Microsoft.CodeAnalysis.VisualBasic.Syntax.BinaryExpressionSyntax>()
+            var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+                .DescendantNodes()
+                .OfType<Microsoft.CodeAnalysis.VisualBasic.Syntax.BinaryExpressionSyntax>()
                 .Single(node => node.OperatorToken.ValueText == "\\");
             var operation = (IBinaryOperation)compilation.GetSemanticModel(tree).GetOperation(syntax)!;
             Assert.That(operation.OperatorKind, Is.EqualTo(BinaryOperatorKind.IntegerDivide));
@@ -52,7 +67,10 @@ public sealed class BulkVisualBasicScalarDomainCoverageTests
             Assert.That(new IrInterpreter(factory).Evaluate(clause.SafeCondition).Value!.Boolean, Is.False);
             var addMethod = compilation.GetTypeByMetadataName("Subject")!.GetMembers("Add").OfType<IMethodSymbol>().Single();
             var addContext = new TotalLoweringContext(factory, addMethod);
-            var addSyntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<Microsoft.CodeAnalysis.VisualBasic.Syntax.BinaryExpressionSyntax>().Single(node => node.OperatorToken.ValueText == "+");
+            var addSyntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+                .DescendantNodes()
+                .OfType<Microsoft.CodeAnalysis.VisualBasic.Syntax.BinaryExpressionSyntax>()
+                .Single(node => node.OperatorToken.ValueText == "+");
             var addOperation = compilation.GetSemanticModel(tree).GetOperation(addSyntax)!;
             var builder = new IrProgramBuilder(factory);
             var entry = builder.CreateBlock("entry");
@@ -62,7 +80,11 @@ public sealed class BulkVisualBasicScalarDomainCoverageTests
             var add = new RoslynTotalExpressionLowerer(addContext, builder, exceptionalExit).LowerBodyValue(addOperation, entry);
             Assert.That(add.Classification.IsExact, Is.True);
             builder.Return(add.Continuation, addContext.Site(addOperation), add.Value);
-            var environment = ImmutableDictionaryCapture.Create(addContext.Parameters, binding => binding.Current, binding => factory.CreateIntegerValue(binding.Parameter.Ordinal == 0 ? 7 : 2));
+            var environment = ImmutableDictionaryCapture.Create(
+                addContext.Parameters,
+                binding => binding.Current,
+                binding => factory.CreateIntegerValue(binding.Parameter.Ordinal == 0 ? 7 : 2)
+            );
             var replay = new IrProgramInterpreter(factory).Execute(builder.Build(), environment);
             Assert.That(type.GetMethod("Add")!.Invoke(null, [7, 2]), Is.EqualTo(9));
             Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
@@ -70,6 +92,8 @@ public sealed class BulkVisualBasicScalarDomainCoverageTests
             Assert.That(replay.ReturnValue!.IntegerNumericValue, Is.EqualTo(new System.Numerics.BigInteger(9)));
         }
         finally
-        { runtime.Unload(); }
+        {
+            runtime.Unload();
+        }
     }
 }

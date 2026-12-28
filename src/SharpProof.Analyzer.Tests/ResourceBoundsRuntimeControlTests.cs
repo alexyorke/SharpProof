@@ -21,23 +21,28 @@ public sealed partial class ResourceBoundsTests
     {
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(inputs);
-        var source = "public static class Probe { public static long Entries; public static void M(int n, int m) { " +
-            body.Replace("@", "Entries++;", StringComparison.Ordinal) + " } }";
+        var source =
+            "public static class Probe { public static long Entries; public static void M(int n, int m) { "
+            + body.Replace("@", "Entries++;", StringComparison.Ordinal)
+            + " } }";
         var counts = new long[inputs.Length];
-        RuntimeAssemblyTestHost.WithRuntimeAssembly("ResourceBoundsEntryControl",
-            AnalyzerTestHost.EmitImage(AnalyzerTestHost.CreateCompilation(source, [])), assembly =>
-        {
-            ArgumentNullException.ThrowIfNull(assembly);
-            var probe = assembly.GetType("Probe", throwOnError: true)!;
-            var target = probe.GetMethod("M")!.CreateDelegate<Action<int, int>>();
-            var entries = probe.GetField("Entries")!;
-            for (var index = 0; index < inputs.Length; index++)
+        RuntimeAssemblyTestHost.WithRuntimeAssembly(
+            "ResourceBoundsEntryControl",
+            AnalyzerTestHost.EmitImage(AnalyzerTestHost.CreateCompilation(source, [])),
+            assembly =>
             {
-                entries.SetValue(null, 0L);
-                target(inputs[index].N, inputs[index].M);
-                counts[index] = (long)entries.GetValue(null)!;
+                ArgumentNullException.ThrowIfNull(assembly);
+                var probe = assembly.GetType("Probe", throwOnError: true)!;
+                var target = probe.GetMethod("M")!.CreateDelegate<Action<int, int>>();
+                var entries = probe.GetField("Entries")!;
+                for (var index = 0; index < inputs.Length; index++)
+                {
+                    entries.SetValue(null, 0L);
+                    target(inputs[index].N, inputs[index].M);
+                    counts[index] = (long)entries.GetValue(null)!;
+                }
             }
-        });
+        );
         return counts;
     }
 
@@ -46,16 +51,19 @@ public sealed partial class ResourceBoundsTests
         ArgumentNullException.ThrowIfNull(body);
         var source = "public static class Probe { public static void M(int n, int m) { " + body + " } }";
         long bytes = 0;
-        RuntimeAssemblyTestHost.WithRuntimeAssembly("ResourceBoundsAllocationControl",
-            AnalyzerTestHost.EmitImage(AnalyzerTestHost.CreateCompilation(source, [])), assembly =>
-        {
-            ArgumentNullException.ThrowIfNull(assembly);
-            var target = assembly.GetType("Probe", throwOnError: true)!.GetMethod("M")!.CreateDelegate<Action<int, int>>();
-            target(0, 0);
-            var before = GC.GetAllocatedBytesForCurrentThread();
-            target(0, 0);
-            bytes = GC.GetAllocatedBytesForCurrentThread() - before;
-        });
+        RuntimeAssemblyTestHost.WithRuntimeAssembly(
+            "ResourceBoundsAllocationControl",
+            AnalyzerTestHost.EmitImage(AnalyzerTestHost.CreateCompilation(source, [])),
+            assembly =>
+            {
+                ArgumentNullException.ThrowIfNull(assembly);
+                var target = assembly.GetType("Probe", throwOnError: true)!.GetMethod("M")!.CreateDelegate<Action<int, int>>();
+                target(0, 0);
+                var before = GC.GetAllocatedBytesForCurrentThread();
+                target(0, 0);
+                bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+            }
+        );
         return bytes;
     }
 
@@ -71,19 +79,47 @@ public sealed partial class ResourceBoundsTests
     [TestCase("int i=1; int j=n; while(j>0) { @ while(i>0) { @ i--; } i=m; j--; }", 3, 4, 12)]
     [TestCase("int i=0; for(int j=0;j<n;j++) { @ while(i<5) { @ i++; } i=-m; }", 3, 4, 26)]
     [TestCase("int i=1; for(int a=0;a<n;a++) { @ for(int b=0;b<2;b++) { @ while(i>0) { @ i--; } } i=m; }", 3, 10, 30)]
-    [TestCase("int i=1; int left=n,right=n; while(left>0||right>0) { if(left>0) { @ while(i>0) { @ i--; } i=m; left--; } else { @ right--; } }", 2, 4, 9)]
-    [TestCase("int left=1,right=1; for(int j=0;j<n;j++) { @ while(left>0||right>0) { if(left>0) { @ left--; } else { @ right--; } } left=m; right=m; }", 3, 4, 21)]
-    [TestCase("int credit=0; for(int j=0;j<n;j++) { @ for(int i=0;i<n;i++) { @ credit++; while(credit>0) { @ credit--; } } credit=m; }", 2, 10, 20)]
-    [TestCase("int k=1; int credit=0; for(int i=0;i<n;i++) { @ credit++; while(k>0) { @ k--; } k=m; while(credit>0) { @ credit--; } }", 3, 4, 15)]
-    [TestCase("int k=1; int credit=0; for(int i=0;i<n;i++) { @ credit++; while(credit>0) { @ while(k>0) { @ k--; } k=m; credit--; } }", 3, 4, 15)]
+    [TestCase(
+        "int i=1; int left=n,right=n; while(left>0||right>0) { if(left>0) { @ while(i>0) { @ i--; } i=m; left--; } else { @ right--; } }",
+        2,
+        4,
+        9
+    )]
+    [TestCase(
+        "int left=1,right=1; for(int j=0;j<n;j++) { @ while(left>0||right>0) { if(left>0) { @ left--; } else { @ right--; } } left=m; right=m; }",
+        3,
+        4,
+        21
+    )]
+    [TestCase(
+        "int credit=0; for(int j=0;j<n;j++) { @ for(int i=0;i<n;i++) { @ credit++; while(credit>0) { @ credit--; } } credit=m; }",
+        2,
+        10,
+        20
+    )]
+    [TestCase(
+        "int k=1; int credit=0; for(int i=0;i<n;i++) { @ credit++; while(k>0) { @ k--; } k=m; while(credit>0) { @ credit--; } }",
+        3,
+        4,
+        15
+    )]
+    [TestCase(
+        "int k=1; int credit=0; for(int i=0;i<n;i++) { @ credit++; while(credit>0) { @ while(k>0) { @ k--; } k=m; credit--; } }",
+        3,
+        4,
+        15
+    )]
     // No statement here restores k, so the old bound was sound but loose. The
     // structural rule cannot tell that from a later write, and it abstains.
     [TestCase("int k=5; for(int j=0;j<n;j++) { @ while(k>0) { @ k--; } }", 3, 0, 8)]
     public void LocalsWrittenInAnEnclosingLoopBodyLoseTheirInitialValueFacts(string body, int n, int m, int entries)
     {
         ArgumentNullException.ThrowIfNull(body);
+
         Assert.That(CompiledEntries(body, (n, m)).Single(), Is.EqualTo(entries));
+
         var result = Analyze(WithoutEntryMarks(body));
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(result.Proven, Is.False, () => "False bound: " + result.Bounds!.LoopIterations.Text);
@@ -106,13 +142,20 @@ public sealed partial class ResourceBoundsTests
     public void LocalsAssignedOnEveryIterationKeepTheirBounds(string body)
     {
         ArgumentNullException.ThrowIfNull(body);
+
         var result = Analyze(WithoutEntryMarks(body));
+
         Assert.That(result.Proven, Is.True, result.UnknownReason);
+
         var entries = CompiledEntries(body, ControlInputs);
         for (var index = 0; index < ControlInputs.Length; index++)
         {
             var (n, m) = ControlInputs[index];
-            Assert.That(new BigInteger(entries[index]), Is.LessThanOrEqualTo(Evaluate(result.Bounds!.LoopIterations, n, m)), $"n={n}, m={m}");
+            Assert.That(
+                new BigInteger(entries[index]),
+                Is.LessThanOrEqualTo(Evaluate(result.Bounds!.LoopIterations, n, m)),
+                $"n={n}, m={m}"
+            );
         }
     }
 
@@ -128,11 +171,16 @@ public sealed partial class ResourceBoundsTests
     {
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(reason);
+
         Assert.That(CompiledBytes(body), Is.GreaterThanOrEqualTo(minimumBytes));
+
         var result = Analyze(body);
+
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(result.Proven, Is.False, () => "False bounds: arrays " + result.Bounds!.Arrays.Text + ", elements " + result.Bounds.Elements.Text);
+            Assert.That(result.Proven, Is.False, () =>
+                "False bounds: arrays " + result.Bounds!.Arrays.Text + ", elements " + result.Bounds.Elements.Text
+            );
             Assert.That(result.UnknownReason, Is.EqualTo(reason));
             Assert.That(result.Bounds, Is.Null);
         }
@@ -141,12 +189,15 @@ public sealed partial class ResourceBoundsTests
     [Test]
     public void AnAllocatingDimensionInsideAChargedArgumentStaysUnknown()
     {
-        var result = AnalyzeSource("""
+        var result = AnalyzeSource(
+            """
             public static class C {
                 public static void Root() { Leaf(new int[new int[1000].Length]); }
                 private static void Leaf(int[] data) { }
             }
-            """);
+            """
+        );
+
         Assert.That(result.Proven, Is.False);
         Assert.That(result.UnknownReason, Is.EqualTo("UnsupportedAllocationSize"));
         Assert.That(result.Bounds, Is.Null);
@@ -163,8 +214,11 @@ public sealed partial class ResourceBoundsTests
         ArgumentNullException.ThrowIfNull(loops);
         ArgumentNullException.ThrowIfNull(arrays);
         ArgumentNullException.ThrowIfNull(elements);
+
         Assert.That(CompiledBytes(body), Is.EqualTo(bytes));
+
         var result = Analyze(body);
+
         Assert.That(result.Proven, Is.True, result.UnknownReason);
         using (Assert.EnterMultipleScope())
         {
@@ -177,7 +231,8 @@ public sealed partial class ResourceBoundsTests
     [Test]
     public void AllocatedArgumentsStillSubstituteTheirSizesInCalleesAndConstructors()
     {
-        var call = AnalyzeSource("""
+        var call = AnalyzeSource(
+            """
             public static class C {
                 public static void Root() { Leaf(new string('x', 3), new int[2]); }
                 private static void Leaf(string text, int[] data) {
@@ -185,15 +240,21 @@ public sealed partial class ResourceBoundsTests
                     for (int i=0; i<data.Length; i++) { }
                 }
             }
-            """);
+            """
+        );
+
         Assert.That(call.Proven, Is.True, call.UnknownReason);
         Assert.That(call.Bounds!.LoopIterations.Text, Is.EqualTo("5"));
         Assert.That(call.Bounds.Arrays.Text, Is.EqualTo("1"));
         Assert.That(call.Bounds.Elements.Text, Is.EqualTo("2"));
-        var construction = AnalyzeSource("""
+
+        var construction = AnalyzeSource(
+            """
             public class Cell { public Cell(int[] data) { for (int i=0; i<data.Length; i++) { } } }
             public static class Subject { public static void Root() { var cell=new Cell(new int[3]); } }
-            """);
+            """
+        );
+
         Assert.That(construction.Proven, Is.True, construction.UnknownReason);
         Assert.That(construction.Bounds!.LoopIterations.Text, Is.EqualTo("3"));
         Assert.That(construction.Bounds.Arrays.Text, Is.EqualTo("1"));
@@ -212,22 +273,28 @@ public sealed partial class ResourceBoundsTests
             """;
         long first = 0;
         long second = 0;
-        RuntimeAssemblyTestHost.WithRuntimeAssembly("ResourceBoundsInitializerControl",
-            AnalyzerTestHost.EmitImage(AnalyzerTestHost.CreateCompilation(source, [])), assembly =>
-        {
-            ArgumentNullException.ThrowIfNull(assembly);
-            var method = assembly.GetType("C", throwOnError: true)!.GetMethod("Root")!;
-            var before = GC.GetAllocatedBytesForCurrentThread();
-            var target = method.CreateDelegate<Action>();
-            target();
-            first = GC.GetAllocatedBytesForCurrentThread() - before;
-            before = GC.GetAllocatedBytesForCurrentThread();
-            target();
-            second = GC.GetAllocatedBytesForCurrentThread() - before;
-        });
+        RuntimeAssemblyTestHost.WithRuntimeAssembly(
+            "ResourceBoundsInitializerControl",
+            AnalyzerTestHost.EmitImage(AnalyzerTestHost.CreateCompilation(source, [])),
+            assembly =>
+            {
+                ArgumentNullException.ThrowIfNull(assembly);
+                var method = assembly.GetType("C", throwOnError: true)!.GetMethod("Root")!;
+                var before = GC.GetAllocatedBytesForCurrentThread();
+                var target = method.CreateDelegate<Action>();
+                target();
+                first = GC.GetAllocatedBytesForCurrentThread() - before;
+                before = GC.GetAllocatedBytesForCurrentThread();
+                target();
+                second = GC.GetAllocatedBytesForCurrentThread() - before;
+            }
+        );
+
         Assert.That(first, Is.GreaterThanOrEqualTo(400024));
         Assert.That(second, Is.Zero);
+
         var result = AnalyzeSource(source);
+
         Assert.That(result.Proven, Is.False, () => "False bound: arrays " + result.Bounds!.Arrays.Text);
         Assert.That(result.UnknownReason, Is.EqualTo("EntryTypeInitializationUnknown"));
         Assert.That(result.Bounds, Is.Null);
@@ -239,7 +306,9 @@ public sealed partial class ResourceBoundsTests
     public void AVerifiedMethodInATypeWithAnInitializerIsUnknown(string declarations)
     {
         ArgumentNullException.ThrowIfNull(declarations);
+
         var result = AnalyzeSource("public class C { " + declarations + " public static void Root(int n) { for(int i=0;i<n;i++) { } } }");
+
         Assert.That(result.Proven, Is.False);
         Assert.That(result.UnknownReason, Is.EqualTo("EntryTypeInitializationUnknown"));
         Assert.That(result.Bounds, Is.Null);
@@ -252,7 +321,9 @@ public sealed partial class ResourceBoundsTests
     public void AVerifiedMethodInATypeWithoutAnInitializerKeepsItsBound(string declarations)
     {
         ArgumentNullException.ThrowIfNull(declarations);
+
         var result = AnalyzeSource("public class C { " + declarations + " public static void Root(int n) { for(int i=0;i<n;i++) { } } }");
+
         Assert.That(result.Proven, Is.True, result.UnknownReason);
         Assert.That(result.Bounds!.LoopIterations.Text, Is.EqualTo("max(0, n)"));
     }

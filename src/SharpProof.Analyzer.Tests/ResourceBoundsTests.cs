@@ -14,13 +14,18 @@ public sealed partial class ResourceBoundsTests
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(parameters);
         var compilation = AnalyzerTestHost.CreateCompilation(
-            $"public static class C {{ public static void M({parameters}) {{ {body} }} }}", []);
+            $"public static class C {{ public static void M({parameters}) {{ {body} }} }}",
+            []
+        );
         Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
         var tree = compilation.SyntaxTrees.Single();
         var method = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var model = compilation.GetSemanticModel(tree);
-        return ResourceBoundsAnalysis.Analyze((IMethodSymbol)model.GetDeclaredSymbol(method)!,
-            model.GetOperation(method.Body!), TestContext.CurrentContext.CancellationToken);
+        return ResourceBoundsAnalysis.Analyze(
+            (IMethodSymbol)model.GetDeclaredSymbol(method)!,
+            model.GetOperation(method.Body!),
+            TestContext.CurrentContext.CancellationToken
+        );
     }
 
     [TestCase("", "0", "0", "0")]
@@ -49,7 +54,9 @@ public sealed partial class ResourceBoundsTests
         ArgumentNullException.ThrowIfNull(loops);
         ArgumentNullException.ThrowIfNull(arrays);
         ArgumentNullException.ThrowIfNull(elements);
+
         var result = Analyze(body);
+
         Assert.That(result.Proven, Is.True, result.UnknownReason);
         using (Assert.EnterMultipleScope())
         {
@@ -82,7 +89,9 @@ public sealed partial class ResourceBoundsTests
     {
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(reason);
+
         var result = Analyze("var allocatedBeforeGap = new int[3]; " + body);
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(result.Proven, Is.False);
@@ -95,6 +104,7 @@ public sealed partial class ResourceBoundsTests
     public void SymbolicIndependentNestingMultipliesAllocationCosts()
     {
         var result = Analyze("for (int i=0; i<n; i++) { for (int j=0; j<m; j++) { var a = new int[n]; } }");
+
         Assert.That(result.Proven, Is.True, result.UnknownReason);
         Assert.That(result.Bounds!.Arrays.Text, Is.EqualTo("(max(0, n) * max(0, m))"));
         Assert.That(result.Bounds.Elements.Text, Is.EqualTo("(max(0, n) * (max(0, m) * max(0, n)))"));
@@ -104,6 +114,7 @@ public sealed partial class ResourceBoundsTests
     public void MathematicalCostArithmeticDoesNotOverflowClrIntegers()
     {
         var result = Analyze("for (int i=0; i<2147483647; i++) { for (int j=0; j<2147483647; j++) { var a = new byte[2147483647]; } }");
+
         Assert.That(result.Proven, Is.True, result.UnknownReason);
         Assert.That(result.Bounds!.Elements.Constant, Is.GreaterThan(new System.Numerics.BigInteger(long.MaxValue)));
     }
@@ -117,7 +128,9 @@ public sealed partial class ResourceBoundsTests
         {
             for (int m = -2; m <= 8; m++)
             {
-                int loops = 0, arrays = 0, elements = 0;
+                int loops = 0,
+                    arrays = 0,
+                    elements = 0;
                 for (int i = 0; i < n; i++)
                 {
                     loops++;
@@ -129,7 +142,9 @@ public sealed partial class ResourceBoundsTests
                         elements += allocated.Length;
                     }
                 }
-                var result = Analyze($"for (int i=0; i<{Math.Max(0, n)}; i++) {{ for (int j=0; j<{Math.Max(0, m)}; j++) {{ var a = new int[3]; }} }}");
+                var result = Analyze(
+                    $"for (int i=0; i<{Math.Max(0, n)}; i++) {{ for (int j=0; j<{Math.Max(0, m)}; j++) {{ var a = new int[3]; }} }}"
+                );
                 Assert.That(result.Proven, Is.True);
                 Assert.That(result.Bounds!.LoopIterations.Constant, Is.EqualTo(new System.Numerics.BigInteger(loops)));
                 Assert.That(result.Bounds.Arrays.Constant, Is.EqualTo(new System.Numerics.BigInteger(arrays)));
@@ -150,9 +165,17 @@ public sealed partial class ResourceBoundsTests
         var compilation = AnalyzerTestHost.CreateCompilation("public class C { public void M() {} }", []);
         var tree = compilation.SyntaxTrees.Single();
         var model = compilation.GetSemanticModel(tree);
-        var method = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
-        Action canceled = () => ResourceBoundsAnalysis.Analyze(
-            (IMethodSymbol)model.GetDeclaredSymbol(method)!, model.GetOperation(method.Body!), new CancellationToken(true));
+        var method = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+            .DescendantNodes()
+            .OfType<MethodDeclarationSyntax>()
+            .Single();
+        Action canceled = () =>
+            ResourceBoundsAnalysis.Analyze(
+                (IMethodSymbol)model.GetDeclaredSymbol(method)!,
+                model.GetOperation(method.Body!),
+                new CancellationToken(true)
+            );
+
         Assert.Throws<OperationCanceledException>(canceled);
     }
 
@@ -160,6 +183,7 @@ public sealed partial class ResourceBoundsTests
     public void BudgetExhaustionIsUnknown()
     {
         var result = Analyze(string.Concat(Enumerable.Repeat("{ int x = 0; x++; }", 900)));
+
         Assert.That(result.UnknownReason, Is.EqualTo("AnalysisBudgetExceeded"));
         Assert.That(result.Bounds, Is.Null);
     }
@@ -167,8 +191,10 @@ public sealed partial class ResourceBoundsTests
     [Test]
     public async Task AnalyzerReportsProvenAndUnknownWithMachineReadableProperties()
     {
-        const string source = "public class C { public void P(int n) { for (int i=0; i<n; i++) { var a = new int[2]; } } public void U() { while(true) {} } }";
+        const string source =
+            "public class C { public void P(int n) { for (int i=0; i<n; i++) { var a = new int[2]; } } public void U() { while(true) {} } }";
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(source, null, ["SP0060"]);
+
         AnalyzerTestHost.AssertIds(diagnostics, "SP0060", 2);
         using (Assert.EnterMultipleScope())
         {
@@ -185,6 +211,7 @@ public sealed partial class ResourceBoundsTests
     public async Task DefaultAndOffProfilesDoNotReportResources()
     {
         const string source = "public class C { public void M() { while(true) {} } }";
+
         Assert.That(await AnalyzerTestHost.AnalyzeAsync(source, null, []), Is.Empty);
         Assert.That(await AnalyzerTestHost.AnalyzeAsync(source, null, ["SP0060"], profile: "off"), Is.Empty);
     }
@@ -192,10 +219,14 @@ public sealed partial class ResourceBoundsTests
     [Test]
     public async Task EditorConfigActivationWorksWithoutExistingContracts()
     {
-        var compilation = AnalyzerTestHost.CreateCompilation("public class C { public int M() => 1; }", ["SP0060"])
+        var compilation = AnalyzerTestHost
+            .CreateCompilation("public class C { public int M() => 1; }", ["SP0060"])
             .WithReferences(TestMetadataReferences.WithoutSharpProof);
-        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(compilation,
-            ImmutableDictionary<string, string>.Empty.Add("dotnet_diagnostic.SP0060.severity", "suggestion"));
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
+            compilation,
+            ImmutableDictionary<string, string>.Empty.Add("dotnet_diagnostic.SP0060.severity", "suggestion")
+        );
+
         Assert.That(diagnostics, Has.Length.EqualTo(1));
         Assert.That(diagnostics[0].Properties["ResourceStatus"], Is.EqualTo("Proven"));
     }
@@ -204,18 +235,29 @@ public sealed partial class ResourceBoundsTests
     public async Task EditorConfigCanDisableResourceAnalysis()
     {
         var compilation = AnalyzerTestHost.CreateCompilation("public class C { public void M() { while(true) {} } }", ["SP0060"]);
-        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(compilation,
-            ImmutableDictionary<string, string>.Empty.Add("dotnet_diagnostic.SP0060.severity", "none"));
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
+            compilation,
+            ImmutableDictionary<string, string>.Empty.Add("dotnet_diagnostic.SP0060.severity", "none")
+        );
+
         Assert.That(diagnostics, Is.Empty);
     }
 
     [Test]
     public async Task GeneratedCodeIsSkippedAndMalformedCodeIsUnknown()
     {
-        Assert.That(await AnalyzerTestHost.AnalyzeAsync("// <auto-generated/>\npublic class C { public void M() {} }",
-            null, ["SP0060"]), Is.Empty);
-        var malformed = await AnalyzerTestHost.AnalyzeAsync("public class C { public void M() { Missing(); } }",
-            null, ["SP0060"], allowCompilationErrors: true);
+        Assert.That(
+            await AnalyzerTestHost.AnalyzeAsync("// <auto-generated/>\npublic class C { public void M() {} }", null, ["SP0060"]),
+            Is.Empty
+        );
+
+        var malformed = await AnalyzerTestHost.AnalyzeAsync(
+            "public class C { public void M() { Missing(); } }",
+            null,
+            ["SP0060"],
+            allowCompilationErrors: true
+        );
+
         Assert.That(malformed.Single().Properties["UnknownReason"], Is.EqualTo("UnsupportedOperation:Invalid"));
     }
 
@@ -223,8 +265,10 @@ public sealed partial class ResourceBoundsTests
     public async Task GeneratedCodeAttributesAreRespected()
     {
         const string source = "public class C { [System.CodeDom.Compiler.GeneratedCode(\"tool\", \"1\")] public void M() {} }";
+
         Assert.That(await AnalyzerTestHost.AnalyzeAsync(source, null, ["SP0060"]), Is.Empty);
     }
+
     [TestCase("bool", 1)]
     [TestCase("byte", 1)]
     [TestCase("sbyte", 1)]
@@ -240,10 +284,14 @@ public sealed partial class ResourceBoundsTests
     public void CompilerRetainsPrimitiveAllocationStorage(string element, int storage)
     {
         ArgumentNullException.ThrowIfNull(element);
+
         var result = Analyze($"var values = new {element}[3];", "");
+
         Assert.That(result.Proven, Is.True, result.UnknownReason);
         Assert.That(result.Bounds!.Program.Kind, Is.EqualTo(SharpProof.Ir.ResourceProgramKind.Activation));
+
         var allocation = result.Bounds.Program.Children.Single().Allocation;
+
         Assert.That(allocation, Is.Not.Null);
         Assert.That((int)allocation!.Storage, Is.EqualTo(storage));
         Assert.That(allocation.Extent.Constant, Is.EqualTo(new System.Numerics.BigInteger(3)));

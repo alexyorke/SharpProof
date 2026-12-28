@@ -33,7 +33,9 @@ public sealed class UnmodeledStructReadTests
     {
         System.ArgumentNullException.ThrowIfNull(parameters);
         System.ArgumentNullException.ThrowIfNull(body);
+
         var claim = await VerifyAsync(parameters, body);
+
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), claim.Reason.ToString());
         Assert.That(claim.Reason, Is.Not.EqualTo(WorkerClaimReason.UnsupportedBody));
     }
@@ -46,7 +48,9 @@ public sealed class UnmodeledStructReadTests
     {
         System.ArgumentNullException.ThrowIfNull(parameters);
         System.ArgumentNullException.ThrowIfNull(body);
+
         var claim = await VerifyAsync(parameters, body);
+
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());
     }
 
@@ -61,10 +65,21 @@ public sealed class UnmodeledStructReadTests
         System.ArgumentNullException.ThrowIfNull(parameters);
         System.ArgumentNullException.ThrowIfNull(attribute);
         System.ArgumentNullException.ThrowIfNull(body);
-        using var project = await ShadowTestProject.CreateAsync("using SharpProof.Attributes; " + Types +
-            "public static class Subject { " + attribute + " public static void Target(" + parameters + ") { " + body + " } }");
+
+        using var project = await ShadowTestProject.CreateAsync(
+            "using SharpProof.Attributes; "
+                + Types
+                + "public static class Subject { "
+                + attribute
+                + " public static void Target("
+                + parameters
+                + ") { "
+                + body
+                + " } }"
+        );
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+
         Assert.That(response.ClaimResults.Single().Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven));
     }
 
@@ -80,25 +95,34 @@ public sealed class UnmodeledStructReadTests
     public async Task AWriteThroughThisIsNotMissed(string write)
     {
         System.ArgumentNullException.ThrowIfNull(write);
-        using var project = await ShadowTestProject.CreateAsync("using SharpProof.Attributes; " +
-            "public struct Subject { public int X; public int Y { get; set; } [EnforcePure] public void Target() { var before = X; " +
-            write + " } }");
+
+        using var project = await ShadowTestProject.CreateAsync(
+            "using SharpProof.Attributes; "
+                + "public struct Subject { public int X; public int Y { get; set; } [EnforcePure] public void Target() { var before = X; "
+                + write
+                + " } }"
+        );
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+
         Assert.That(response.ClaimResults.Single().Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven));
     }
 
     // The controls for the two tests above: without the write, and without a
     // receiver that can fault, the claim is proven.
     [TestCase("public struct Subject { public int X; [EnforcePure] public void Target() { var before = X; } }")]
-    [TestCase("public struct S { public int X; } public static class Subject { [DoesNotThrow] public static void Target(S p) { var x = p.X; } }")]
+    [TestCase(
+        "public struct S { public int X; } public static class Subject { [DoesNotThrow] public static void Target(S p) { var x = p.X; } }"
+    )]
     public async Task AReadAloneKeepsEffectClaims(string subject)
     {
         System.ArgumentNullException.ThrowIfNull(subject);
+
         using var project = await ShadowTestProject.CreateAsync("using SharpProof.Attributes; " + subject);
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         var result = response.ClaimResults.Single();
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
@@ -110,22 +134,38 @@ public sealed class UnmodeledStructReadTests
     public async Task APreconditionOverItIsUnknown(string body)
     {
         System.ArgumentNullException.ThrowIfNull(body);
-        using var project = await ShadowTestProject.CreateAsync("using SharpProof.Attributes; " + Types +
-            "public static class Subject { " +
-            "static void Positive(int x) { Contract.Requires(x > 0); } public static void Caller(Pair p) { " + body + " } }");
+
+        using var project = await ShadowTestProject.CreateAsync(
+            "using SharpProof.Attributes; "
+                + Types
+                + "public static class Subject { "
+                + "static void Positive(int x) { Contract.Requires(x > 0); } public static void Caller(Pair p) { "
+                + body
+                + " } }"
+        );
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
-        var claim = response.Manifest.Claims.Single(static claim => claim.Kind == WorkerClaimKind.CallPrecondition &&
-            claim.CallableId.Contains("Subject.Caller", StringComparison.Ordinal));
-        Assert.That(response.ClaimResults.Single(result => result.ClaimId == claim.ClaimId).Outcome,
-            Is.EqualTo(WorkerClaimOutcome.Unknown));
+        var claim = response.Manifest.Claims.Single(static claim =>
+            claim.Kind == WorkerClaimKind.CallPrecondition && claim.CallableId.Contains("Subject.Caller", StringComparison.Ordinal)
+        );
+
+        Assert.That(
+            response.ClaimResults.Single(result => result.ClaimId == claim.ClaimId).Outcome,
+            Is.EqualTo(WorkerClaimOutcome.Unknown)
+        );
     }
 
     private static async Task<WorkerClaimResult> VerifyAsync(string parameters, string body)
     {
-        using var project = await ShadowTestProject.CreateAsync("using SharpProof.Attributes; " + Types +
-            "public static class Subject { public static bool Target(" + parameters +
-            ") { Contract.Ensures(Contract.Result<bool>()); " + body + " } }");
+        using var project = await ShadowTestProject.CreateAsync(
+            "using SharpProof.Attributes; "
+                + Types
+                + "public static class Subject { public static bool Target("
+                + parameters
+                + ") { Contract.Ensures(Contract.Result<bool>()); "
+                + body
+                + " } }"
+        );
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.Errors, Is.Empty);

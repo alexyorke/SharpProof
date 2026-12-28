@@ -27,23 +27,33 @@ public sealed class TypeOfOperandTests
     [TestCase("[EnforcePure] public static object M() { return typeof(Loud); }")]
     [TestCase("[EnforcePure] public static object M() { return H.Of<int>(); }")]
     [TestCase("[ZeroAllocations] public static object M() { return typeof(int[]); }")]
-    [TestCase("public static int M(int x) { Contract.Requires(x < 1000 && x > -1000); Contract.Ensures(Contract.Result<int>() == x + 1); return H.Tag(typeof(C), x); }")]
+    [TestCase(
+        "public static int M(int x) { Contract.Requires(x < 1000 && x > -1000); Contract.Ensures(Contract.Result<int>() == x + 1); return H.Tag(typeof(C), x); }"
+    )]
     public async Task TypeOfIsAnEffectFreeValue(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
+
         var result = await ResultAsync(member);
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
     // The Type object is not modeled: neither its identity nor that it is
     // non-null is proven, and an effect beside it still counts.
     [TestCase("public static object M() { Contract.Ensures(Contract.Result<object>() != null); return typeof(string); }")]
-    [TestCase("public static bool M() { Contract.Ensures(Contract.Result<bool>()); return (object)typeof(string) == (object)typeof(string); }")]
-    [TestCase("public static bool M() { Contract.Ensures(!Contract.Result<bool>()); return (object)typeof(string) == (object)typeof(int); }")]
+    [TestCase(
+        "public static bool M() { Contract.Ensures(Contract.Result<bool>()); return (object)typeof(string) == (object)typeof(string); }"
+    )]
+    [TestCase(
+        "public static bool M() { Contract.Ensures(!Contract.Result<bool>()); return (object)typeof(string) == (object)typeof(int); }"
+    )]
     public async Task TheTypeObjectIsUnknown(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
+
         var result = await ResultAsync(member);
+
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
@@ -51,7 +61,9 @@ public sealed class TypeOfOperandTests
     public async Task EffectsBesideTypeOfAreRefuted(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
+
         var result = await ResultAsync(member);
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted), result.Reason.ToString());
     }
 
@@ -62,8 +74,10 @@ public sealed class TypeOfOperandTests
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
-        var claim = response.Manifest.Claims.Single(static claim => claim.CallableId.Contains("C.M", StringComparison.Ordinal) &&
-            claim.Kind is WorkerClaimKind.Postcondition or WorkerClaimKind.Effect);
+        var claim = response.Manifest.Claims.Single(static claim =>
+            claim.CallableId.Contains("C.M", StringComparison.Ordinal)
+            && claim.Kind is WorkerClaimKind.Postcondition or WorkerClaimKind.Effect
+        );
         return response.ClaimResults.Single(result => result.ClaimId == claim.ClaimId);
     }
 }

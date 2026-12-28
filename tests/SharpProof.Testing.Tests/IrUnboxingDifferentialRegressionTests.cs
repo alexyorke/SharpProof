@@ -14,12 +14,12 @@ public sealed class IrUnboxingDifferentialRegressionTests
         var interpreter = new IrInterpreter(fixture.Factory);
         var results = fixture.Cases.ToImmutableDictionary(
             @case => @case is null ? throw new System.ArgumentNullException(nameof(@case)) : (@case.Name),
-            @case => @case is null ? throw new System.ArgumentNullException(nameof(@case)) : (Evaluate(
-                interpreter,
-                @case.Term,
-                fixture.Value,
-                @case.Value)),
-            StringComparer.Ordinal);
+            @case =>
+                @case is null
+                    ? throw new System.ArgumentNullException(nameof(@case))
+                    : (Evaluate(interpreter, @case.Term, fixture.Value, @case.Value)),
+            StringComparer.Ordinal
+        );
 
         using (Assert.EnterMultipleScope())
         {
@@ -43,12 +43,14 @@ public sealed class IrUnboxingDifferentialRegressionTests
         {
             var result = oracle.Compare(
                 @case.Term,
-                global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(fixture.Value, @case.Value));
+                global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(fixture.Value, @case.Value)
+            );
 
             Assert.That(
                 result.Status,
                 Is.AnyOf(DifferentialStatus.Agreement, DifferentialStatus.Undefined),
-                @case.Name + ": " + result.Detail);
+                @case.Name + ": " + result.Detail
+            );
         }
     }
 
@@ -63,38 +65,17 @@ public sealed class IrUnboxingDifferentialRegressionTests
             factory,
             value,
             [
-                new(
-                    "null integer",
-                    unboxInteger,
-                    factory.CreateNullValue(factory.ObjectType)),
-                new(
-                    "null boolean",
-                    unboxBoolean,
-                    factory.CreateNullValue(factory.ObjectType)),
-                new(
-                    "wrong integer box",
-                    unboxInteger,
-                    factory.CreateReferenceValue(factory.ObjectType, true)),
-                new(
-                    "wrong boolean box",
-                    unboxBoolean,
-                    factory.CreateReferenceValue(factory.ObjectType, 17L)),
-                new(
-                    "integer",
-                    unboxInteger,
-                    factory.CreateReferenceValue(factory.ObjectType, 17)),
-                new(
-                    "boolean",
-                    unboxBoolean,
-                    factory.CreateReferenceValue(factory.ObjectType, true))
-            ]);
+                new("null integer", unboxInteger, factory.CreateNullValue(factory.ObjectType)),
+                new("null boolean", unboxBoolean, factory.CreateNullValue(factory.ObjectType)),
+                new("wrong integer box", unboxInteger, factory.CreateReferenceValue(factory.ObjectType, true)),
+                new("wrong boolean box", unboxBoolean, factory.CreateReferenceValue(factory.ObjectType, 17L)),
+                new("integer", unboxInteger, factory.CreateReferenceValue(factory.ObjectType, 17)),
+                new("boolean", unboxBoolean, factory.CreateReferenceValue(factory.ObjectType, true)),
+            ]
+        );
     }
 
-    private static IrEvaluationResult Evaluate(
-        IrInterpreter interpreter,
-        IrTerm term,
-        IrVarId variable,
-        IrValue value)
+    private static IrEvaluationResult Evaluate(IrInterpreter interpreter, IrTerm term, IrVarId variable, IrValue value)
     {
         if (variable.IsDefault)
         {
@@ -105,23 +86,19 @@ public sealed class IrUnboxingDifferentialRegressionTests
         System.ArgumentNullException.ThrowIfNull(value);
         return interpreter.Evaluate(
             term,
-            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(variable, value));
+            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(variable, value)
+        );
     }
 
-    private sealed record UnboxingFixture(
-        IrFactory Factory,
-        IrVarId Value,
-        ImmutableArray<UnboxingCase> Cases)
+    private sealed record UnboxingFixture(IrFactory Factory, IrVarId Value, ImmutableArray<UnboxingCase> Cases)
     {
         public IrVarId Value { get; init; } = Value.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(Value)) : Value;
         public IrFactory Factory { get; init; } = Factory ?? throw new System.ArgumentNullException(nameof(Factory));
-        public ImmutableArray<UnboxingCase> Cases { get; init; } = Cases.IsDefault ? throw new ArgumentException("Cases must be initialized.", nameof(Cases)) : Cases;
+        public ImmutableArray<UnboxingCase> Cases { get; init; } =
+            Cases.IsDefault ? throw new ArgumentException("Cases must be initialized.", nameof(Cases)) : Cases;
     }
 
-    private sealed record UnboxingCase(
-        string Name,
-        IrTerm Term,
-        IrValue Value)
+    private sealed record UnboxingCase(string Name, IrTerm Term, IrValue Value)
     {
         public string Name { get; init; } = Name ?? throw new System.ArgumentNullException(nameof(Name));
         public IrTerm Term { get; init; } = Term ?? throw new System.ArgumentNullException(nameof(Term));

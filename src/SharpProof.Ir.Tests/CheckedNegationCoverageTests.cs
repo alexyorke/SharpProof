@@ -3,6 +3,4 @@ using NUnit.Framework;
 namespace SharpProof.Ir.Test;
 
 [TestFixture]
-public sealed class CheckedNegationCoverageTests
-{
-}
+public sealed class CheckedNegationCoverageTests { }

@@ -39,7 +39,9 @@ internal sealed class TypeInitializerEffectTests
     [TestCase("private static readonly System.Text.UTF8Encoding Utf8 = new(false);")]
     [TestCase("private static readonly System.Lazy<int> Size = new(() => 4, true);")]
     [TestCase("private static readonly System.Text.RegularExpressions.Regex Pattern = new(\"^\\\\d{3}-[a-z]+$\");")]
-    [TestCase("private static readonly System.Text.RegularExpressions.Regex Pattern = new(\"\\\\s+\", System.Text.RegularExpressions.RegexOptions.Compiled, System.TimeSpan.FromSeconds(1));")]
+    [TestCase(
+        "private static readonly System.Text.RegularExpressions.Regex Pattern = new(\"\\\\s+\", System.Text.RegularExpressions.RegexOptions.Compiled, System.TimeSpan.FromSeconds(1));"
+    )]
     [TestCase("private static readonly System.Version Floor = new(\"1.2.3\");")]
     [TestCase("private static readonly System.DateTime Epoch = new(1970, 1, 1, 0, 0, 0, 0, System.DateTimeKind.Utc);")]
     [TestCase("private static readonly System.Net.Http.HttpMethod Verb = new(\"PATCH\");")]
@@ -55,7 +57,9 @@ internal sealed class TypeInitializerEffectTests
     [TestCase("private static readonly int[] Copy = Exposed.Table;")]
     [TestCase("private static readonly System.Collections.Generic.IEnumerable<Era> NoEras = System.Linq.Enumerable.Empty<Era>();")]
     [TestCase("private static readonly System.Collections.Concurrent.ConcurrentQueue<Era> Pool = new();")]
-    [TestCase("private static readonly System.Collections.Generic.Dictionary<System.Type, int> Codes = new() { { typeof(int), 1 }, { typeof(Era), 2 } };")]
+    [TestCase(
+        "private static readonly System.Collections.Generic.Dictionary<System.Type, int> Codes = new() { { typeof(int), 1 }, { typeof(Era), 2 } };"
+    )]
     [TestCase("private static readonly System.Collections.Generic.HashSet<System.Type> Scalars = new() { typeof(bool), typeof(string) };")]
     [TestCase("private static readonly System.Text.Encoding Utf8 = System.Text.Encoding.UTF8;")]
     [TestCase("private static readonly System.Text.UTF8Encoding Utf8 = new();")]
@@ -65,15 +69,24 @@ internal sealed class TypeInitializerEffectTests
     [TestCase("private static readonly System.Threading.ThreadLocal<int> Local = new(() => 1);")]
     [TestCase("private static readonly byte[] Buffer = System.GC.AllocateUninitializedArray<byte>(16);")]
     [TestCase("private static readonly System.Collections.Generic.List<int> Empty = [];")]
-    [TestCase("private static readonly System.Collections.ObjectModel.ReadOnlyDictionary<int, int> Map = new(new System.Collections.Generic.Dictionary<int, int> { { 1, 2 } });")]
-    [TestCase("private static readonly System.Collections.Immutable.ImmutableHashSet<string> Names = System.Collections.Immutable.ImmutableHashSet.Create(System.StringComparer.Ordinal, \"a\");")]
+    [TestCase(
+        "private static readonly System.Collections.ObjectModel.ReadOnlyDictionary<int, int> Map = new(new System.Collections.Generic.Dictionary<int, int> { { 1, 2 } });"
+    )]
+    [TestCase(
+        "private static readonly System.Collections.Immutable.ImmutableHashSet<string> Names = System.Collections.Immutable.ImmutableHashSet.Create(System.StringComparer.Ordinal, \"a\");"
+    )]
     public async Task FreshValuesProvePurityAndCapabilities(string members)
     {
         System.ArgumentNullException.ThrowIfNull(members);
+
         var purity = await VerifyAsync(members, "[EnforcePure]", NativeEffectSiteVerifier.VerifyPurityAsync);
-        var capabilities = await VerifyAsync(members, "[AllowedCapabilities(SharpProofCapability.None)]",
-            NativeEffectSiteVerifier.VerifyCapabilitiesAsync);
+        var capabilities = await VerifyAsync(
+            members,
+            "[AllowedCapabilities(SharpProofCapability.None)]",
+            NativeEffectSiteVerifier.VerifyCapabilitiesAsync
+        );
         var allocation = await VerifyAsync(members, "[ZeroAllocations]", NativeEffectSiteVerifier.VerifyAsync);
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(purity.Outcome, Is.TypeOf<ProvenOutcome>());
@@ -92,17 +105,23 @@ internal sealed class TypeInitializerEffectTests
     [TestCase("private static readonly string Separator = System.Environment.NewLine;")]
     // Floating-point arithmetic, Math.Ceiling and an unchecked conversion to
     // long never throw, so the closed computation finishes.
-    [TestCase("private static readonly double Scale = 3 / 1024.0; private static readonly long Bits = (long)System.Math.Ceiling(-Scale * 8);")]
+    [TestCase(
+        "private static readonly double Scale = 3 / 1024.0; private static readonly long Bits = (long)System.Math.Ceiling(-Scale * 8);"
+    )]
     public async Task ConstantsProveAllocationClaims(string members)
     {
         System.ArgumentNullException.ThrowIfNull(members);
+
         var allocation = await VerifyAsync(members, "[ZeroAllocations]", NativeEffectSiteVerifier.VerifyAsync);
+
         Assert.That(allocation.Outcome, Is.TypeOf<ProvenOutcome>());
     }
 
     // A call, a read of a static whose initializer is effectful, a throw, a
     // cross-type cycle and a static constructor with logic.
-    [TestCase("private static readonly int[] Cache = Create(); private static int[] Create() => new int[System.Environment.ProcessorCount];")]
+    [TestCase(
+        "private static readonly int[] Cache = Create(); private static int[] Create() => new int[System.Environment.ProcessorCount];"
+    )]
     [TestCase("private static readonly System.Collections.Generic.Dictionary<int, int> Map = new() { { 1, 2 }, { 1, 3 } };")]
     [TestCase("private static readonly int[] Copy = Effectful.Data;")]
     [TestCase("private static readonly object Value = (object)null ?? throw new System.InvalidOperationException();")]
@@ -113,11 +132,15 @@ internal sealed class TypeInitializerEffectTests
     [TestCase("[System.ThreadStatic] public static int State = 1;")]
     [TestCase("private static readonly System.StringComparer Names = System.StringComparer.CurrentCulture;")]
     [TestCase("private static readonly int[] Copy = Exposed.Settable;")]
-    [TestCase("private static readonly System.Buffers.SearchValues<char> Chars = System.Buffers.SearchValues.Create(System.Environment.NewLine);")]
+    [TestCase(
+        "private static readonly System.Buffers.SearchValues<char> Chars = System.Buffers.SearchValues.Create(System.Environment.NewLine);"
+    )]
     [TestCase("private static readonly System.TimeSpan Window = System.TimeSpan.FromSeconds(1e12);")]
     [TestCase("private static readonly System.Threading.SemaphoreSlim Gate = new(2, 1);")]
     [TestCase("private static readonly System.Text.RegularExpressions.Regex Pattern = new(\"(\");")]
-    [TestCase("private static readonly System.Text.RegularExpressions.Regex Pattern = new(\"a\", System.Text.RegularExpressions.RegexOptions.None, System.TimeSpan.FromDays(100));")]
+    [TestCase(
+        "private static readonly System.Text.RegularExpressions.Regex Pattern = new(\"a\", System.Text.RegularExpressions.RegexOptions.None, System.TimeSpan.FromDays(100));"
+    )]
     [TestCase("private static readonly System.Net.Http.HttpMethod Verb = new(\"GE T\");")]
     [TestCase("private static readonly System.Version Floor = new(\"1\");")]
     [TestCase("private static readonly System.DateTime Epoch = new(2020, 1, 1, 0, 0, 0, 1000);")]
@@ -127,11 +150,15 @@ internal sealed class TypeInitializerEffectTests
     [TestCase("private static readonly System.DateTime Epoch = new(3155378976000000000L);")]
     [TestCase("private static readonly double Scale = 2.0; private static readonly long Bits = checked((long)Scale);")]
     [TestCase("private static readonly double Scale = 2.0; private static readonly int Sign = Scale > 0 ? 1 : 0;")]
-    [TestCase("private static readonly System.Collections.Generic.Dictionary<System.Type, int> Codes = new() { { typeof(nint), 1 }, { typeof(System.IntPtr), 2 } };")]
+    [TestCase(
+        "private static readonly System.Collections.Generic.Dictionary<System.Type, int> Codes = new() { { typeof(nint), 1 }, { typeof(System.IntPtr), 2 } };"
+    )]
     // The runtime refuses an explicit layout that overlaps a reference.
-    [TestCase("[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Explicit)] private struct BadLayout { " +
-        "[System.Runtime.InteropServices.FieldOffset(0)] public object Reference; [System.Runtime.InteropServices.FieldOffset(0)] public int Number; } " +
-        "private static readonly System.Type Key = typeof(BadLayout);")]
+    [TestCase(
+        "[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Explicit)] private struct BadLayout { "
+            + "[System.Runtime.InteropServices.FieldOffset(0)] public object Reference; [System.Runtime.InteropServices.FieldOffset(0)] public int Number; } "
+            + "private static readonly System.Type Key = typeof(BadLayout);"
+    )]
     // A synchronized getter takes a lock.
     [TestCase("private static readonly int[] Copy = LockedTable.Table;")]
     [TestCase("private static readonly System.Globalization.CultureInfo Culture = System.Globalization.CultureInfo.CurrentCulture;")]
@@ -140,7 +167,9 @@ internal sealed class TypeInitializerEffectTests
     public async Task OtherInitializersLeavePurityUnknown(string members)
     {
         System.ArgumentNullException.ThrowIfNull(members);
+
         var purity = await VerifyAsync(members, "[EnforcePure]", NativeEffectSiteVerifier.VerifyPurityAsync);
+
         Assert.That(purity.Outcome, Is.Null);
         Assert.That(purity.Reason, Is.EqualTo(WorkerClaimReason.UnsupportedBody));
     }
@@ -165,6 +194,7 @@ internal sealed class TypeInitializerEffectTests
             }
             """;
         using var image = new MemoryStream();
+
         Assert.That(TestCompilation.Create("TupleInitializer", source).Emit(image).Success, Is.True);
         image.Position = 0;
         var runtime = new System.Runtime.Loader.AssemblyLoadContext("tuple-initializer", isCollectible: true);
@@ -175,9 +205,16 @@ internal sealed class TypeInitializerEffectTests
             Assert.That(target(1), Is.EqualTo(1));
             Assert.That(assembly.GetType("Audit")!.GetField("Writes")!.GetValue(null), Is.EqualTo(1));
         }
-        finally { runtime.Unload(); }
-        var purity = await NativeEffectSiteVerifier.VerifyPurityAsync(Prepare(source), new WorkerBudgets(),
-            TestContext.CurrentContext.CancellationToken);
+        finally
+        {
+            runtime.Unload();
+        }
+        var purity = await NativeEffectSiteVerifier.VerifyPurityAsync(
+            Prepare(source),
+            new WorkerBudgets(),
+            TestContext.CurrentContext.CancellationToken
+        );
+
         Assert.That(purity.Outcome, Is.Null);
         Assert.That(purity.Reason, Is.EqualTo(WorkerClaimReason.UnsupportedBody));
     }
@@ -189,8 +226,14 @@ internal sealed class TypeInitializerEffectTests
     public async Task AnImpureBodyIsStillRefuted(string members)
     {
         System.ArgumentNullException.ThrowIfNull(members);
-        var purity = await VerifyAsync(members, "[EnforcePure]", NativeEffectSiteVerifier.VerifyPurityAsync,
-            "public static void Target(int[] items) { items[0] = 1; }");
+
+        var purity = await VerifyAsync(
+            members,
+            "[EnforcePure]",
+            NativeEffectSiteVerifier.VerifyPurityAsync,
+            "public static void Target(int[] items) { items[0] = 1; }"
+        );
+
         Assert.That(purity.Outcome, Is.TypeOf<RefutedOutcome>());
     }
 
@@ -199,17 +242,25 @@ internal sealed class TypeInitializerEffectTests
     // (OSS0202) is Refuted this way once MoreEnumerable's string array no
     // longer masks it.
     [TestCase("public static int Target(System.Func<int, int> f, int x) { return f(x); }")]
-    [TestCase("public static int Target(System.Collections.Generic.IEnumerable<int> source, System.Func<int, int, int> f) " +
-        "{ var a = 0; foreach (var item in source) { a = f(a, item); } return a; }")]
+    [TestCase(
+        "public static int Target(System.Collections.Generic.IEnumerable<int> source, System.Func<int, int, int> f) "
+            + "{ var a = 0; foreach (var item in source) { a = f(a, item); } return a; }"
+    )]
     [TestCase("public static int Target(int[] items) { return items.Length; }")]
     [TestCase("public static int Target(int x) { return Helper(x); } private static int Helper(int x) { return x; }")]
     [TestCase("public static void Target(int[] items) { Store(items); } private static void Store(int[] items) { items[0] = 1; }")]
     public async Task AdmissionDoesNotChangeTheBodyVerdict(string body)
     {
         System.ArgumentNullException.ThrowIfNull(body);
+
         var without = await VerifyAsync("", "[EnforcePure]", NativeEffectSiteVerifier.VerifyPurityAsync, body);
-        var with = await VerifyAsync("private static readonly string[] Names = [\"First\"];", "[EnforcePure]",
-            NativeEffectSiteVerifier.VerifyPurityAsync, body);
+        var with = await VerifyAsync(
+            "private static readonly string[] Names = [\"First\"];",
+            "[EnforcePure]",
+            NativeEffectSiteVerifier.VerifyPurityAsync,
+            body
+        );
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(with.Outcome?.GetType(), Is.EqualTo(without.Outcome?.GetType()));
@@ -217,7 +268,8 @@ internal sealed class TypeInitializerEffectTests
         }
     }
 
-    private const string SameTypeCall = "public static int Target(int x) { return Helper(x); } private static int Helper(int x) { return x; }";
+    private const string SameTypeCall =
+        "public static int Target(int x) { return Helper(x); } private static int Helper(int x) { return x; }";
 
     // A callee declared in the caller's own type runs under the initializer
     // the caller already answers for, so it is inlined as if written there.
@@ -227,24 +279,35 @@ internal sealed class TypeInitializerEffectTests
     public async Task SameTypeCalleeIsInlinedUnderAnAdmittedInitializer(string members)
     {
         System.ArgumentNullException.ThrowIfNull(members);
+
         var purity = await VerifyAsync(members, "[EnforcePure]", NativeEffectSiteVerifier.VerifyPurityAsync, SameTypeCall);
+
         Assert.That(purity.Outcome, Is.TypeOf<ProvenOutcome>());
     }
 
     [Test]
     public async Task SameTypeCalleeStillPaysForFreshValueAllocation()
     {
-        var allocation = await VerifyAsync("private static readonly int[] Cache = new int[3];", "[ZeroAllocations]",
-            NativeEffectSiteVerifier.VerifyAsync, SameTypeCall);
+        var allocation = await VerifyAsync(
+            "private static readonly int[] Cache = new int[3];",
+            "[ZeroAllocations]",
+            NativeEffectSiteVerifier.VerifyAsync,
+            SameTypeCall
+        );
+
         Assert.That(allocation.Outcome, Is.Null);
     }
 
     [TestCase("[System.ThreadStatic] public static int State = 1;")]
-    [TestCase("private static readonly int[] Cache = Create(); private static int[] Create() => new int[System.Environment.ProcessorCount];")]
+    [TestCase(
+        "private static readonly int[] Cache = Create(); private static int[] Create() => new int[System.Environment.ProcessorCount];"
+    )]
     public async Task SameTypeCalleeDoesNotAdmitAnEffectfulInitializer(string members)
     {
         System.ArgumentNullException.ThrowIfNull(members);
+
         var purity = await VerifyAsync(members, "[EnforcePure]", NativeEffectSiteVerifier.VerifyPurityAsync, SameTypeCall);
+
         Assert.That(purity.Outcome, Is.Null);
     }
 
@@ -252,36 +315,50 @@ internal sealed class TypeInitializerEffectTests
     // nested type's member can run before the enclosing initializer has, so
     // a callee outside the caller's own type is inlined only when that
     // type's initializer, and every enclosing one, is admitted on its own.
-    [TestCase("private static readonly int Seed = System.Environment.ProcessorCount; private static class Nested { internal static int Helper(int x) { return x; } }",
-        "public static int Target(int x) { return Nested.Helper(x); }")]
+    [TestCase(
+        "private static readonly int Seed = System.Environment.ProcessorCount; private static class Nested { internal static int Helper(int x) { return x; } }",
+        "public static int Target(int x) { return Nested.Helper(x); }"
+    )]
     [TestCase("", "public static int Target(int x) { return Effectful.Helper(x); }")]
-    [TestCase("private static readonly int Seed = System.Environment.ProcessorCount; private static int Helper(int x) { return x; } " +
-        "private static class Nested { internal static int Twice(int x) { return Helper(x); } }",
-        "public static int Target(int x) { return Nested.Twice(x); }")]
+    [TestCase(
+        "private static readonly int Seed = System.Environment.ProcessorCount; private static int Helper(int x) { return x; } "
+            + "private static class Nested { internal static int Twice(int x) { return Helper(x); } }",
+        "public static int Target(int x) { return Nested.Twice(x); }"
+    )]
     public async Task CalleeOutsideTheCallerTypeKeepsTheStricterRule(string members, string body)
     {
         System.ArgumentNullException.ThrowIfNull(members);
         System.ArgumentNullException.ThrowIfNull(body);
+
         var purity = await VerifyAsync(members, "[EnforcePure]", NativeEffectSiteVerifier.VerifyPurityAsync, body);
+
         Assert.That(purity.Outcome, Is.Null);
     }
 
     // The same calls when every initializer they reach only makes fresh
     // values: purity ignores the allocation, an allocation claim does not.
-    [TestCase("private static readonly int[] Cache = new int[3]; private static class Nested { internal static int Helper(int x) { return x; } }",
-        "public static int Target(int x) { return Nested.Helper(x); }")]
+    [TestCase(
+        "private static readonly int[] Cache = new int[3]; private static class Nested { internal static int Helper(int x) { return x; } }",
+        "public static int Target(int x) { return Nested.Helper(x); }"
+    )]
     [TestCase("", "public static int Target(int x) { return Other.Helper(x); }")]
-    [TestCase("private static readonly int[] Cache = new int[3]; private static int Helper(int x) { return x; } " +
-        "private static class Nested { internal static int Twice(int x) { return Helper(x); } }",
-        "public static int Target(int x) { return Nested.Twice(x); }")]
-    [TestCase("private static readonly System.Text.Encoding Utf8 = System.Text.Encoding.UTF8; private static class Nested { internal static int Helper(int x) { return x; } }",
-        "public static int Target(int x) { return Nested.Helper(x); }")]
+    [TestCase(
+        "private static readonly int[] Cache = new int[3]; private static int Helper(int x) { return x; } "
+            + "private static class Nested { internal static int Twice(int x) { return Helper(x); } }",
+        "public static int Target(int x) { return Nested.Twice(x); }"
+    )]
+    [TestCase(
+        "private static readonly System.Text.Encoding Utf8 = System.Text.Encoding.UTF8; private static class Nested { internal static int Helper(int x) { return x; } }",
+        "public static int Target(int x) { return Nested.Helper(x); }"
+    )]
     public async Task CalleeOutsideTheCallerTypeIsInlinedUnderFreshValueInitializers(string members, string body)
     {
         System.ArgumentNullException.ThrowIfNull(members);
         System.ArgumentNullException.ThrowIfNull(body);
+
         var purity = await VerifyAsync(members, "[EnforcePure]", NativeEffectSiteVerifier.VerifyPurityAsync, body);
         var allocation = await VerifyAsync(members, "[ZeroAllocations]", NativeEffectSiteVerifier.VerifyAsync, body);
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(purity.Outcome, Is.TypeOf<ProvenOutcome>());
@@ -295,12 +372,14 @@ internal sealed class TypeInitializerEffectTests
     [Test]
     public async Task CalleeUnderAClosedComputationInitializerIsInlined()
     {
-        const string members = "private readonly struct Span { private readonly int seconds; public static readonly Span Max = FromSeconds(64800); " +
-            "public static Span FromSeconds(int seconds) { if (seconds < -64800 || seconds > 64800) { throw new System.ArgumentOutOfRangeException(); } " +
-            "return new Span(seconds); } private Span(int seconds) { this.seconds = seconds; } public static int Twice(int x) { return x + x; } }";
+        const string members =
+            "private readonly struct Span { private readonly int seconds; public static readonly Span Max = FromSeconds(64800); "
+            + "public static Span FromSeconds(int seconds) { if (seconds < -64800 || seconds > 64800) { throw new System.ArgumentOutOfRangeException(); } "
+            + "return new Span(seconds); } private Span(int seconds) { this.seconds = seconds; } public static int Twice(int x) { return x + x; } }";
         const string body = "public static int Target(int x) { return unchecked(Span.Twice(x)); }";
         var purity = await VerifyAsync(members, "[EnforcePure]", NativeEffectSiteVerifier.VerifyPurityAsync, body);
         var allocation = await VerifyAsync(members, "[ZeroAllocations]", NativeEffectSiteVerifier.VerifyAsync, body);
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(purity.Outcome, Is.TypeOf<ProvenOutcome>());
@@ -308,26 +387,40 @@ internal sealed class TypeInitializerEffectTests
         }
     }
 
-    private static async Task<PassiveCallableCheckResult> VerifyAsync(string members, string attribute,
+    private static async Task<PassiveCallableCheckResult> VerifyAsync(
+        string members,
+        string attribute,
         Func<CompilerCallablePreparation, WorkerBudgets, CancellationToken, MethodResourceBudget?, Task<PassiveCallableCheckResult>> verify,
-        string body = Body)
+        string body = Body
+    )
     {
         System.ArgumentNullException.ThrowIfNull(members);
         System.ArgumentNullException.ThrowIfNull(attribute);
         System.ArgumentNullException.ThrowIfNull(verify);
         System.ArgumentNullException.ThrowIfNull(body);
-        var source = "using SharpProof.Attributes; " +
-            "public sealed class Era { public Era(string name) { Name = name; } public string Name { get; } } " +
-            "public struct Point { private readonly int x; public Point(int x) { this.x = x; } } " +
-            "public static class Admitted { public static readonly int[] Data = new int[2]; } " +
-            "public static class Other { private static readonly int[] Table = new int[2]; public static int Helper(int x) { return x; } } " +
-            "public static class Effectful { public static readonly int[] Data = Make(); private static int[] Make() => new int[System.Environment.ProcessorCount]; " +
-            "public static int Helper(int x) { return x; } } " +
-            (members.Contains("Cycle.", StringComparison.Ordinal) ? "public static class Cycle { public static readonly object Back = C.Gate; } " : "") +
-            "public sealed class Counter { public static int Count; public Counter() { Count++; } } " +
-            "public static class Exposed { public static int[] Table { get; } = new int[2]; public static int[] Settable { get; set; } = new int[2]; } " +
-            "public static class LockedTable { public static int[] Table { [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.Synchronized)] get; } = new int[2]; } " +
-            "public static class C { " + members + " " + attribute + " " + body + " }";
+        var source =
+            "using SharpProof.Attributes; "
+            + "public sealed class Era { public Era(string name) { Name = name; } public string Name { get; } } "
+            + "public struct Point { private readonly int x; public Point(int x) { this.x = x; } } "
+            + "public static class Admitted { public static readonly int[] Data = new int[2]; } "
+            + "public static class Other { private static readonly int[] Table = new int[2]; public static int Helper(int x) { return x; } } "
+            + "public static class Effectful { public static readonly int[] Data = Make(); private static int[] Make() => new int[System.Environment.ProcessorCount]; "
+            + "public static int Helper(int x) { return x; } } "
+            + (
+                members.Contains("Cycle.", StringComparison.Ordinal)
+                    ? "public static class Cycle { public static readonly object Back = C.Gate; } "
+                    : ""
+            )
+            + "public sealed class Counter { public static int Count; public Counter() { Count++; } } "
+            + "public static class Exposed { public static int[] Table { get; } = new int[2]; public static int[] Settable { get; set; } = new int[2]; } "
+            + "public static class LockedTable { public static int[] Table { [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.Synchronized)] get; } = new int[2]; } "
+            + "public static class C { "
+            + members
+            + " "
+            + attribute
+            + " "
+            + body
+            + " }";
         return await verify(Prepare(source), new WorkerBudgets(), TestContext.CurrentContext.CancellationToken, null);
     }
 
@@ -336,9 +429,14 @@ internal sealed class TypeInitializerEffectTests
         System.ArgumentNullException.ThrowIfNull(source);
         // The verdicts here depend on what framework initializers and bodies do.
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(source, implementationReferences: true);
-        CompilerManifestArtifactJson.DeserializePrepared(CompilerManifestArtifactJson.SerializeProducerValidated(artifact,
-            cancellationToken: TestContext.CurrentContext.CancellationToken), out var preparations,
-            cancellationToken: TestContext.CurrentContext.CancellationToken);
+        CompilerManifestArtifactJson.DeserializePrepared(
+            CompilerManifestArtifactJson.SerializeProducerValidated(
+                artifact,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            ),
+            out var preparations,
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
         return preparations.Single(preparation => preparation.EffectClaims.Length != 0);
     }
 }

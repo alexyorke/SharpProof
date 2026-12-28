@@ -59,13 +59,21 @@ public sealed class NestedLocalConditionalErrorCoverageTests
     {
         var compilation = CreateCompilation(OuterLabelSource);
         var errors = compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error).ToImmutableArray();
+
         Assert.That(errors.Select(diagnostic => diagnostic.Id), Is.EqualTo(ExpectedErrorIds));
+
         using var image = new MemoryStream();
+
         Assert.That(compilation.Emit(image).Success, Is.False);
         var (graph, context, factory) = await CreateLocalCandidateAsync(compilation);
-        Assert.That(graph.Blocks.Any(block => block.IsReachable &&
-            block.ConditionalSuccessor?.Semantics == ControlFlowBranchSemantics.Error), Is.True);
+
+        Assert.That(
+            graph.Blocks.Any(block => block.IsReachable && block.ConditionalSuccessor?.Semantics == ControlFlowBranchSemantics.Error),
+            Is.True
+        );
+
         var lowering = RoslynProgramLowering.LowerCandidate(graph, context);
+
         Assert.That(lowering.IsExact, Is.False);
         Assert.That(lowering.Classification.Abstention, Is.EqualTo(FrontendAbstention.UnsupportedControlFlow));
         Assert.That(lowering.ConstructionLimitExceeded, Is.False);
@@ -75,18 +83,27 @@ public sealed class NestedLocalConditionalErrorCoverageTests
     public async Task LocalLabelInElseEmitsAndReplaysSeven()
     {
         var compilation = CreateCompilation(LocalLabelSource);
+
         Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
+
         Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+
         var runtime = new AssemblyLoadContext("LocalConditionalErrorControl", isCollectible: true);
         try
         {
             image.Position = 0;
             var target = runtime.LoadFromStream(image).GetType("Subject")!.GetMethod("Target")!;
             var (graph, context, factory) = await CreateLocalCandidateAsync(compilation);
-            Assert.That(graph.Blocks.Any(block => block.ConditionalSuccessor?.Semantics == ControlFlowBranchSemantics.Error ||
-                block.FallThroughSuccessor?.Semantics == ControlFlowBranchSemantics.Error), Is.False);
+            Assert.That(
+                graph.Blocks.Any(block =>
+                    block.ConditionalSuccessor?.Semantics == ControlFlowBranchSemantics.Error
+                    || block.FallThroughSuccessor?.Semantics == ControlFlowBranchSemantics.Error
+                ),
+                Is.False
+            );
             var lowering = RoslynProgramLowering.LowerCandidate(graph, context);
             Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
             Assert.That(lowering.ConstructionLimitExceeded, Is.False);
@@ -94,31 +111,47 @@ public sealed class NestedLocalConditionalErrorCoverageTests
             {
                 Assert.That(target.Invoke(null, [input]), Is.EqualTo(7));
                 var parameter = context.Parameters.Single();
-                var execution = new IrProgramInterpreter(factory).Execute(lowering.Program,
-                    global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(parameter.Entry, factory.CreateBooleanValue(input)));
+                var execution = new IrProgramInterpreter(factory).Execute(
+                    lowering.Program,
+                    global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(
+                        parameter.Entry,
+                        factory.CreateBooleanValue(input)
+                    )
+                );
                 Assert.That(execution.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
                 Assert.That(execution.ConsumedApproximation, Is.False);
                 Assert.That(execution.ReturnValue!.IntegerNumericValue, Is.EqualTo(new BigInteger(7)));
             }
         }
-        finally { runtime.Unload(); }
+        finally
+        {
+            runtime.Unload();
+        }
     }
 
     private static CSharpCompilation CreateCompilation(string source)
     {
         System.ArgumentNullException.ThrowIfNull(source);
         var tree = CSharpSyntaxTree.ParseText(source, path: "nested-local-conditional-error.cs");
-        return CSharpCompilation.Create("LocalConditionalError", [tree], TestMetadataReferences.Platform,
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release));
+        return CSharpCompilation.Create(
+            "LocalConditionalError",
+            [tree],
+            TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release)
+        );
     }
 
-    private static async Task<(ControlFlowGraph Graph, TotalLoweringContext Context, IrFactory Factory)>
-        CreateLocalCandidateAsync(CSharpCompilation compilation)
+    private static async Task<(ControlFlowGraph Graph, TotalLoweringContext Context, IrFactory Factory)> CreateLocalCandidateAsync(
+        CSharpCompilation compilation
+    )
     {
         System.ArgumentNullException.ThrowIfNull(compilation);
         var tree = compilation.SyntaxTrees.Single();
         var model = compilation.GetSemanticModel(tree);
-        var targetSyntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var targetSyntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+            .DescendantNodes()
+            .OfType<MethodDeclarationSyntax>()
+            .Single();
         var target = model.GetDeclaredSymbol(targetSyntax)!;
         var outer = ControlFlowGraph.Create(targetSyntax, model)!;
         var local = outer.LocalFunctions.Single();

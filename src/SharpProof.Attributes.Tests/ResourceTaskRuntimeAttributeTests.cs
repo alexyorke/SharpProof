@@ -38,7 +38,11 @@ internal sealed class ResourceTaskRuntimeAttributeTests
     {
         var digest = uppercase ? DeploymentHash.ToUpperInvariant() : DeploymentHash;
         var attribute = new ResourceTaskDeploymentAttribute(
-            ResourceTaskDeploymentProfile.CoreClr8032LinuxX64OrdinaryJitStockClosed, digest, Evidence);
+            ResourceTaskDeploymentProfile.CoreClr8032LinuxX64OrdinaryJitStockClosed,
+            digest,
+            Evidence
+        );
+
         Assert.That(attribute.Profile, Is.EqualTo(ResourceTaskDeploymentProfile.CoreClr8032LinuxX64OrdinaryJitStockClosed));
         Assert.That(attribute.DeploymentManifestSha256, Is.EqualTo(DeploymentHash));
         Assert.That(attribute.Evidence, Is.EqualTo(Evidence));
@@ -50,7 +54,11 @@ internal sealed class ResourceTaskRuntimeAttributeTests
     [TestCase((ResourceTaskDeploymentProfile)int.MaxValue)]
     public void DeploymentRejectsUnspecifiedAndUnsupportedProfiles(ResourceTaskDeploymentProfile profile)
     {
-        Action construct = () => { _ = new ResourceTaskDeploymentAttribute(profile, DeploymentHash, Evidence); };
+        Action construct = () =>
+        {
+            _ = new ResourceTaskDeploymentAttribute(profile, DeploymentHash, Evidence);
+        };
+
         Assert.That(Assert.Throws<ArgumentOutOfRangeException>(construct)!.ParamName, Is.EqualTo("profile"));
     }
 
@@ -60,7 +68,11 @@ internal sealed class ResourceTaskRuntimeAttributeTests
     [TestCase((ResourceTaskRuntimeQuantity)int.MaxValue)]
     public void QuantitiesRejectUnspecifiedAndUndefinedValues(ResourceTaskRuntimeQuantity quantity)
     {
-        Action construct = () => { _ = new ResourceTaskRuntimeUpperBoundAttribute(quantity, 0, Evidence); };
+        Action construct = () =>
+        {
+            _ = new ResourceTaskRuntimeUpperBoundAttribute(quantity, 0, Evidence);
+        };
+
         Assert.That(Assert.Throws<ArgumentOutOfRangeException>(construct)!.ParamName, Is.EqualTo("quantity"));
     }
 
@@ -70,8 +82,13 @@ internal sealed class ResourceTaskRuntimeAttributeTests
     {
         Action construct = () =>
         {
-            _ = new ResourceTaskRuntimeUpperBoundAttribute(ResourceTaskRuntimeQuantity.TotalFaultEpisodesPerInvocation, upperBound, Evidence);
+            _ = new ResourceTaskRuntimeUpperBoundAttribute(
+                ResourceTaskRuntimeQuantity.TotalFaultEpisodesPerInvocation,
+                upperBound,
+                Evidence
+            );
         };
+
         Assert.That(Assert.Throws<ArgumentOutOfRangeException>(construct)!.ParamName, Is.EqualTo("upperBound"));
     }
 
@@ -85,6 +102,7 @@ internal sealed class ResourceTaskRuntimeAttributeTests
     public void DeploymentRejectsMissingAndMalformedDigests(string corruption)
     {
         ArgumentNullException.ThrowIfNull(corruption);
+
         var digest = corruption switch
         {
             "null" => null,
@@ -94,12 +112,17 @@ internal sealed class ResourceTaskRuntimeAttributeTests
             "long" => DeploymentHash + "0",
             "nonhex" => "g" + new string('a', 63),
             "control" => "\n" + new string('a', 63),
-            _ => throw new ArgumentOutOfRangeException(nameof(corruption))
+            _ => throw new ArgumentOutOfRangeException(nameof(corruption)),
         };
         Action construct = () =>
         {
-            _ = new ResourceTaskDeploymentAttribute(ResourceTaskDeploymentProfile.CoreClr8032LinuxX64OrdinaryJitStockClosed, digest!, Evidence);
+            _ = new ResourceTaskDeploymentAttribute(
+                ResourceTaskDeploymentProfile.CoreClr8032LinuxX64OrdinaryJitStockClosed,
+                digest!,
+                Evidence
+            );
         };
+
         Assert.That(Assert.Catch<ArgumentException>(construct)!.ParamName, Is.EqualTo("deploymentManifestSha256"));
     }
 
@@ -113,12 +136,17 @@ internal sealed class ResourceTaskRuntimeAttributeTests
     {
         Action deployment = () =>
         {
-            _ = new ResourceTaskDeploymentAttribute(ResourceTaskDeploymentProfile.CoreClr8032LinuxX64OrdinaryJitStockClosed, DeploymentHash, evidence!);
+            _ = new ResourceTaskDeploymentAttribute(
+                ResourceTaskDeploymentProfile.CoreClr8032LinuxX64OrdinaryJitStockClosed,
+                DeploymentHash,
+                evidence!
+            );
         };
         Action quantity = () =>
         {
             _ = new ResourceTaskRuntimeUpperBoundAttribute(ResourceTaskRuntimeQuantity.RawTraceArrayAttemptsPerFaultEpisode, 0, evidence!);
         };
+
         Assert.That(Assert.Throws<ArgumentException>(deployment)!.ParamName, Is.EqualTo("evidence"));
         Assert.That(Assert.Throws<ArgumentException>(quantity)!.ParamName, Is.EqualTo("evidence"));
     }
@@ -128,18 +156,28 @@ internal sealed class ResourceTaskRuntimeAttributeTests
     {
         var evidence = new string('e', 1024);
         var deployment = new ResourceTaskDeploymentAttribute(
-            ResourceTaskDeploymentProfile.CoreClr8032LinuxX64OrdinaryJitStockClosed, DeploymentHash, evidence);
+            ResourceTaskDeploymentProfile.CoreClr8032LinuxX64OrdinaryJitStockClosed,
+            DeploymentHash,
+            evidence
+        );
         var quantity = new ResourceTaskRuntimeUpperBoundAttribute(ResourceTaskRuntimeQuantity.TotalFaultEpisodesPerInvocation, 0, evidence);
+
         Assert.That(deployment.Evidence, Is.EqualTo(evidence));
         Assert.That(quantity.Evidence, Is.EqualTo(evidence));
+
         Action longDeployment = () =>
         {
-            _ = new ResourceTaskDeploymentAttribute(ResourceTaskDeploymentProfile.CoreClr8032LinuxX64OrdinaryJitStockClosed, DeploymentHash, evidence + "e");
+            _ = new ResourceTaskDeploymentAttribute(
+                ResourceTaskDeploymentProfile.CoreClr8032LinuxX64OrdinaryJitStockClosed,
+                DeploymentHash,
+                evidence + "e"
+            );
         };
         Action longQuantity = () =>
         {
             _ = new ResourceTaskRuntimeUpperBoundAttribute(ResourceTaskRuntimeQuantity.TotalFaultEpisodesPerInvocation, 0, evidence + "e");
         };
+
         Assert.That(Assert.Throws<ArgumentException>(longDeployment)!.ParamName, Is.EqualTo("evidence"));
         Assert.That(Assert.Throws<ArgumentException>(longQuantity)!.ParamName, Is.EqualTo("evidence"));
     }
@@ -149,12 +187,20 @@ internal sealed class ResourceTaskRuntimeAttributeTests
     public void PremisesAreImmutableMethodDeclarationsWithNoConstructorDefaults(Type attributeType, bool allowMultiple)
     {
         ArgumentNullException.ThrowIfNull(attributeType);
+
         var constructor = attributeType.GetConstructors().Single();
+
         Assert.That(constructor.GetParameters(), Has.Length.EqualTo(3));
         Assert.That(constructor.GetParameters().Any(static parameter => parameter.IsOptional || parameter.HasDefaultValue), Is.False);
-        Assert.That(attributeType.GetProperties(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
-            .Any(static property => property.CanWrite), Is.False);
+        Assert.That(
+            attributeType
+                .GetProperties(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
+                .Any(static property => property.CanWrite),
+            Is.False
+        );
+
         var usage = attributeType.GetCustomAttribute<AttributeUsageAttribute>();
+
         Assert.That(usage, Is.Not.Null);
         Assert.That(usage!.ValidOn, Is.EqualTo(AttributeTargets.Method));
         Assert.That(usage.Inherited, Is.False);

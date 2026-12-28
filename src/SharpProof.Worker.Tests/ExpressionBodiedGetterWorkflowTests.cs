@@ -19,8 +19,10 @@ internal sealed class ExpressionBodiedGetterWorkflowTests
     {
         System.ArgumentNullException.ThrowIfNull(accessor);
         System.ArgumentNullException.ThrowIfNull(arrow);
+
         var actual = await Verify(arrow, result);
         var expected = await Verify(accessor, result);
+
         Assert.That(expected.Outcome, Is.EqualTo(outcome), expected.Reason);
         Assert.That(actual, Is.EqualTo(expected));
     }
@@ -28,13 +30,19 @@ internal sealed class ExpressionBodiedGetterWorkflowTests
     private static async Task<(WorkerClaimOutcome Outcome, string Reason)> Verify(string body, int result)
     {
         System.ArgumentNullException.ThrowIfNull(body);
-        using var project = await ShadowTestProject.CreateAsync("using SharpProof.Attributes; public static class Subject { " +
-            "private static int Arrow => 0; " +
-            "private static int Accessor { get => 0; } " +
-            "public sealed class Grid { public int Arrow => 0; public int Accessor { get => 0; } " +
-            "public int this[int a, int b] => a + b; public int this[int a] { get => a; } } " +
-            "public static int Target() { Contract.Ensures(Contract.Result<int>() == " + result + "); " + body + " } }",
-            cacheEnabled: false);
+        using var project = await ShadowTestProject.CreateAsync(
+            "using SharpProof.Attributes; public static class Subject { "
+                + "private static int Arrow => 0; "
+                + "private static int Accessor { get => 0; } "
+                + "public sealed class Grid { public int Arrow => 0; public int Accessor { get => 0; } "
+                + "public int this[int a, int b] => a + b; public int this[int a] { get => a; } } "
+                + "public static int Target() { Contract.Ensures(Contract.Result<int>() == "
+                + result
+                + "); "
+                + body
+                + " } }",
+            cacheEnabled: false
+        );
         using var worker = SharpProofWorker.Create(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.Errors, Is.Empty);

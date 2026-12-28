@@ -25,6 +25,7 @@ internal sealed class ScalarBoxingLoweringTests
     {
         ArgumentNullException.ThrowIfNull(members);
         ArgumentNullException.ThrowIfNull(input);
+
         using var subject = TypedProgramSubject.Create(members);
         var expected = subject.Invoke([input]);
         foreach (var opaqueCalls in new[] { false, true })
@@ -39,7 +40,10 @@ internal sealed class ScalarBoxingLoweringTests
             }
 
             Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
-            Assert.That(replay.ReturnValue!.IntegerNumericValue, Is.EqualTo(new System.Numerics.BigInteger(Convert.ToInt64(expected, CultureInfo.InvariantCulture))));
+            Assert.That(
+                replay.ReturnValue!.IntegerNumericValue,
+                Is.EqualTo(new System.Numerics.BigInteger(Convert.ToInt64(expected, CultureInfo.InvariantCulture)))
+            );
         }
     }
 
@@ -48,6 +52,7 @@ internal sealed class ScalarBoxingLoweringTests
     public void AMemberCalledOnABoxNeedsOpaqueCalls()
     {
         using var subject = TypedProgramSubject.Create("int Target(int x) { object o = x; return o.GetHashCode() * 0 + 1; }");
+
         Assert.That(subject.LowerSourceCalls(false, false).IsExact, Is.False);
         Assert.That(subject.LowerSourceCalls(false, true).IsExact, Is.True);
     }

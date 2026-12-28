@@ -23,10 +23,18 @@ internal sealed class LauncherWorkflowTests
     [Test]
     public void DeclaredAssumptionMessagePreservesUserAndTrustedIdentities()
     {
-        Assert.That(LauncherPresentation.AssumptionsDeclaredMessage("C.M",
-            [new WorkerAssumptionEvidence { Id = "user", Kind = WorkerAssumptionKind.UserAssume },
-             new WorkerAssumptionEvidence { Id = "trusted", Kind = WorkerAssumptionKind.TrustedBoundary }]),
-            Is.EqualTo("User assumption/trusted evidence declared for C.M: total=2, user=1, trusted=1; user-ids=[user], trusted-ids=[trusted]."));
+        Assert.That(
+            LauncherPresentation.AssumptionsDeclaredMessage(
+                "C.M",
+                [
+                    new WorkerAssumptionEvidence { Id = "user", Kind = WorkerAssumptionKind.UserAssume },
+                    new WorkerAssumptionEvidence { Id = "trusted", Kind = WorkerAssumptionKind.TrustedBoundary },
+                ]
+            ),
+            Is.EqualTo(
+                "User assumption/trusted evidence declared for C.M: total=2, user=1, trusted=1; user-ids=[user], trusted-ids=[trusted]."
+            )
+        );
     }
 
     [TestCase(WorkerRunFailureReason.InfrastructureFailure, "worker.infrastructure")]
@@ -34,9 +42,11 @@ internal sealed class LauncherWorkflowTests
     public void HostFallbackFailurePreservesTypedReasonAndErrorContext(WorkerRunFailureReason reason, string code)
     {
         System.ArgumentNullException.ThrowIfNull(code);
+
         var error = new WorkerProtocolError { Code = code, Message = "Original initialization failure." };
         var response = WorkerHost.Failure(reason, [error], new WorkerBudgets());
         var roundtrip = WorkerProtocolJson.DeserializeResponse(WorkerProtocolJson.SerializeResponse(response))!;
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(WorkerProtocolJson.Validate(roundtrip).IsValid, Is.True);
@@ -71,15 +81,25 @@ internal sealed class LauncherWorkflowTests
     public async Task InvalidInvocationProducesUsageWithoutWritingEvidence(string invalid)
     {
         System.ArgumentNullException.ThrowIfNull(invalid);
+
         using var directory = new TempDirectory("sharpproof-direct-invalid-");
         ImmutableArray<string> arguments = invalid == "missing" ? [] : await ArgumentsAsync(directory.FullName);
         arguments = invalid switch
         {
             "unknown" => [.. arguments, "--unknown", "value"],
             "policy" => [.. arguments, "--verify-policy", "invalid"],
-            _ => arguments
+            _ => arguments,
         };
-        Assert.That(await Program.RunMain(arguments, verify: null, validatePreflight: null, cancellationToken: TestContext.CurrentContext.CancellationToken), Is.EqualTo(2));
+
+        Assert.That(
+            await Program.RunMain(
+                arguments,
+                verify: null,
+                validatePreflight: null,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            ),
+            Is.EqualTo(2)
+        );
         Assert.That(File.Exists(Path.Combine(directory.FullName, "request.json")), Is.False);
         Assert.That(File.Exists(Path.Combine(directory.FullName, "result.json")), Is.False);
     }
@@ -98,24 +118,63 @@ internal sealed class LauncherWorkflowTests
         }
         var arguments = argumentBuilder.ToImmutable();
         var versions = await Program.ExpectedVersionsAsync();
-        var exit = await Program.RunMain(arguments, (request, _) =>
-            request is null ? throw new System.ArgumentNullException(nameof(request)) : (Task.FromResult(WorkerResultAssembler.Create(
-                WorkerResultAssembler.EmptyInputHash, WorkerResultAssembler.EmptyManifest(),
-                WorkerRunStatus.TimedOut, WorkerRunFailureReason.None, [], [],
-                request.Budgets, WorkerCacheStatus.Disabled, 1,
-                [new WorkerProtocolError { Code = WorkerProtocolErrorCodes.WorkerTimeout, Message = "Project timed out before preparation." }],
-                invalidAuthority ? new string('0', 64) : WorkerProtocolJson.ComputeRequestHash(request),
-                versions))), validatePreflight: null, cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var exit = await Program.RunMain(
+            arguments,
+            (request, _) =>
+                request is null
+                    ? throw new System.ArgumentNullException(nameof(request))
+                    : (
+                        Task.FromResult(
+                            WorkerResultAssembler.Create(
+                                WorkerResultAssembler.EmptyInputHash,
+                                WorkerResultAssembler.EmptyManifest(),
+                                WorkerRunStatus.TimedOut,
+                                WorkerRunFailureReason.None,
+                                [],
+                                [],
+                                request.Budgets,
+                                WorkerCacheStatus.Disabled,
+                                1,
+                                [
+                                    new WorkerProtocolError
+                                    {
+                                        Code = WorkerProtocolErrorCodes.WorkerTimeout,
+                                        Message = "Project timed out before preparation.",
+                                    },
+                                ],
+                                invalidAuthority ? new string('0', 64) : WorkerProtocolJson.ComputeRequestHash(request),
+                                versions
+                            )
+                        )
+                    ),
+            validatePreflight: null,
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
         var response = WorkerProtocolJson.DeserializeResponse(
-            await File.ReadAllTextAsync(Path.Combine(directory.FullName, "result.json")))!;
+            await File.ReadAllTextAsync(Path.Combine(directory.FullName, "result.json"))
+        )!;
+
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(exit, Is.EqualTo(invalidAuthority ? 3 : requireProven ? 6 : 0), "RequireProven must reject incomplete project coverage.");
+            Assert.That(
+                exit,
+                Is.EqualTo(
+                    invalidAuthority ? 3
+                    : requireProven ? 6
+                    : 0
+                ),
+                "RequireProven must reject incomplete project coverage."
+            );
             Assert.That(response.RunStatus, Is.EqualTo(invalidAuthority ? WorkerRunStatus.Failed : WorkerRunStatus.TimedOut));
-            Assert.That(response.FailureReason, Is.EqualTo(invalidAuthority ? WorkerRunFailureReason.MalformedResult : WorkerRunFailureReason.None));
+            Assert.That(
+                response.FailureReason,
+                Is.EqualTo(invalidAuthority ? WorkerRunFailureReason.MalformedResult : WorkerRunFailureReason.None)
+            );
             Assert.That(response.InputHash, Is.Not.EqualTo(WorkerResultAssembler.EmptyInputHash));
-            Assert.That(response.Errors.Select(static item => item.Code),
-                invalidAuthority ? Does.Contain("worker.malformed_result") : Does.Contain(WorkerProtocolErrorCodes.WorkerTimeout));
+            Assert.That(
+                response.Errors.Select(static item => item.Code),
+                invalidAuthority ? Does.Contain("worker.malformed_result") : Does.Contain(WorkerProtocolErrorCodes.WorkerTimeout)
+            );
             if (!invalidAuthority)
             {
                 Assert.That(response.Errors.Single().Message, Is.EqualTo("Project timed out before preparation."));
@@ -130,13 +189,31 @@ internal sealed class LauncherWorkflowTests
         var result = Path.Combine(directory.FullName, "published-result.json");
         Directory.CreateDirectory(result);
         var arguments = await ArgumentsAsync(directory.FullName);
-        arguments = [.. arguments,
-            "--publish-request", Path.Combine(directory.FullName, "published-request.json"),
-            "--publish-result", result,
-            "--publish-compiler-manifest", Path.Combine(directory.FullName, "published-manifest.json")];
-        Assert.That(await Program.RunMain(arguments, verify: null, validatePreflight: null, cancellationToken: TestContext.CurrentContext.CancellationToken), Is.EqualTo(3));
+        arguments =
+        [
+            .. arguments,
+            "--publish-request",
+            Path.Combine(directory.FullName, "published-request.json"),
+            "--publish-result",
+            result,
+            "--publish-compiler-manifest",
+            Path.Combine(directory.FullName, "published-manifest.json"),
+        ];
+
+        Assert.That(
+            await Program.RunMain(
+                arguments,
+                verify: null,
+                validatePreflight: null,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            ),
+            Is.EqualTo(3)
+        );
+
         var response = WorkerProtocolJson.DeserializeResponse(
-            await File.ReadAllTextAsync(Path.Combine(directory.FullName, "result.json")))!;
+            await File.ReadAllTextAsync(Path.Combine(directory.FullName, "result.json"))
+        )!;
+
         Assert.That(WorkerProtocolJson.Validate(response).IsValid, Is.True);
         Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
         Assert.That(Directory.Exists(result), Is.True);
@@ -147,9 +224,17 @@ internal sealed class LauncherWorkflowTests
     {
         using var directory = new TempDirectory("sharpproof-aggregate-failure-");
         var failure = new AggregateException("Cannot classify combined failures", new FormatException());
-        await Assert.ThatAsync(async () =>
-            await Program.RunMain(await ArgumentsAsync(directory.FullName), (_, _) => throw failure, validatePreflight: null, cancellationToken: TestContext.CurrentContext.CancellationToken),
-            Throws.TypeOf<AggregateException>().And.SameAs(failure));
+
+        await Assert.ThatAsync(
+            async () =>
+                await Program.RunMain(
+                    await ArgumentsAsync(directory.FullName),
+                    (_, _) => throw failure,
+                    validatePreflight: null,
+                    cancellationToken: TestContext.CurrentContext.CancellationToken
+                ),
+            Throws.TypeOf<AggregateException>().And.SameAs(failure)
+        );
         Assert.That(File.Exists(Path.Combine(directory.FullName, "result.json")), Is.False);
     }
 
@@ -162,9 +247,18 @@ internal sealed class LauncherWorkflowTests
         var publishedResult = Path.Combine(directory.FullName, "published-result.json");
         var publishedManifest = Path.Combine(directory.FullName, "published-manifest.json");
         var sarif = Path.Combine(directory.FullName, "published.sarif");
-        arguments = [.. arguments,
-            "--publish-request", publishedRequest, "--publish-result", publishedResult,
-            "--publish-compiler-manifest", publishedManifest, "--publish-sarif", sarif];
+        arguments =
+        [
+            .. arguments,
+            "--publish-request",
+            publishedRequest,
+            "--publish-result",
+            publishedResult,
+            "--publish-compiler-manifest",
+            publishedManifest,
+            "--publish-sarif",
+            sarif,
+        ];
         await File.WriteAllTextAsync(Path.Combine(directory.FullName, "result.json"), "stale result");
 
         using var output = new StringWriter();
@@ -172,37 +266,63 @@ internal sealed class LauncherWorkflowTests
         try
         {
             Console.SetOut(output);
-            Assert.That(await Program.RunMain(arguments, verify: null, validatePreflight: null,
-                cancellationToken: TestContext.CurrentContext.CancellationToken), Is.Zero);
+            Assert.That(
+                await Program.RunMain(
+                    arguments,
+                    verify: null,
+                    validatePreflight: null,
+                    cancellationToken: TestContext.CurrentContext.CancellationToken
+                ),
+                Is.Zero
+            );
         }
         finally
         {
             Console.SetOut(originalOutput);
         }
+
         Assert.That(output.ToString(), Does.Contain("SharpProof results: run=Complete (None); selected callables=0, claims=0;"));
         Assert.That(output.ToString(), Does.Contain("Proven=0, Refuted=0, Unknown=0; incomplete callables=0, vacuous claims=0;"));
         Assert.That(output.ToString(), Does.Contain("SharpProof summary {"), "The structured summary remains available.");
         Assert.That(output.ToString(), Does.Contain("SharpProof evidence: request=" + publishedRequest));
         Assert.That(output.ToString(), Does.Contain("; result=" + publishedResult));
         Assert.That(output.ToString(), Does.Contain("; SARIF=" + sarif));
+
         var request = WorkerProtocolJson.DeserializeRequest(await File.ReadAllTextAsync(publishedRequest))!;
         var response = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(publishedResult))!;
         var manifestBytes = (await File.ReadAllBytesAsync(publishedManifest)).ToImmutableArray();
-        var artifact = CompilerManifestArtifactJson.Deserialize(Encoding.UTF8.GetString(manifestBytes.AsSpan()), cancellationToken: TestContext.CurrentContext.CancellationToken)!;
+        var artifact = CompilerManifestArtifactJson.Deserialize(
+            Encoding.UTF8.GetString(manifestBytes.AsSpan()),
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        )!;
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(request.CompilerManifest.Path, Is.EqualTo(publishedManifest));
             Assert.That(request.CompilerManifest.Sha256, Is.EqualTo(ArtifactDigest.Compute(manifestBytes)));
-            Assert.That(WorkerProtocolJson.ValidateForRequest(response,
-                WorkerProtocolJson.ComputeRequestHash(request),
-                await Program.ComputeExpectedInputHashAsync(request, manifestBytes), artifact.Manifest,
-                request, await Program.ExpectedVersionsAsync()).IsValid, Is.True);
+            Assert.That(
+                WorkerProtocolJson
+                    .ValidateForRequest(
+                        response,
+                        WorkerProtocolJson.ComputeRequestHash(request),
+                        await Program.ComputeExpectedInputHashAsync(request, manifestBytes),
+                        artifact.Manifest,
+                        request,
+                        await Program.ExpectedVersionsAsync()
+                    )
+                    .IsValid,
+                Is.True
+            );
             Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
             Assert.That(response.Summary.CacheStatus, Is.EqualTo(WorkerCacheStatus.Disabled));
         }
+
         using var document = JsonDocument.Parse(await File.ReadAllTextAsync(sarif));
-        Assert.That(document.RootElement.GetProperty("runs")[0]
-            .GetProperty("invocations")[0].GetProperty("executionSuccessful").GetBoolean(), Is.True);
+
+        Assert.That(
+            document.RootElement.GetProperty("runs")[0].GetProperty("invocations")[0].GetProperty("executionSuccessful").GetBoolean(),
+            Is.True
+        );
     }
 
     [TestCase("infrastructure", WorkerRunFailureReason.InfrastructureFailure)]
@@ -210,37 +330,55 @@ internal sealed class LauncherWorkflowTests
     [TestCase("platform", WorkerRunFailureReason.ContainmentFailure)]
     [TestCase("overflow", WorkerRunFailureReason.InvalidRequest)]
     [TestCase("malformed", WorkerRunFailureReason.MalformedResult)]
-    public async Task LauncherFailuresReplaceStaleEvidenceWithBoundFailure(
-        string failure, WorkerRunFailureReason expected)
+    public async Task LauncherFailuresReplaceStaleEvidenceWithBoundFailure(string failure, WorkerRunFailureReason expected)
     {
         System.ArgumentNullException.ThrowIfNull(failure);
+
         using var directory = new TempDirectory("sharpproof-direct-failure-");
         var arguments = await ArgumentsAsync(directory.FullName);
         var resultPath = Path.Combine(directory.FullName, "result.json");
         await File.WriteAllTextAsync(resultPath, "stale result");
-        var exit = await Program.RunMain(arguments, (_, _) => failure switch
-        {
-            "containment" => throw new IOException("cannot establish containment"),
-            "platform" => throw new PlatformNotSupportedException("unsupported host"),
-            "overflow" => throw new OverflowException("invalid combined budget"),
-            "infrastructure" => throw new FormatException("unexpected verifier state"),
-            _ => Task.FromResult(new WorkerVerifyResponse())
-        }, validatePreflight: null, cancellationToken: TestContext.CurrentContext.CancellationToken);
-        var request = WorkerProtocolJson.DeserializeRequest(
-            await File.ReadAllTextAsync(Path.Combine(directory.FullName, "request.json")))!;
+        var exit = await Program.RunMain(
+            arguments,
+            (_, _) =>
+                failure switch
+                {
+                    "containment" => throw new IOException("cannot establish containment"),
+                    "platform" => throw new PlatformNotSupportedException("unsupported host"),
+                    "overflow" => throw new OverflowException("invalid combined budget"),
+                    "infrastructure" => throw new FormatException("unexpected verifier state"),
+                    _ => Task.FromResult(new WorkerVerifyResponse()),
+                },
+            validatePreflight: null,
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+        var request = WorkerProtocolJson.DeserializeRequest(await File.ReadAllTextAsync(Path.Combine(directory.FullName, "request.json")))!;
         var response = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(resultPath))!;
         var bytes = (await File.ReadAllBytesAsync(Path.Combine(directory.FullName, "manifest.json"))).ToImmutableArray();
-        var artifact = CompilerManifestArtifactJson.Deserialize(Encoding.UTF8.GetString(bytes.AsSpan()), cancellationToken: TestContext.CurrentContext.CancellationToken)!;
+        var artifact = CompilerManifestArtifactJson.Deserialize(
+            Encoding.UTF8.GetString(bytes.AsSpan()),
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        )!;
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(exit, Is.Not.Zero);
             Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Failed));
             Assert.That(response.FailureReason, Is.EqualTo(expected));
             Assert.That(response.Errors, Has.Length.EqualTo(1));
-            Assert.That(WorkerProtocolJson.ValidateForRequest(response,
-                WorkerProtocolJson.ComputeRequestHash(request),
-                await Program.ComputeExpectedInputHashAsync(request, bytes), artifact.Manifest,
-                request, await Program.ExpectedVersionsAsync()).IsValid, Is.True);
+            Assert.That(
+                WorkerProtocolJson
+                    .ValidateForRequest(
+                        response,
+                        WorkerProtocolJson.ComputeRequestHash(request),
+                        await Program.ComputeExpectedInputHashAsync(request, bytes),
+                        artifact.Manifest,
+                        request,
+                        await Program.ExpectedVersionsAsync()
+                    )
+                    .IsValid,
+                Is.True
+            );
         }
     }
 
@@ -248,8 +386,13 @@ internal sealed class LauncherWorkflowTests
     public async Task PreflightFailureWritesNoInvocationEvidence()
     {
         using var directory = new TempDirectory("sharpproof-direct-preflight-");
-        var exit = await Program.RunMain(await ArgumentsAsync(directory.FullName),
-            validatePreflight: static _ => throw new PlatformNotSupportedException("unsupported container"), verify: null, cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var exit = await Program.RunMain(
+            await ArgumentsAsync(directory.FullName),
+            validatePreflight: static _ => throw new PlatformNotSupportedException("unsupported container"),
+            verify: null,
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(exit, Is.EqualTo(125));
@@ -263,6 +406,7 @@ internal sealed class LauncherWorkflowTests
     {
         var request = new WorkerVerifyRequest { Budgets = new WorkerBudgets { MaxParallelism = 0 } };
         var response = await WorkerHost.VerifyAsync(request, TestContext.CurrentContext.CancellationToken);
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Failed));
@@ -282,18 +426,28 @@ internal sealed class LauncherWorkflowTests
         {
             Features = WorkerFeatureSet.All,
             Compilation = new CompilerCompilationSnapshot { ProjectDirectory = directory },
-            Manifest = manifest
+            Manifest = manifest,
         };
         var artifactPath = Path.Combine(directory, "manifest.json");
         var token = TestContext.CurrentContext.CancellationToken;
         await File.WriteAllTextAsync(artifactPath, CompilerManifestArtifactJson.Serialize(artifact, cancellationToken: token), token);
-        return [
-            "verify", "--worker", typeof(SharpProofWorker).Assembly.Location,
-            "--request", Path.Combine(directory, "request.json"),
-            "--result", Path.Combine(directory, "result.json"),
-            "--compiler-manifest", artifactPath,
-            "--verify-policy", "advisory", "--assumption-policy", "allow",
-            "--cache-enabled", "false"
+        return
+        [
+            "verify",
+            "--worker",
+            typeof(SharpProofWorker).Assembly.Location,
+            "--request",
+            Path.Combine(directory, "request.json"),
+            "--result",
+            Path.Combine(directory, "result.json"),
+            "--compiler-manifest",
+            artifactPath,
+            "--verify-policy",
+            "advisory",
+            "--assumption-policy",
+            "allow",
+            "--cache-enabled",
+            "false",
         ];
     }
 }

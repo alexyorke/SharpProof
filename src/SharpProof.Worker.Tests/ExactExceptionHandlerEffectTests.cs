@@ -13,22 +13,36 @@ public sealed class ExactExceptionHandlerEffectTests
     public async Task ExactExceptionCannotExecuteSubtypeHandlerEffects(string handler)
     {
         System.ArgumentNullException.ThrowIfNull(handler);
-        var source = "using SharpProof.Attributes; public static class C { public static int State; " +
-            "[EnforcePure] public static void Target() { try { throw new System.Exception(); } " +
-            handler + " catch (System.Exception) { } } }";
+
+        var source =
+            "using SharpProof.Attributes; public static class C { public static int State; "
+            + "[EnforcePure] public static void Target() { try { throw new System.Exception(); } "
+            + handler
+            + " catch (System.Exception) { } } }";
         AssertRuntimeReturnsWithoutWrite(source);
-        var result = await NativeEffectSiteVerifier.VerifyPurityAsync(Prepare(source), new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var result = await NativeEffectSiteVerifier.VerifyPurityAsync(
+            Prepare(source),
+            new WorkerBudgets(),
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+
         Assert.That(result.Outcome, Is.TypeOf<ProvenOutcome>(), result.Reason.ToString());
     }
 
     [Test]
     public async Task ExactExceptionCannotExecuteThrowingSubtypeHandler()
     {
-        const string source = "using SharpProof.Attributes; public static class C { public static int State; " +
-            "[DoesNotThrow] public static void Target() { try { throw new System.Exception(); } " +
-            "catch (System.ArgumentException) { throw null; } catch (System.Exception) { } } }";
+        const string source =
+            "using SharpProof.Attributes; public static class C { public static int State; "
+            + "[DoesNotThrow] public static void Target() { try { throw new System.Exception(); } "
+            + "catch (System.ArgumentException) { throw null; } catch (System.Exception) { } } }";
         AssertRuntimeReturnsWithoutWrite(source);
-        var result = await NativeExceptionEffectVerifier.VerifyAsync(Prepare(source), new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var result = await NativeExceptionEffectVerifier.VerifyAsync(
+            Prepare(source),
+            new WorkerBudgets(),
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+
         Assert.That(result.Outcome, Is.TypeOf<ProvenOutcome>(), result.Reason.ToString());
     }
 
@@ -36,7 +50,14 @@ public sealed class ExactExceptionHandlerEffectTests
     {
         System.ArgumentNullException.ThrowIfNull(source);
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(source);
-        CompilerManifestArtifactJson.DeserializePrepared(CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken), out var preparations, cancellationToken: TestContext.CurrentContext.CancellationToken);
+        CompilerManifestArtifactJson.DeserializePrepared(
+            CompilerManifestArtifactJson.SerializeProducerValidated(
+                artifact,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            ),
+            out var preparations,
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
         return preparations.Single();
     }
 
@@ -53,6 +74,9 @@ public sealed class ExactExceptionHandlerEffectTests
             Assert.DoesNotThrow(new Action(() => type.GetMethod("Target")!.Invoke(null, null)));
             Assert.That(type.GetField("State")!.GetValue(null), Is.EqualTo(0));
         }
-        finally { context.Unload(); }
+        finally
+        {
+            context.Unload();
+        }
     }
 }

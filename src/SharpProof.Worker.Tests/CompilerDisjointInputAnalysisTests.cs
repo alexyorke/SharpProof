@@ -21,6 +21,7 @@ public sealed class CompilerDisjointInputAnalysisTests
         var parameters = string.Join(", ", Enumerable.Range(0, count).Select(index => $"A{index} p{index}"));
         var source = declarations + $"public static class Subject {{ public static int Root({parameters}) => {count}; }}";
         var (compilation, method, image) = await CompileAsync(source);
+
         Assert.That(method.Parameters, Has.Length.EqualTo(count));
         foreach (var parameter in method.Parameters)
         {
@@ -36,28 +37,48 @@ public sealed class CompilerDisjointInputAnalysisTests
             Assert.That(root.GetParameters(), Has.Length.EqualTo(count));
             Assert.That(root.Invoke(null, new object?[count]), Is.EqualTo(count));
         }
-        finally { runtime.Unload(); }
+        finally
+        {
+            runtime.Unload();
+        }
 
         var pairs = CompilerDisjointInputAnalysis.Collect(method, TestContext.CurrentContext.CancellationToken);
+
         Assert.That(pairs.Length, Is.LessThanOrEqualTo(CompilerArtifactLimits.MaximumInstructions));
-        var expected = (from left in Enumerable.Range(0, count)
-                        from right in Enumerable.Range(left + 1, count - left - 1)
-                        select (left, right)).Take(expectedPairs).ToImmutableArray();
+
+        var expected = (
+            from left in Enumerable.Range(0, count)
+            from right in Enumerable.Range(left + 1, count - left - 1)
+            select (left, right)
+        )
+            .Take(expectedPairs)
+            .ToImmutableArray();
+
         Assert.That(pairs.Select(pair => (pair.Left, pair.Right)), Is.EqualTo(expected));
         foreach (var pair in pairs)
         {
-            Assert.That(compilation.ClassifyConversion(method.Parameters[pair.Left].Type, method.Parameters[pair.Right].Type).Exists, Is.False);
-            Assert.That(compilation.ClassifyConversion(method.Parameters[pair.Right].Type, method.Parameters[pair.Left].Type).Exists, Is.False);
+            Assert.That(
+                compilation.ClassifyConversion(method.Parameters[pair.Left].Type, method.Parameters[pair.Right].Type).Exists,
+                Is.False
+            );
+            Assert.That(
+                compilation.ClassifyConversion(method.Parameters[pair.Right].Type, method.Parameters[pair.Left].Type).Exists,
+                Is.False
+            );
         }
     }
 
     [Test]
     public async Task RelatedInputsRemainPossibleAliasesAndScalarsDoNotReceiveReferenceCertificates()
     {
-        var (compilation, method, image) = await CompileAsync("public sealed class A { } public sealed class B { } " +
-            "public static class Subject { public static int Root(A first, A repeated, B different, int scalar) " +
-            "=> object.ReferenceEquals(first, repeated) ? 1 : 0; }");
+        var (compilation, method, image) = await CompileAsync(
+            "public sealed class A { } public sealed class B { } "
+                + "public static class Subject { public static int Root(A first, A repeated, B different, int scalar) "
+                + "=> object.ReferenceEquals(first, repeated) ? 1 : 0; }"
+        );
+
         Assert.That(compilation.ClassifyConversion(method.Parameters[0].Type, method.Parameters[1].Type).IsIdentity, Is.True);
+
         var runtime = new System.Runtime.Loader.AssemblyLoadContext("RelatedDisjointInputs", isCollectible: true);
         try
         {
@@ -70,21 +91,33 @@ public sealed class CompilerDisjointInputAnalysisTests
             Assert.That(root.Invoke(null, [first, first, different, 3]), Is.EqualTo(1));
             Assert.That(root.Invoke(null, [first, second, different, 3]), Is.EqualTo(0));
         }
-        finally { runtime.Unload(); }
+        finally
+        {
+            runtime.Unload();
+        }
         var pairs = CompilerDisjointInputAnalysis.Collect(method, TestContext.CurrentContext.CancellationToken);
+
         Assert.That(pairs.Select(pair => (pair.Left, pair.Right)), Is.EqualTo(ImmutableArray.Create((0, 2), (1, 2))));
         foreach (var pair in pairs)
         {
-            Assert.That(compilation.ClassifyConversion(method.Parameters[pair.Left].Type, method.Parameters[pair.Right].Type).Exists, Is.False);
+            Assert.That(
+                compilation.ClassifyConversion(method.Parameters[pair.Left].Type, method.Parameters[pair.Right].Type).Exists,
+                Is.False
+            );
         }
     }
 
     [Test]
     public async Task RealNonemptyInputAnalysisPreservesCancellation()
     {
-        var (_, method, _) = await CompileAsync("public sealed class A { } public sealed class B { } " +
-            "public static class Subject { public static int Root(A first, B second) => 1; }");
-        Assert.Throws<OperationCanceledException>((Action)(() => CompilerDisjointInputAnalysis.Collect(method, new CancellationToken(true))));
+        var (_, method, _) = await CompileAsync(
+            "public sealed class A { } public sealed class B { } "
+                + "public static class Subject { public static int Root(A first, B second) => 1; }"
+        );
+
+        Assert.Throws<OperationCanceledException>(
+            (Action)(() => CompilerDisjointInputAnalysis.Collect(method, new CancellationToken(true)))
+        );
         Assert.That(CompilerDisjointInputAnalysis.Collect(method, TestContext.CurrentContext.CancellationToken), Has.Length.EqualTo(1));
     }
 
@@ -97,7 +130,10 @@ public sealed class CompilerDisjointInputAnalysisTests
         var emitted = compilation.Emit(image);
         Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
         var tree = compilation.SyntaxTrees.Single();
-        var declaration = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var declaration = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+            .DescendantNodes()
+            .OfType<MethodDeclarationSyntax>()
+            .Single();
         var method = (IMethodSymbol)compilation.GetSemanticModel(tree).GetDeclaredSymbol(declaration)!;
         return (compilation, method, ImmutableArray.Create<byte>(image.GetBuffer().AsSpan(0, checked((int)image.Length))));
     }

@@ -14,7 +14,7 @@ public sealed class BulkFrontendApiTests
     private static readonly ImmutableArray<IrExceptionKind> ExpectedShortArrayFaults =
     [
         IrExceptionKind.NullReference,
-        IrExceptionKind.IndexOutOfRange
+        IrExceptionKind.IndexOutOfRange,
     ];
 
     private const string OpenTypeSource = """
@@ -49,19 +49,19 @@ public sealed class BulkFrontendApiTests
     [TestCase("bool Target<T>(T value) => value is T[];", true)]
     [TestCase("bool Target<T>(T value) => value is System.Collections.Generic.List<T>;", true)]
     [TestCase("bool Target<T>(T value) => value is OpenTypeContainer<T>.Nested;", true)]
-    [TestCase("bool Target<T>(T value) => value is System.Collections.Generic.Dictionary<System.Collections.Generic.List<int>, System.Collections.Generic.List<int>>;", false)]
+    [TestCase(
+        "bool Target<T>(T value) => value is System.Collections.Generic.Dictionary<System.Collections.Generic.List<int>, System.Collections.Generic.List<int>>;",
+        false
+    )]
     [TestCase("bool Target<T>(T value) => value is var _;", false)]
-    public async Task GenericTypeTestsUseCompilerOwnedTypesForAllocationClassification(
-        string targetMember,
-        bool expectedMayAllocate)
+    public async Task GenericTypeTestsUseCompilerOwnedTypesForAllocationClassification(string targetMember, bool expectedMayAllocate)
     {
         System.ArgumentNullException.ThrowIfNull(targetMember);
+
         using var subject = TypedProgramSubject.Create(targetMember, OpenTypeSource);
         var operation = await TargetExpressionAsync(subject);
 
-        var actualMayAllocate = CSharpOperationSemantics.OpaqueTypeTestMayAllocate(
-            operation,
-            subject.Compilation);
+        var actualMayAllocate = CSharpOperationSemantics.OpaqueTypeTestMayAllocate(operation, subject.Compilation);
 
         Assert.That(actualMayAllocate, Is.EqualTo(expectedMayAllocate));
     }
@@ -69,70 +69,55 @@ public sealed class BulkFrontendApiTests
     [Test]
     public async Task CompiledShortArrayAccessUsesTheScalarIndexRules()
     {
-        using var subject = TypedProgramSubject.Create(
-            "int Target(int[] values, short index) => ((values))[index];");
+        using var subject = TypedProgramSubject.Create("int Target(int[] values, short index) => ((values))[index];");
         var method = await TargetMethodAsync(subject);
-        var syntax = method.DescendantNodes()
-            .OfType<ElementAccessExpressionSyntax>()
-            .Single();
+        var syntax = method.DescendantNodes().OfType<ElementAccessExpressionSyntax>().Single();
         var model = subject.Compilation.GetSemanticModel(method.SyntaxTree);
         var operation = model.GetOperation(syntax);
 
         Assert.That(operation, Is.InstanceOf<IArrayElementReferenceOperation>());
+
         var access = (IArrayElementReferenceOperation)operation!;
+
         Assert.That(CSharpOperationSemantics.IsModeledElementAccess(access), Is.True);
 
         var lowered = new RoslynTotalExpressionLowerer(subject.Context).LowerClause(access);
+
         Assert.That(lowered.Classification.IsExact, Is.True, lowered.Classification.Abstention.ToString());
 
-        var receiver = subject.Factory.Variable(
-            subject.Context.Parameters.Single(binding => binding.Parameter.Ordinal == 0).Current);
-        var index = subject.Factory.Variable(
-            subject.Context.Parameters.Single(binding => binding.Parameter.Ordinal == 1).Current);
-        var guard = CSharpOperationSemantics.ElementGuard(
-            subject.Factory,
-            receiver,
-            index,
-            outside: null);
+        var receiver = subject.Factory.Variable(subject.Context.Parameters.Single(binding => binding.Parameter.Ordinal == 0).Current);
+        var index = subject.Factory.Variable(subject.Context.Parameters.Single(binding => binding.Parameter.Ordinal == 1).Current);
+        var guard = CSharpOperationSemantics.ElementGuard(subject.Factory, receiver, index, outside: null);
 
         Assert.That(guard.Classification.IsExact, Is.True);
-        Assert.That(
-            guard.Throws.Select(static fault => fault.Kind),
-            Is.EqualTo(ExpectedShortArrayFaults));
+        Assert.That(guard.Throws.Select(static fault => fault.Kind), Is.EqualTo(ExpectedShortArrayFaults));
     }
 
     [Test]
     public async Task FreshArrayReceiverUnwrapsParenthesesAndRejectsMissingCompilation()
     {
-        using var subject = TypedProgramSubject.Create(
-            "int Target() { var values = new int[1]; ((values))[0] = 3; return values[0]; }");
+        using var subject = TypedProgramSubject.Create("int Target() { var values = new int[1]; ((values))[0] = 3; return values[0]; }");
         var method = await TargetMethodAsync(subject);
-        var access = method.DescendantNodes()
+        var access = method
+            .DescendantNodes()
             .OfType<ElementAccessExpressionSyntax>()
             .Single(static element => element.Expression is ParenthesizedExpressionSyntax);
         var receiver = access.Expression;
 
-        Assert.That(
-            CSharpOperationSemantics.IsFreshReceiver(receiver, subject.Compilation),
-            Is.True);
-        Assert.That(
-            CSharpOperationSemantics.IsFreshReceiver(receiver, compilation: null),
-            Is.False);
+        Assert.That(CSharpOperationSemantics.IsFreshReceiver(receiver, subject.Compilation), Is.True);
+        Assert.That(CSharpOperationSemantics.IsFreshReceiver(receiver, compilation: null), Is.False);
     }
 
     [Test]
-    public async Task FloatingPointEqualityRetainsItsExplicitUnsupportedClassification(
-        [Values("float", "double")] string scalarType)
+    public async Task FloatingPointEqualityRetainsItsExplicitUnsupportedClassification([Values("float", "double")] string scalarType)
     {
         System.ArgumentNullException.ThrowIfNull(scalarType);
-        using var subject = TypedProgramSubject.Create(
-            $"bool Target({scalarType} left, {scalarType} right) => left == right;");
+
+        using var subject = TypedProgramSubject.Create($"bool Target({scalarType} left, {scalarType} right) => left == right;");
         var operation = await TargetExpressionAsync(subject);
         var lowered = new RoslynTotalExpressionLowerer(subject.Context).LowerClause(operation);
 
-        Assert.That(
-            lowered.Classification.Abstention,
-            Is.EqualTo(FrontendAbstention.UnsupportedType));
+        Assert.That(lowered.Classification.Abstention, Is.EqualTo(FrontendAbstention.UnsupportedType));
     }
 
     [Test]
@@ -149,14 +134,12 @@ public sealed class BulkFrontendApiTests
     {
         using var subject = TypedProgramSubject.Create(
             "void Target() { System.Action unused = (((new System.Action(DelegateReceiver.RunStatic)))); }",
-            DelegateSource);
+            DelegateSource
+        );
         var method = await TargetMethodAsync(subject);
         var model = subject.Compilation.GetSemanticModel(method.SyntaxTree);
         var body = model.GetOperation(method.Body!);
-        var creation = body!
-            .DescendantsAndSelf()
-            .OfType<IDelegateCreationOperation>()
-            .Single();
+        var creation = body!.DescendantsAndSelf().OfType<IDelegateCreationOperation>().Single();
 
         Assert.That(CSharpOperationSemantics.IsExplicitDelegateCreation(creation), Is.True);
         Assert.That(CSharpOperationSemantics.DelegateValueIsErased(creation, compilation: null), Is.False);
@@ -169,19 +152,15 @@ public sealed class BulkFrontendApiTests
         using var subject = TypedProgramSubject.Create("int Target() => 0;");
         var compilation = subject.Compilation;
 
-        AssertRange(
-            compilation.GetSpecialType(SpecialType.System_Int32).SpecialType,
-            int.MinValue,
-            int.MaxValue);
-        AssertRange(
-            compilation.GetSpecialType(SpecialType.System_Int64).SpecialType,
-            long.MinValue,
-            long.MaxValue);
+        AssertRange(compilation.GetSpecialType(SpecialType.System_Int32).SpecialType, int.MinValue, int.MaxValue);
+        AssertRange(compilation.GetSpecialType(SpecialType.System_Int64).SpecialType, long.MinValue, long.MaxValue);
 
         var hasNarrowRange = CSharpOperationSemantics.TryGetIrIntegerRange(
             compilation.GetSpecialType(SpecialType.System_Int16).SpecialType,
             out var minimum,
-            out var maximum);
+            out var maximum
+        );
+
         Assert.That(hasNarrowRange, Is.False);
         Assert.That(minimum, Is.Zero);
         Assert.That(maximum, Is.Zero);
@@ -192,23 +171,28 @@ public sealed class BulkFrontendApiTests
     {
         using var subject = TypedProgramSubject.Create(
             "int Target() => 0;",
-            "namespace CachedApi { internal sealed class Outer { internal sealed class Nested { } } }");
+            "namespace CachedApi { internal sealed class Outer { internal sealed class Nested { } } }"
+        );
 
-        var typeNames = ReferencedTypeSymbols.GetAllCached(subject.Compilation, TestContext.CurrentContext.CancellationToken)
+        var typeNames = ReferencedTypeSymbols
+            .GetAllCached(subject.Compilation, TestContext.CurrentContext.CancellationToken)
             .Select(static type => type.ToDisplayString())
             .ToImmutableArray();
+
         Assert.That(typeNames, Does.Contain("CachedApi.Outer"));
         Assert.That(typeNames, Does.Contain("CachedApi.Outer.Nested"));
 
         using var cancellation = new CancellationTokenSource();
         await cancellation.CancelAsync();
-        var exception = Assert.Throws<OperationCanceledException>((Action)(() =>
-        {
-            _ = ReferencedTypeSymbols.GetAllCached(
-                    subject.Compilation,
-                    cancellation.Token)
-                .ToImmutableArray();
-        }));
+
+        var exception = Assert.Throws<OperationCanceledException>(
+            (Action)(
+                () =>
+                {
+                    _ = ReferencedTypeSymbols.GetAllCached(subject.Compilation, cancellation.Token).ToImmutableArray();
+                }
+            )
+        );
         Assert.That(exception!.CancellationToken, Is.EqualTo(cancellation.Token));
     }
 
@@ -216,28 +200,36 @@ public sealed class BulkFrontendApiTests
     public void ReferencedTypeApisRejectNullInputsAtEnumeration()
     {
         AssertArgumentNull(
-            (Action)(() =>
-            {
-                _ = ReferencedTypeSymbols.GetAll(null!, TestContext.CurrentContext.CancellationToken).ToImmutableArray();
-            }),
-            "compilation");
+            (Action)(
+                () =>
+                {
+                    _ = ReferencedTypeSymbols.GetAll(null!, TestContext.CurrentContext.CancellationToken).ToImmutableArray();
+                }
+            ),
+            "compilation"
+        );
         AssertArgumentNull(
-            (Action)(() =>
-            {
-                _ = ReferencedTypeSymbols.GetAllCached(null!, TestContext.CurrentContext.CancellationToken).ToImmutableArray();
-            }),
-            "compilation");
+            (Action)(
+                () =>
+                {
+                    _ = ReferencedTypeSymbols.GetAllCached(null!, TestContext.CurrentContext.CancellationToken).ToImmutableArray();
+                }
+            ),
+            "compilation"
+        );
 
         using var subject = TypedProgramSubject.Create("int Target() => 0;");
         AssertArgumentNull(
-            (Action)(() =>
-            {
-                _ = ReferencedTypeSymbols.GetAllCached(
-                        subject.Compilation,
-                        referencedAssembly: null!, TestContext.CurrentContext.CancellationToken)
-                    .ToImmutableArray();
-            }),
-            "referencedAssembly");
+            (Action)(
+                () =>
+                {
+                    _ = ReferencedTypeSymbols
+                        .GetAllCached(subject.Compilation, referencedAssembly: null!, TestContext.CurrentContext.CancellationToken)
+                        .ToImmutableArray();
+                }
+            ),
+            "referencedAssembly"
+        );
     }
 
     [Test]
@@ -245,25 +237,28 @@ public sealed class BulkFrontendApiTests
     {
         var operation = new IrFactory().CreateOperation("frontend api fixture");
 
-        var missingOperation = Assert.Throws<ArgumentException>((Action)(() =>
-        {
-            _ = new FrontendProgramAbstention(
-                default(OperationId),
-                FrontendAbstention.UnsupportedType);
-        }));
+        var missingOperation = Assert.Throws<ArgumentException>(
+            (Action)(
+                () =>
+                {
+                    _ = new FrontendProgramAbstention(default(OperationId), FrontendAbstention.UnsupportedType);
+                }
+            )
+        );
         Assert.That(missingOperation!.ParamName, Is.EqualTo("operation"));
 
-        var missingReason = Assert.Throws<ArgumentException>((Action)(() =>
-        {
-            _ = new FrontendProgramAbstention(
-                operation,
-                FrontendAbstention.None);
-        }));
+        var missingReason = Assert.Throws<ArgumentException>(
+            (Action)(
+                () =>
+                {
+                    _ = new FrontendProgramAbstention(operation, FrontendAbstention.None);
+                }
+            )
+        );
         Assert.That(missingReason!.ParamName, Is.EqualTo("reason"));
 
-        var valid = new FrontendProgramAbstention(
-            operation,
-            FrontendAbstention.UnsupportedType);
+        var valid = new FrontendProgramAbstention(operation, FrontendAbstention.UnsupportedType);
+
         Assert.That(valid.Operation, Is.EqualTo(operation));
         Assert.That(valid.Reason, Is.EqualTo(FrontendAbstention.UnsupportedType));
     }
@@ -277,10 +272,14 @@ public sealed class BulkFrontendApiTests
 
         _ = CSharpOperationSemantics.Literal(factory, int32, value: 7);
 
-        var exception = Assert.Throws<ArgumentNullException>((Action)(() =>
-        {
-            _ = CSharpOperationSemantics.Literal(factory, type: null, value: 7);
-        }));
+        var exception = Assert.Throws<ArgumentNullException>(
+            (Action)(
+                () =>
+                {
+                    _ = CSharpOperationSemantics.Literal(factory, type: null, value: 7);
+                }
+            )
+        );
 
         Assert.That(exception!.ParamName, Is.EqualTo("type"));
     }
@@ -303,28 +302,18 @@ public sealed class BulkFrontendApiTests
         return model.GetOperation(method.ExpressionBody!.Expression)!;
     }
 
-    private static bool IsPlainConstructor(
-        TypedProgramSubject subject,
-        string typeName)
+    private static bool IsPlainConstructor(TypedProgramSubject subject, string typeName)
     {
         System.ArgumentNullException.ThrowIfNull(subject);
         System.ArgumentNullException.ThrowIfNull(typeName);
         var type = subject.Compilation.GetTypeByMetadataName(typeName)!;
         var constructor = type.InstanceConstructors.Single();
-        return CSharpOperationSemantics.IsPlainConstructor(
-            constructor,
-            TestContext.CurrentContext.CancellationToken);
+        return CSharpOperationSemantics.IsPlainConstructor(constructor, TestContext.CurrentContext.CancellationToken);
     }
 
-    private static void AssertRange(
-        SpecialType type,
-        long expectedMinimum,
-        long expectedMaximum)
+    private static void AssertRange(SpecialType type, long expectedMinimum, long expectedMaximum)
     {
-        var found = CSharpOperationSemantics.TryGetIrIntegerRange(
-            type,
-            out var minimum,
-            out var maximum);
+        var found = CSharpOperationSemantics.TryGetIrIntegerRange(type, out var minimum, out var maximum);
         Assert.That(found, Is.True);
         Assert.That(minimum, Is.EqualTo(expectedMinimum));
         Assert.That(maximum, Is.EqualTo(expectedMaximum));

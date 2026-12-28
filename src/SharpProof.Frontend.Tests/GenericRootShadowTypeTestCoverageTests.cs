@@ -15,21 +15,36 @@ public sealed class GenericRootShadowTypeTestCoverageTests
     [Test]
     public async Task ActualGenericRootTypeTestRecordsOnlyThePossibleBoxingBoundaryInShadowBody()
     {
-        const string source = "public static class Subject { public static bool Target<T, U>(T value) where U : System.Exception => value is U; }";
+        const string source =
+            "public static class Subject { public static bool Target<T, U>(T value) where U : System.Exception => value is U; }";
         var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp12), "generic-root.cs");
-        var compilation = CSharpCompilation.Create("ActualGenericRoot", [tree], TestMetadataReferences.Platform,
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release));
+        var compilation = CSharpCompilation.Create(
+            "ActualGenericRoot",
+            [tree],
+            TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release)
+        );
+
         Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+
         using var image = new System.IO.MemoryStream();
+
         Assert.That(compilation.Emit(image).Success, Is.True);
+
         var runtime = new System.Runtime.Loader.AssemblyLoadContext("ActualGenericRoot", isCollectible: true);
         try
         {
             image.Position = 0;
             var target = runtime.LoadFromStream(image).GetType("Subject")!.GetMethod("Target")!;
-            Assert.That(target.MakeGenericMethod(typeof(object), typeof(System.Exception)).Invoke(null, [new System.InvalidOperationException()]), Is.True);
+            Assert.That(
+                target.MakeGenericMethod(typeof(object), typeof(System.Exception)).Invoke(null, [new System.InvalidOperationException()]),
+                Is.True
+            );
             Assert.That(target.MakeGenericMethod(typeof(int), typeof(System.Exception)).Invoke(null, [17]), Is.False);
-            var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+            var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+                .DescendantNodes()
+                .OfType<MethodDeclarationSyntax>()
+                .Single();
             var model = compilation.GetSemanticModel(tree);
             var method = (IMethodSymbol)model.GetDeclaredSymbol(syntax)!;
             var operation = (IIsTypeOperation)model.GetOperation(syntax.ExpressionBody!.Expression)!;
@@ -48,7 +63,10 @@ public sealed class GenericRootShadowTypeTestCoverageTests
             Assert.That(instructions.OfType<IrAllocationInstruction>(), Is.Empty);
             var havoc = instructions.OfType<IrHavocInstruction>().Single();
             Assert.That(havoc.Origin, Is.EqualTo(IrHavocOrigin.Approximation));
-            Assert.That(factory.GetString(factory.GetOperationInfo(havoc.Operation).Description!.Value), Is.EqualTo("opaque-call:2:type-test-boxing"));
+            Assert.That(
+                factory.GetString(factory.GetOperationInfo(havoc.Operation).Description!.Value),
+                Is.EqualTo("opaque-call:2:type-test-boxing")
+            );
             using var supported = TypedProgramSubject.Create("bool Target(bool value) => value;");
             Assert.That(supported.Invoke([true]), Is.True);
             Assert.That(supported.Invoke([false]), Is.False);
@@ -59,6 +77,9 @@ public sealed class GenericRootShadowTypeTestCoverageTests
             Assert.That(execution.ConsumedApproximation, Is.False);
             Assert.That(execution.ReturnValue!.Boolean, Is.True);
         }
-        finally { runtime.Unload(); }
+        finally
+        {
+            runtime.Unload();
+        }
     }
 }

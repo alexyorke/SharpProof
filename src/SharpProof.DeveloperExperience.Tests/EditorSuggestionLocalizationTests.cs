@@ -14,9 +14,7 @@ public sealed class EditorSuggestionLocalizationTests
     [Test]
     public void EditorSuggestionResourcesAreLocalizedForAllVisualStudioLocales()
     {
-        LocalizationAssertions.AssertResourceTableLocalized(
-            EditorSuggestionResources.ResourceManager,
-            typeof(EditorSuggestionResources));
+        LocalizationAssertions.AssertResourceTableLocalized(EditorSuggestionResources.ResourceManager, typeof(EditorSuggestionResources));
     }
 
     [Test]
@@ -40,8 +38,11 @@ public sealed class EditorSuggestionLocalizationTests
             Assert.That(title, Is.Not.Empty.And.Not.EqualTo(enTitle), $"SPED0001 Title [{localeName}]");
             Assert.That(format, Is.Not.Empty.And.Not.EqualTo(enFormat), $"SPED0001 MessageFormat [{localeName}]");
             Assert.That(description, Is.Not.Empty.And.Not.EqualTo(enDescription), $"SPED0001 Description [{localeName}]");
-            Assert.That(LocalizationAssertions.ExtractPlaceholderIndices(format), Is.EquivalentTo(expectedPlaceholders),
-                $"SPED0001 placeholders [{localeName}]");
+            Assert.That(
+                LocalizationAssertions.ExtractPlaceholderIndices(format),
+                Is.EquivalentTo(expectedPlaceholders),
+                $"SPED0001 placeholders [{localeName}]"
+            );
             Assert.That(string.Format(culture, format, sampleArgs), Is.Not.Empty, $"SPED0001 formatted [{localeName}]");
         }
     }

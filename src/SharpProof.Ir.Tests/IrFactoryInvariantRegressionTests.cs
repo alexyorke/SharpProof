@@ -11,25 +11,13 @@ public sealed class IrFactoryInvariantRegressionTests
     public void CastAllowsReferenceToScalarUnboxingTerms()
     {
         var factory = new IrFactory();
-        var customReferenceType = factory.GetOrCreateReferenceType(
-            factory.CreateIdentity(),
-            "Box");
-        var objectValue = factory.CreateVariable(
-            "objectValue",
-            factory.ObjectType);
-        var customValue = factory.CreateVariable(
-            "customValue",
-            customReferenceType);
+        var customReferenceType = factory.GetOrCreateReferenceType(factory.CreateIdentity(), "Box");
+        var objectValue = factory.CreateVariable("objectValue", factory.ObjectType);
+        var customValue = factory.CreateVariable("customValue", customReferenceType);
 
-        var integer = factory.Cast(
-            factory.IntegerType,
-            factory.Variable(objectValue));
-        var boolean = factory.Cast(
-            factory.BooleanType,
-            factory.Variable(customValue));
-        var nullInteger = factory.Cast(
-            factory.IntegerType,
-            factory.Null(factory.ObjectType));
+        var integer = factory.Cast(factory.IntegerType, factory.Variable(objectValue));
+        var boolean = factory.Cast(factory.BooleanType, factory.Variable(customValue));
+        var nullInteger = factory.Cast(factory.IntegerType, factory.Null(factory.ObjectType));
 
         using (Assert.EnterMultipleScope())
         {
@@ -47,18 +35,11 @@ public sealed class IrFactoryInvariantRegressionTests
     {
         var factory = new IrFactory();
 
-        var scalarCast = Assert.Throws<ArgumentException>(
-            (Action)(() => factory.Cast(
-                factory.BooleanType,
-                factory.Integer(1))));
-        var boxingCast = Assert.Throws<ArgumentException>(
-            (Action)(() => factory.Cast(
-                factory.ObjectType,
-                factory.Integer(1))));
+        var scalarCast = Assert.Throws<ArgumentException>((Action)(() => factory.Cast(factory.BooleanType, factory.Integer(1))));
+        var boxingCast = Assert.Throws<ArgumentException>((Action)(() => factory.Cast(factory.ObjectType, factory.Integer(1))));
         var nullToScalarCast = Assert.Throws<ArgumentException>(
-            (Action)(() => factory.Cast(
-                factory.IntegerType,
-                factory.Null(factory.StringType))));
+            (Action)(() => factory.Cast(factory.IntegerType, factory.Null(factory.StringType)))
+        );
 
         using (Assert.EnterMultipleScope())
         {
@@ -72,12 +53,8 @@ public sealed class IrFactoryInvariantRegressionTests
     public void CanCastAgreesWithCastGuards()
     {
         var factory = new IrFactory();
-        var customReferenceType = factory.GetOrCreateReferenceType(
-            factory.CreateIdentity(),
-            "Box");
-        var customValue = factory.CreateVariable(
-            "customValue",
-            customReferenceType);
+        var customReferenceType = factory.GetOrCreateReferenceType(factory.CreateIdentity(), "Box");
+        var customValue = factory.CreateVariable("customValue", customReferenceType);
 
         using (Assert.EnterMultipleScope())
         {
@@ -116,15 +93,9 @@ public sealed class IrFactoryInvariantRegressionTests
     {
         var factory = new IrFactory();
         var identity = factory.CreateIdentity();
-        var type = factory.GetOrCreateSequenceType(
-            identity,
-            factory.IntegerType,
-            "Widgets");
+        var type = factory.GetOrCreateSequenceType(identity, factory.IntegerType, "Widgets");
 
-        var existing = factory.GetOrCreateSequenceType(
-            identity,
-            factory.IntegerType,
-            "Gadgets");
+        var existing = factory.GetOrCreateSequenceType(identity, factory.IntegerType, "Gadgets");
         var marker = factory.InternString("after-lookup");
         var discarded = factory.InternString("Gadgets");
 
@@ -142,9 +113,8 @@ public sealed class IrFactoryInvariantRegressionTests
         object identity = "semantic-key";
 
         var error = Assert.Throws<ArgumentException>(
-            (Action)(() => factory.InternExternalIdentity(
-                identity,
-                EqualityComparer<object>.Default)));
+            (Action)(() => factory.InternExternalIdentity(identity, EqualityComparer<object>.Default))
+        );
 
         Assert.That(error!.ParamName, Is.EqualTo("identity"));
     }
@@ -172,23 +142,18 @@ public sealed class IrFactoryInvariantRegressionTests
         const int argumentCount = 4096;
         const int maximumAttempts = 256;
         var factory = new IrFactory();
-        var parameterTypes = Enumerable.Repeat(
-                factory.IntegerType,
-                argumentCount)
-            .ToImmutableArray();
+        var parameterTypes = Enumerable.Repeat(factory.IntegerType, argumentCount).ToImmutableArray();
         var member = factory.GetOrCreateMemberSnapshot(
             factory.CreateIdentity(),
             factory.ObjectType,
             "M",
             factory.IntegerType,
             isStatic: true,
-            parameterTypes);
+            parameterTypes
+        );
         var valid = factory.Integer(1);
         var invalid = factory.Boolean(true);
-        var arguments = Enumerable.Repeat<IrTerm>(
-                valid,
-                argumentCount)
-            .ToArray();
+        var arguments = Enumerable.Repeat<IrTerm>(valid, argumentCount).ToArray();
         using var stop = new CancellationTokenSource();
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var mutator = Task.Run(() =>
@@ -208,16 +173,11 @@ public sealed class IrFactoryInvariantRegressionTests
         try
         {
             await started.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.CurrentContext.CancellationToken);
-            for (var attempt = 0;
-                 attempt < maximumAttempts && poisoned == null;
-                 attempt++)
+            for (var attempt = 0; attempt < maximumAttempts && poisoned == null; attempt++)
             {
                 try
                 {
-                    var opaque = factory.PureOpaque(
-                        member,
-                        receiver: null,
-                        arguments);
+                    var opaque = factory.PureOpaque(member, receiver: null, arguments);
                     successfulConstructions++;
                     if (opaque.Arguments[0].Type != factory.IntegerType)
                     {
@@ -238,14 +198,8 @@ public sealed class IrFactoryInvariantRegressionTests
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(
-                successfulConstructions,
-                Is.GreaterThan(0),
-                "The constructor never observed a valid argument snapshot.");
-            Assert.That(
-                poisoned,
-                Is.Null,
-                "A signature-mismatched argument escaped validation.");
+            Assert.That(successfulConstructions, Is.GreaterThan(0), "The constructor never observed a valid argument snapshot.");
+            Assert.That(poisoned, Is.Null, "A signature-mismatched argument escaped validation.");
         }
     }
 
@@ -253,9 +207,7 @@ public sealed class IrFactoryInvariantRegressionTests
     public void ExternalIdentityHashingRunsOutsideFactoryLock()
     {
         var factory = new IrFactory();
-        var comparer = new ProgressCheckingComparer(
-            factory,
-            checkEquality: false);
+        var comparer = new ProgressCheckingComparer(factory, checkEquality: false);
 
         var identity = factory.InternExternalIdentity(new object(), comparer);
 
@@ -266,9 +218,7 @@ public sealed class IrFactoryInvariantRegressionTests
     public void ExternalIdentityEqualityRunsOutsideFactoryLock()
     {
         var factory = new IrFactory();
-        var comparer = new ProgressCheckingComparer(
-            factory,
-            checkEquality: true);
+        var comparer = new ProgressCheckingComparer(factory, checkEquality: true);
         var first = factory.InternExternalIdentity(new object(), comparer);
 
         var second = factory.InternExternalIdentity(new object(), comparer);
@@ -276,28 +226,19 @@ public sealed class IrFactoryInvariantRegressionTests
         Assert.That(second, Is.EqualTo(first));
     }
 
-    private static void AssertFactoryCanMakeProgressFromAnotherThread(
-        IrFactory factory)
+    private static void AssertFactoryCanMakeProgressFromAnotherThread(IrFactory factory)
     {
         System.ArgumentNullException.ThrowIfNull(factory);
-        var worker = new Thread(() => factory.CreateIdentity())
-        {
-            IsBackground = true
-        };
+        var worker = new Thread(() => factory.CreateIdentity()) { IsBackground = true };
         worker.Start();
 
-        Assert.That(
-            worker.Join(TimeSpan.FromSeconds(2)),
-            Is.True,
-            "Caller code ran while the factory-wide lock was held.");
+        Assert.That(worker.Join(TimeSpan.FromSeconds(2)), Is.True, "Caller code ran while the factory-wide lock was held.");
     }
 
-    private sealed class ProgressCheckingComparer(
-        IrFactory factory,
-        bool checkEquality) :
-        IEqualityComparer<object>
+    private sealed class ProgressCheckingComparer(IrFactory factory, bool checkEquality) : IEqualityComparer<object>
     {
         private readonly IrFactory _guarded_factory = factory ?? throw new System.ArgumentNullException(nameof(factory));
+
         public new bool Equals(object? left, object? right)
         {
             if (checkEquality)

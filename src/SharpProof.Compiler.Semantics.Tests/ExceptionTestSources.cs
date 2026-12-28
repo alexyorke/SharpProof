@@ -2,8 +2,7 @@ namespace SharpProof.Compiler.Semantics.Test;
 
 internal static class ExceptionTestSources
 {
-    internal const string CommonMethods =
-        """
+    internal const string CommonMethods = """
         public static int Divide(int left, int right) => left / right;
         public static int Remainder(int left, int right) => left % right;
         public static int? NullableDivide(int? left, int? right) =>

@@ -18,7 +18,9 @@ public sealed class StringIndexerTests
     public async Task GuardedReadsAreProven(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
+
         var result = await ResultAsync(member);
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
@@ -28,7 +30,9 @@ public sealed class StringIndexerTests
     public async Task UnguardedReadsAreRefuted(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
+
         var result = await ResultAsync(member);
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted), result.Reason.ToString());
     }
 
@@ -37,6 +41,7 @@ public sealed class StringIndexerTests
     public async Task CharacterValuesStayUnknown(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
+
         Assert.That((await ResultAsync(member)).Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
     }
 
@@ -47,8 +52,10 @@ public sealed class StringIndexerTests
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
-        var claim = response.Manifest.Claims.Single(static claim => claim.CallableId.Contains("C.M", StringComparison.Ordinal) &&
-            claim.Kind is WorkerClaimKind.Postcondition or WorkerClaimKind.Effect);
+        var claim = response.Manifest.Claims.Single(static claim =>
+            claim.CallableId.Contains("C.M", StringComparison.Ordinal)
+            && claim.Kind is WorkerClaimKind.Postcondition or WorkerClaimKind.Effect
+        );
         return response.ClaimResults.Single(result => result.ClaimId == claim.ClaimId);
     }
 }

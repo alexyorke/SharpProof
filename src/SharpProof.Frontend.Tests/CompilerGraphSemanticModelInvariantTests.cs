@@ -21,12 +21,14 @@ public sealed class CompilerGraphSemanticModelInvariantTests
     public void CSharpOriginalBodiesRetainTheirCompilation(string shape)
     {
         System.ArgumentNullException.ThrowIfNull(shape);
+
         var members = shape switch
         {
             "local" => "int Target(int value) { static int Local(int item) => item + 7; return Local(value); }",
-            "nested-local" => "int Target(int value) { static int Local(int item) { static int Nested(int input) => input + 7; return Nested(item); } return Local(value); }",
+            "nested-local" =>
+                "int Target(int value) { static int Local(int item) { static int Nested(int input) => input + 7; return Nested(item); } return Local(value); }",
             "lambda" => "int Target(int value) { System.Func<int, int> apply = static item => item + 7; return apply(value); }",
-            _ => "int Target(int value) => value + 7;"
+            _ => "int Target(int value) => value + 7;",
         };
         using var subject = TypedProgramSubject.Create(members);
         var graph = subject.Graph;
@@ -71,15 +73,27 @@ public sealed class CompilerGraphSemanticModelInvariantTests
         var body = anonymous
             ? "Dim apply As System.Func(Of Integer, Integer) = Function(item As Integer) item + 7\nReturn apply(value)"
             : "Return value + 7";
-        var source = "Public Class Subject\nPublic Shared Function Target(value As Integer) As Integer\n" + body +
-            "\nEnd Function\nEnd Class";
+        var source =
+            "Public Class Subject\nPublic Shared Function Target(value As Integer) As Integer\n" + body + "\nEnd Function\nEnd Class";
         var tree = VisualBasicSyntaxTree.ParseText(source, path: "graph-model.vb");
-        var compilation = VisualBasicCompilation.Create("GraphModelVisualBasic", [tree], TestMetadataReferences.Platform,
-            new VisualBasicCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optionStrict: OptionStrict.On,
-                optimizationLevel: OptimizationLevel.Release));
+        var compilation = VisualBasicCompilation.Create(
+            "GraphModelVisualBasic",
+            [tree],
+            TestMetadataReferences.Platform,
+            new VisualBasicCompilationOptions(
+                OutputKind.DynamicallyLinkedLibrary,
+                optionStrict: OptionStrict.On,
+                optimizationLevel: OptimizationLevel.Release
+            )
+        );
+
         Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+
         var model = compilation.GetSemanticModel(tree);
-        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodBlockSyntax>().Single();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+            .DescendantNodes()
+            .OfType<MethodBlockSyntax>()
+            .Single();
         var graph = ControlFlowGraph.Create(syntax, model)!;
         AssertOriginalCompilation(graph, compilation);
         if (anonymous)
@@ -92,7 +106,9 @@ public sealed class CompilerGraphSemanticModelInvariantTests
         }
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
+
         Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+
         var runtime = new AssemblyLoadContext("GraphModelVisualBasic", isCollectible: true);
         try
         {
@@ -117,8 +133,11 @@ public sealed class CompilerGraphSemanticModelInvariantTests
     private static IFlowAnonymousFunctionOperation FlowLambda(ControlFlowGraph graph)
     {
         System.ArgumentNullException.ThrowIfNull(graph);
-        return graph.Blocks.SelectMany(block => block.Operations)
-            .SelectMany(operation => operation.DescendantsAndSelf()).OfType<IFlowAnonymousFunctionOperation>().Single();
+        return graph
+            .Blocks.SelectMany(block => block.Operations)
+            .SelectMany(operation => operation.DescendantsAndSelf())
+            .OfType<IFlowAnonymousFunctionOperation>()
+            .Single();
     }
 
     private static void AssertOriginalCompilation(ControlFlowGraph graph, Compilation compilation)
@@ -140,8 +159,13 @@ public sealed class CompilerGraphSemanticModelInvariantTests
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
         Assert.That(lowering.ConstructionLimitExceeded, Is.False);
         var binding = context.Parameters.Single();
-        var replay = new IrProgramInterpreter(factory).Execute(lowering.Program,
-            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(binding.Entry, factory.CreateIntegerValue(factory.GetVariableInfo(binding.Entry).Type, input)));
+        var replay = new IrProgramInterpreter(factory).Execute(
+            lowering.Program,
+            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(
+                binding.Entry,
+                factory.CreateIntegerValue(factory.GetVariableInfo(binding.Entry).Type, input)
+            )
+        );
         Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
         Assert.That(replay.ConsumedApproximation, Is.False);
         Assert.That(replay.ReturnValue!.IntegerNumericValue, Is.EqualTo(new BigInteger(expected)));

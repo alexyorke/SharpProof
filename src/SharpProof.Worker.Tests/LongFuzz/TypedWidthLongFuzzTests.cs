@@ -22,12 +22,21 @@ namespace SharpProof.Worker.Test.LongFuzz;
 public sealed class TypedWidthLongFuzzTests
 {
     private const string Harness = "typed-width";
-    private sealed record GeneratedCase(string Name, string Source, ImmutableArray<ImmutableArray<object>> Inputs, bool ExceptionClaim, bool ViolatedOnGrid)
+
+    private sealed record GeneratedCase(
+        string Name,
+        string Source,
+        ImmutableArray<ImmutableArray<object>> Inputs,
+        bool ExceptionClaim,
+        bool ViolatedOnGrid
+    )
     {
         public string Name { get; init; } = Name ?? throw new System.ArgumentNullException(nameof(Name));
         public string Source { get; init; } = Source ?? throw new System.ArgumentNullException(nameof(Source));
-        public ImmutableArray<ImmutableArray<object>> Inputs { get; init; } = Inputs.IsDefault ? throw new ArgumentException("Array must be initialized.", nameof(Inputs)) : Inputs;
+        public ImmutableArray<ImmutableArray<object>> Inputs { get; init; } =
+            Inputs.IsDefault ? throw new ArgumentException("Array must be initialized.", nameof(Inputs)) : Inputs;
     }
+
     private sealed record Observation(int Normal, int Overflow, int Violations, string? Witness, string? Error);
 
     [Test]
@@ -45,19 +54,22 @@ public sealed class TypedWidthLongFuzzTests
             session.Count("selected:" + family + ":" + type);
             session.Count("selected:" + variant);
             try
-            { await RunCase(session, seed, item, family, type, variant); }
+            {
+                await RunCase(session, seed, item, family, type, variant);
+            }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
-                session.RecordHit(new LongFuzzHit("HarnessException", LongFuzzHit.Error, seed, item.Name,
-                    "", "", "", exception.ToString(), item.Source));
+                session.RecordHit(
+                    new LongFuzzHit("HarnessException", LongFuzzHit.Error, seed, item.Name, "", "", "", exception.ToString(), item.Source)
+                );
             }
         }
         var summary = session.Finish();
+
         Assert.That(session.Cases, Is.Not.Zero, "The campaign must run at least one case: " + summary);
     }
 
-    private static async Task RunCase(LongFuzzSession session, int seed, GeneratedCase item, string family, string type,
-        string variant)
+    private static async Task RunCase(LongFuzzSession session, int seed, GeneratedCase item, string family, string type, string variant)
     {
         System.ArgumentNullException.ThrowIfNull(family);
         System.ArgumentNullException.ThrowIfNull(session);
@@ -67,36 +79,71 @@ public sealed class TypedWidthLongFuzzTests
         var errors = compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error).ToImmutableArray();
         if (errors.Length != 0)
         {
-            session.RecordHit(new LongFuzzHit("GeneratorCompileError", LongFuzzHit.Error, seed, item.Name,
-                "", "", "", string.Join(" | ", errors.Select(error => error.ToString())), item.Source));
+            session.RecordHit(
+                new LongFuzzHit(
+                    "GeneratorCompileError",
+                    LongFuzzHit.Error,
+                    seed,
+                    item.Name,
+                    "",
+                    "",
+                    "",
+                    string.Join(" | ", errors.Select(error => error.ToString())),
+                    item.Source
+                )
+            );
             return;
         }
         session.Count("compiled:" + family + ":" + type);
         var observation = Observe(compilation, item);
-        var runtime = $"normal={observation.Normal}, overflow={observation.Overflow}, " +
-            $"violations={observation.Violations}/{item.Inputs.Length}; {observation.Witness ?? "no violation"}";
+        var runtime =
+            $"normal={observation.Normal}, overflow={observation.Overflow}, "
+            + $"violations={observation.Violations}/{item.Inputs.Length}; {observation.Witness ?? "no violation"}";
         if (observation.Error is not null)
         {
-            session.RecordHit(new LongFuzzHit("RuntimeOracleError", LongFuzzHit.Error, seed, item.Name,
-                "", "", runtime, observation.Error, item.Source));
+            session.RecordHit(
+                new LongFuzzHit("RuntimeOracleError", LongFuzzHit.Error, seed, item.Name, "", "", runtime, observation.Error, item.Source)
+            );
             return;
         }
         session.Count("clr:" + family + (observation.Violations > 0 ? ":witness" : ":valid"));
         session.Count("clr:" + variant + (observation.Violations > 0 ? ":witness" : ":valid"));
         if (observation.Overflow > 0)
-        { session.Count("clr:" + family + ":overflow"); }
+        {
+            session.Count("clr:" + family + ":overflow");
+        }
         if ((observation.Violations > 0) != item.ViolatedOnGrid)
         {
-            session.RecordHit(new LongFuzzHit("OracleMismatch", LongFuzzHit.Error, seed, item.Name,
-                "", "", runtime, "The selected case changed its expected CLR classification.", item.Source));
+            session.RecordHit(
+                new LongFuzzHit(
+                    "OracleMismatch",
+                    LongFuzzHit.Error,
+                    seed,
+                    item.Name,
+                    "",
+                    "",
+                    runtime,
+                    "The selected case changed its expected CLR classification.",
+                    item.Source
+                )
+            );
             return;
         }
 
         var discovery = new ClaimManifestBuilder(compilation).Build();
-        var artifact = CompilerManifestArtifactProducer.Create(compilation, "/project", "net9.0", WorkerFeatureSet.All,
-            discovery, WorkerBudgets.DefaultMaximumExpressionDepth, TestContext.CurrentContext.CancellationToken);
+        var artifact = CompilerManifestArtifactProducer.Create(
+            compilation,
+            "/project",
+            "net9.0",
+            WorkerFeatureSet.All,
+            discovery,
+            WorkerBudgets.DefaultMaximumExpressionDepth,
+            TestContext.CurrentContext.CancellationToken
+        );
         if (artifact.Callables.Single().Total is not null)
-        { session.Count("admitted:" + family + ":" + type); }
+        {
+            session.Count("admitted:" + family + ":" + type);
+        }
         using var project = await ShadowTestProject.CreateAsync(artifact, cacheEnabled: false);
         artifact = project.Artifact;
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
@@ -104,42 +151,103 @@ public sealed class TypedWidthLongFuzzTests
         var protocol = WorkerProtocolJson.Validate(response);
         if (response.Errors.Length != 0 || !protocol.IsValid)
         {
-            session.RecordHit(new LongFuzzHit("WorkerErrors", LongFuzzHit.Error, seed, item.Name,
-                "", "", runtime, response.Errors.Length != 0
-                    ? string.Join(" | ", response.Errors.Select(error => error.Code + ":" + error.Message))
-                    : "Worker response failed protocol validation.", item.Source));
+            session.RecordHit(
+                new LongFuzzHit(
+                    "WorkerErrors",
+                    LongFuzzHit.Error,
+                    seed,
+                    item.Name,
+                    "",
+                    "",
+                    runtime,
+                    response.Errors.Length != 0
+                        ? string.Join(" | ", response.Errors.Select(error => error.Code + ":" + error.Message))
+                        : "Worker response failed protocol validation.",
+                    item.Source
+                )
+            );
             return;
         }
-        var claims = response.ClaimResults.Where(result => artifact.Manifest.Claims.Any(claim =>
-            claim is null ? throw new System.ArgumentNullException(nameof(claim)) : (claim.ClaimId == result.ClaimId && claim.CallableId.Contains("Target", StringComparison.Ordinal)))).ToImmutableArray();
+        var claims = response
+            .ClaimResults.Where(result =>
+                artifact.Manifest.Claims.Any(claim =>
+                    claim is null
+                        ? throw new System.ArgumentNullException(nameof(claim))
+                        : (claim.ClaimId == result.ClaimId && claim.CallableId.Contains("Target", StringComparison.Ordinal))
+                )
+            )
+            .ToImmutableArray();
         if (claims.Length != 1)
         {
-            session.RecordHit(new LongFuzzHit("ClaimSelectionError", LongFuzzHit.Error, seed, item.Name,
-                "", "", runtime, "Expected one Target claim, got " + claims.Length, item.Source));
+            session.RecordHit(
+                new LongFuzzHit(
+                    "ClaimSelectionError",
+                    LongFuzzHit.Error,
+                    seed,
+                    item.Name,
+                    "",
+                    "",
+                    runtime,
+                    "Expected one Target claim, got " + claims.Length,
+                    item.Source
+                )
+            );
             return;
         }
         var claimResult = claims[0];
         session.Count("verdict:" + family + ":" + type + ":" + claimResult.Outcome);
         session.Count("verdict:" + variant + ":" + claimResult.Outcome);
         if (claimResult.Outcome == WorkerClaimOutcome.Unknown)
-        { session.Count("unknown-reason:" + family + ":" + type + ":" + claimResult.Reason); }
+        {
+            session.Count("unknown-reason:" + family + ":" + type + ":" + claimResult.Reason);
+        }
         if (claimResult.Vacuity != WorkerVacuityKind.None)
         {
-            session.RecordHit(new LongFuzzHit("UnexpectedVacuity", LongFuzzHit.Error, seed, item.Name,
-                claimResult.Outcome.ToString(), claimResult.Reason.ToString(), runtime,
-                "The CLR grid contains feasible entry inputs, but the claim is vacuous: " + claimResult.Vacuity, item.Source));
+            session.RecordHit(
+                new LongFuzzHit(
+                    "UnexpectedVacuity",
+                    LongFuzzHit.Error,
+                    seed,
+                    item.Name,
+                    claimResult.Outcome.ToString(),
+                    claimResult.Reason.ToString(),
+                    runtime,
+                    "The CLR grid contains feasible entry inputs, but the claim is vacuous: " + claimResult.Vacuity,
+                    item.Source
+                )
+            );
         }
         if (claimResult.Outcome == WorkerClaimOutcome.Proven && observation.Violations > 0)
         {
-            session.RecordHit(new LongFuzzHit("FalseProven", LongFuzzHit.Error, seed, item.Name,
-                claimResult.Outcome.ToString(), claimResult.Reason.ToString(), runtime,
-                "The CLR falsifies the Proven claim at " + observation.Witness, item.Source));
+            session.RecordHit(
+                new LongFuzzHit(
+                    "FalseProven",
+                    LongFuzzHit.Error,
+                    seed,
+                    item.Name,
+                    claimResult.Outcome.ToString(),
+                    claimResult.Reason.ToString(),
+                    runtime,
+                    "The CLR falsifies the Proven claim at " + observation.Witness,
+                    item.Source
+                )
+            );
         }
         else if (claimResult.Outcome == WorkerClaimOutcome.Refuted && observation.Violations == 0)
         {
-            session.RecordHit(new LongFuzzHit("RefutedNotObserved", LongFuzzHit.Warning, seed, item.Name,
-                claimResult.Outcome.ToString(), claimResult.Reason.ToString(), runtime,
-                "No CLR grid input witnesses the reported refutation.", item.Source));
+            session.RecordHit(
+                new LongFuzzHit(
+                    "RefutedNotObserved",
+                    LongFuzzHit.Warning,
+                    seed,
+                    item.Name,
+                    claimResult.Outcome.ToString(),
+                    claimResult.Reason.ToString(),
+                    runtime,
+                    "No CLR grid input witnesses the reported refutation.",
+                    item.Source
+                )
+            );
         }
     }
 
@@ -147,10 +255,16 @@ public sealed class TypedWidthLongFuzzTests
     {
         System.ArgumentNullException.ThrowIfNull(source);
         var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp12), "/project/Subject.cs");
-        return CSharpCompilation.Create("WidthFuzz_" + Guid.NewGuid().ToString("N"), [tree],
+        return CSharpCompilation.Create(
+            "WidthFuzz_" + Guid.NewGuid().ToString("N"),
+            [tree],
             TestMetadataReferences.WithSharpProof,
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary,
-                optimizationLevel: OptimizationLevel.Release, nullableContextOptions: NullableContextOptions.Enable));
+            new CSharpCompilationOptions(
+                OutputKind.DynamicallyLinkedLibrary,
+                optimizationLevel: OptimizationLevel.Release,
+                nullableContextOptions: NullableContextOptions.Enable
+            )
+        );
     }
 
     private static Observation Observe(CSharpCompilation compilation, GeneratedCase item)
@@ -159,7 +273,9 @@ public sealed class TypedWidthLongFuzzTests
         using var image = new MemoryStream();
         var emission = compilation.Emit(image);
         if (!emission.Success)
-        { return new(0, 0, 0, null, "Emit failed: " + string.Join(" | ", emission.Diagnostics)); }
+        {
+            return new(0, 0, 0, null, "Emit failed: " + string.Join(" | ", emission.Diagnostics));
+        }
         image.Position = 0;
         var context = new AssemblyLoadContext("typed-width-longfuzz", isCollectible: true);
         var normal = 0;
@@ -178,7 +294,9 @@ public sealed class TypedWidthLongFuzzTests
                     if (!item.ExceptionClaim)
                     {
                         if (result is not bool verdict)
-                        { return new(normal, overflow, violations, witness, "Boolean claim returned a non-Boolean result."); }
+                        {
+                            return new(normal, overflow, violations, witness, "Boolean claim returned a non-Boolean result.");
+                        }
                         if (!verdict)
                         {
                             violations++;
@@ -190,27 +308,46 @@ public sealed class TypedWidthLongFuzzTests
                 {
                     overflow++;
                     if (!item.ExceptionClaim)
-                    { return new(normal, overflow, violations, witness, "Shift case unexpectedly overflowed."); }
+                    {
+                        return new(normal, overflow, violations, witness, "Shift case unexpectedly overflowed.");
+                    }
                     violations++;
                     witness ??= FormatInput(input) + " threw OverflowException";
                 }
             }
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
-        { return new(normal, overflow, violations, witness, exception.ToString()); }
+        {
+            return new(normal, overflow, violations, witness, exception.ToString());
+        }
         finally
-        { context.Unload(); }
-        return new(normal, overflow, violations, witness,
-            normal + overflow == item.Inputs.Length ? null : "The CLR grid did not execute every input.");
+        {
+            context.Unload();
+        }
+        return new(
+            normal,
+            overflow,
+            violations,
+            witness,
+            normal + overflow == item.Inputs.Length ? null : "The CLR grid did not execute every input."
+        );
     }
 
     private static string FormatInput(ImmutableArray<object> input)
     {
         if (input.IsDefault)
-        { throw new ArgumentException("Array must be initialized.", nameof(input)); }
-        return "input=" + string.Join(",", input.Select(value => value is char character
-            ? ((int)character).ToString(CultureInfo.InvariantCulture)
-            : Convert.ToString(value, CultureInfo.InvariantCulture)));
+        {
+            throw new ArgumentException("Array must be initialized.", nameof(input));
+        }
+        return "input="
+            + string.Join(
+                ",",
+                input.Select(value =>
+                    value is char character
+                        ? ((int)character).ToString(CultureInfo.InvariantCulture)
+                        : Convert.ToString(value, CultureInfo.InvariantCulture)
+                )
+            );
     }
 
     private static IEnumerable<GeneratedCase> Cases()
@@ -223,20 +360,32 @@ public sealed class TypedWidthLongFuzzTests
                 foreach (var shift in ImmutableArray.Create("<<", ">>", ">>>"))
                 {
                     var name = $"{type}/{shift}/{count}/masked";
-                    yield return new GeneratedCase(name, ShiftSource(type, shift, count, mask, false),
-                        values.Select(value => ImmutableArray.Create<object>(value, count)).ToImmutableArray(), false, false);
+                    yield return new GeneratedCase(
+                        name,
+                        ShiftSource(type, shift, count, mask, false),
+                        values.Select(value => ImmutableArray.Create<object>(value, count)).ToImmutableArray(),
+                        false,
+                        false
+                    );
                     if (count == mask)
                     {
                         name = $"{type}/{shift}/{count}/identity";
-                        yield return new GeneratedCase(name, ShiftSource(type, shift, count, mask, true),
-                            values.Select(value => ImmutableArray.Create<object>(value, count)).ToImmutableArray(), false, true);
+                        yield return new GeneratedCase(
+                            name,
+                            ShiftSource(type, shift, count, mask, true),
+                            values.Select(value => ImmutableArray.Create<object>(value, count)).ToImmutableArray(),
+                            false,
+                            true
+                        );
                     }
                 }
             }
         }
 
         foreach (var item in CastCases())
-        { yield return item; }
+        {
+            yield return item;
+        }
     }
 
     private static GeneratedCase SeedCase(ImmutableArray<GeneratedCase> core, ImmutableArray<GeneratedCase> variableShifts, int seed)
@@ -245,12 +394,18 @@ public sealed class TypedWidthLongFuzzTests
         // and 135 distinct shift-count variants. The latter retain the same
         // low count bits while exercising both signs and high count bits.
         if (variableShifts.IsDefault)
-        { throw new ArgumentNullException(nameof(variableShifts)); }
+        {
+            throw new ArgumentNullException(nameof(variableShifts));
+        }
         if (core.IsDefault)
-        { throw new ArgumentNullException(nameof(core)); }
+        {
+            throw new ArgumentNullException(nameof(core));
+        }
         var index = (int)((uint)seed % (uint)(core.Length + variableShifts.Length));
         if (index < core.Length)
-        { return core[index]; }
+        {
+            return core[index];
+        }
         var template = variableShifts[index - core.Length];
         var parts = template.Name.Split('/').ToImmutableArray();
         var type = parts[0];
@@ -260,13 +415,18 @@ public sealed class TypedWidthLongFuzzTests
         var random = new Random(seed);
         var count = (unchecked((int)random.NextInt64()) & ~mask) | (baseCount & mask);
         var identity = parts[3] == "identity";
-        var name = type + "/" + shift + "/" + count.ToString(CultureInfo.InvariantCulture) + "/" +
-            parts[3] + "/variable";
+        var name = type + "/" + shift + "/" + count.ToString(CultureInfo.InvariantCulture) + "/" + parts[3] + "/variable";
         return template with
         {
             Name = name,
             Source = ShiftSource(type, shift, count, mask, identity),
-            Inputs = template.Inputs.Select(input => input.IsDefault ? throw new ArgumentException("Array must be initialized.", nameof(input)) : (ImmutableArray.Create<object>(input[0], count))).ToImmutableArray()
+            Inputs = template
+                .Inputs.Select(input =>
+                    input.IsDefault
+                        ? throw new ArgumentException("Array must be initialized.", nameof(input))
+                        : (ImmutableArray.Create<object>(input[0], count))
+                )
+                .ToImmutableArray(),
         };
     }
 
@@ -290,30 +450,45 @@ public sealed class TypedWidthLongFuzzTests
             foreach (var source in ImmutableArray.Create("long", "ulong"))
             {
                 if (source == target)
-                { continue; }
+                {
+                    continue;
+                }
                 var sourceMinimum = source == "long" ? new BigInteger(long.MinValue) : BigInteger.Zero;
                 var sourceMaximum = source == "long" ? new BigInteger(long.MaxValue) : new BigInteger(ulong.MaxValue);
                 var minimum = BigInteger.Max(sourceMinimum, targetMinimum);
                 var maximum = BigInteger.Min(sourceMaximum, targetMaximum);
-                var boundary = ImmutableArray.Create(minimum, minimum + 1, BigInteger.Zero, BigInteger.One, maximum - 1, maximum)
-                    .Where(value => value >= minimum && value <= maximum).Distinct().ToImmutableArray();
-                var outside = ImmutableArray.Create(minimum - 1, maximum + 1)
-                    .Where(value => value >= sourceMinimum && value <= sourceMaximum).ToImmutableArray();
+                var boundary = ImmutableArray
+                    .Create(minimum, minimum + 1, BigInteger.Zero, BigInteger.One, maximum - 1, maximum)
+                    .Where(value => value >= minimum && value <= maximum)
+                    .Distinct()
+                    .ToImmutableArray();
+                var outside = ImmutableArray
+                    .Create(minimum - 1, maximum + 1)
+                    .Where(value => value >= sourceMinimum && value <= sourceMaximum)
+                    .ToImmutableArray();
                 Assert.That(outside, Is.Not.Empty, $"{source}->{target} needs an overflowing witness.");
                 ImmutableArray<object> Box(IEnumerable<BigInteger> values)
                 {
                     System.ArgumentNullException.ThrowIfNull(values);
-                    return values.Select(value => source == "long" ?
-                        (object)(long)value : (ulong)value).ToImmutableArray();
+                    return values.Select(value => source == "long" ? (object)(long)value : (ulong)value).ToImmutableArray();
                 }
-                var requires = source == "long"
-                    ? "value >= " + minimum.ToString(CultureInfo.InvariantCulture) + "L && value <= " +
-                      maximum.ToString(CultureInfo.InvariantCulture) + "L"
-                    : "value <= " + maximum.ToString(CultureInfo.InvariantCulture) + "UL";
-                yield return CastCase(target + "/checked/" + source + "/bounded", source, target, requires,
-                    Box(boundary), false);
-                yield return CastCase(target + "/checked/" + source + "/unbounded", source, target, "true",
-                    Box(boundary.Concat(outside)), true);
+                var requires =
+                    source == "long"
+                        ? "value >= "
+                            + minimum.ToString(CultureInfo.InvariantCulture)
+                            + "L && value <= "
+                            + maximum.ToString(CultureInfo.InvariantCulture)
+                            + "L"
+                        : "value <= " + maximum.ToString(CultureInfo.InvariantCulture) + "UL";
+                yield return CastCase(target + "/checked/" + source + "/bounded", source, target, requires, Box(boundary), false);
+                yield return CastCase(
+                    target + "/checked/" + source + "/unbounded",
+                    source,
+                    target,
+                    "true",
+                    Box(boundary.Concat(outside)),
+                    true
+                );
             }
         }
     }
@@ -331,11 +506,19 @@ public sealed class TypedWidthLongFuzzTests
         yield return ("ulong", ulong.MinValue, ulong.MaxValue);
     }
 
-    private static GeneratedCase CastCase(string name, string sourceType, string target, string requires, ImmutableArray<object> values,
-        bool violated)
+    private static GeneratedCase CastCase(
+        string name,
+        string sourceType,
+        string target,
+        string requires,
+        ImmutableArray<object> values,
+        bool violated
+    )
     {
         if (values.IsDefault)
-        { throw new ArgumentException("Array must be initialized.", nameof(values)); }
+        {
+            throw new ArgumentException("Array must be initialized.", nameof(values));
+        }
         System.ArgumentNullException.ThrowIfNull(name);
         System.ArgumentNullException.ThrowIfNull(requires);
         System.ArgumentNullException.ThrowIfNull(sourceType);
@@ -351,7 +534,13 @@ public sealed class TypedWidthLongFuzzTests
                 }
             }
             """;
-        return new GeneratedCase(name, source, values.Select(value => ImmutableArray.Create<object>(value)).ToImmutableArray(), true, violated);
+        return new GeneratedCase(
+            name,
+            source,
+            values.Select(value => ImmutableArray.Create<object>(value)).ToImmutableArray(),
+            true,
+            violated
+        );
     }
 
     private static string ShiftSource(string type, string shift, int count, int mask, bool identity)
@@ -359,8 +548,7 @@ public sealed class TypedWidthLongFuzzTests
         System.ArgumentNullException.ThrowIfNull(shift);
         System.ArgumentNullException.ThrowIfNull(type);
         var shifted = $"unchecked(({type})(value {shift} count))";
-        var predicate = identity ? shifted + " == value" :
-            shifted + $" == unchecked(({type})(value {shift} (count & {mask})))";
+        var predicate = identity ? shifted + " == value" : shifted + $" == unchecked(({type})(value {shift} (count & {mask})))";
         return $$"""
             #undef SHARPPROOF_CONTRACTS
             using SharpProof.Attributes;

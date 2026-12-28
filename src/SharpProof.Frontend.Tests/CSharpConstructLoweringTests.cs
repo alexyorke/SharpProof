@@ -15,19 +15,19 @@ namespace SharpProof.Frontend.Test;
 public sealed class CSharpConstructLoweringTests
 {
     private const string SharedTypes =
-        "public sealed class Box { public int Value; } " +
-        "public sealed class Holder { public Box Item; public int Count; } " +
-        "public sealed class ObjHolder { public object Value; } " +
-        "public sealed class Wrapper { public string Name; public Wrapper Next; } " +
-        "public interface IHasValue { int X { get; } } " +
-        "public struct OpaqueImpl : IHasValue { public double D; public int X => 1; } " +
-        "public abstract record Choice<L, R> { public sealed record Left(L Value) : Choice<L, R>; public sealed record Right(R Value) : Choice<L, R>; } " +
-        "public sealed class Pair { public int A; public string B; public void Deconstruct(out int a, out string b) { a = A; b = B; } } " +
-        "public sealed class IntArrayPair { public int A; public int[] B; public void Deconstruct(out int a, out int[] b) { a = A; b = B; } } " +
-        "public sealed class ExtPair { public int X; } " +
-        "public static class ExtPairExtensions { public static void Deconstruct(this ExtPair p, out int x) { x = p.X; } } " +
-        "public struct CustomValue { public int N; public override string ToString() => N.ToString(); } " +
-        "public static class Calls { public static void Accept(object[] items) { } public static void AcceptSeq(System.Collections.Generic.IEnumerable<string> items) { } public static T Echo<T>(T[] items) => items[0]; }";
+        "public sealed class Box { public int Value; } "
+        + "public sealed class Holder { public Box Item; public int Count; } "
+        + "public sealed class ObjHolder { public object Value; } "
+        + "public sealed class Wrapper { public string Name; public Wrapper Next; } "
+        + "public interface IHasValue { int X { get; } } "
+        + "public struct OpaqueImpl : IHasValue { public double D; public int X => 1; } "
+        + "public abstract record Choice<L, R> { public sealed record Left(L Value) : Choice<L, R>; public sealed record Right(R Value) : Choice<L, R>; } "
+        + "public sealed class Pair { public int A; public string B; public void Deconstruct(out int a, out string b) { a = A; b = B; } } "
+        + "public sealed class IntArrayPair { public int A; public int[] B; public void Deconstruct(out int a, out int[] b) { a = A; b = B; } } "
+        + "public sealed class ExtPair { public int X; } "
+        + "public static class ExtPairExtensions { public static void Deconstruct(this ExtPair p, out int x) { x = p.X; } } "
+        + "public struct CustomValue { public int N; public override string ToString() => N.ToString(); } "
+        + "public static class Calls { public static void Accept(object[] items) { } public static void AcceptSeq(System.Collections.Generic.IEnumerable<string> items) { } public static T Echo<T>(T[] items) => items[0]; }";
 
     [TestCase("int Target(int x) { object o = x > 0 ? null : new Box(); var s = (string)o; return s == null ? 1 : 0; }")]
     [TestCase("int Target(int x) { object o = x > 0 ? null : new Box(); var s = o as string; return s == null ? 1 : 0; }")]
@@ -44,8 +44,10 @@ public sealed class CSharpConstructLoweringTests
     public void StringCastsAndPatternsReplayLikeTheRuntime(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
+
         using var subject = TypedProgramSubject.Create(member, SharedTypes);
         var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
         foreach (var input in new[] { -1, 0, 1, 2 })
         {
@@ -53,7 +55,9 @@ public sealed class CSharpConstructLoweringTests
             var replay = subject.Execute(lowered, [input]);
             Assert.That(replay.ConsumedApproximation, Is.False, $"{member} with {input}");
             if (expected is Exception)
-            { Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Exception), $"{member} with {input}"); }
+            {
+                Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Exception), $"{member} with {input}");
+            }
             else
             {
                 Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned), $"{member} with {input}");
@@ -68,11 +72,17 @@ public sealed class CSharpConstructLoweringTests
     [TestCase("int Target(object o) => o is string { Length: > 0 } s ? s.Length : -1;")]
     [TestCase("int Target(System.Collections.ArrayList a) { int n = 0; foreach (string s in a) { if (s != null) { n++; } } return n; }")]
     [TestCase("int Target(object[] a) { int n = 0; foreach (string s in a) { if (s != null) { n++; } } return n; }")]
-    [TestCase("void Target(object o, System.Threading.CancellationToken ct) { System.Reflection.MethodInfo m = null; m.Invoke(o, [o, ct]); }")]
-    [TestCase("void Target(System.Type t) { System.Linq.Expressions.Expression.Call(typeof(string), \"Concat\", new System.Type[] { t }); }")]
+    [TestCase(
+        "void Target(object o, System.Threading.CancellationToken ct) { System.Reflection.MethodInfo m = null; m.Invoke(o, [o, ct]); }"
+    )]
+    [TestCase(
+        "void Target(System.Type t) { System.Linq.Expressions.Expression.Call(typeof(string), \"Concat\", new System.Type[] { t }); }"
+    )]
     [TestCase("object Target(string a, string b) { return System.Linq.Enumerable.Concat(new[] { a }, new[] { b }); }")]
     [TestCase("object Target(string a) { return new System.Collections.Generic.HashSet<string>(new[] { a }); }")]
-    [TestCase("System.Threading.Tasks.ValueTask<System.Collections.Generic.IEnumerable<string>> Target(string a) { return new System.Threading.Tasks.ValueTask<System.Collections.Generic.IEnumerable<string>>(new[] { a }); }")]
+    [TestCase(
+        "System.Threading.Tasks.ValueTask<System.Collections.Generic.IEnumerable<string>> Target(string a) { return new System.Threading.Tasks.ValueTask<System.Collections.Generic.IEnumerable<string>>(new[] { a }); }"
+    )]
     [TestCase("Box Target(Box b) => Calls.Echo(new[] { b });")]
     [TestCase("Box Target(Box b) => Calls.Echo([b]);")]
     [TestCase("void Target(System.DateTime d) { Calls.Accept(new object[] { d }); }")]
@@ -89,13 +99,17 @@ public sealed class CSharpConstructLoweringTests
     [TestCase("int Target(object o) => o switch { System.DateTime dt => dt.Year, System.DateTimeOffset dto => dto.Year, _ => 0 };")]
     [TestCase("int Target(object o) => o switch { System.DateTime { Year: > 2000 } dt => dt.Year, _ => 0 };")]
     [TestCase("int Target(System.DateTime dt) => dt is { Year: > 2000 } d ? d.Year : 0;")]
-    [TestCase("int Target(Choice<int, string> c) => c switch { Choice<int, string>.Right(var s) => s.Length, Choice<int, string>.Left(var n) => n, _ => 0 };")]
+    [TestCase(
+        "int Target(Choice<int, string> c) => c switch { Choice<int, string>.Right(var s) => s.Length, Choice<int, string>.Left(var n) => n, _ => 0 };"
+    )]
     [TestCase("int Target(object o) => o switch { Pair(var a, _) => a, _ => 0 };")]
     [TestCase("int Target(object o) => o switch { ExtPair(var x) => x, _ => 0 };")]
     [TestCase("int Target(bool a, int b) => (a, b) switch { (true, > 0) => 1, (_, 0) => 2, _ => 3 };")]
     [TestCase("int Target((bool, int) t) => t switch { (true, var n) => n, _ => 0 };")]
     [TestCase("int Target((int, int) t) => t is (1, > 0) pair ? 1 : 0;")]
-    [TestCase("int Target((Choice<int, string>, Choice<int, string>) t) => t switch { (Choice<int, string>.Right(var a), Choice<int, string>.Right(var b)) => a.Length + b.Length, _ => 0 };")]
+    [TestCase(
+        "int Target((Choice<int, string>, Choice<int, string>) t) => t switch { (Choice<int, string>.Right(var a), Choice<int, string>.Right(var b)) => a.Length + b.Length, _ => 0 };"
+    )]
     [TestCase("int Target(Wrapper w) => w is { Next: Wrapper { Name: \"a\" } inner } ? inner.Name.Length : 0;")]
     [TestCase("bool Target(Wrapper w) => w is { Next.Name: \"a\" };")]
     [TestCase("int Target(Holder h) => h is { Item: Box { Value: > 0 } b } ? b.Value : 0;")]
@@ -108,13 +122,23 @@ public sealed class CSharpConstructLoweringTests
     public void ConstructsLowerExactlyWithOpaqueCalls(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
+
         using var subject = TypedProgramSubject.Create(member, SharedTypes);
         var context = new TotalLoweringContext(subject.Factory, subject.Context.Target)
-        { AdmitsUnknownInitializerCalls = true, AdmitsReferenceParameters = true };
-        var lowered = RoslynProgramLowering.LowerCandidate(subject.Graph, context, static _ => true, null,
-            TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
-        Assert.That(lowered.IsExact, Is.True,
-            string.Join(", ", lowered.Abstentions.Select(static abstention => abstention.Reason)));
+        {
+            AdmitsUnknownInitializerCalls = true,
+            AdmitsReferenceParameters = true,
+        };
+        var lowered = RoslynProgramLowering.LowerCandidate(
+            subject.Graph,
+            context,
+            static _ => true,
+            null,
+            TestContext.CurrentContext.CancellationToken,
+            opaqueCalls: true
+        );
+
+        Assert.That(lowered.IsExact, Is.True, string.Join(", ", lowered.Abstentions.Select(static abstention => abstention.Reason)));
     }
 
     // Unsupported edge cases stay cleanly refused.
@@ -133,11 +157,22 @@ public sealed class CSharpConstructLoweringTests
     public void UnsupportedOrOpaqueDependentShapesStayRefused(string member, bool opaqueCalls = true)
     {
         ArgumentNullException.ThrowIfNull(member);
+
         using var subject = TypedProgramSubject.Create(member, SharedTypes);
         var context = new TotalLoweringContext(subject.Factory, subject.Context.Target)
-        { AdmitsUnknownInitializerCalls = true, AdmitsReferenceParameters = true };
-        var lowered = RoslynProgramLowering.LowerCandidate(subject.Graph, context, static _ => true, null,
-            TestContext.CurrentContext.CancellationToken, opaqueCalls: opaqueCalls);
+        {
+            AdmitsUnknownInitializerCalls = true,
+            AdmitsReferenceParameters = true,
+        };
+        var lowered = RoslynProgramLowering.LowerCandidate(
+            subject.Graph,
+            context,
+            static _ => true,
+            null,
+            TestContext.CurrentContext.CancellationToken,
+            opaqueCalls: opaqueCalls
+        );
+
         Assert.That(lowered.IsExact, Is.False);
     }
 
@@ -145,9 +180,9 @@ public sealed class CSharpConstructLoweringTests
     [Test]
     public void InlinedSpecializedTypeParameterPatternStaysRefused()
     {
-        using var subject = TypedProgramSubject.Create(
-            "bool Target(object o) => IsT<int>(o); static bool IsT<T>(object o) => o is T t;");
+        using var subject = TypedProgramSubject.Create("bool Target(object o) => IsT<int>(o); static bool IsT<T>(object o) => o is T t;");
         var lowered = subject.LowerSourceCalls(false, opaqueCalls: false);
+
         Assert.That(lowered.IsExact, Is.False);
     }
 
@@ -156,8 +191,10 @@ public sealed class CSharpConstructLoweringTests
     public void CapturedMultiPartSplicedInterpolationStaysRefused()
     {
         using var subject = TypedProgramSubject.Create(
-            "string Target(string a, string b, string c, bool f) => $\"{a}-{b}-{c}-{a}\" + (f ? a : b);");
+            "string Target(string a, string b, string c, bool f) => $\"{a}-{b}-{c}-{a}\" + (f ? a : b);"
+        );
         var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+
         Assert.That(lowered.IsExact, Is.False);
     }
 }

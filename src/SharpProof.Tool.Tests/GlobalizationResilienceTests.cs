@@ -11,23 +11,15 @@ namespace SharpProof.Tool.Test;
 [TestFixture]
 public sealed class GlobalizationResilienceTests
 {
-    private static readonly ImmutableArray<string> TestedCultures =
-    [
-        string.Empty,
-        "tr-TR",
-        "de-DE",
-        "ar-SA",
-        "th-TH"
-    ];
+    private static readonly ImmutableArray<string> TestedCultures = [string.Empty, "tr-TR", "de-DE", "ar-SA", "th-TH"];
 
     [Test]
     public async Task ToolCommandsWorkInvariantlyAcrossCulturesAndUnicodeProjectPaths()
     {
         var ct = TestContext.CurrentContext.CancellationToken;
-        var baseline = await RunUnderCultureAsync(
-            CultureInfo.InvariantCulture,
-            CultureInfo.InvariantCulture,
-            () => RunToolSuiteWithUnicodePathAsync(ct));
+        var baseline = await RunUnderCultureAsync(CultureInfo.InvariantCulture, CultureInfo.InvariantCulture, () =>
+            RunToolSuiteWithUnicodePathAsync(ct)
+        );
 
         Assert.That(baseline.DoctorExitCode, Is.Zero);
         Assert.That(baseline.InitExitCode, Is.Zero);
@@ -47,47 +39,79 @@ public sealed class GlobalizationResilienceTests
             }
 
             // Varying CurrentCulture with invariant UI culture must produce byte-for-byte identical output.
-            var formattingActual = await RunUnderCultureAsync(
-                culture,
-                CultureInfo.InvariantCulture,
-                () => RunToolSuiteWithUnicodePathAsync(ct));
+            var formattingActual = await RunUnderCultureAsync(culture, CultureInfo.InvariantCulture, () =>
+                RunToolSuiteWithUnicodePathAsync(ct)
+            );
 
-            Assert.That(formattingActual.DoctorExitCode, Is.EqualTo(baseline.DoctorExitCode),
-                $"doctor exit code differed under CurrentCulture '{cultureName}'.");
-            Assert.That(formattingActual.DoctorOutput, Is.EqualTo(baseline.DoctorOutput),
-                $"doctor output differed under CurrentCulture '{cultureName}'.");
-            Assert.That(formattingActual.InitExitCode, Is.EqualTo(baseline.InitExitCode),
-                $"init exit code differed under CurrentCulture '{cultureName}'.");
-            Assert.That(formattingActual.VerifyExitCode, Is.EqualTo(baseline.VerifyExitCode),
-                $"verify exit code differed under CurrentCulture '{cultureName}'.");
+            Assert.That(
+                formattingActual.DoctorExitCode,
+                Is.EqualTo(baseline.DoctorExitCode),
+                $"doctor exit code differed under CurrentCulture '{cultureName}'."
+            );
+            Assert.That(
+                formattingActual.DoctorOutput,
+                Is.EqualTo(baseline.DoctorOutput),
+                $"doctor output differed under CurrentCulture '{cultureName}'."
+            );
+            Assert.That(
+                formattingActual.InitExitCode,
+                Is.EqualTo(baseline.InitExitCode),
+                $"init exit code differed under CurrentCulture '{cultureName}'."
+            );
+            Assert.That(
+                formattingActual.VerifyExitCode,
+                Is.EqualTo(baseline.VerifyExitCode),
+                $"verify exit code differed under CurrentCulture '{cultureName}'."
+            );
 
             // Varying both CurrentCulture and CurrentUICulture may localize human-readable prose
             // (e.g., Turkish 'tr' or German 'de' resources) while keeping machine-readable fields invariant.
-            var localizedActual = await RunUnderCultureAsync(
-                culture,
-                culture,
-                () => RunToolSuiteWithUnicodePathAsync(ct));
+            var localizedActual = await RunUnderCultureAsync(culture, culture, () => RunToolSuiteWithUnicodePathAsync(ct));
 
-            Assert.That(localizedActual.DoctorExitCode, Is.EqualTo(baseline.DoctorExitCode),
-                $"doctor exit code differed under localized UI culture '{cultureName}'.");
-            Assert.That(localizedActual.InitExitCode, Is.EqualTo(baseline.InitExitCode),
-                $"init exit code differed under localized UI culture '{cultureName}'.");
-            Assert.That(localizedActual.VerifyExitCode, Is.EqualTo(baseline.VerifyExitCode),
-                $"verify exit code differed under localized UI culture '{cultureName}'.");
+            Assert.That(
+                localizedActual.DoctorExitCode,
+                Is.EqualTo(baseline.DoctorExitCode),
+                $"doctor exit code differed under localized UI culture '{cultureName}'."
+            );
+            Assert.That(
+                localizedActual.InitExitCode,
+                Is.EqualTo(baseline.InitExitCode),
+                $"init exit code differed under localized UI culture '{cultureName}'."
+            );
+            Assert.That(
+                localizedActual.VerifyExitCode,
+                Is.EqualTo(baseline.VerifyExitCode),
+                $"verify exit code differed under localized UI culture '{cultureName}'."
+            );
 
             using var localizedJson = JsonDocument.Parse(localizedActual.DoctorOutput);
             using (Assert.EnterMultipleScope())
             {
-                Assert.That(localizedJson.RootElement.GetProperty("command").GetString(), Is.EqualTo(baselineCommand),
-                    $"doctor JSON 'command' differed under localized UI culture '{cultureName}'.");
-                Assert.That(localizedJson.RootElement.GetProperty("status").GetString(), Is.EqualTo(baselineStatus),
-                    $"doctor JSON 'status' differed under localized UI culture '{cultureName}'.");
-                Assert.That(localizedJson.RootElement.GetProperty("exitCode").GetInt32(), Is.Zero,
-                    $"doctor JSON 'exitCode' differed under localized UI culture '{cultureName}'.");
-                Assert.That(localizedJson.RootElement.GetProperty("schemaVersion").GetInt32(), Is.EqualTo(baselineSchemaVersion),
-                    $"doctor JSON 'schemaVersion' differed under localized UI culture '{cultureName}'.");
-                Assert.That(localizedJson.RootElement.GetProperty("scope").GetString(), Is.Not.Null.And.Not.Empty,
-                    $"doctor JSON 'scope' was empty under localized UI culture '{cultureName}'.");
+                Assert.That(
+                    localizedJson.RootElement.GetProperty("command").GetString(),
+                    Is.EqualTo(baselineCommand),
+                    $"doctor JSON 'command' differed under localized UI culture '{cultureName}'."
+                );
+                Assert.That(
+                    localizedJson.RootElement.GetProperty("status").GetString(),
+                    Is.EqualTo(baselineStatus),
+                    $"doctor JSON 'status' differed under localized UI culture '{cultureName}'."
+                );
+                Assert.That(
+                    localizedJson.RootElement.GetProperty("exitCode").GetInt32(),
+                    Is.Zero,
+                    $"doctor JSON 'exitCode' differed under localized UI culture '{cultureName}'."
+                );
+                Assert.That(
+                    localizedJson.RootElement.GetProperty("schemaVersion").GetInt32(),
+                    Is.EqualTo(baselineSchemaVersion),
+                    $"doctor JSON 'schemaVersion' differed under localized UI culture '{cultureName}'."
+                );
+                Assert.That(
+                    localizedJson.RootElement.GetProperty("scope").GetString(),
+                    Is.Not.Null.And.Not.Empty,
+                    $"doctor JSON 'scope' was empty under localized UI culture '{cultureName}'."
+                );
             }
         }
     }
@@ -96,16 +120,21 @@ public sealed class GlobalizationResilienceTests
     public async Task ToolChildProcessExecutesCleanlyUnderInvariantGlobalizationMode()
     {
         var ct = TestContext.CurrentContext.CancellationToken;
-        var root = Path.Combine(Path.GetTempPath(), "sharpproof-tool-invariant-" + Guid.NewGuid().ToString("N", CultureInfo.InvariantCulture));
+        var root = Path.Combine(
+            Path.GetTempPath(),
+            "sharpproof-tool-invariant-" + Guid.NewGuid().ToString("N", CultureInfo.InvariantCulture)
+        );
         var unicodeDir = Path.Combine(root, "Jörg 山田", "my project");
         Directory.CreateDirectory(unicodeDir);
         try
         {
             var projectPath = Path.Combine(unicodeDir, "Consumer.csproj");
             await File.WriteAllTextAsync(
-                projectPath,
-                "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>",
-                ct).ConfigureAwait(false);
+                    projectPath,
+                    "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>",
+                    ct
+                )
+                .ConfigureAwait(false);
 
             var toolAssembly = ResolveRunnableToolAssembly();
             Assert.That(File.Exists(toolAssembly), Is.True, $"Missing runnable tool assembly: {toolAssembly}");
@@ -113,11 +142,13 @@ public sealed class GlobalizationResilienceTests
 
             var helpRun = await RunToolChildProcessAsync(dotnetHost, toolAssembly, unicodeDir, ["--help"], ct).ConfigureAwait(false);
             var initRun = await RunToolChildProcessAsync(
-                dotnetHost,
-                toolAssembly,
-                unicodeDir,
-                ["init", "--project", projectPath, "--verification", "portable", "--format", "json"],
-                ct).ConfigureAwait(false);
+                    dotnetHost,
+                    toolAssembly,
+                    unicodeDir,
+                    ["init", "--project", projectPath, "--verification", "portable", "--format", "json"],
+                    ct
+                )
+                .ConfigureAwait(false);
 
             using (Assert.EnterMultipleScope())
             {
@@ -147,51 +178,61 @@ public sealed class GlobalizationResilienceTests
         {
             var projectPath = Path.Combine(unicodeDir, "Consumer.csproj");
             await File.WriteAllTextAsync(
-                projectPath,
-                "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>",
-                cancellationToken).ConfigureAwait(false);
+                    projectPath,
+                    "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>",
+                    cancellationToken
+                )
+                .ConfigureAwait(false);
 
             using var doctorOut = new StringWriter(CultureInfo.InvariantCulture);
             using var doctorErr = new StringWriter(CultureInfo.InvariantCulture);
-            var doctorExit = await ToolApplication.RunAsync(
-                ["doctor", "--format", "json"],
-                doctorOut,
-                doctorErr,
-                static _ => Task.FromResult("10.0.405"),
-                cancellationToken).ConfigureAwait(false);
+            var doctorExit = await ToolApplication
+                .RunAsync(["doctor", "--format", "json"], doctorOut, doctorErr, static _ => Task.FromResult("10.0.405"), cancellationToken)
+                .ConfigureAwait(false);
 
             using var initOut = new StringWriter(CultureInfo.InvariantCulture);
             using var initErr = new StringWriter(CultureInfo.InvariantCulture);
-            var initExit = await ToolApplication.RunAsync(
-                ["init", "--project", projectPath, "--verification", "portable", "--apply", "--format", "json"],
-                initOut,
-                initErr,
-                static _ => Task.FromResult("10.0.405"),
-                cancellationToken).ConfigureAwait(false);
+            var initExit = await ToolApplication
+                .RunAsync(
+                    ["init", "--project", projectPath, "--verification", "portable", "--apply", "--format", "json"],
+                    initOut,
+                    initErr,
+                    static _ => Task.FromResult("10.0.405"),
+                    cancellationToken
+                )
+                .ConfigureAwait(false);
 
-            var verify = await VerifyCommand.RunAsync(
-                projectPath,
-                configuration: "Release",
-                framework: "net10.0",
-                verifyPolicy: "require-proven",
-                assumptionPolicy: "error",
-                noRestore: true,
-                packageVersion: "1.0.0-test",
-                (command, workingDirectory, _, _, args) =>
-                {
-                    Assert.That(command, Is.EqualTo("dotnet"));
-                    Assert.That(workingDirectory, Is.EqualTo(unicodeDir));
-                    Assert.That(args, Does.Contain(projectPath));
-                    if (args.Length > 0 && string.Equals(args[0], "msbuild", StringComparison.Ordinal))
+            var verify = await VerifyCommand
+                .RunAsync(
+                    projectPath,
+                    configuration: "Release",
+                    framework: "net10.0",
+                    verifyPolicy: "require-proven",
+                    assumptionPolicy: "error",
+                    noRestore: true,
+                    packageVersion: "1.0.0-test",
+                    (command, workingDirectory, _, _, args) =>
                     {
-                        // --no-restore requires the verifier targets to have been imported.
-                        Assert.That(args, Has.Some.Contains("_SharpProofToolsDirectory"));
-                        return Task.FromResult((0, """{"Properties":{"TargetFrameworks":"","SharpProofVerify":"true","_SharpProofToolsDirectory":"/restored/tools"},"Items":{"PackageReference":[{"Identity":"SharpProof"}]}}"""));
-                    }
+                        Assert.That(command, Is.EqualTo("dotnet"));
+                        Assert.That(workingDirectory, Is.EqualTo(unicodeDir));
+                        Assert.That(args, Does.Contain(projectPath));
+                        if (args.Length > 0 && string.Equals(args[0], "msbuild", StringComparison.Ordinal))
+                        {
+                            // --no-restore requires the verifier targets to have been imported.
+                            Assert.That(args, Has.Some.Contains("_SharpProofToolsDirectory"));
+                            return Task.FromResult(
+                                (
+                                    0,
+                                    """{"Properties":{"TargetFrameworks":"","SharpProofVerify":"true","_SharpProofToolsDirectory":"/restored/tools"},"Items":{"PackageReference":[{"Identity":"SharpProof"}]}}"""
+                                )
+                            );
+                        }
 
-                    return Task.FromResult((0, "Verified OK"));
-                },
-                cancellationToken).ConfigureAwait(false);
+                        return Task.FromResult((0, "Verified OK"));
+                    },
+                    cancellationToken
+                )
+                .ConfigureAwait(false);
 
             return new ToolSnapshot(doctorExit, doctorOut.ToString(), initExit, verify.ExitCode);
         }
@@ -209,14 +250,15 @@ public sealed class GlobalizationResilienceTests
         string toolAssembly,
         string workingDirectory,
         ImmutableArray<string> args,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken
+    )
     {
         var startInfo = new ProcessStartInfo(dotnetHost)
         {
             WorkingDirectory = workingDirectory,
             UseShellExecute = false,
             RedirectStandardOutput = true,
-            RedirectStandardError = true
+            RedirectStandardError = true,
         };
         startInfo.ArgumentList.Add("--roll-forward");
         startInfo.ArgumentList.Add("Major");
@@ -227,7 +269,8 @@ public sealed class GlobalizationResilienceTests
         }
         startInfo.Environment["DOTNET_SYSTEM_GLOBALIZATION_INVARIANT"] = "1";
 
-        using var process = Process.Start(startInfo) ?? throw new InvalidOperationException("Failed to start SharpProof.Tool child process.");
+        using var process = Process.Start(startInfo)
+            ?? throw new InvalidOperationException("Failed to start SharpProof.Tool child process.");
         var stdoutTask = process.StandardOutput.ReadToEndAsync(cancellationToken);
         var stderrTask = process.StandardError.ReadToEndAsync(cancellationToken);
         await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
@@ -248,10 +291,7 @@ public sealed class GlobalizationResilienceTests
         }
     }
 
-    private static async Task<T> RunUnderCultureAsync<T>(
-        CultureInfo currentCulture,
-        CultureInfo currentUiCulture,
-        Func<Task<T>> action)
+    private static async Task<T> RunUnderCultureAsync<T>(CultureInfo currentCulture, CultureInfo currentUiCulture, Func<Task<T>> action)
     {
         var previousCulture = CultureInfo.CurrentCulture;
         var previousUiCulture = CultureInfo.CurrentUICulture;
@@ -270,12 +310,16 @@ public sealed class GlobalizationResilienceTests
 
     private static string ResolveRunnableToolAssembly()
     {
-        var configuration = typeof(ToolApplication).Assembly
-            .GetCustomAttribute<AssemblyConfigurationAttribute>()?.Configuration ?? "Release";
+        var configuration = typeof(ToolApplication).Assembly.GetCustomAttribute<AssemblyConfigurationAttribute>()?.Configuration
+            ?? "Release";
         var directory = new DirectoryInfo(AppContext.BaseDirectory);
-        while (directory is not null &&
-               (!File.Exists(Path.Combine(directory.FullName, "SharpProof.slnx")) ||
-                !File.Exists(Path.Combine(directory.FullName, "global.json"))))
+        while (
+            directory is not null
+            && (
+                !File.Exists(Path.Combine(directory.FullName, "SharpProof.slnx"))
+                || !File.Exists(Path.Combine(directory.FullName, "global.json"))
+            )
+        )
         {
             directory = directory.Parent;
         }
@@ -285,14 +329,7 @@ public sealed class GlobalizationResilienceTests
             throw new DirectoryNotFoundException("Could not locate the SharpProof repository root.");
         }
 
-        return Path.Combine(
-            directory.FullName,
-            "src",
-            "SharpProof.Tool",
-            "bin",
-            configuration,
-            "net8.0",
-            "SharpProof.Tool.dll");
+        return Path.Combine(directory.FullName, "src", "SharpProof.Tool", "bin", configuration, "net8.0", "SharpProof.Tool.dll");
     }
 
     private sealed record ToolSnapshot(int DoctorExitCode, string DoctorOutput, int InitExitCode, int VerifyExitCode);

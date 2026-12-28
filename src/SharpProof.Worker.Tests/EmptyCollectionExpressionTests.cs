@@ -12,11 +12,15 @@ public sealed class EmptyCollectionExpressionTests
 
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 1); List<int> xs = []; xs.Add(3); return xs.Count; }")]
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 0); HashSet<int> xs = []; return xs.Count; }")]
-    [TestCase("public static bool M() { Contract.Ensures(!Contract.Result<bool>()); Dictionary<int, int> xs = []; return xs.ContainsKey(1); }")]
+    [TestCase(
+        "public static bool M() { Contract.Ensures(!Contract.Result<bool>()); Dictionary<int, int> xs = []; return xs.ContainsKey(1); }"
+    )]
     public async Task EmptyCollectionsAreProven(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
+
         var result = await ResultAsync(member);
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
@@ -34,11 +38,21 @@ public sealed class EmptyCollectionExpressionTests
     public async Task EmptyCollectionsMatchConstruction(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
+
         var collection = await ResultAsync(member);
-        var construction = await ResultAsync(member.Replace("HashSet<string> xs = []", "HashSet<string> xs = new HashSet<string>()", StringComparison.Ordinal)
-            .Replace("Dictionary<string, int> xs = []", "Dictionary<string, int> xs = new Dictionary<string, int>()", StringComparison.Ordinal)
-            .Replace("List<int> xs = []", "List<int> xs = new List<int>()", StringComparison.Ordinal)
-            .Replace("HashSet<int> xs = []", "HashSet<int> xs = new HashSet<int>()", StringComparison.Ordinal), constructed: true);
+        var construction = await ResultAsync(
+            member
+                .Replace("HashSet<string> xs = []", "HashSet<string> xs = new HashSet<string>()", StringComparison.Ordinal)
+                .Replace(
+                    "Dictionary<string, int> xs = []",
+                    "Dictionary<string, int> xs = new Dictionary<string, int>()",
+                    StringComparison.Ordinal
+                )
+                .Replace("List<int> xs = []", "List<int> xs = new List<int>()", StringComparison.Ordinal)
+                .Replace("HashSet<int> xs = []", "HashSet<int> xs = new HashSet<int>()", StringComparison.Ordinal),
+            constructed: true
+        );
+
         Assert.That(collection.Outcome, Is.EqualTo(construction.Outcome), collection.Reason + " / " + construction.Reason);
         Assert.That(collection.Reason, Is.EqualTo(construction.Reason));
     }
@@ -54,8 +68,10 @@ public sealed class EmptyCollectionExpressionTests
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
-        var claim = response.Manifest.Claims.Single(static claim => claim.CallableId.Contains("C.M", StringComparison.Ordinal) &&
-            claim.Kind is WorkerClaimKind.Postcondition or WorkerClaimKind.Effect);
+        var claim = response.Manifest.Claims.Single(static claim =>
+            claim.CallableId.Contains("C.M", StringComparison.Ordinal)
+            && claim.Kind is WorkerClaimKind.Postcondition or WorkerClaimKind.Effect
+        );
         return response.ClaimResults.Single(result => result.ClaimId == claim.ClaimId);
     }
 }

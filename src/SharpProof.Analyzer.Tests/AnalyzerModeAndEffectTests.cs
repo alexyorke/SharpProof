@@ -30,23 +30,22 @@ public sealed class AnalyzerModeAndEffectTests
         }
         """;
 
-    private static readonly CSharpCompilation ConfigurationFailureCompilation =
-        AnalyzerTestHost.CreateCompilation(
-            ModeFixture,
-            ["SP0025", "SP0045"]);
+    private static readonly CSharpCompilation ConfigurationFailureCompilation = AnalyzerTestHost.CreateCompilation(
+        ModeFixture,
+        ["SP0025", "SP0045"]
+    );
 
-    private static readonly CSharpCompilation RetiredModeCompilation =
-        AnalyzerTestHost.CreateCompilation(
-            ModeFixture,
-            ["SP0025", "SP0045", "SP0027"]);
+    private static readonly CSharpCompilation RetiredModeCompilation = AnalyzerTestHost.CreateCompilation(
+        ModeFixture,
+        ["SP0025", "SP0045", "SP0027"]
+    );
 
-    private static readonly CSharpCompilation ProfileFeaturesCompilation =
-        AnalyzerTestHost.CreateCompilation(
-            ModeFixture,
-            ["SP0045", "SP0027"]);
+    private static readonly CSharpCompilation ProfileFeaturesCompilation = AnalyzerTestHost.CreateCompilation(
+        ModeFixture,
+        ["SP0045", "SP0027"]
+    );
 
-    private static readonly CSharpCompilation ContractCompanionCompilation =
-        CreateContractCompanionCompilation();
+    private static readonly CSharpCompilation ContractCompanionCompilation = CreateContractCompanionCompilation();
 
     [Test]
     public async Task ProfileOffCreatesNoAnalysisSession()
@@ -56,7 +55,8 @@ public sealed class AnalyzerModeAndEffectTests
             ProfileFeaturesCompilation,
             mode: null,
             new SharpProofAnalyzer(factory),
-            profile: "off");
+            profile: "off"
+        );
 
         Assert.That(diagnostics, Is.Empty);
         Assert.That(factory.CreateCount, Is.Zero);
@@ -70,7 +70,8 @@ public sealed class AnalyzerModeAndEffectTests
             "public static class Fixture { public static int Add(int x) => x + 1; }",
             mode: null,
             [],
-            new SharpProofAnalyzer(factory));
+            new SharpProofAnalyzer(factory)
+        );
 
         Assert.That(diagnostics, Is.Empty);
         Assert.That(factory.CreateCount, Is.Zero);
@@ -85,25 +86,20 @@ public sealed class AnalyzerModeAndEffectTests
             mode: null,
             [],
             new SharpProofAnalyzer(factory),
-            profile: "strict");
+            profile: "strict"
+        );
 
         Assert.That(diagnostics, Is.Empty);
         Assert.That(factory.Session, Is.Not.Null);
     }
 
-    [TestCase(
-        "using System; public static class Fixture { " +
-        "[Obsolete] public static int Read() => 1; }")]
-    public async Task UnrelatedAttributesDoNotCreateAnAnalysisSession(
-        string source)
+    [TestCase("using System; public static class Fixture { " + "[Obsolete] public static int Read() => 1; }")]
+    public async Task UnrelatedAttributesDoNotCreateAnAnalysisSession(string source)
     {
         System.ArgumentNullException.ThrowIfNull(source);
+
         var factory = new ThrowingSessionFactory();
-        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
-            source,
-            mode: null,
-            [],
-            new SharpProofAnalyzer(factory));
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(source, mode: null, [], new SharpProofAnalyzer(factory));
 
         using (Assert.EnterMultipleScope())
         {
@@ -112,27 +108,16 @@ public sealed class AnalyzerModeAndEffectTests
         }
     }
 
-    [TestCase(
-        "public static class Fixture { " +
-        "public static int Read(int value) => System.Math.Abs(value); }")]
-    [TestCase(
-        "public static class Fixture { " +
-        "public static object Create() => new object(); }")]
-    [TestCase(
-        "public class Base { } public sealed class Derived : Base { }")]
-    [TestCase(
-        "public static class Fixture { " +
-        "public static int Read() { return 1; } }")]
-    public async Task AdvisoryWorkWithoutSharpProofContractsCreatesNoSession(
-        string source)
+    [TestCase("public static class Fixture { " + "public static int Read(int value) => System.Math.Abs(value); }")]
+    [TestCase("public static class Fixture { " + "public static object Create() => new object(); }")]
+    [TestCase("public class Base { } public sealed class Derived : Base { }")]
+    [TestCase("public static class Fixture { " + "public static int Read() { return 1; } }")]
+    public async Task AdvisoryWorkWithoutSharpProofContractsCreatesNoSession(string source)
     {
         System.ArgumentNullException.ThrowIfNull(source);
+
         var factory = new ThrowingSessionFactory();
-        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
-            source,
-            mode: null,
-            [],
-            new SharpProofAnalyzer(factory));
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(source, mode: null, [], new SharpProofAnalyzer(factory));
 
         Assert.That(diagnostics, Is.Empty);
         Assert.That(factory.CreateCount, Is.Zero);
@@ -154,7 +139,8 @@ public sealed class AnalyzerModeAndEffectTests
             """,
             mode: null,
             [],
-            new SharpProofAnalyzer(factory));
+            new SharpProofAnalyzer(factory)
+        );
 
         Assert.That(diagnostics, Is.Empty);
         Assert.That(factory.CreateCount, Is.Zero);
@@ -176,7 +162,8 @@ public sealed class AnalyzerModeAndEffectTests
             """,
             mode: null,
             [],
-            new SharpProofAnalyzer(factory));
+            new SharpProofAnalyzer(factory)
+        );
 
         Assert.That(diagnostics, Is.Empty);
         Assert.That(factory.Session, Is.Not.Null);
@@ -191,16 +178,19 @@ public sealed class AnalyzerModeAndEffectTests
         string? mode,
         string? profile,
         string? features,
-        string allowedValues)
+        string allowedValues
+    )
     {
         System.ArgumentNullException.ThrowIfNull(allowedValues);
+
         var factory = new ThrowingSessionFactory();
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
             ConfigurationFailureCompilation,
             mode,
             new SharpProofAnalyzer(factory),
             profile: profile,
-            features: features);
+            features: features
+        );
 
         AnalyzerTestHost.AssertIds(diagnostics, ["SP0025"]);
         AnalyzerTestHost.AssertMessageContains(diagnostics[0], allowedValues);
@@ -209,15 +199,15 @@ public sealed class AnalyzerModeAndEffectTests
 
     [TestCase(true)]
     [TestCase(false)]
-    public async Task ConfigurationProviderFailureReportsAndSuppressesAnalysis(
-        bool failGlobalOptions)
+    public async Task ConfigurationProviderFailureReportsAndSuppressesAnalysis(bool failGlobalOptions)
     {
         var factory = new ThrowingSessionFactory();
         var compilation = ConfigurationFailureCompilation;
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
             compilation,
             new FailingOptionsProvider(failGlobalOptions),
-            new SharpProofAnalyzer(factory));
+            new SharpProofAnalyzer(factory)
+        );
 
         AnalyzerTestHost.AssertIds(diagnostics, ["SP0025"]);
         AnalyzerTestHost.AssertMessageContains(diagnostics[0], "configuration provider failed");
@@ -231,12 +221,11 @@ public sealed class AnalyzerModeAndEffectTests
     public async Task RetiredModeOptionFailsClosed(string retiredMode)
     {
         System.ArgumentNullException.ThrowIfNull(retiredMode);
+
         var compilation = RetiredModeCompilation;
         var optionValues = ImmutableDictionary.CreateBuilder<string, string>(StringComparer.OrdinalIgnoreCase);
         optionValues["sharpproof_mode"] = retiredMode;
-        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
-            compilation,
-            optionValues.ToImmutable());
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(compilation, optionValues.ToImmutable());
 
         using (Assert.EnterMultipleScope())
         {
@@ -248,14 +237,10 @@ public sealed class AnalyzerModeAndEffectTests
     [Test]
     public async Task LowercaseRetiredBuildPropertyFailsClosed()
     {
-        var compilation = AnalyzerTestHost.CreateCompilation(
-            ModeFixture,
-            ["SP0025"]);
+        var compilation = AnalyzerTestHost.CreateCompilation(ModeFixture, ["SP0025"]);
         var optionValues = ImmutableDictionary.CreateBuilder<string, string>(StringComparer.Ordinal);
         optionValues["build_property.sharpproof_mode"] = "everything";
-        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
-            compilation,
-            optionValues.ToImmutable());
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(compilation, optionValues.ToImmutable());
 
         using (Assert.EnterMultipleScope())
         {
@@ -268,15 +253,11 @@ public sealed class AnalyzerModeAndEffectTests
     [Test]
     public async Task BlankRetiredEditorConfigAliasDoesNotHideMsBuildAlias()
     {
-        var compilation = AnalyzerTestHost.CreateCompilation(
-            ModeFixture,
-            ["SP0025"]);
+        var compilation = AnalyzerTestHost.CreateCompilation(ModeFixture, ["SP0025"]);
         var optionValues = ImmutableDictionary.CreateBuilder<string, string>(StringComparer.OrdinalIgnoreCase);
         optionValues["sharpproof_mode"] = "  ";
         optionValues["build_property.SharpProofMode"] = "strict";
-        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
-            compilation,
-            optionValues.ToImmutable());
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(compilation, optionValues.ToImmutable());
 
         using (Assert.EnterMultipleScope())
         {
@@ -290,23 +271,15 @@ public sealed class AnalyzerModeAndEffectTests
     [TestCase("advisory", "effects", new[] { "SP0045" })]
     [TestCase("strict", "contracts", new[] { "SP0027" })]
     [TestCase("advisory", "all", new[] { "SP0045", "SP0027" })]
-    public async Task ProfileAndFeaturesSelectOnlyTheirPipeline(
-        string profile,
-        string features,
-        string[] expected)
+    public async Task ProfileAndFeaturesSelectOnlyTheirPipeline(string profile, string features, string[] expected)
     {
         System.ArgumentNullException.ThrowIfNull(expected, nameof(expected));
         System.ArgumentNullException.ThrowIfNull(features);
         System.ArgumentNullException.ThrowIfNull(profile);
-        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
-            ProfileFeaturesCompilation,
-            mode: null,
-            profile: profile,
-            features: features);
 
-        Assert.That(
-            diagnostics.Select(static diagnostic => diagnostic.Id),
-            Is.EquivalentTo(expected));
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(ProfileFeaturesCompilation, mode: null, profile: profile, features: features);
+
+        Assert.That(diagnostics.Select(static diagnostic => diagnostic.Id), Is.EquivalentTo(expected));
     }
 
     [Test]
@@ -327,7 +300,8 @@ public sealed class AnalyzerModeAndEffectTests
                 }
             }
             """,
-            "ExternalEffectFixture");
+            "ExternalEffectFixture"
+        );
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
             """
             using System;
@@ -358,12 +332,13 @@ public sealed class AnalyzerModeAndEffectTests
             """,
             "effects",
             ["SP0002", "SP0016", "SP0045", "SP0046"],
-            additionalReferences: [external]);
+            additionalReferences: [external]
+        );
 
         Assert.That(
             diagnostics.Select(static diagnostic => diagnostic.Id),
-            Is.EquivalentTo(
-                ["SP0002", "SP0016", "SP0045", "SP0046", "SP0046"]));
+            Is.EquivalentTo(["SP0002", "SP0016", "SP0045", "SP0046", "SP0046"])
+        );
     }
 
     [Test]
@@ -392,7 +367,8 @@ public sealed class AnalyzerModeAndEffectTests
                 public static extern int ClockValue();
             }
             """,
-            "NondeterministicExternalFixture");
+            "NondeterministicExternalFixture"
+        );
 
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
             """
@@ -408,7 +384,8 @@ public sealed class AnalyzerModeAndEffectTests
             """,
             "effects",
             ["SP0016"],
-            additionalReferences: [external]);
+            additionalReferences: [external]
+        );
 
         Assert.That(diagnostics, Is.Empty);
     }
@@ -429,7 +406,8 @@ public sealed class AnalyzerModeAndEffectTests
                 public static extern int RandomValue();
             }
             """,
-            "ExplicitNondeterministicExternalFixture");
+            "ExplicitNondeterministicExternalFixture"
+        );
 
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
             """
@@ -442,7 +420,8 @@ public sealed class AnalyzerModeAndEffectTests
             """,
             "effects",
             ["SP0016"],
-            additionalReferences: [external]);
+            additionalReferences: [external]
+        );
 
         Assert.That(diagnostics, Is.Empty);
     }
@@ -464,7 +443,8 @@ public sealed class AnalyzerModeAndEffectTests
             }
             """,
             "effects",
-            ["SP0016", "SP0046"]);
+            ["SP0016", "SP0046"]
+        );
 
         Assert.That(diagnostics, Is.Empty);
     }
@@ -486,7 +466,8 @@ public sealed class AnalyzerModeAndEffectTests
             }
             """,
             "effects",
-            ["SP0016", "SP0045", "SP0046"]);
+            ["SP0016", "SP0045", "SP0046"]
+        );
 
         AnalyzerTestHost.AssertIds(diagnostics, ["SP0045", "SP0046"]);
     }
@@ -494,16 +475,12 @@ public sealed class AnalyzerModeAndEffectTests
     [TestCase("definition")]
     [TestCase("implementation")]
     [TestCase("both")]
-    public async Task PartialMethodHasOneExecutableEffectOwner(
-        string attributePlacement)
+    public async Task PartialMethodHasOneExecutableEffectOwner(string attributePlacement)
     {
         System.ArgumentNullException.ThrowIfNull(attributePlacement);
-        var definitionAttribute = attributePlacement is "definition" or "both"
-            ? "[EnforcePure]"
-            : string.Empty;
-        var implementationAttribute = attributePlacement is "implementation" or "both"
-            ? "[EnforcePure]"
-            : string.Empty;
+
+        var definitionAttribute = attributePlacement is "definition" or "both" ? "[EnforcePure]" : string.Empty;
+        var implementationAttribute = attributePlacement is "implementation" or "both" ? "[EnforcePure]" : string.Empty;
         var factory = new RecordingSessionFactory();
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
             $$"""
@@ -524,12 +501,11 @@ public sealed class AnalyzerModeAndEffectTests
             "effects",
             [],
             new SharpProofAnalyzer(factory),
-            allowCompilationErrors: true);
+            allowCompilationErrors: true
+        );
 
         AnalyzerTestHost.AssertIds(diagnostics, ["SP0002"]);
-        Assert.That(
-            factory.OutcomeCounts["Write"],
-            Is.EqualTo(1));
+        Assert.That(factory.OutcomeCounts["Write"], Is.EqualTo(1));
     }
 
     [Test]
@@ -545,27 +521,26 @@ public sealed class AnalyzerModeAndEffectTests
             }
             """,
             ["SP0002"],
-            filePath: "Fixture.g.cs");
-        compilation = compilation.AddSyntaxTrees(CSharpSyntaxTree.ParseText(
-            """
-            public static partial class Fixture {
-                private static int State;
-                public static partial void Write() { State = 1; }
-            }
-            """,
-            new CSharpParseOptions(LanguageVersion.Preview),
-            "Fixture.cs"));
+            filePath: "Fixture.g.cs"
+        );
+        compilation = compilation.AddSyntaxTrees(
+            CSharpSyntaxTree.ParseText(
+                """
+                public static partial class Fixture {
+                    private static int State;
+                    public static partial void Write() { State = 1; }
+                }
+                """,
+                new CSharpParseOptions(LanguageVersion.Preview),
+                "Fixture.cs"
+            )
+        );
         var factory = new RecordingSessionFactory();
 
-        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
-            compilation,
-            "effects",
-            new SharpProofAnalyzer(factory));
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(compilation, "effects", new SharpProofAnalyzer(factory));
 
         AnalyzerTestHost.AssertIds(diagnostics, ["SP0002"]);
-        Assert.That(
-            diagnostics[0].Location.SourceTree!.FilePath,
-            Is.EqualTo("Fixture.cs"));
+        Assert.That(diagnostics[0].Location.SourceTree!.FilePath, Is.EqualTo("Fixture.cs"));
         Assert.That(factory.OutcomeCounts["Write"], Is.EqualTo(1));
     }
 
@@ -584,13 +559,12 @@ public sealed class AnalyzerModeAndEffectTests
             """,
             "effects",
             ["SP0002"],
-            new SharpProofAnalyzer(factory));
+            new SharpProofAnalyzer(factory)
+        );
 
         Assert.That(diagnostics, Is.Empty);
         Assert.That(factory.OutcomeCounts["Read"], Is.EqualTo(1));
-        Assert.That(
-            factory.Outcomes["Read"],
-            Is.EqualTo(AnalyzerSemanticOutcome.Unknown));
+        Assert.That(factory.Outcomes["Read"], Is.EqualTo(AnalyzerSemanticOutcome.Unknown));
     }
 
     [Test]
@@ -610,7 +584,8 @@ public sealed class AnalyzerModeAndEffectTests
             """,
             "effects",
             [],
-            new SharpProofAnalyzer(factory));
+            new SharpProofAnalyzer(factory)
+        );
 
         AnalyzerTestHost.AssertIds(diagnostics, ["SP0002"]);
         Assert.That(factory.OutcomeCounts["get_Value"], Is.EqualTo(1));
@@ -630,7 +605,8 @@ public sealed class AnalyzerModeAndEffectTests
             }
             """,
             "effects",
-            []);
+            []
+        );
 
         AnalyzerTestHost.AssertIds(diagnostics, ["SP0024"]);
     }
@@ -638,8 +614,7 @@ public sealed class AnalyzerModeAndEffectTests
     [Test]
     public async Task ConcurrentPartialMethodRunsEachReportExactlyOnce()
     {
-        const string source =
-            """
+        const string source = """
             using SharpProof.Attributes;
             public static partial class Fixture {
                 private static int State;
@@ -648,23 +623,23 @@ public sealed class AnalyzerModeAndEffectTests
                 public static partial void Write() { State = 1; }
             }
             """;
-        var factories = Enumerable.Range(0, 4)
-            .Select(static _ => new RecordingSessionFactory())
-            .ToImmutableArray();
+        var factories = Enumerable.Range(0, 4).Select(static _ => new RecordingSessionFactory()).ToImmutableArray();
 
-        var runs = (await Task.WhenAll(factories.Select(factory =>
-            AnalyzerTestHost.AnalyzeAsync(
-                source,
-                "effects",
-                ["SP0002"],
-                new SharpProofAnalyzer(factory))))).ToImmutableArray();
+        var runs = (
+            await Task.WhenAll(
+                factories.Select(factory => AnalyzerTestHost.AnalyzeAsync(source, "effects", ["SP0002"], new SharpProofAnalyzer(factory)))
+            )
+        ).ToImmutableArray();
 
         Assert.That(
-            runs.Select(static diagnostics => diagnostics.IsDefault ? throw new System.ArgumentException("Array must be initialized.", nameof(diagnostics)) : (diagnostics.Length)),
-            Is.EqualTo(Enumerable.Repeat(1, 4)));
-        Assert.That(
-            factories.Select(factory => factory.OutcomeCounts["Write"]),
-            Is.EqualTo(Enumerable.Repeat(1, 4)));
+            runs.Select(static diagnostics =>
+                diagnostics.IsDefault
+                    ? throw new System.ArgumentException("Array must be initialized.", nameof(diagnostics))
+                    : (diagnostics.Length)
+            ),
+            Is.EqualTo(Enumerable.Repeat(1, 4))
+        );
+        Assert.That(factories.Select(factory => factory.OutcomeCounts["Write"]), Is.EqualTo(Enumerable.Repeat(1, 4)));
     }
 
     [Test]
@@ -691,14 +666,13 @@ public sealed class AnalyzerModeAndEffectTests
             """,
             "effects",
             [],
-            new SharpProofAnalyzer(factory));
+            new SharpProofAnalyzer(factory)
+        );
 
         using (Assert.EnterMultipleScope())
         {
             AnalyzerTestHost.AssertIds(diagnostics, ["SP0002"]);
-            Assert.That(
-                factory.Outcomes["Run"],
-                Is.EqualTo(AnalyzerSemanticOutcome.Unknown));
+            Assert.That(factory.Outcomes["Run"], Is.EqualTo(AnalyzerSemanticOutcome.Unknown));
         }
     }
 
@@ -728,14 +702,13 @@ public sealed class AnalyzerModeAndEffectTests
             """,
             "effects",
             [],
-            new SharpProofAnalyzer(factory));
+            new SharpProofAnalyzer(factory)
+        );
 
         using (Assert.EnterMultipleScope())
         {
             AnalyzerTestHost.AssertIds(diagnostics, ["SP0002"]);
-            Assert.That(
-                factory.Outcomes["Run"],
-                Is.EqualTo(AnalyzerSemanticOutcome.Unknown));
+            Assert.That(factory.Outcomes["Run"], Is.EqualTo(AnalyzerSemanticOutcome.Unknown));
         }
     }
 
@@ -765,7 +738,8 @@ public sealed class AnalyzerModeAndEffectTests
             }
             """,
             "effects",
-            ["SP0002", "SP0016", "SP0045", "SP0046"]);
+            ["SP0002", "SP0016", "SP0045", "SP0046"]
+        );
 
         Assert.That(diagnostics, Is.Empty);
     }
@@ -791,7 +765,8 @@ public sealed class AnalyzerModeAndEffectTests
             """,
             "contracts",
             [],
-            new SharpProofAnalyzer());
+            new SharpProofAnalyzer()
+        );
 
         AnalyzerTestHost.AssertIds(diagnostics, ["SP0027"]);
     }
@@ -816,7 +791,8 @@ public sealed class AnalyzerModeAndEffectTests
             }
             """,
             "effects",
-            ["SP0002", "SP0045", "SP0046", "SP0016"]);
+            ["SP0002", "SP0045", "SP0046", "SP0016"]
+        );
 
         Assert.That(diagnostics, Is.Empty);
     }
@@ -845,7 +821,8 @@ public sealed class AnalyzerModeAndEffectTests
             }
             """,
             mode: null,
-            []);
+            []
+        );
 
         AnalyzerTestHost.AssertIds(diagnostics, ["SP0047"]);
         AnalyzerTestHost.AssertMessageContains(diagnostics[0], "'Selected'");
@@ -887,51 +864,36 @@ public sealed class AnalyzerModeAndEffectTests
             """,
             mode: null,
             ["SP0047"],
-            features: "contracts");
+            features: "contracts"
+        );
 
         AnalyzerTestHost.AssertIds(diagnostics, ["SP0047", "SP0047", "SP0047"]);
-        var messages = diagnostics.Select(diagnostic =>
-            diagnostic.GetMessage(CultureInfo.InvariantCulture)).ToImmutableArray();
+
+        var messages = diagnostics.Select(diagnostic => diagnostic.GetMessage(CultureInfo.InvariantCulture)).ToImmutableArray();
+
         using (Assert.EnterMultipleScope())
         {
+            Assert.That(messages.Count(static message => message.Contains("'SelectedByClause'", StringComparison.Ordinal)), Is.EqualTo(1));
             Assert.That(
-                messages.Count(static message =>
-                    message.Contains(
-                        "'SelectedByClause'",
-                        StringComparison.Ordinal)),
-                Is.EqualTo(1));
+                messages.Count(static message => message.Contains("'SelectedByAttribute'", StringComparison.Ordinal)),
+                Is.EqualTo(1)
+            );
             Assert.That(
-                messages.Count(static message =>
-                    message.Contains(
-                        "'SelectedByAttribute'",
-                        StringComparison.Ordinal)),
-                Is.EqualTo(1));
-            Assert.That(
-                messages.Count(static message =>
-                    message.Contains(
-                        "'SelectedAsyncByClause'",
-                        StringComparison.Ordinal)),
-                Is.EqualTo(1));
-            Assert.That(
-                messages.Any(static message =>
-                    message.Contains(
-                        "'Unannotated'",
-                        StringComparison.Ordinal)),
-                Is.False);
+                messages.Count(static message => message.Contains("'SelectedAsyncByClause'", StringComparison.Ordinal)),
+                Is.EqualTo(1)
+            );
+            Assert.That(messages.Any(static message => message.Contains("'Unannotated'", StringComparison.Ordinal)), Is.False);
         }
     }
 
     [TestCase("contracts")]
     [TestCase("all")]
     [TestCase("effects")]
-    public async Task ContractCompanionBodyIsNotAnalyzedAsAnImplementation(
-        string features)
+    public async Task ContractCompanionBodyIsNotAnalyzedAsAnImplementation(string features)
     {
         System.ArgumentNullException.ThrowIfNull(features);
-        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
-            ContractCompanionCompilation,
-            mode: null,
-            features: features);
+
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(ContractCompanionCompilation, mode: null, features: features);
 
         Assert.That(diagnostics, Is.Empty);
     }
@@ -968,25 +930,23 @@ public sealed class AnalyzerModeAndEffectTests
             }
             """,
             mode: null,
-            ["SP0047"]);
+            ["SP0047"]
+        );
 
         AnalyzerTestHost.AssertIds(diagnostics, "SP0047", 4);
-        var messages = diagnostics.Select(diagnostic =>
-            diagnostic.GetMessage(CultureInfo.InvariantCulture)).ToImmutableArray();
+
+        var messages = diagnostics.Select(diagnostic => diagnostic.GetMessage(CultureInfo.InvariantCulture)).ToImmutableArray();
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(
-                messages.Count(static message =>
-                    message.Contains(
-                        "BodylessEffectContractNotEnforced",
-                        StringComparison.Ordinal)),
-                Is.EqualTo(3));
+                messages.Count(static message => message.Contains("BodylessEffectContractNotEnforced", StringComparison.Ordinal)),
+                Is.EqualTo(3)
+            );
             Assert.That(
-                messages.Count(static message =>
-                    message.Contains(
-                        "MissingOperationRoot",
-                        StringComparison.Ordinal)),
-                Is.EqualTo(1));
+                messages.Count(static message => message.Contains("MissingOperationRoot", StringComparison.Ordinal)),
+                Is.EqualTo(1)
+            );
         }
     }
 
@@ -1011,12 +971,11 @@ public sealed class AnalyzerModeAndEffectTests
             }
             """,
             "effects",
-            ["SP0002", "SP0045", "SP0046", "SP0047"]);
+            ["SP0002", "SP0045", "SP0046", "SP0047"]
+        );
 
         AnalyzerTestHost.AssertIds(diagnostics, ["SP0047"]);
-        Assert.That(
-            diagnostics[0].GetMessage(CultureInfo.InvariantCulture),
-            Does.Contain("BodylessEffectContractNotEnforced"));
+        Assert.That(diagnostics[0].GetMessage(CultureInfo.InvariantCulture), Does.Contain("BodylessEffectContractNotEnforced"));
     }
 
     [Test]
@@ -1036,7 +995,8 @@ public sealed class AnalyzerModeAndEffectTests
             """,
             "effects",
             ["SP0047"],
-            new SharpProofAnalyzer(suppressedFactory));
+            new SharpProofAnalyzer(suppressedFactory)
+        );
         var generatedFactory = new RecordingSessionFactory();
         var generated = await AnalyzerTestHost.AnalyzeAsync(
             """
@@ -1049,15 +1009,14 @@ public sealed class AnalyzerModeAndEffectTests
             "effects",
             ["SP0047"],
             new SharpProofAnalyzer(generatedFactory),
-            filePath: "Fixture.g.cs");
+            filePath: "Fixture.g.cs"
+        );
 
         using (Assert.EnterMultipleScope())
         {
             Assert.That(suppressed, Is.Empty);
-            Assert.That(suppressedFactory.OutcomeCounts["get_Value"],
-                Is.EqualTo(1));
-            Assert.That(suppressedFactory.Outcomes["get_Value"],
-                Is.EqualTo(AnalyzerSemanticOutcome.Suppressed));
+            Assert.That(suppressedFactory.OutcomeCounts["get_Value"], Is.EqualTo(1));
+            Assert.That(suppressedFactory.Outcomes["get_Value"], Is.EqualTo(AnalyzerSemanticOutcome.Suppressed));
             Assert.That(generated, Is.Empty);
             Assert.That(generatedFactory.Outcomes, Is.Empty);
         }
@@ -1081,7 +1040,8 @@ public sealed class AnalyzerModeAndEffectTests
             "effects",
             [],
             new SharpProofAnalyzer(factory),
-            allowCompilationErrors: true);
+            allowCompilationErrors: true
+        );
 
         using (Assert.EnterMultipleScope())
         {
@@ -1115,47 +1075,49 @@ public sealed class AnalyzerModeAndEffectTests
             """,
             "effects",
             ["SP0047"],
-            new SharpProofAnalyzer(factory));
+            new SharpProofAnalyzer(factory)
+        );
 
         using (Assert.EnterMultipleScope())
         {
             AnalyzerTestHost.AssertIds(diagnostics, "SP0047", 2);
             Assert.That(
-                diagnostics.Select(static diagnostic =>
-                    diagnostic.GetMessage(CultureInfo.InvariantCulture)),
-                Has.All.Contains("Advisory:"));
+                diagnostics.Select(static diagnostic => diagnostic.GetMessage(CultureInfo.InvariantCulture)),
+                Has.All.Contains("Advisory:")
+            );
             Assert.That(factory.OutcomeCounts["add_Changed"], Is.EqualTo(1));
             Assert.That(factory.OutcomeCounts["remove_Changed"], Is.EqualTo(1));
-            Assert.That(
-                factory.Outcomes["add_Changed"],
-                Is.EqualTo(AnalyzerSemanticOutcome.Abstained));
-            Assert.That(
-                factory.Outcomes["remove_Changed"],
-                Is.EqualTo(AnalyzerSemanticOutcome.Abstained));
-            Assert.That(
-                factory.Outcomes["EmptyControl"],
-                Is.EqualTo(AnalyzerSemanticOutcome.Unknown));
+            Assert.That(factory.Outcomes["add_Changed"], Is.EqualTo(AnalyzerSemanticOutcome.Abstained));
+            Assert.That(factory.Outcomes["remove_Changed"], Is.EqualTo(AnalyzerSemanticOutcome.Abstained));
+            Assert.That(factory.Outcomes["EmptyControl"], Is.EqualTo(AnalyzerSemanticOutcome.Unknown));
         }
     }
 
     [Test]
     public async Task ConcurrentAutoAccessorRunsReconcileExactlyOnce()
     {
-        var runs = (await Task.WhenAll(Enumerable.Range(0, 8).Select(async _ =>
-        {
-            var factory = new RecordingSessionFactory();
-            var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
-                """
-                using SharpProof.Attributes;
-                public sealed class Fixture {
-                    public int Value { [EnforcePure] get; }
-                }
-                """,
-                "effects",
-                [],
-                new SharpProofAnalyzer(factory));
-            return (diagnostics, factory);
-        }))).ToImmutableArray();
+        var runs = (
+            await Task.WhenAll(
+                Enumerable
+                    .Range(0, 8)
+                    .Select(async _ =>
+                    {
+                        var factory = new RecordingSessionFactory();
+                        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
+                            """
+                            using SharpProof.Attributes;
+                            public sealed class Fixture {
+                                public int Value { [EnforcePure] get; }
+                            }
+                            """,
+                            "effects",
+                            [],
+                            new SharpProofAnalyzer(factory)
+                        );
+                        return (diagnostics, factory);
+                    })
+            )
+        ).ToImmutableArray();
 
         foreach (var (diagnostics, factory) in runs)
         {
@@ -1163,8 +1125,7 @@ public sealed class AnalyzerModeAndEffectTests
             {
                 AnalyzerTestHost.AssertIds(diagnostics, []);
                 Assert.That(factory.OutcomeCounts["get_Value"], Is.EqualTo(1));
-                Assert.That(factory.Outcomes["get_Value"],
-                    Is.EqualTo(AnalyzerSemanticOutcome.Unknown));
+                Assert.That(factory.Outcomes["get_Value"], Is.EqualTo(AnalyzerSemanticOutcome.Unknown));
             }
         }
     }
@@ -1208,35 +1169,34 @@ public sealed class AnalyzerModeAndEffectTests
             }
             """,
             mode: null,
-            ["SP0024", "SP0046", "SP0047"]);
+            ["SP0024", "SP0046", "SP0047"]
+        );
 
+        Assert.That(diagnostics.Count(static diagnostic => diagnostic.Id == "SP0024"), Is.EqualTo(2));
         Assert.That(
-            diagnostics.Count(static diagnostic => diagnostic.Id == "SP0024"),
-            Is.EqualTo(2));
-        Assert.That(
-            diagnostics.Where(static diagnostic => diagnostic.Id == "SP0024")
-                .Select(diagnostic =>
-                    diagnostic.GetMessage(CultureInfo.InvariantCulture)),
-            Has.All.Contain("[EffectContract]"));
+            diagnostics
+                .Where(static diagnostic => diagnostic.Id == "SP0024")
+                .Select(diagnostic => diagnostic.GetMessage(CultureInfo.InvariantCulture)),
+            Has.All.Contain("[EffectContract]")
+        );
+
         var incomplete = diagnostics
             .Where(static diagnostic => diagnostic.Id == "SP0047")
-            .Select(diagnostic =>
-                diagnostic.GetMessage(CultureInfo.InvariantCulture))
+            .Select(diagnostic => diagnostic.GetMessage(CultureInfo.InvariantCulture))
             .ToImmutableArray();
-        Assert.That(
-            incomplete,
-            Has.Length.EqualTo(4),
-            string.Join(Environment.NewLine, incomplete));
+
+        Assert.That(incomplete, Has.Length.EqualTo(4), string.Join(Environment.NewLine, incomplete));
         Assert.That(incomplete, Has.None.Contain("'Accepted'"));
         Assert.That(incomplete, Has.Some.Contain("'Untrusted'"));
         Assert.That(incomplete, Has.Some.Contain("'Incomplete'"));
         Assert.That(incomplete, Has.Some.Contain("'Invalid'"));
         Assert.That(incomplete, Has.Some.Contain("'Conflicting'"));
         Assert.That(
-            diagnostics.Where(static diagnostic => diagnostic.Id == "SP0046")
-                .Select(diagnostic =>
-                    diagnostic.GetMessage(CultureInfo.InvariantCulture)),
-            Has.Some.Contain("'Contradictory'"));
+            diagnostics
+                .Where(static diagnostic => diagnostic.Id == "SP0046")
+                .Select(diagnostic => diagnostic.GetMessage(CultureInfo.InvariantCulture)),
+            Has.Some.Contain("'Contradictory'")
+        );
     }
 
     [Test]
@@ -1257,12 +1217,11 @@ public sealed class AnalyzerModeAndEffectTests
             }
             """,
             mode: null,
-            []);
+            []
+        );
 
         AnalyzerTestHost.AssertIds(diagnostics, ["SP0047"]);
-        AnalyzerTestHost.AssertMessageContains(
-            diagnostics[0],
-            "could not completely analyze selected method");
+        AnalyzerTestHost.AssertMessageContains(diagnostics[0], "could not completely analyze selected method");
     }
 
     [Test]
@@ -1283,17 +1242,16 @@ public sealed class AnalyzerModeAndEffectTests
             mode: null,
             [],
             new SharpProofAnalyzer(factory),
-            features: "effects");
+            features: "effects"
+        );
 
         AnalyzerTestHost.AssertIds(diagnostics, ["SP0052"]);
         Assert.That(diagnostics[0].Severity, Is.EqualTo(DiagnosticSeverity.Warning));
         Assert.That(
             diagnostics[0].GetMessage(CultureInfo.InvariantCulture),
-            Does.Contain("EffectContract")
-                .And.Contain("does not cover its complete body summary"));
-        Assert.That(
-            factory.Outcomes["Write"],
-            Is.EqualTo(AnalyzerSemanticOutcome.Unknown));
+            Does.Contain("EffectContract").And.Contain("does not cover its complete body summary")
+        );
+        Assert.That(factory.Outcomes["Write"], Is.EqualTo(AnalyzerSemanticOutcome.Unknown));
     }
 
     [Test]
@@ -1322,12 +1280,11 @@ public sealed class AnalyzerModeAndEffectTests
             mode: null,
             [],
             new SharpProofAnalyzer(factory),
-            features: "effects");
+            features: "effects"
+        );
 
         AnalyzerTestHost.AssertIds(diagnostics, ["SP0046"]);
-        Assert.That(
-            factory.Outcomes["RethrowBeforeSiblingCatch"],
-            Is.EqualTo(AnalyzerSemanticOutcome.Unknown));
+        Assert.That(factory.Outcomes["RethrowBeforeSiblingCatch"], Is.EqualTo(AnalyzerSemanticOutcome.Unknown));
     }
 
     [Test]
@@ -1358,19 +1315,15 @@ public sealed class AnalyzerModeAndEffectTests
             """,
             mode: null,
             [],
-            features: "effects");
-        var messages = diagnostics.Select(diagnostic =>
-            diagnostic.GetMessage(CultureInfo.InvariantCulture));
+            features: "effects"
+        );
+        var messages = diagnostics.Select(diagnostic => diagnostic.GetMessage(CultureInfo.InvariantCulture));
 
         using (Assert.EnterMultipleScope())
         {
             AnalyzerTestHost.AssertIds(diagnostics, ["SP0024", "SP0024"]);
-            Assert.That(
-                messages,
-                Has.Some.Contain("closed System.Exception-derived types"));
-            Assert.That(
-                messages,
-                Has.Some.Contain("[EffectContract]"));
+            Assert.That(messages, Has.Some.Contain("closed System.Exception-derived types"));
+            Assert.That(messages, Has.Some.Contain("[EffectContract]"));
         }
     }
 
@@ -1391,7 +1344,8 @@ public sealed class AnalyzerModeAndEffectTests
             """,
             mode: null,
             [],
-            features: "contracts");
+            features: "contracts"
+        );
 
         AnalyzerTestHost.AssertIds(diagnostics, ["SP0024"]);
         AnalyzerTestHost.AssertMessageContains(diagnostics[0], "[EffectContract]");
@@ -1405,29 +1359,27 @@ public sealed class AnalyzerModeAndEffectTests
         // because a complete body summary does not satisfy its declared
         // effect contract.
         var informational = descriptors.Where(static descriptor =>
-            descriptor.Id is not
-                ("SP0024" or "SP0025" or "SP0027" or "SP0049" or "SP0050" or "SP0052"));
+            descriptor.Id is not ("SP0024" or "SP0025" or "SP0027" or "SP0049" or "SP0050" or "SP0052")
+        );
 
+        Assert.That(informational.Select(static descriptor => descriptor.DefaultSeverity), Is.All.EqualTo(DiagnosticSeverity.Info));
         Assert.That(
-            informational.Select(static descriptor => descriptor.DefaultSeverity),
-            Is.All.EqualTo(DiagnosticSeverity.Info));
-        Assert.That(
-            descriptors.Where(static descriptor => descriptor.Id != "SP0060")
-                .Select(static descriptor => descriptor.IsEnabledByDefault),
-            Is.All.True);
+            descriptors.Where(static descriptor => descriptor.Id != "SP0060").Select(static descriptor => descriptor.IsEnabledByDefault),
+            Is.All.True
+        );
         Assert.That(descriptors.Single(static descriptor => descriptor.Id == "SP0060").IsEnabledByDefault, Is.False);
         Assert.That(
-            descriptors.Single(static descriptor => descriptor.Id == "SP0027")
-                .DefaultSeverity,
-            Is.EqualTo(DiagnosticSeverity.Warning));
+            descriptors.Single(static descriptor => descriptor.Id == "SP0027").DefaultSeverity,
+            Is.EqualTo(DiagnosticSeverity.Warning)
+        );
         Assert.That(
-            descriptors.Single(static descriptor => descriptor.Id == "SP0052")
-                .DefaultSeverity,
-            Is.EqualTo(DiagnosticSeverity.Warning));
+            descriptors.Single(static descriptor => descriptor.Id == "SP0052").DefaultSeverity,
+            Is.EqualTo(DiagnosticSeverity.Warning)
+        );
         Assert.That(
-            descriptors.Single(static descriptor => descriptor.Id == "SP0049")
-                .DefaultSeverity,
-            Is.EqualTo(DiagnosticSeverity.Error));
+            descriptors.Single(static descriptor => descriptor.Id == "SP0049").DefaultSeverity,
+            Is.EqualTo(DiagnosticSeverity.Error)
+        );
     }
 
     private static CSharpCompilation CreateContractCompanionCompilation()
@@ -1457,7 +1409,8 @@ public sealed class AnalyzerModeAndEffectTests
             }
 
             """,
-            ["SP0027", "SP0047"]);
+            ["SP0027", "SP0047"]
+        );
     }
 
     private sealed class ThrowingSessionFactory : IAnalyzerSessionFactory
@@ -1466,29 +1419,21 @@ public sealed class AnalyzerModeAndEffectTests
 
         internal int CreateCount => Volatile.Read(ref _createCount);
 
-        public AnalyzerSession Create(
-            Compilation compilation,
-            CompilerConfiguration configuration,
-            CancellationToken cancellationToken)
+        public AnalyzerSession Create(Compilation compilation, CompilerConfiguration configuration, CancellationToken cancellationToken)
         {
             System.ArgumentNullException.ThrowIfNull(compilation);
             System.ArgumentNullException.ThrowIfNull(configuration);
             Interlocked.Increment(ref _createCount);
-            throw new InvalidOperationException(
-                "The profile-off analyzer must not construct a session.");
+            throw new InvalidOperationException("The profile-off analyzer must not construct a session.");
         }
     }
 
-    private sealed class FailingOptionsProvider(bool failGlobalOptions)
-        : AnalyzerConfigOptionsProvider
+    private sealed class FailingOptionsProvider(bool failGlobalOptions) : AnalyzerConfigOptionsProvider
     {
-        private static readonly AnalyzerConfigOptions Empty =
-            new EmptyOptions();
-        private static readonly AnalyzerConfigOptions Failing =
-            new FailingOptions();
+        private static readonly AnalyzerConfigOptions Empty = new EmptyOptions();
+        private static readonly AnalyzerConfigOptions Failing = new FailingOptions();
 
-        public override AnalyzerConfigOptions GlobalOptions =>
-            failGlobalOptions ? Failing : Empty;
+        public override AnalyzerConfigOptions GlobalOptions => failGlobalOptions ? Failing : Empty;
 
         public override AnalyzerConfigOptions GetOptions(SyntaxTree tree)
         {
@@ -1496,8 +1441,7 @@ public sealed class AnalyzerModeAndEffectTests
             return failGlobalOptions ? Empty : Failing;
         }
 
-        public override AnalyzerConfigOptions GetOptions(
-            AdditionalText textFile)
+        public override AnalyzerConfigOptions GetOptions(AdditionalText textFile)
         {
             System.ArgumentNullException.ThrowIfNull(textFile);
             return Empty;
@@ -1527,5 +1471,4 @@ public sealed class AnalyzerModeAndEffectTests
             return false;
         }
     }
-
 }

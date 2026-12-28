@@ -34,7 +34,9 @@ public sealed class ContractAuthoringCodeFixTests
         var late = (await AnalyzeAsync(document)).Single(static d => d.Id == "SP0024");
         var fixes = new List<CodeAction>();
         await new MoveContractClauseToPrologueCodeFixProvider().RegisterCodeFixesAsync(
-            new CodeFixContext(document, late, (action, _) => fixes.Add(action), TestContext.CurrentContext.CancellationToken));
+            new CodeFixContext(document, late, (action, _) => fixes.Add(action), TestContext.CurrentContext.CancellationToken)
+        );
+
         Assert.That(fixes, Is.Empty);
     }
 
@@ -58,20 +60,29 @@ public sealed class ContractAuthoringCodeFixTests
         var document = CreateDocument(workspace, source);
         var diagnostics = await AnalyzeAsync(document);
         var late = diagnostics.Single(static d => d.Id == "SP0024");
+
         Assert.That(late.Properties["SharpProof.FixKind"], Is.EqualTo("MoveClauseToPrologue"));
 
         var provider = new MoveContractClauseToPrologueCodeFixProvider();
+
         Assert.That(provider.FixableDiagnosticIds, Is.EquivalentTo(["SP0024"]));
         Assert.That(provider.GetFixAllProvider(), Is.EqualTo(WellKnownFixAllProviders.BatchFixer));
 
         var fixes = new List<CodeAction>();
-        await provider.RegisterCodeFixesAsync(new CodeFixContext(document, late, (action, _) => fixes.Add(action), TestContext.CurrentContext.CancellationToken));
+        await provider.RegisterCodeFixesAsync(
+            new CodeFixContext(document, late, (action, _) => fixes.Add(action), TestContext.CurrentContext.CancellationToken)
+        );
+
         Assert.That(fixes, Has.Count.EqualTo(1));
 
         var operations = await fixes[0].GetOperationsAsync(TestContext.CurrentContext.CancellationToken);
         var changed = operations.OfType<ApplyChangesOperation>().Single().ChangedSolution.GetDocument(document.Id)!;
         var updatedText = (await changed.GetTextAsync(TestContext.CurrentContext.CancellationToken)).ToString();
-        Assert.That(updatedText.IndexOf("Contract.Ensures", StringComparison.Ordinal), Is.LessThan(updatedText.IndexOf("var y = x + 1;", StringComparison.Ordinal)));
+
+        Assert.That(
+            updatedText.IndexOf("Contract.Ensures", StringComparison.Ordinal),
+            Is.LessThan(updatedText.IndexOf("var y = x + 1;", StringComparison.Ordinal))
+        );
         Assert.That(await AnalyzeAsync(changed), Is.Empty);
     }
 
@@ -95,7 +106,9 @@ public sealed class ContractAuthoringCodeFixTests
         var late = (await AnalyzeAsync(document)).Single(static d => d.Id == "SP0024");
         var fixes = new List<CodeAction>();
         await new MoveContractClauseToPrologueCodeFixProvider().RegisterCodeFixesAsync(
-            new CodeFixContext(document, late, (action, _) => fixes.Add(action), TestContext.CurrentContext.CancellationToken));
+            new CodeFixContext(document, late, (action, _) => fixes.Add(action), TestContext.CurrentContext.CancellationToken)
+        );
+
         Assert.That(fixes, Is.Empty);
     }
 
@@ -103,11 +116,16 @@ public sealed class ContractAuthoringCodeFixTests
     [TestCase("public static string Name(int x) { return x.ToString(); }", "Contract.Ensures(true);")]
     [TestCase("public static void Run(int x) { }", "Contract.Requires(true);")]
     [TestCase("public static void Run(int x) { }", "Contract.Requires(true);", "#define LOCAL\n#undef OLD\n")]
-    public async Task ContractPrologueRefactoringScaffoldsPrologueAndAddsUsing(string methodDeclaration, string expectedSnippet, string header = "")
+    public async Task ContractPrologueRefactoringScaffoldsPrologueAndAddsUsing(
+        string methodDeclaration,
+        string expectedSnippet,
+        string header = ""
+    )
     {
         ArgumentNullException.ThrowIfNull(methodDeclaration);
         ArgumentNullException.ThrowIfNull(expectedSnippet);
         ArgumentNullException.ThrowIfNull(header);
+
         var source = header + "public static class Sample { " + methodDeclaration + " }";
         using var workspace = new AdhocWorkspace();
         var document = CreateDocument(workspace, source);
@@ -116,15 +134,23 @@ public sealed class ContractAuthoringCodeFixTests
 
         var actions = new List<CodeAction>();
         await new ContractPrologueRefactoringProvider().ComputeRefactoringsAsync(
-            new CodeRefactoringContext(document, method.Identifier.Span, actions.Add, TestContext.CurrentContext.CancellationToken));
+            new CodeRefactoringContext(document, method.Identifier.Span, actions.Add, TestContext.CurrentContext.CancellationToken)
+        );
+
         Assert.That(actions, Has.Count.EqualTo(1));
 
         var operations = await actions[0].GetOperationsAsync(TestContext.CurrentContext.CancellationToken);
         var changed = operations.OfType<ApplyChangesOperation>().Single().ChangedSolution.GetDocument(document.Id)!;
         var updatedText = (await changed.GetTextAsync(TestContext.CurrentContext.CancellationToken)).ToString();
+
         Assert.That(updatedText, Does.Contain("using SharpProof.Attributes;").And.Contain(expectedSnippet));
-        Assert.That(CSharpSyntaxTree.ParseText(updatedText).GetDiagnostics().Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        Assert.That(
+            CSharpSyntaxTree.ParseText(updatedText).GetDiagnostics().Where(static d => d.Severity == DiagnosticSeverity.Error),
+            Is.Empty
+        );
+
         var compilation = await changed.Project.GetCompilationAsync(TestContext.CurrentContext.CancellationToken);
+
         Assert.That(compilation!.GetDiagnostics().Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
     }
 
@@ -138,7 +164,10 @@ public sealed class ContractAuthoringCodeFixTests
     [TestCase("ArgumentOutOfRangeException.ThrowIfNegativeOrZero(cost);", "Contract.Requires(cost > 0);")]
     [TestCase("ArgumentOutOfRangeException.ThrowIfNegative(wide);", "Contract.Requires(wide >= 0);")]
     [TestCase("ArgumentOutOfRangeException.ThrowIfNegativeOrZero(unsignedWide);", "Contract.Requires(unsignedWide > 0);")]
-    [TestCase("ArgumentOutOfRangeException.ThrowIfNegativeOrZero(paramName: nameof(count), value: count);", "Contract.Requires(count > 0);")]
+    [TestCase(
+        "ArgumentOutOfRangeException.ThrowIfNegativeOrZero(paramName: nameof(count), value: count);",
+        "Contract.Requires(count > 0);"
+    )]
     [TestCase("ArgumentOutOfRangeException.ThrowIfZero(count);", "Contract.Requires(count != 0);")]
     [TestCase("ArgumentOutOfRangeException.ThrowIfLessThan(count, 5);", "Contract.Requires(count >= 5);")]
     [TestCase("ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(count, 5);", "Contract.Requires(count > 5);")]
@@ -165,12 +194,19 @@ public sealed class ContractAuthoringCodeFixTests
     [TestCase("if (amount != 0) throw new ArgumentException();", "Contract.Requires(amount == 0);")]
     [TestCase("if (count > ratio) throw new ArgumentException();", "Contract.Requires(!(count > ratio));")]
     [TestCase("if (half <= Half.Zero) throw new ArgumentException();", "Contract.Requires(!(half <= Half.Zero));")]
-    [TestCase("if (count < 0 || count > 10) throw new ArgumentOutOfRangeException(nameof(count));", "Contract.Requires(!(count < 0 || count > 10));")]
-    public async Task MirrorGuardAsRequiresPreservesGuardAndAddsPrologueClause(string guardStatement, string expectedRequires,
-        LanguageVersion languageVersion = LanguageVersion.CSharp13)
+    [TestCase(
+        "if (count < 0 || count > 10) throw new ArgumentOutOfRangeException(nameof(count));",
+        "Contract.Requires(!(count < 0 || count > 10));"
+    )]
+    public async Task MirrorGuardAsRequiresPreservesGuardAndAddsPrologueClause(
+        string guardStatement,
+        string expectedRequires,
+        LanguageVersion languageVersion = LanguageVersion.CSharp13
+    )
     {
         ArgumentNullException.ThrowIfNull(guardStatement);
         ArgumentNullException.ThrowIfNull(expectedRequires);
+
         var source = $$"""
             using System;
             public static class Sample
@@ -197,17 +233,22 @@ public sealed class ContractAuthoringCodeFixTests
 
         var actions = new List<CodeAction>();
         await new MirrorGuardAsRequiresRefactoringProvider().ComputeRefactoringsAsync(
-            new CodeRefactoringContext(document, guard.Span, actions.Add, TestContext.CurrentContext.CancellationToken));
+            new CodeRefactoringContext(document, guard.Span, actions.Add, TestContext.CurrentContext.CancellationToken)
+        );
+
         Assert.That(actions, Has.Count.EqualTo(1));
 
         var operations = await actions[0].GetOperationsAsync(TestContext.CurrentContext.CancellationToken);
         var changed = operations.OfType<ApplyChangesOperation>().Single().ChangedSolution.GetDocument(document.Id)!;
         var updatedText = (await changed.GetTextAsync(TestContext.CurrentContext.CancellationToken)).ToString();
+
         Assert.That(updatedText, Does.Contain("using SharpProof.Attributes;").And.Contain(expectedRequires).And.Contain(guardStatement));
+
         // Saving and reopening reparses the text. Roslyn can otherwise retain
         // a generated expression tree that does not match operator precedence.
         var reopened = document.WithText(Microsoft.CodeAnalysis.Text.SourceText.From(updatedText));
         var compilation = await reopened.Project.GetCompilationAsync(TestContext.CurrentContext.CancellationToken);
+
         Assert.That(compilation!.GetDiagnostics().Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
     }
 
@@ -249,6 +290,7 @@ public sealed class ContractAuthoringCodeFixTests
     {
         ArgumentNullException.ThrowIfNull(before);
         ArgumentNullException.ThrowIfNull(guard);
+
         using var workspace = new AdhocWorkspace();
         var source = $$"""
             using System;
@@ -276,11 +318,14 @@ public sealed class ContractAuthoringCodeFixTests
         var document = CreateDocument(workspace, source);
         var token = TestContext.CurrentContext.CancellationToken;
         var root = (await document.GetSyntaxRootAsync(token))!;
-        var method = root.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.MethodDeclarationSyntax>()
+        var method = root.DescendantNodes()
+            .OfType<Microsoft.CodeAnalysis.CSharp.Syntax.MethodDeclarationSyntax>()
             .Single(static declaration => declaration.Identifier.ValueText == "Run");
         var actions = new List<CodeAction>();
         await new MirrorGuardAsRequiresRefactoringProvider().ComputeRefactoringsAsync(
-            new CodeRefactoringContext(document, method.Body!.Statements[^2].Span, actions.Add, token));
+            new CodeRefactoringContext(document, method.Body!.Statements[^2].Span, actions.Add, token)
+        );
+
         Assert.That(actions, Has.Count.EqualTo(expected));
     }
 
@@ -289,23 +334,30 @@ public sealed class ContractAuthoringCodeFixTests
     public async Task RefactoringsDeclineConditionalContractImports(string import)
     {
         ArgumentNullException.ThrowIfNull(import);
+
         using var workspace = new AdhocWorkspace();
-        var document = CreateDocument(workspace, $$"""
+        var document = CreateDocument(
+            workspace,
+            $$"""
             #if !DEBUG
             {{import}}
             #endif
             public static class C {
                 public static void Run(int x) { if (x < 0) throw new System.Exception(); }
             }
-            """);
+            """
+        );
         var token = TestContext.CurrentContext.CancellationToken;
         var root = (await document.GetSyntaxRootAsync(token))!;
         var method = root.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.MethodDeclarationSyntax>().Single();
         var actions = new List<CodeAction>();
         await new ContractPrologueRefactoringProvider().ComputeRefactoringsAsync(
-            new CodeRefactoringContext(document, method.Identifier.Span, actions.Add, token));
+            new CodeRefactoringContext(document, method.Identifier.Span, actions.Add, token)
+        );
         await new MirrorGuardAsRequiresRefactoringProvider().ComputeRefactoringsAsync(
-            new CodeRefactoringContext(document, method.Body!.Statements[0].Span, actions.Add, token));
+            new CodeRefactoringContext(document, method.Body!.Statements[0].Span, actions.Add, token)
+        );
+
         Assert.That(actions, Is.Empty);
     }
 
@@ -329,13 +381,17 @@ public sealed class ContractAuthoringCodeFixTests
         var document = CreateDocument(workspace, source);
         var token = TestContext.CurrentContext.CancellationToken;
         var root = (await document.GetSyntaxRootAsync(token))!;
-        var method = root.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.MethodDeclarationSyntax>()
+        var method = root.DescendantNodes()
+            .OfType<Microsoft.CodeAnalysis.CSharp.Syntax.MethodDeclarationSyntax>()
             .Single(static declaration => declaration.Identifier.ValueText == "Run");
         var actions = new List<CodeAction>();
         await new ContractPrologueRefactoringProvider().ComputeRefactoringsAsync(
-            new CodeRefactoringContext(document, method.Identifier.Span, actions.Add, token));
+            new CodeRefactoringContext(document, method.Identifier.Span, actions.Add, token)
+        );
         await new MirrorGuardAsRequiresRefactoringProvider().ComputeRefactoringsAsync(
-            new CodeRefactoringContext(document, method.Body!.Statements[0].Span, actions.Add, token));
+            new CodeRefactoringContext(document, method.Body!.Statements[0].Span, actions.Add, token)
+        );
+
         Assert.That(actions, Is.Empty);
     }
 
@@ -371,27 +427,41 @@ public sealed class ContractAuthoringCodeFixTests
 
         // Cursor outside method identifier -> declined
         var actions = new List<CodeAction>();
-        await prologueProvider.ComputeRefactoringsAsync(new CodeRefactoringContext(doc, method.Body!.Span, actions.Add, TestContext.CurrentContext.CancellationToken));
+        await prologueProvider.ComputeRefactoringsAsync(
+            new CodeRefactoringContext(doc, method.Body!.Span, actions.Add, TestContext.CurrentContext.CancellationToken)
+        );
+
         Assert.That(actions, Is.Empty);
 
         // Method already has prologue -> declined
-        await prologueProvider.ComputeRefactoringsAsync(new CodeRefactoringContext(doc, method.Identifier.Span, actions.Add, TestContext.CurrentContext.CancellationToken));
+        await prologueProvider.ComputeRefactoringsAsync(
+            new CodeRefactoringContext(doc, method.Identifier.Span, actions.Add, TestContext.CurrentContext.CancellationToken)
+        );
+
         Assert.That(actions, Is.Empty);
 
         // Guard after existing prologue -> inserts after existing prologue and preserves existing using
-        await guardProvider.ComputeRefactoringsAsync(new CodeRefactoringContext(doc, method.Body.Statements[1].Span, actions.Add, TestContext.CurrentContext.CancellationToken));
+        await guardProvider.ComputeRefactoringsAsync(
+            new CodeRefactoringContext(doc, method.Body.Statements[1].Span, actions.Add, TestContext.CurrentContext.CancellationToken)
+        );
+
         Assert.That(actions, Has.Count.EqualTo(1));
         actions.Clear();
 
         // Non-statement (type declaration) -> declined
         var typeDecl = root.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.TypeDeclarationSyntax>().Single();
-        await guardProvider.ComputeRefactoringsAsync(new CodeRefactoringContext(doc, typeDecl.Identifier.Span, actions.Add, TestContext.CurrentContext.CancellationToken));
+        await guardProvider.ComputeRefactoringsAsync(
+            new CodeRefactoringContext(doc, typeDecl.Identifier.Span, actions.Add, TestContext.CurrentContext.CancellationToken)
+        );
+
         Assert.That(actions, Is.Empty);
 
         // Local values, unsupported helpers and non-throwing branches are ineligible.
         for (var i = 2; i < method.Body.Statements.Count - 1; i++)
         {
-            await guardProvider.ComputeRefactoringsAsync(new CodeRefactoringContext(doc, method.Body.Statements[i].Span, actions.Add, TestContext.CurrentContext.CancellationToken));
+            await guardProvider.ComputeRefactoringsAsync(
+                new CodeRefactoringContext(doc, method.Body.Statements[i].Span, actions.Add, TestContext.CurrentContext.CancellationToken)
+            );
             Assert.That(actions, Is.Empty);
         }
 
@@ -411,62 +481,123 @@ public sealed class ContractAuthoringCodeFixTests
         var shadowedDoc = CreateDocument(workspace, shadowed);
         var shadowedRoot = (await shadowedDoc.GetSyntaxRootAsync(TestContext.CurrentContext.CancellationToken))!;
         var shadowedMethod = shadowedRoot.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.MethodDeclarationSyntax>().Single();
-        await prologueProvider.ComputeRefactoringsAsync(new CodeRefactoringContext(shadowedDoc, shadowedMethod.Identifier.Span, actions.Add, TestContext.CurrentContext.CancellationToken));
-        await guardProvider.ComputeRefactoringsAsync(new CodeRefactoringContext(shadowedDoc, shadowedMethod.Body!.Statements[0].Span, actions.Add, TestContext.CurrentContext.CancellationToken));
+        await prologueProvider.ComputeRefactoringsAsync(
+            new CodeRefactoringContext(
+                shadowedDoc,
+                shadowedMethod.Identifier.Span,
+                actions.Add,
+                TestContext.CurrentContext.CancellationToken
+            )
+        );
+        await guardProvider.ComputeRefactoringsAsync(
+            new CodeRefactoringContext(
+                shadowedDoc,
+                shadowedMethod.Body!.Statements[0].Span,
+                actions.Add,
+                TestContext.CurrentContext.CancellationToken
+            )
+        );
+
         Assert.That(actions, Is.Empty);
 
         // Project without SharpProof.Attributes -> declined by both providers
-        var bareProject = workspace.AddProject(ProjectInfo.Create(ProjectId.CreateNewId(), VersionStamp.Create(), "Bare", "Bare", LanguageNames.CSharp));
-        var bareDoc = workspace.AddDocument(bareProject.Id, "Bare.cs", SourceText.From("public class C { public void M(int x) { if (x < 0) throw new System.Exception(); } }"));
+        var bareProject = workspace.AddProject(
+            ProjectInfo.Create(ProjectId.CreateNewId(), VersionStamp.Create(), "Bare", "Bare", LanguageNames.CSharp)
+        );
+        var bareDoc = workspace.AddDocument(
+            bareProject.Id,
+            "Bare.cs",
+            SourceText.From("public class C { public void M(int x) { if (x < 0) throw new System.Exception(); } }")
+        );
         var bareRoot = (await bareDoc.GetSyntaxRootAsync(TestContext.CurrentContext.CancellationToken))!;
         var bareMethod = bareRoot.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.MethodDeclarationSyntax>().Single();
-        await prologueProvider.ComputeRefactoringsAsync(new CodeRefactoringContext(bareDoc, bareMethod.Identifier.Span, actions.Add, TestContext.CurrentContext.CancellationToken));
-        await guardProvider.ComputeRefactoringsAsync(new CodeRefactoringContext(bareDoc, bareMethod.Body!.Statements[0].Span, actions.Add, TestContext.CurrentContext.CancellationToken));
+        await prologueProvider.ComputeRefactoringsAsync(
+            new CodeRefactoringContext(bareDoc, bareMethod.Identifier.Span, actions.Add, TestContext.CurrentContext.CancellationToken)
+        );
+        await guardProvider.ComputeRefactoringsAsync(
+            new CodeRefactoringContext(
+                bareDoc,
+                bareMethod.Body!.Statements[0].Span,
+                actions.Add,
+                TestContext.CurrentContext.CancellationToken
+            )
+        );
+
         Assert.That(actions, Is.Empty);
     }
 
-    [TestCase("static class Contract { public static void Requires(bool value) => throw new System.Exception(); }", "int x", "return F(x);", null)]
+    [TestCase(
+        "static class Contract { public static void Requires(bool value) => throw new System.Exception(); }",
+        "int x",
+        "return F(x);",
+        null
+    )]
     [TestCase("", "int x", "int Local(int x) { return F(x); } return Local(-1);", null)]
     [TestCase("", "int x", "x = 0; return F(x);", null)]
     [TestCase("", "\n#if !DEBUG\nint x\n#endif\n", "\n#if !DEBUG\nreturn F(x);\n#else\nreturn 0;\n#endif\n", null)]
     [TestCase("", "int @class", "return F(@class);", "Contract.Requires(@class > 0);")]
-    [TestCase("static int Requires(int n) => n;", "int x", "return F(x);", "Contract.Requires(x > 0);", "bool trace = false", "Requires(n)")]
+    [TestCase(
+        "static int Requires(int n) => n;",
+        "int x",
+        "return F(x);",
+        "Contract.Requires(x > 0);",
+        "bool trace = false",
+        "Requires(n)"
+    )]
     [TestCase("static int Helper(int n) => n;", "int x", "return F(x);", "Contract.Requires(x > 0);", "bool trace = false", "Helper(n)")]
     [TestCase("", "int x", "return F(x);", "Contract.Requires(x > 0);", "[ResourceBooleanInput(1, 1)] bool trace = false", "n")]
-    public async Task PropagationRequiresAnUnchangedParameterAndTheRealContract(string members, string parameter, string body, string? expected,
-        string optional = "bool trace = false", string expression = "n")
+    public async Task PropagationRequiresAnUnchangedParameterAndTheRealContract(
+        string members,
+        string parameter,
+        string body,
+        string? expected,
+        string optional = "bool trace = false",
+        string expression = "n"
+    )
     {
         ArgumentNullException.ThrowIfNull(members);
         ArgumentNullException.ThrowIfNull(parameter);
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(optional);
         ArgumentNullException.ThrowIfNull(expression);
+
         using var workspace = new AdhocWorkspace();
-        var document = CreateDocument(workspace, $$"""
+        var document = CreateDocument(
+            workspace,
+            $$"""
             using SharpProof.Attributes;
             static class C {
                 {{members}}
                 static int F([Positive] int n, {{optional}}) => {{expression}};
                 static int M({{parameter}}) { {{body}} }
             }
-            """);
+            """
+        );
         var token = TestContext.CurrentContext.CancellationToken;
         var root = (await document.GetSyntaxRootAsync(token))!;
-        var call = root.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax>()
+        var call = root.DescendantNodes()
+            .OfType<Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax>()
             .Single(static invocation => invocation.Expression.ToString() == "F");
         var descriptor = new DiagnosticDescriptor("SP0027", "Precondition", "Violated", "Contracts", DiagnosticSeverity.Warning, true);
         var fixes = new List<CodeAction>();
         await new PropagateCalleePreconditionCodeFixProvider().RegisterCodeFixesAsync(
-            new CodeFixContext(document, Diagnostic.Create(descriptor, call.GetLocation()), (action, _) => fixes.Add(action), token));
+            new CodeFixContext(document, Diagnostic.Create(descriptor, call.GetLocation()), (action, _) => fixes.Add(action), token)
+        );
+
         Assert.That(fixes, Has.Count.EqualTo(expected == null ? 0 : 1));
         if (expected == null)
-        { return; }
+        {
+            return;
+        }
         var operations = await fixes[0].GetOperationsAsync(token);
         var changed = operations.OfType<ApplyChangesOperation>().Single().ChangedSolution.GetDocument(document.Id)!;
         var text = (await changed.GetTextAsync(token)).ToString();
+
         Assert.That(text, Does.Contain(expected));
+
         var reopened = document.WithText(Microsoft.CodeAnalysis.Text.SourceText.From(text));
         var compilation = await reopened.Project.GetCompilationAsync(token);
+
         Assert.That(compilation!.GetDiagnostics().Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
     }
 
@@ -474,7 +605,9 @@ public sealed class ContractAuthoringCodeFixTests
     public async Task PropagationRequiresNullIdentityWithOverloadedOperatorsOnCSharp8()
     {
         using var workspace = new AdhocWorkspace();
-        var document = CreateDocument(workspace, """
+        var document = CreateDocument(
+            workspace,
+            """
             using SharpProof.Attributes;
             sealed class Token {
                 public static bool operator ==(Token a, Token b) => true;
@@ -482,16 +615,20 @@ public sealed class ContractAuthoringCodeFixTests
                 static int F([NonNull] Token value) => 1;
                 static int M(Token t) { return F(t); }
             }
-            """, LanguageVersion.CSharp8);
+            """,
+            LanguageVersion.CSharp8
+        );
         var token = TestContext.CurrentContext.CancellationToken;
         var root = (await document.GetSyntaxRootAsync(token))!;
         var call = root.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax>().Single();
         var descriptor = new DiagnosticDescriptor("SP0027", "Precondition", "Violated", "Contracts", DiagnosticSeverity.Warning, true);
         var fixes = new List<CodeAction>();
         await new PropagateCalleePreconditionCodeFixProvider().RegisterCodeFixesAsync(
-            new CodeFixContext(document, Diagnostic.Create(descriptor, call.GetLocation()), (action, _) => fixes.Add(action), token));
+            new CodeFixContext(document, Diagnostic.Create(descriptor, call.GetLocation()), (action, _) => fixes.Add(action), token)
+        );
         var operations = await fixes.Single().GetOperationsAsync(token);
         var changed = operations.OfType<ApplyChangesOperation>().Single().ChangedSolution.GetDocument(document.Id)!;
+
         Assert.That((await changed.GetTextAsync(token)).ToString(), Does.Contain("Contract.Requires((object)t != null);"));
     }
 
@@ -499,22 +636,28 @@ public sealed class ContractAuthoringCodeFixTests
     public async Task PartialImplementationRequirementsPrecludeUnrelatedAttributePropagation()
     {
         using var workspace = new AdhocWorkspace();
-        var document = CreateDocument(workspace, """
+        var document = CreateDocument(
+            workspace,
+            """
             using SharpProof.Attributes;
             public static partial class C {
                 private static partial int F([Positive] int n);
                 private static partial int F(int n) { Contract.Requires(false); return n; }
                 public static int M(int x) { return F(x); }
             }
-            """);
+            """
+        );
         var token = TestContext.CurrentContext.CancellationToken;
         var root = (await document.GetSyntaxRootAsync(token))!;
-        var call = root.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax>()
+        var call = root.DescendantNodes()
+            .OfType<Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax>()
             .Single(static invocation => invocation.Expression.ToString() == "F");
         var descriptor = new DiagnosticDescriptor("SP0051", "Precondition", "Violated", "Contracts", DiagnosticSeverity.Error, true);
         var fixes = new List<CodeAction>();
         await new PropagateCalleePreconditionCodeFixProvider().RegisterCodeFixesAsync(
-            new CodeFixContext(document, Diagnostic.Create(descriptor, call.GetLocation()), (action, _) => fixes.Add(action), token));
+            new CodeFixContext(document, Diagnostic.Create(descriptor, call.GetLocation()), (action, _) => fixes.Add(action), token)
+        );
+
         Assert.That(fixes, Is.Empty);
     }
 
@@ -525,18 +668,24 @@ public sealed class ContractAuthoringCodeFixTests
     {
         ArgumentNullException.ThrowIfNull(callee);
         ArgumentNullException.ThrowIfNull(call);
+
         using var workspace = new AdhocWorkspace();
-        var document = CreateDocument(workspace, $$"""
+        var document = CreateDocument(
+            workspace,
+            $$"""
             using SharpProof.Attributes;
             public static class C {
                 {{callee}}
                 public static int M(int x) { return {{call}}; }
             }
-            """);
+            """
+        );
         var diagnostic = (await AnalyzeAsync(document)).Single(static item => item.Id == "SP0027");
         var fixes = new List<CodeAction>();
         await new PropagateCalleePreconditionCodeFixProvider().RegisterCodeFixesAsync(
-            new CodeFixContext(document, diagnostic, (action, _) => fixes.Add(action), TestContext.CurrentContext.CancellationToken));
+            new CodeFixContext(document, diagnostic, (action, _) => fixes.Add(action), TestContext.CurrentContext.CancellationToken)
+        );
+
         Assert.That(fixes, Is.Empty);
     }
 
@@ -579,18 +728,23 @@ public sealed class ContractAuthoringCodeFixTests
         var constCall = calls.Single(static c => c.ToString().StartsWith("Callee(\"ok\"", StringComparison.Ordinal));
 
         var provider = new PropagateCalleePreconditionCodeFixProvider();
+
         Assert.That(provider.FixableDiagnosticIds, Is.EquivalentTo(["SP0027", "SP0051"]));
         Assert.That(provider.GetFixAllProvider(), Is.EqualTo(WellKnownFixAllProviders.BatchFixer));
 
         var descriptor = new DiagnosticDescriptor("SP0027", "Precondition", "Violated", "Contracts", DiagnosticSeverity.Warning, true);
         var diagnostic = Diagnostic.Create(descriptor, callerCall.GetLocation());
         var fixes = new List<CodeAction>();
-        await provider.RegisterCodeFixesAsync(new CodeFixContext(document, diagnostic, (action, _) => fixes.Add(action), TestContext.CurrentContext.CancellationToken));
+        await provider.RegisterCodeFixesAsync(
+            new CodeFixContext(document, diagnostic, (action, _) => fixes.Add(action), TestContext.CurrentContext.CancellationToken)
+        );
+
         Assert.That(fixes, Has.Count.EqualTo(1));
 
         var operations = await fixes[0].GetOperationsAsync(TestContext.CurrentContext.CancellationToken);
         var changed = operations.OfType<ApplyChangesOperation>().Single().ChangedSolution.GetDocument(document.Id)!;
         var updatedText = (await changed.GetTextAsync(TestContext.CurrentContext.CancellationToken)).ToString();
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(updatedText, Does.Contain("Contract.Requires(text != null);"));
@@ -601,37 +755,55 @@ public sealed class ContractAuthoringCodeFixTests
 
         // Constant arguments only -> no clauses to propagate
         var constFixes = new List<CodeAction>();
-        await provider.RegisterCodeFixesAsync(new CodeFixContext(
-            document,
-            Diagnostic.Create(descriptor, constCall.GetLocation()),
-            (action, _) => constFixes.Add(action),
-            TestContext.CurrentContext.CancellationToken));
+        await provider.RegisterCodeFixesAsync(
+            new CodeFixContext(
+                document,
+                Diagnostic.Create(descriptor, constCall.GetLocation()),
+                (action, _) => constFixes.Add(action),
+                TestContext.CurrentContext.CancellationToken
+            )
+        );
+
         Assert.That(constFixes, Is.Empty);
 
         // Non-invocation location -> declined
         var classDecl = root.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.ClassDeclarationSyntax>().Single();
-        await provider.RegisterCodeFixesAsync(new CodeFixContext(
-            document,
-            Diagnostic.Create(descriptor, classDecl.Identifier.GetLocation()),
-            (action, _) => constFixes.Add(action),
-            TestContext.CurrentContext.CancellationToken));
+        await provider.RegisterCodeFixesAsync(
+            new CodeFixContext(
+                document,
+                Diagnostic.Create(descriptor, classDecl.Identifier.GetLocation()),
+                (action, _) => constFixes.Add(action),
+                TestContext.CurrentContext.CancellationToken
+            )
+        );
+
         Assert.That(constFixes, Is.Empty);
 
         // C# 8 language version uses != null for non-string reference types
         var cs8Doc = CreateDocument(workspace, source, LanguageVersion.CSharp8);
         var cs8Root = (await cs8Doc.GetSyntaxRootAsync(TestContext.CurrentContext.CancellationToken))!;
-        var cs8Call = cs8Root.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax>()
+        var cs8Call = cs8Root
+            .DescendantNodes()
+            .OfType<Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax>()
             .Single(static c => c.ToString().StartsWith("Callee(text", StringComparison.Ordinal));
         var cs8Fixes = new List<CodeAction>();
-        await provider.RegisterCodeFixesAsync(new CodeFixContext(
-            cs8Doc,
-            Diagnostic.Create(descriptor, cs8Call.GetLocation()),
-            (action, _) => cs8Fixes.Add(action),
-            TestContext.CurrentContext.CancellationToken));
+        await provider.RegisterCodeFixesAsync(
+            new CodeFixContext(
+                cs8Doc,
+                Diagnostic.Create(descriptor, cs8Call.GetLocation()),
+                (action, _) => cs8Fixes.Add(action),
+                TestContext.CurrentContext.CancellationToken
+            )
+        );
+
         Assert.That(cs8Fixes, Has.Count.EqualTo(1));
+
         var cs8Changed = (await cs8Fixes[0].GetOperationsAsync(TestContext.CurrentContext.CancellationToken))
-            .OfType<ApplyChangesOperation>().Single().ChangedSolution.GetDocument(cs8Doc.Id)!;
+            .OfType<ApplyChangesOperation>()
+            .Single()
+            .ChangedSolution.GetDocument(cs8Doc.Id)!;
         var cs8Text = (await cs8Changed.GetTextAsync(TestContext.CurrentContext.CancellationToken)).ToString();
+
         Assert.That(cs8Text, Does.Contain("Contract.Requires(obj != null);"));
 
         // Shadowed Contract causes compile error -> declined
@@ -646,25 +818,38 @@ public sealed class ContractAuthoringCodeFixTests
             """;
         var shadowedDoc = CreateDocument(workspace, shadowedSource);
         var shadowedRoot = (await shadowedDoc.GetSyntaxRootAsync(TestContext.CurrentContext.CancellationToken))!;
-        var shadowedCall = shadowedRoot.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax>().Single();
+        var shadowedCall = shadowedRoot
+            .DescendantNodes()
+            .OfType<Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax>()
+            .Single();
         var shadowedFixes = new List<CodeAction>();
-        await provider.RegisterCodeFixesAsync(new CodeFixContext(
-            shadowedDoc,
-            Diagnostic.Create(descriptor, shadowedCall.GetLocation()),
-            (action, _) => shadowedFixes.Add(action),
-            TestContext.CurrentContext.CancellationToken));
+        await provider.RegisterCodeFixesAsync(
+            new CodeFixContext(
+                shadowedDoc,
+                Diagnostic.Create(descriptor, shadowedCall.GetLocation()),
+                (action, _) => shadowedFixes.Add(action),
+                TestContext.CurrentContext.CancellationToken
+            )
+        );
+
         Assert.That(shadowedFixes, Is.Empty);
 
         // Project without SharpProof.Attributes -> declined
-        var bareProject = workspace.AddProject(ProjectInfo.Create(ProjectId.CreateNewId(), VersionStamp.Create(), "BareProp", "BareProp", LanguageNames.CSharp));
+        var bareProject = workspace.AddProject(
+            ProjectInfo.Create(ProjectId.CreateNewId(), VersionStamp.Create(), "BareProp", "BareProp", LanguageNames.CSharp)
+        );
         var bareDoc = workspace.AddDocument(bareProject.Id, "Bare.cs", SourceText.From("public class C { public void M() { M(); } }"));
         var bareRoot = (await bareDoc.GetSyntaxRootAsync(TestContext.CurrentContext.CancellationToken))!;
         var bareCall = bareRoot.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax>().Single();
-        await provider.RegisterCodeFixesAsync(new CodeFixContext(
-            bareDoc,
-            Diagnostic.Create(descriptor, bareCall.GetLocation()),
-            (action, _) => shadowedFixes.Add(action),
-            TestContext.CurrentContext.CancellationToken));
+        await provider.RegisterCodeFixesAsync(
+            new CodeFixContext(
+                bareDoc,
+                Diagnostic.Create(descriptor, bareCall.GetLocation()),
+                (action, _) => shadowedFixes.Add(action),
+                TestContext.CurrentContext.CancellationToken
+            )
+        );
+
         Assert.That(shadowedFixes, Is.Empty);
 
         // Binary guard with non-constant local secondary operand is declined by MirrorGuardAsRequires
@@ -685,11 +870,22 @@ public sealed class ContractAuthoringCodeFixTests
         var localMethod = localRoot.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.MethodDeclarationSyntax>().Single();
         var localActions = new List<CodeAction>();
         await new MirrorGuardAsRequiresRefactoringProvider().ComputeRefactoringsAsync(
-            new CodeRefactoringContext(localDoc, localMethod.Body!.Statements[1].Span, localActions.Add, TestContext.CurrentContext.CancellationToken));
+            new CodeRefactoringContext(
+                localDoc,
+                localMethod.Body!.Statements[1].Span,
+                localActions.Add,
+                TestContext.CurrentContext.CancellationToken
+            )
+        );
+
         Assert.That(localActions, Is.Empty);
     }
 
-    private static Document CreateDocument(AdhocWorkspace workspace, string source, LanguageVersion languageVersion = LanguageVersion.CSharp13)
+    private static Document CreateDocument(
+        AdhocWorkspace workspace,
+        string source,
+        LanguageVersion languageVersion = LanguageVersion.CSharp13
+    )
     {
         var trustedAssemblies = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
             .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
@@ -698,15 +894,18 @@ public sealed class ContractAuthoringCodeFixTests
             .ToList();
         trustedAssemblies.Add(MetadataReference.CreateFromFile(typeof(SharpProof.Attributes.Contract).Assembly.Location));
 
-        var project = workspace.AddProject(ProjectInfo.Create(
-            ProjectId.CreateNewId(),
-            VersionStamp.Create(),
-            "Sample",
-            "Sample",
-            LanguageNames.CSharp,
-            compilationOptions: new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary),
-            parseOptions: CSharpParseOptions.Default.WithLanguageVersion(languageVersion),
-            metadataReferences: trustedAssemblies));
+        var project = workspace.AddProject(
+            ProjectInfo.Create(
+                ProjectId.CreateNewId(),
+                VersionStamp.Create(),
+                "Sample",
+                "Sample",
+                LanguageNames.CSharp,
+                compilationOptions: new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary),
+                parseOptions: CSharpParseOptions.Default.WithLanguageVersion(languageVersion),
+                metadataReferences: trustedAssemblies
+            )
+        );
         return workspace.AddDocument(project.Id, "Sample.cs", SourceText.From(source));
     }
 

@@ -22,7 +22,7 @@ internal static class LocalizationAssertions
         "ru",
         "tr",
         "zh-Hans",
-        "zh-Hant"
+        "zh-Hant",
     ];
 
     internal static void AssertResourceTableLocalized(ResourceManager resourceManager, Type resourceKeysType)
@@ -92,8 +92,11 @@ internal static class LocalizationAssertions
                 var inner = format[(i + 1)..end];
                 var separator = inner.IndexOfAny([',', ':']);
                 var indexText = separator >= 0 ? inner[..separator] : inner;
-                Assert.That(int.TryParse(indexText, NumberStyles.None, CultureInfo.InvariantCulture, out var index), Is.True,
-                    $"Invalid placeholder '{inner}' in: {format}");
+                Assert.That(
+                    int.TryParse(indexText, NumberStyles.None, CultureInfo.InvariantCulture, out var index),
+                    Is.True,
+                    $"Invalid placeholder '{inner}' in: {format}"
+                );
                 indices.Add(index);
                 i = end;
             }

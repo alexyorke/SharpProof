@@ -32,7 +32,8 @@ public sealed class AutoPropertyEffectRegressionTests
             }
             """,
             "effects",
-            []);
+            []
+        );
 
         Assert.That(diagnostics, Is.Empty);
     }
@@ -62,7 +63,8 @@ public sealed class AutoPropertyEffectRegressionTests
             }
             """,
             "effects",
-            []);
+            []
+        );
 
         Assert.That(diagnostics.Select(diagnostic => diagnostic.Id), Is.EqualTo(["SP0002", "SP0002"]));
     }

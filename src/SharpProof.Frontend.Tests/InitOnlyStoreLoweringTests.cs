@@ -9,11 +9,12 @@ namespace SharpProof.Frontend.Test;
 [TestFixture]
 public sealed class InitOnlyStoreLoweringTests
 {
-    private const string Types = "public sealed class P { public int A { get; init; } public int B { get; init; } public string? S { get; init; } public P? Next { get; init; } " +
-        "public bool F { get; init; } public byte Small { get; init; } public long Wide { get; init; } } " +
-        "public sealed class Q { public int A { get; init; } public Q() { A = 7; } public Q(int x) { A = x + 1; } } " +
-        "public sealed class R { public int A { get; set; } public int Total { get; init; } } " +
-        "public struct V { public int A { get; init; } }";
+    private const string Types =
+        "public sealed class P { public int A { get; init; } public int B { get; init; } public string? S { get; init; } public P? Next { get; init; } "
+        + "public bool F { get; init; } public byte Small { get; init; } public long Wide { get; init; } } "
+        + "public sealed class Q { public int A { get; init; } public Q() { A = 7; } public Q(int x) { A = x + 1; } } "
+        + "public sealed class R { public int A { get; set; } public int Total { get; init; } } "
+        + "public struct V { public int A { get; init; } }";
 
     // The compiled result is the truth.
     [TestCase("var p = new P { A = 5 }; return p.A;")]
@@ -31,7 +32,9 @@ public sealed class InitOnlyStoreLoweringTests
     [TestCase("int i = 0; var p = new P { A = i++, B = i++ }; return p.A * 100 + p.B * 10 + i;")]
     [TestCase("int i = 5; var p = new P { A = i, B = i + 1 }; return p.A * 10 + p.B;")]
     // A value that faults stops the initializer.
-    [TestCase("int z = 0; int r = 0; try { var p = new P { A = 1, B = 10 / z }; r = p.A; } catch (System.DivideByZeroException) { r = -1; } return r;")]
+    [TestCase(
+        "int z = 0; int r = 0; try { var p = new P { A = 1, B = 10 / z }; r = p.A; } catch (System.DivideByZeroException) { r = -1; } return r;"
+    )]
     // An object creation that is the target of a store of the initializer's value.
     [TestCase("P p = new P { A = 2 }; var q = new P { A = p.A + 1 }; return q.A * 10 + p.A;")]
     // A constructor of the type assigns its own init property.
@@ -42,14 +45,21 @@ public sealed class InitOnlyStoreLoweringTests
     public void AnInitOnlyStoreRunsLikeTheCompiledCode(string body)
     {
         ArgumentNullException.ThrowIfNull(body);
+
         using var subject = TypedProgramSubject.Create("int Target() { " + body + " }", Types);
         var expected = subject.Invoke([]);
         var lowering = subject.LowerSourceCalls();
+
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+
         var execution = subject.Execute(lowering, []);
+
         Assert.That(execution.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
         Assert.That(execution.ConsumedApproximation, Is.False);
-        Assert.That(execution.ReturnValue!.IntegerNumericValue, Is.EqualTo(new BigInteger(System.Convert.ToInt32(expected, System.Globalization.CultureInfo.InvariantCulture))));
+        Assert.That(
+            execution.ReturnValue!.IntegerNumericValue,
+            Is.EqualTo(new BigInteger(System.Convert.ToInt32(expected, System.Globalization.CultureInfo.InvariantCulture)))
+        );
     }
 
     [TestCase("P Target(int x) { return new P { A = x }; }", true)]
@@ -60,11 +70,22 @@ public sealed class InitOnlyStoreLoweringTests
     public void AnInitOnlyStoreLowersOnlyForAClass(string member, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(member);
+
         using var subject = TypedProgramSubject.Create(member, Types);
         var context = new TotalLoweringContext(subject.Factory, subject.Context.Target)
-        { AdmitsUnknownInitializerCalls = true, AdmitsReferenceParameters = true };
-        var lowered = RoslynProgramLowering.LowerCandidate(subject.Graph, context, static _ => true, null,
-            TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
+        {
+            AdmitsUnknownInitializerCalls = true,
+            AdmitsReferenceParameters = true,
+        };
+        var lowered = RoslynProgramLowering.LowerCandidate(
+            subject.Graph,
+            context,
+            static _ => true,
+            null,
+            TestContext.CurrentContext.CancellationToken,
+            opaqueCalls: true
+        );
+
         Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
     }
 }

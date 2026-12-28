@@ -42,14 +42,20 @@ public sealed class CompilerEntryConstraintBudgetCoverageTests
     [TestCase("type-work", 1, 1, false)]
     [TestCase("type-work", 1362, 0, false)]
     public async Task ActualSourceTraversalRetainsOnlyCompleteEntryExceptionConstraints(
-        string shape, int count, int expectedConstraints, bool expectedEntryEffects)
+        string shape,
+        int count,
+        int expectedConstraints,
+        bool expectedEntryEffects
+    )
     {
         const string root = "[DoesNotThrow] public static int Root() => 1;";
         var fields = string.Concat(Enumerable.Range(0, count).Select(index => $"public static int F{index};\n"));
         var constants = string.Concat(Enumerable.Range(0, count).Select(index => $"public const int C{index}=0;\n"));
         var stores = string.Concat(Enumerable.Repeat("State=0;", count));
-        var extras = shape == "module" ? string.Concat(Enumerable.Range(0, count).Select(index => $"public static class Empty{index} {{ }}\n")) :
-            shape == "type-work" ? "public static class Other { public static int State; }" : string.Empty;
+        var extras =
+            shape == "module" ? string.Concat(Enumerable.Range(0, count).Select(index => $"public static class Empty{index} {{ }}\n"))
+            : shape == "type-work" ? "public static class Other { public static int State; }"
+            : string.Empty;
         var members = shape switch
         {
             "fields-before" => fields + root,
@@ -60,22 +66,27 @@ public sealed class CompilerEntryConstraintBudgetCoverageTests
             "long-loop" => root + "static Subject() { var i = 0; while (i < 10000000) { i++; } }",
             "value-work" => "public static int State;" + root + "static Subject() {;" + stores + "}",
             "type-work" => "public static int State;" + root + "static Subject() {" + stores + "Other.State=0;}",
-            _ => throw new AssertionException("Unknown source shape")
+            _ => throw new AssertionException("Unknown source shape"),
         };
         var source = "using SharpProof.Attributes;" + extras + "public static class Subject {" + members + "}";
         var compilation = TestCompilation.CreateExact("EntryTraversalBoundary", [("entry-budget.cs", source)]);
         TestCompilation.AssertNoErrors(compilation);
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
+
         Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
         Assert.That(image.Length, Is.GreaterThan(0));
+
         var tree = compilation.SyntaxTrees.Single();
         var syntax = await tree.GetRootAsync();
+
         Assert.That(syntax.DescendantNodesAndSelf().Count(), Is.LessThan(65536));
+
         var model = compilation.GetSemanticModel(tree);
         var declaration = syntax.DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var method = (IMethodSymbol)model.GetDeclaredSymbol(declaration)!;
         var owner = method.ContainingType;
+
         Assert.That(model.GetOperation(declaration), Is.InstanceOf<IMethodBodyOperation>());
         Assert.That(owner.DeclaringSyntaxReferences, Has.Length.EqualTo(1));
         Assert.That(SymbolEqualityComparer.Default.Equals(owner.ContainingAssembly, compilation.Assembly), Is.True);
@@ -85,13 +96,24 @@ public sealed class CompilerEntryConstraintBudgetCoverageTests
             Assert.That(owner.GetMembers().OfType<IFieldSymbol>().Count(), Is.EqualTo(count));
             Assert.That(owner.GetMembers(), Has.Length.EqualTo(count + 1));
             Assert.That(owner.GetMembers().IndexOf(method), Is.EqualTo(shape == "fields-before" ? count : 0));
-            Assert.That(owner.GetMembers().OfType<IFieldSymbol>().All(field => field.IsStatic && !field.IsConst && field.DeclaringSyntaxReferences.Length == 1), Is.True);
+            Assert.That(
+                owner
+                    .GetMembers()
+                    .OfType<IFieldSymbol>()
+                    .All(field => field.IsStatic && !field.IsConst && field.DeclaringSyntaxReferences.Length == 1),
+                Is.True
+            );
         }
         else if (shape == "module")
         {
             var types = compilation.Assembly.GlobalNamespace.GetTypeMembers();
             Assert.That(types, Has.Length.EqualTo(count + 1));
-            Assert.That(types.Where(type => !SymbolEqualityComparer.Default.Equals(type, owner)).All(type => type.IsStatic && type.GetMembers().IsEmpty), Is.True);
+            Assert.That(
+                types
+                    .Where(type => !SymbolEqualityComparer.Default.Equals(type, owner))
+                    .All(type => type.IsStatic && type.GetMembers().IsEmpty),
+                Is.True
+            );
             Assert.That(owner.GetMembers(), Has.Length.EqualTo(1));
             Assert.That(owner.StaticConstructors, Is.Empty);
         }
@@ -147,17 +169,30 @@ public sealed class CompilerEntryConstraintBudgetCoverageTests
         {
             Assert.That(runtime.LoadFromStream(image).GetType("Subject")!.GetMethod("Root")!.Invoke(null, null), Is.EqualTo(1));
         }
-        finally { runtime.Unload(); }
+        finally
+        {
+            runtime.Unload();
+        }
 
-        var artifact = CompilerManifestArtifactProducer.Create(compilation, "/project", "net9.0", WorkerFeatureSet.All,
-            new ClaimManifestBuilder(compilation).Build(), WorkerBudgets.DefaultMaximumExpressionDepth, TestContext.CurrentContext.CancellationToken);
+        var artifact = CompilerManifestArtifactProducer.Create(
+            compilation,
+            "/project",
+            "net9.0",
+            WorkerFeatureSet.All,
+            new ClaimManifestBuilder(compilation).Build(),
+            WorkerBudgets.DefaultMaximumExpressionDepth,
+            TestContext.CurrentContext.CancellationToken
+        );
         var claim = artifact.Manifest.Claims.Single();
         var callable = artifact.Callables.Single();
+
         Assert.That(claim.EffectContractKind, Is.EqualTo(WorkerEffectContractKind.DoesNotThrow));
         Assert.That(callable.CallableId, Is.EqualTo(claim.CallableId));
         Assert.That(callable.FailureReason, Is.EqualTo(WorkerClaimReason.None));
         Assert.That(callable.Total, Is.Not.Null);
+
         var total = callable.Total!;
+
         Assert.That(total.IsBodyAbstraction, Is.False);
         Assert.That(total.ValidEffectClaimIds, Is.EqualTo(ImmutableArray.Create(claim.ClaimId)));
         Assert.That(total.EffectsCompleteAtEntry, Is.EqualTo(expectedEntryEffects));
@@ -168,6 +203,7 @@ public sealed class CompilerEntryConstraintBudgetCoverageTests
             Assert.That(total.ExceptionConstraints.Single().AllowedKinds, Is.Empty);
         }
         var reachable = artifact.ReachableSource!;
+
         Assert.That(reachable.Roots.Single().CallableId, Is.EqualTo(claim.CallableId));
         Assert.That(reachable.Roots.Single().BodyId, Is.EqualTo(reachable.Bodies.Single().BodyId));
         Assert.That(reachable.Bodies.Single().Start, Is.EqualTo(declaration.SpanStart));
@@ -175,12 +211,17 @@ public sealed class CompilerEntryConstraintBudgetCoverageTests
         Assert.That(reachable.Bodies.Single().CallsComplete, Is.True);
         Assert.That(reachable.CollectionComplete, Is.True);
         Assert.That(artifact.CompilerDiagnostics, Is.Empty);
+
         using var project = await ShadowTestProject.CreateAsync(artifact, cacheEnabled: false);
         artifact = project.Artifact;
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+
         Assert.That(response.Errors, Is.Empty);
         Assert.That(response.ClaimResults.Single().ClaimId, Is.EqualTo(claim.ClaimId));
-        Assert.That(response.ClaimResults.Single().Outcome, Is.EqualTo(expectedConstraints == 1 ? WorkerClaimOutcome.Proven : WorkerClaimOutcome.Unknown));
+        Assert.That(
+            response.ClaimResults.Single().Outcome,
+            Is.EqualTo(expectedConstraints == 1 ? WorkerClaimOutcome.Proven : WorkerClaimOutcome.Unknown)
+        );
     }
 }

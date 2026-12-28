@@ -16,8 +16,10 @@ public sealed class RoslynVersionCompatibilityTests
 
         var missing = RoslynVersionCompatibility.GetLockModel(model, null);
         var unrelated = RoslynVersionCompatibility.GetLockModel(model, _ => other);
-        var unavailable = RoslynVersionCompatibility.GetLockModel(model,
-            _ => throw new System.Reflection.TargetInvocationException(new NotSupportedException()));
+        var unavailable = RoslynVersionCompatibility.GetLockModel(model, _ =>
+            throw new System.Reflection.TargetInvocationException(new NotSupportedException())
+        );
+
         Assert.That(unavailable.Support, Is.EqualTo(CompilerSupport.Unsupported));
         Assert.That(unavailable.Model, Is.Null);
         Assert.That(missing.Support, Is.EqualTo(CompilerSupport.Unsupported));

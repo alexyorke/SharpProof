@@ -20,23 +20,38 @@ internal sealed partial class WorkerTests
             """;
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(source);
         CompilerManifestArtifactJson.DeserializePrepared(
-            CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken), out var preparations, cancellationToken: TestContext.CurrentContext.CancellationToken);
+            CompilerManifestArtifactJson.SerializeProducerValidated(
+                artifact,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            ),
+            out var preparations,
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
         var preparation = preparations.Single();
+
         Assert.That(preparation.IsSuccess, Is.True, preparation.FailureReason.ToString());
         Assert.That(preparation.Total, Is.Not.Null);
+
         var total = preparation.Total!;
         var instructions = total.Program.Blocks.SelectMany(block => block.Instructions).ToImmutableArray();
-        var faults = instructions.OfType<IrThrowInstruction>()
-            .Where(instruction => instruction.ExceptionKind == IrExceptionKind.Unknown).ToImmutableArray();
+        var faults = instructions
+            .OfType<IrThrowInstruction>()
+            .Where(instruction => instruction.ExceptionKind == IrExceptionKind.Unknown)
+            .ToImmutableArray();
+
         // The store's own type check, and the unknown call an array of an
         // interface may make to ask the value for that interface.
         Assert.That(faults, Has.Length.EqualTo(2));
+
         var kind = faults[0].ExceptionKind;
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(total.IsBodyAbstraction, Is.False);
-            Assert.That(instructions.OfType<IrHavocInstruction>().Any(instruction =>
-                instruction.Origin == IrHavocOrigin.Approximation), Is.True);
+            Assert.That(
+                instructions.OfType<IrHavocInstruction>().Any(instruction => instruction.Origin == IrHavocOrigin.Approximation),
+                Is.True
+            );
             Assert.That(total.ExceptionConstraints.Single().AllowedKinds, Does.Contain(kind));
             Assert.That(IrExceptionKindFacts.MetadataName(kind), Is.EqualTo("System.Exception"));
         }
@@ -45,8 +60,8 @@ internal sealed partial class WorkerTests
         var request = await project.CreateRequestAsync(cacheEnabled: false);
         using var worker = SharpProofWorker.Create(request.Budgets);
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
-        var result = AssertClaimVerdict(response, WorkerClaimOutcome.Proven, WorkerClaimReason.None,
-            WorkerVacuityKind.None);
+        var result = AssertClaimVerdict(response, WorkerClaimOutcome.Proven, WorkerClaimReason.None, WorkerVacuityKind.None);
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(result.EffectCertainty, Is.EqualTo(WorkerEffectEvidenceCertainty.CompleteMayEffectSummary));

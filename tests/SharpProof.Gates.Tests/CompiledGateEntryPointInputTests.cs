@@ -15,7 +15,9 @@ public sealed class CompiledGateEntryPointInputTests
     public void ActualCompiledEntryPointRejectsUnknownCommands(string command)
     {
         System.ArgumentNullException.ThrowIfNull(command);
+
         var result = InvokeCompiledEntryPoint([command]);
+
         Assert.That(result.Exit, Is.EqualTo(2));
         Assert.That(result.Output, Is.Empty);
         Assert.That(result.Error, Does.Contain("Usage: SharpProof.Gates"));
@@ -36,14 +38,15 @@ public sealed class CompiledGateEntryPointInputTests
     [TestCase("purity-oracle", "--limit", "2147483648", "OverflowException")]
     [TestCase("capability-oracle", "--limit", "2147483648", "OverflowException")]
     [TestCase("effectcontract-oracle", "--limit", "2147483648", "OverflowException")]
-    public void ActualCompiledEntryPointRejectsMalformedOracleArguments(
-        string command, string option, string value, string exceptionType)
+    public void ActualCompiledEntryPointRejectsMalformedOracleArguments(string command, string option, string value, string exceptionType)
     {
         System.ArgumentNullException.ThrowIfNull(command);
         System.ArgumentNullException.ThrowIfNull(exceptionType);
         System.ArgumentNullException.ThrowIfNull(option);
         System.ArgumentNullException.ThrowIfNull(value);
+
         var result = InvokeCompiledEntryPoint([command, option, value]);
+
         Assert.That(result.Exit, Is.EqualTo(1));
         Assert.That(result.Output, Is.Empty);
         Assert.That(result.Error, Does.Contain("System." + exceptionType));
@@ -52,6 +55,7 @@ public sealed class CompiledGateEntryPointInputTests
             Assert.That(result.Error, Does.Contain("Use exception-oracle, allocation-oracle"));
         }
         var usage = InvokeCompiledEntryPoint(["unknown"]);
+
         Assert.That(usage.Exit, Is.EqualTo(2));
         Assert.That(usage.Error, Does.Contain("Usage: SharpProof.Gates"));
     }
@@ -59,7 +63,9 @@ public sealed class CompiledGateEntryPointInputTests
     private static (int Exit, string Output, string Error) InvokeCompiledEntryPoint(ImmutableArray<string> arguments)
     {
         if (arguments.IsDefault)
-        { throw new System.ArgumentNullException(nameof(arguments)); }
+        {
+            throw new System.ArgumentNullException(nameof(arguments));
+        }
         var entryPoint = typeof(CorpusGate).Assembly.EntryPoint;
         Assert.That(entryPoint, Is.Not.Null);
         Assert.That(entryPoint!.ReturnType, Is.EqualTo(typeof(int)));

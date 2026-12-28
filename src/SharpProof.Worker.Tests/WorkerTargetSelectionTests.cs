@@ -5,6 +5,7 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
+[TestFixture]
 public sealed class WorkerTargetSelectionTests
 {
     [Test]
@@ -19,7 +20,6 @@ public sealed class WorkerTargetSelectionTests
 
     private static CompilerCallablePreparation Preparation(WorkerClaimReason reason)
     {
-        return new CompilerCallablePreparation(
-            new WorkerCallableManifestEntry { CallableId = Guid.NewGuid().ToString("N") }, reason);
+        return new CompilerCallablePreparation(new WorkerCallableManifestEntry { CallableId = Guid.NewGuid().ToString("N") }, reason);
     }
 }

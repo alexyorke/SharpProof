@@ -13,12 +13,17 @@ public sealed class CorpusRequiredEntryTests
     public async Task RequiredCorpusEntriesCannotBeNull(string entry, string message)
     {
         System.ArgumentNullException.ThrowIfNull(message);
+
         var repository = RepositoryLayout.FindRoot();
         var original = OpenSourceCorpusCatalog.Load(repository);
         using var temporary = new TempDirectory("SharpProof.Gates.Test-pr275-required-entry-");
         var corpus = Path.Combine(temporary.FullName, "tests/SharpProof.Gates", "Corpus");
         Directory.CreateDirectory(corpus);
-        foreach (var copied in original.Sources.SelectMany(static source => source.NoticeFiles.Select(static notice => notice.File).Prepend(source.LicenseFile)))
+        foreach (
+            var copied in original.Sources.SelectMany(static source =>
+                source.NoticeFiles.Select(static notice => notice.File).Prepend(source.LicenseFile)
+            )
+        )
         {
             var destination = Path.Combine(corpus, copied);
             Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
@@ -26,19 +31,22 @@ public sealed class CorpusRequiredEntryTests
         }
         var manifestPath = Path.Combine(corpus, "oss-methods.json");
         await File.WriteAllTextAsync(manifestPath, JsonSerializer.Serialize(original), TestContext.CurrentContext.CancellationToken);
-        Assert.That(JsonSerializer.Serialize(OpenSourceCorpusCatalog.Load(temporary.FullName)),
-            Is.EqualTo(JsonSerializer.Serialize(original)));
+
+        Assert.That(
+            JsonSerializer.Serialize(OpenSourceCorpusCatalog.Load(temporary.FullName)),
+            Is.EqualTo(JsonSerializer.Serialize(original))
+        );
 
         var incomplete = entry switch
         {
             "source" => original with { Sources = original.Sources.SetItem(0, null!) },
             "file" => original with { Files = original.Files.SetItem(0, null!) },
             "method" => original with { Methods = original.Methods.SetItem(0, null!) },
-            _ => throw new ArgumentOutOfRangeException(nameof(entry))
+            _ => throw new ArgumentOutOfRangeException(nameof(entry)),
         };
         await File.WriteAllTextAsync(manifestPath, JsonSerializer.Serialize(incomplete), TestContext.CurrentContext.CancellationToken);
-        var error = Assert.Throws<InvalidDataException>((Action)(() =>
-            OpenSourceCorpusCatalog.Load(temporary.FullName)));
+
+        var error = Assert.Throws<InvalidDataException>((Action)(() => OpenSourceCorpusCatalog.Load(temporary.FullName)));
         Assert.That(error!.Message, Is.EqualTo(message));
     }
 }

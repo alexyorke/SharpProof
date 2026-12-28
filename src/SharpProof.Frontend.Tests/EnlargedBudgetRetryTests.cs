@@ -4,6 +4,7 @@ namespace SharpProof.Frontend.Test;
 
 // A body is lowered with several times the region budget, and a second time
 // with fewer expansions when that is not enough.
+[TestFixture]
 public sealed class EnlargedBudgetRetryTests
 {
     // Target calls A `calls` times, and A runs `statements` additions, so the
@@ -12,12 +13,18 @@ public sealed class EnlargedBudgetRetryTests
     {
         var body = new System.Text.StringBuilder();
         for (var call = 0; call < calls; call++)
-        { body.Append("n = A(n); "); }
+        {
+            body.Append("n = A(n); ");
+        }
         var callee = new System.Text.StringBuilder();
         for (var statement = 0; statement < statements; statement++)
-        { callee.Append("n = n + 1; "); }
+        {
+            callee.Append("n = n + 1; ");
+        }
         if (unsupported)
-        { callee.Append("var value = __makeref(n); "); }
+        {
+            callee.Append("var value = __makeref(n); ");
+        }
         return "int Target(int n) { " + body + "return n; } static int A(int n) { " + callee + "return n; }";
     }
 
@@ -35,6 +42,7 @@ public sealed class EnlargedBudgetRetryTests
         var usual = Direct(subject, 1);
         var enlarged = Direct(subject, 8);
         var lowering = subject.LowerSourceCalls();
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(usual.Exact, Is.False);
@@ -48,6 +56,7 @@ public sealed class EnlargedBudgetRetryTests
     public void ABodyThatFitsOneBudgetLowers()
     {
         using var subject = TypedProgramSubject.Create(Members(3, 10));
+
         Assert.That(Direct(subject, 1).Exact, Is.True);
         Assert.That(subject.LowerSourceCalls().IsExact, Is.True);
     }

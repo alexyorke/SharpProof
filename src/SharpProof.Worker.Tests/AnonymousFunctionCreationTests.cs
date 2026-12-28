@@ -11,8 +11,8 @@ namespace SharpProof.Worker.Test;
 [TestFixture]
 public sealed class AnonymousFunctionCreationTests
 {
-    private const string Types = "using SharpProof.Attributes;\n" +
-        "public struct Counter { public int Value; public void Bump() { Value++; } }\n";
+    private const string Types =
+        "using SharpProof.Attributes;\n" + "public struct Counter { public int Value; public void Bump() { Value++; } }\n";
 
     private const string Statics = "static int s_count; static void Increment(ref int value) { value++; } ";
 
@@ -30,7 +30,9 @@ public sealed class AnonymousFunctionCreationTests
     public async Task CreatingADelegateRunsNoneOfTheBody(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
+
         var result = await ResultAsync("public static class C { " + Statics + member + " }");
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
@@ -40,38 +42,50 @@ public sealed class AnonymousFunctionCreationTests
     public async Task ReceiverCapturesAreProven(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
+
         var result = await ResultAsync("public sealed class C { private int field; " + member + " }");
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
     [TestCase("[EnforcePure] public System.Func<int> M() => () => { value++; return value; };")]
     [TestCase("[DoesNotThrow] public System.Func<int> M() => () => value == 0 ? throw new System.Exception() : value;")]
     [TestCase("[EnforcePure] public System.Func<int> M(int local) => () => value + local;")]
-    [TestCase("[DoesNotThrow] public System.Func<System.Threading.Tasks.Task<int>> M() => async () => { await System.Threading.Tasks.Task.Yield(); return value; };")]
+    [TestCase(
+        "[DoesNotThrow] public System.Func<System.Threading.Tasks.Task<int>> M() => async () => { await System.Threading.Tasks.Task.Yield(); return value; };"
+    )]
     [TestCase("[EnforcePure] public System.Action M() => () => Bump(ref value); static void Bump(ref int item) { item++; }")]
     public async Task PrimaryConstructorCaptureDoesNotRunTheDeferredBody(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
+
         var result = await ResultAsync("public sealed class C(int value) { " + member + " }");
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
     [TestCase("[EnforcePure] public int M() { System.Func<int> f = () => { value++; return value; }; return f(); }")]
-    [TestCase("[DoesNotThrow] public int M() { System.Func<int> f = () => value == 0 ? throw new System.Exception() : value; return f(); }")]
+    [TestCase(
+        "[DoesNotThrow] public int M() { System.Func<int> f = () => value == 0 ? throw new System.Exception() : value; return f(); }"
+    )]
     [TestCase("[ZeroAllocations] public System.Func<int> M() => () => value;")]
     [TestCase("[EnforcePure] public void M() { System.Action a = () => Bump(ref value); a(); } static void Bump(ref int item) { item++; }")]
     public async Task PrimaryConstructorCaptureDoesNotHideInvocationOrAllocation(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
+
         var result = await ResultAsync("public sealed class C(int value) { " + member + " }");
+
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
     [Test]
     public async Task NameOfPrimaryParameterDoesNotMakeACachedLambdaDefinitelyAllocate()
     {
-        var result = await ResultAsync("public sealed class C(int value) { " +
-            "[ZeroAllocations] public System.Func<string> M() => () => nameof(value); }");
+        var result = await ResultAsync(
+            "public sealed class C(int value) { " + "[ZeroAllocations] public System.Func<string> M() => () => nameof(value); }"
+        );
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.Reason.ToString());
     }
 
@@ -80,7 +94,9 @@ public sealed class AnonymousFunctionCreationTests
     public async Task MutableStructCaptureRunsOnlyWhenTheDelegateIsInvoked(string member, bool proven)
     {
         System.ArgumentNullException.ThrowIfNull(member);
+
         var result = await ResultAsync("public sealed class C(Counter value) { " + member + " }");
+
         Assert.That(result.Outcome == WorkerClaimOutcome.Proven, Is.EqualTo(proven), result.Reason.ToString());
     }
 
@@ -89,29 +105,44 @@ public sealed class AnonymousFunctionCreationTests
     public async Task InvokingAPrimaryCaptureDoesNotPreserveAStaleFieldValue(bool invoke)
     {
         var call = invoke ? "System.Action action = () => { value++; field++; }; action(); " : "";
-        var result = await ResultAsync("public sealed class C(int value) { int field; " +
-            "public int M() { Contract.Ensures(Contract.Result<int>() == 0); field = 0; " + call + "return field; } }");
+        var result = await ResultAsync(
+            "public sealed class C(int value) { int field; "
+                + "public int M() { Contract.Ensures(Contract.Result<int>() == 0); field = 0; "
+                + call
+                + "return field; } }"
+        );
+
         Assert.That(result.Outcome == WorkerClaimOutcome.Proven, Is.EqualTo(!invoke), result.Reason.ToString());
     }
 
     [TestCase("[EnforcePure] public static System.Func<int> M(int[] a) { a[0] = 1; return () => a.Length; }")]
     [TestCase("[EnforcePure] public static System.Func<int> M() { s_count = 1; return () => s_count; }")]
-    [TestCase("[DoesNotThrow] public static System.Func<int,int> M(int k) { if (k < 0) { throw new System.ArgumentOutOfRangeException(\"k\", \"negative\"); } return x => x + k; }")]
+    [TestCase(
+        "[DoesNotThrow] public static System.Func<int,int> M(int k) { if (k < 0) { throw new System.ArgumentOutOfRangeException(\"k\", \"negative\"); } return x => x + k; }"
+    )]
     public async Task VisibleEffectsBesideALambdaAreRefuted(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
+
         var result = await ResultAsync("public static class C { " + Statics + member + " }");
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted), result.Reason.ToString());
     }
 
     // The invocation is an unknown call and can reflect into the shared frame,
     // even when the lambda body itself only reads the captured variable.
-    [TestCase("public static int M(int n) { Contract.Ensures(Contract.Result<int>() == n); int x = n; System.Func<int> f = () => x; f(); return x; }")]
-    [TestCase("public static int M(int n) { Contract.Ensures(Contract.Result<int>() == n + 1); int x = n; System.Func<int> f = () => x; x = n + 1; f(); return x; }")]
+    [TestCase(
+        "public static int M(int n) { Contract.Ensures(Contract.Result<int>() == n); int x = n; System.Func<int> f = () => x; f(); return x; }"
+    )]
+    [TestCase(
+        "public static int M(int n) { Contract.Ensures(Contract.Result<int>() == n + 1); int x = n; System.Func<int> f = () => x; x = n + 1; f(); return x; }"
+    )]
     public async Task ReadOnlyCapturesCanChangeAcrossUnknownCalls(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
+
         var result = await ResultAsync("public static class C { " + Statics + member + " }");
+
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
@@ -131,8 +162,15 @@ public sealed class AnonymousFunctionCreationTests
     public async Task CapturedWritesStayUnknown(string body)
     {
         System.ArgumentNullException.ThrowIfNull(body);
-        var result = await ResultAsync("public static class C { " + Statics +
-            "public static int M(int n) { Contract.Ensures(Contract.Result<int>() == n); " + body + " } }");
+
+        var result = await ResultAsync(
+            "public static class C { "
+                + Statics
+                + "public static int M(int n) { Contract.Ensures(Contract.Result<int>() == n); "
+                + body
+                + " } }"
+        );
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.Reason.ToString());
     }
 
@@ -141,8 +179,11 @@ public sealed class AnonymousFunctionCreationTests
     [Test]
     public async Task LambdasInsideAnOmittedCallAllocateNothing()
     {
-        var result = await ResultAsync("public static class C { [System.Diagnostics.Conditional(\"ABSENT\")] static void Sink(System.Func<System.Func<int>> f) { } " +
-            "[ZeroAllocations] public static void M(int n) { Sink(() => () => n); } }");
+        var result = await ResultAsync(
+            "public static class C { [System.Diagnostics.Conditional(\"ABSENT\")] static void Sink(System.Func<System.Func<int>> f) { } "
+                + "[ZeroAllocations] public static void M(int n) { Sink(() => () => n); } }"
+        );
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
@@ -157,8 +198,14 @@ public sealed class AnonymousFunctionCreationTests
     public async Task LambdasAreNeverAllocationFree(string member, bool definite)
     {
         System.ArgumentNullException.ThrowIfNull(member);
+
         var result = await ResultAsync("public sealed class C { private int field; [ZeroAllocations] " + member + " }");
-        Assert.That(result.Outcome, Is.EqualTo(definite ? WorkerClaimOutcome.Refuted : WorkerClaimOutcome.Unknown), result.Reason.ToString());
+
+        Assert.That(
+            result.Outcome,
+            Is.EqualTo(definite ? WorkerClaimOutcome.Refuted : WorkerClaimOutcome.Unknown),
+            result.Reason.ToString()
+        );
     }
 
     // A lambda that captures nothing has no closure frame. The owner's reads of
@@ -168,8 +215,11 @@ public sealed class AnonymousFunctionCreationTests
     [Test]
     public async Task NonCapturingLambdaDoesNotBlockOwnerStorageProof()
     {
-        var result = await ResultAsync("public static class C { [EnforcePure] public static int M(int[] a) { " +
-            "int Local() => a.Length; System.Func<int> f = () => 1; return Local() + a.Length; } }");
+        var result = await ResultAsync(
+            "public static class C { [EnforcePure] public static int M(int[] a) { "
+                + "int Local() => a.Length; System.Func<int> f = () => 1; return Local() + a.Length; } }"
+        );
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
@@ -177,8 +227,11 @@ public sealed class AnonymousFunctionCreationTests
     [Test]
     public async Task CapturingLambdaStillRefusesOwnerReferenceStorage()
     {
-        var result = await ResultAsync("public static class C { [EnforcePure] public static int M(int[] a) { " +
-            "int Local() => a.Length; System.Func<int> f = () => a.Length; return Local() + a.Length; } }");
+        var result = await ResultAsync(
+            "public static class C { [EnforcePure] public static int M(int[] a) { "
+                + "int Local() => a.Length; System.Func<int> f = () => a.Length; return Local() + a.Length; } }"
+        );
+
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
@@ -187,8 +240,13 @@ public sealed class AnonymousFunctionCreationTests
     public async Task NonCapturingLambdaIsRefusedWhenTheOwnerInventoryIsIncomplete()
     {
         var reads = string.Concat(Enumerable.Repeat("System.GC.KeepAlive(a); ", 1100));
-        var result = await ResultAsync("public static class C { [EnforcePure] public static int M(int[] a) { " +
-            "System.Func<int> f = () => 1; " + reads + "return a.Length; } }");
+        var result = await ResultAsync(
+            "public static class C { [EnforcePure] public static int M(int[] a) { "
+                + "System.Func<int> f = () => 1; "
+                + reads
+                + "return a.Length; } }"
+        );
+
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
@@ -197,7 +255,9 @@ public sealed class AnonymousFunctionCreationTests
     public async Task ExpressionTreesStayUnknown(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
+
         var result = await ResultAsync("public static class C { " + member + " }");
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.Reason.ToString());
     }
 
@@ -220,6 +280,7 @@ public sealed class AnonymousFunctionCreationTests
             }
             """;
         var result = await ResultAsync(source);
+
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
@@ -243,6 +304,7 @@ public sealed class AnonymousFunctionCreationTests
             }
             """;
         var result = await ResultAsync(source);
+
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
@@ -253,8 +315,10 @@ public sealed class AnonymousFunctionCreationTests
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
-        var claim = response.Manifest.Claims.Single(static claim => claim.CallableId.Contains("C.M", StringComparison.Ordinal) &&
-            claim.Kind is WorkerClaimKind.Postcondition or WorkerClaimKind.Effect);
+        var claim = response.Manifest.Claims.Single(static claim =>
+            claim.CallableId.Contains("C.M", StringComparison.Ordinal)
+            && claim.Kind is WorkerClaimKind.Postcondition or WorkerClaimKind.Effect
+        );
         return response.ClaimResults.Single(result => result.ClaimId == claim.ClaimId);
     }
 }

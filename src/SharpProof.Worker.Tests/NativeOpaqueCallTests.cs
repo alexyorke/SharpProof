@@ -34,28 +34,50 @@ internal sealed class NativeOpaqueCallTests
     public async Task TrustedWriterCannotRefuteUsingStaleHeap(bool array, bool writer, string scenario)
     {
         System.ArgumentNullException.ThrowIfNull(scenario);
+
         using var directory = new TempDirectory("sharpproof-trusted-writer");
-        var external = TestCompilation.Create("TrustedWriter", """
+        var external = TestCompilation.Create(
+            "TrustedWriter",
+            """
             using SharpProof.Attributes;
             public sealed class Box { public int Value; }
             public static class Boundary {
                 [SharpProofTrusted("Reviewed argument state boundary.")]
                 [EffectContract(
-            """ + (writer ? "SharpProofEffect.WritesArgumentState" : "SharpProofEffect.None") + """
-                , Complete = true, PreconditionFree = true)]
-                public static void Set(
-            """ + (array ? "int[] value" : "Box value") + ") { " +
-            (writer ? (array ? "if (value != null && value.Length > 0) { value[0] = 5; if (value.Length > 1) value[1] = 5; }"
-                : "if (value != null) value.Value = 5;") : "") + " } }");
+            """
+                + (writer ? "SharpProofEffect.WritesArgumentState" : "SharpProofEffect.None")
+                + """
+                    , Complete = true, PreconditionFree = true)]
+                    public static void Set(
+                """
+                + (array ? "int[] value" : "Box value")
+                + ") { "
+                + (
+                    writer
+                        ? (
+                            array
+                                ? "if (value != null && value.Length > 0) { value[0] = 5; if (value.Length > 1) value[1] = 5; }"
+                                : "if (value != null) value.Value = 5;"
+                        )
+                        : ""
+                )
+                + " } }"
+        );
         var path = Path.Combine(directory.FullName, "TrustedWriter.dll");
+
         Assert.That(external.Emit(path).Success, Is.True);
+
         var runtime = System.Reflection.Assembly.Load(await File.ReadAllBytesAsync(path));
         var boxType = runtime.GetType("Box")!;
         var actual = array ? (object)new[] { 3, 3 } : Activator.CreateInstance(boxType)!;
         if (!array)
-        { boxType.GetField("Value")!.SetValue(actual, 3); }
+        {
+            boxType.GetField("Value")!.SetValue(actual, 3);
+        }
         runtime.GetType("Boundary")!.GetMethod("Set")!.Invoke(null, [actual]);
+
         Assert.That(array ? ((int[])actual)[0] : boxType.GetField("Value")!.GetValue(actual), Is.EqualTo(writer ? 5 : 3));
+
         var type = array ? "int[]" : "Box";
         var cell = array ? "value[0]" : "value.Value";
         var length = scenario is "neighbor" or "guard" ? 2 : 1;
@@ -69,35 +91,79 @@ internal sealed class NativeOpaqueCallTests
             "length" => "value.Length == 1",
             "lazy" => "true || value[0] == 5",
             "guard" => "value[value[1]] == 7",
-            _ => cell + " == 5"
+            _ => cell + " == 5",
         };
         var afterCall = scenario is "overwrite-true" or "overwrite-false" or "neighbor" ? cell + " = 7; " : "";
-        var source = "using SharpProof.Attributes; public static class Subject { public static int Target(" + type + " value) { " +
-            "Contract.Requires(value != null" + (array ? " && value.Length == " + length : "") + " && " + cell + " == 3); " +
-            "Contract.Ensures(" + postcondition + "); " + (array ? cell + " = 3; " : "") + "Boundary.Set(value); " + afterCall + "return 0; } }";
-        var compilation = CSharpCompilation.Create("TrustedCaller", [CSharpSyntaxTree.ParseText(source,
-            (CSharpParseOptions)external.SyntaxTrees.Single().Options, "Subject.cs")],
-            external.References.Append(MetadataReference.CreateFromFile(path)), external.Options);
+        var source =
+            "using SharpProof.Attributes; public static class Subject { public static int Target("
+            + type
+            + " value) { "
+            + "Contract.Requires(value != null"
+            + (array ? " && value.Length == " + length : "")
+            + " && "
+            + cell
+            + " == 3); "
+            + "Contract.Ensures("
+            + postcondition
+            + "); "
+            + (array ? cell + " = 3; " : "")
+            + "Boundary.Set(value); "
+            + afterCall
+            + "return 0; } }";
+        var compilation = CSharpCompilation.Create(
+            "TrustedCaller",
+            [CSharpSyntaxTree.ParseText(source, (CSharpParseOptions)external.SyntaxTrees.Single().Options, "Subject.cs")],
+            external.References.Append(MetadataReference.CreateFromFile(path)),
+            external.Options
+        );
         TestCompilation.AssertNoErrors(compilation);
-        var artifact = CompilerManifestArtifactProducer.Create(compilation, "/project", "net9.0", WorkerFeatureSet.All,
-            new ClaimManifestBuilder(compilation).Build(), WorkerBudgets.DefaultMaximumExpressionDepth, TestContext.CurrentContext.CancellationToken);
+        var artifact = CompilerManifestArtifactProducer.Create(
+            compilation,
+            "/project",
+            "net9.0",
+            WorkerFeatureSet.All,
+            new ClaimManifestBuilder(compilation).Build(),
+            WorkerBudgets.DefaultMaximumExpressionDepth,
+            TestContext.CurrentContext.CancellationToken
+        );
         using var project = await ShadowTestProject.CreateAsync(artifact);
         artifact = project.Artifact;
         var preparation = project.Snapshot.Callables.Single();
+
         Assert.That(preparation.Total, Is.Not.Null, preparation.FailureReason.ToString());
+
         var candidate = PassiveCallableArtifactAdapter.Enroll(preparation)!;
         var call = candidate.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrCallInstruction>().Single();
         var description = candidate.Factory.GetString(candidate.Factory.GetOperationInfo(call.Operation).Description!.Value);
+
         Assert.That(description, Does.StartWith("opaque-call:"));
+
         var effects = int.Parse(description.Split(':')[1], System.Globalization.CultureInfo.InvariantCulture);
+
         Assert.That(effects & 4, Is.EqualTo(writer ? 4 : 0));
         Assert.That(effects & 1, Is.Zero);
-        Assert.That(PassiveCallableVcBuilder.TryBuild(candidate, out var plan, out var reason, cancellationToken: TestContext.CurrentContext.CancellationToken), Is.True, reason.ToString());
+        Assert.That(
+            PassiveCallableVcBuilder.TryBuild(
+                candidate,
+                out var plan,
+                out var reason,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            ),
+            Is.True,
+            reason.ToString()
+        );
+
         using var solver = new PassiveCallableSolver(plan!);
         var result = await solver.VerifyEnsuresAsync(0, cancellationToken: TestContext.CurrentContext.CancellationToken);
         var unknown = writer && scenario is "untouched" or "neighbor" or "guard";
         var refuted = !writer && scenario != "no-op-stable" || scenario == "overwrite-false";
-        Assert.That(result.Outcome, unknown ? Is.TypeOf<UnknownOutcome>() : refuted ? Is.TypeOf<RefutedOutcome>() : Is.TypeOf<ProvenOutcome>());
+
+        Assert.That(
+            result.Outcome,
+            unknown ? Is.TypeOf<UnknownOutcome>()
+                : refuted ? Is.TypeOf<RefutedOutcome>()
+                : Is.TypeOf<ProvenOutcome>()
+        );
         Assert.That(result.Reason, Is.EqualTo(unknown ? WorkerClaimReason.CounterexampleNotReplayable : WorkerClaimReason.None));
     }
 
@@ -107,16 +173,25 @@ internal sealed class NativeOpaqueCallTests
     public async Task UnknownResultsDoNotBlockUnrelatedPostconditions(string call)
     {
         System.ArgumentNullException.ThrowIfNull(call);
-        var preparation = Prepare("public static int Target(System.Version version, int value) { " +
-            "Contract.Ensures(Contract.Result<int>() == value); var ignored = " + call + "; return value; }");
+
+        var preparation = Prepare(
+            "public static int Target(System.Version version, int value) { "
+                + "Contract.Ensures(Contract.Result<int>() == value); var ignored = "
+                + call
+                + "; return value; }"
+        );
+
         Assert.That(await PostconditionAsync(preparation), Is.EqualTo(WorkerClaimOutcome.Proven));
     }
 
     [Test]
     public async Task PostconditionOnAnUnknownResultIsNeverRefuted()
     {
-        var preparation = Prepare("public static int Target(System.Version version) { " +
-            "Contract.Ensures(Contract.Result<int>() == 1); return version.GetHashCode(); }");
+        var preparation = Prepare(
+            "public static int Target(System.Version version) { "
+                + "Contract.Ensures(Contract.Result<int>() == 1); return version.GetHashCode(); }"
+        );
+
         Assert.That(await PostconditionAsync(preparation), Is.EqualTo(WorkerClaimOutcome.Unknown));
     }
 
@@ -126,10 +201,16 @@ internal sealed class NativeOpaqueCallTests
     {
         // The callee may write any array. Reads before the call keep their captured values.
         System.ArgumentNullException.ThrowIfNull(body);
-        var preparation = Prepare("public static int Target(int[] items) { " +
-            "Contract.Requires(items != null && items.Length == 2 && items[0] == 2 && items[1] == 1); " +
-            "Contract.Ensures(Contract.Result<int>() == 2); " + body + " }");
+
+        var preparation = Prepare(
+            "public static int Target(int[] items) { "
+                + "Contract.Requires(items != null && items.Length == 2 && items[0] == 2 && items[1] == 1); "
+                + "Contract.Ensures(Contract.Result<int>() == 2); "
+                + body
+                + " }"
+        );
         var outcome = await PostconditionAsync(preparation);
+
         Assert.That(outcome, Is.EqualTo(expected));
     }
 
@@ -139,6 +220,7 @@ internal sealed class NativeOpaqueCallTests
         var uncaught = await ExceptionsAsync("Contract.Requires(version != null); return version.GetHashCode();");
         var caught = await ExceptionsAsync("try { return version.GetHashCode(); } catch (System.Exception) { return 0; }");
         var bare = await ExceptionsAsync("try { return version.GetHashCode(); } catch { return 0; }");
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(uncaught.Outcome, Is.Not.TypeOf<ProvenOutcome>());
@@ -153,10 +235,14 @@ internal sealed class NativeOpaqueCallTests
     {
         // The unknown exception may or may not be an ArgumentException.
         var narrow = await ExceptionsAsync("try { return version.GetHashCode(); } catch (System.ArgumentException) { return 0; }");
-        var covered = await ExceptionsAsync("try { return version.GetHashCode(); } catch (System.ArgumentException) { return 0; } " +
-            "catch (System.Exception) { return 1; }");
-        var rethrown = await ExceptionsAsync("try { return version.GetHashCode(); } catch (System.ArgumentException) { throw; } " +
-            "catch (System.Exception) { return 1; }");
+        var covered = await ExceptionsAsync(
+            "try { return version.GetHashCode(); } catch (System.ArgumentException) { return 0; } "
+                + "catch (System.Exception) { return 1; }"
+        );
+        var rethrown = await ExceptionsAsync(
+            "try { return version.GetHashCode(); } catch (System.ArgumentException) { throw; } " + "catch (System.Exception) { return 1; }"
+        );
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(narrow.Outcome, Is.Not.TypeOf<ProvenOutcome>());
@@ -172,15 +258,29 @@ internal sealed class NativeOpaqueCallTests
     public async Task ReachableOpaqueCallsBlockAllocationAndPurityProofs(string body, bool proven)
     {
         System.ArgumentNullException.ThrowIfNull(body);
-        var preparation = Prepare("[ZeroAllocations, EnforcePure] public static int Target(System.Version version, int x) { " + body + " }");
-        var allocations = await NativeEffectSiteVerifier.VerifyAsync(preparation, new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
-        var purity = await NativeEffectSiteVerifier.VerifyPurityAsync(preparation, new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
+
+        var preparation = Prepare(
+            "[ZeroAllocations, EnforcePure] public static int Target(System.Version version, int x) { " + body + " }"
+        );
+        var allocations = await NativeEffectSiteVerifier.VerifyAsync(
+            preparation,
+            new WorkerBudgets(),
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+        var purity = await NativeEffectSiteVerifier.VerifyPurityAsync(
+            preparation,
+            new WorkerBudgets(),
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+
         using (Assert.EnterMultipleScope())
         {
             foreach (var result in ImmutableArray.Create(allocations, purity))
             {
                 if (proven)
-                { Assert.That(result.Outcome, Is.TypeOf<ProvenOutcome>(), result.Reason.ToString()); }
+                {
+                    Assert.That(result.Outcome, Is.TypeOf<ProvenOutcome>(), result.Reason.ToString());
+                }
                 else
                 {
                     Assert.That(result.Outcome, Is.Not.TypeOf<ProvenOutcome>());
@@ -200,8 +300,14 @@ internal sealed class NativeOpaqueCallTests
         // unobservable. Constructing one is an unknown call that builds an
         // unknown value, and nothing it holds is known.
         System.ArgumentNullException.ThrowIfNull(body);
-        var preparation = Prepare("public static int Target(System.DateTime time, int value) { " +
-            "Contract.Ensures(Contract.Result<int>() == value); " + body + " }");
+
+        var preparation = Prepare(
+            "public static int Target(System.DateTime time, int value) { "
+                + "Contract.Ensures(Contract.Result<int>() == value); "
+                + body
+                + " }"
+        );
+
         Assert.That(await PostconditionAsync(preparation), Is.EqualTo(outcome));
     }
 
@@ -210,19 +316,35 @@ internal sealed class NativeOpaqueCallTests
     public async Task CatchAllHandlesDispatchedAndConstrainedCalls(bool guarded, Type? outcome)
     {
         const string body = "var entry = _collection.Find(item.Key); return entry.Value.Equals(item.Value);";
-        var artifact = CompilerTotalCallableArtifactTests.CreateArtifact("""
+        var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(
+            """
             using System.Collections.Generic;
             using SharpProof.Attributes;
             public class Tree<TKey, TValue> { public virtual KeyValuePair<TKey, TValue> Find(TKey key) { throw new System.Exception(); } }
             public class Map<TKey, TValue> {
                 private Tree<TKey, TValue> _collection { get; set; }
                 [DoesNotThrow] public bool Contains(KeyValuePair<TKey, TValue> item) {
-            """ + (guarded ? "try { " + body + " } catch (System.Exception) { return false; }" : body) + " } }");
-        CompilerManifestArtifactJson.DeserializePrepared(CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken), out var preparations, cancellationToken: TestContext.CurrentContext.CancellationToken);
+            """
+                + (guarded ? "try { " + body + " } catch (System.Exception) { return false; }" : body)
+                + " } }"
+        );
+        CompilerManifestArtifactJson.DeserializePrepared(
+            CompilerManifestArtifactJson.SerializeProducerValidated(
+                artifact,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            ),
+            out var preparations,
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
         var result = await NativeExceptionEffectVerifier.VerifyAsync(
-            preparations.Single(preparation => preparation.EffectClaims.Length != 0), new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
+            preparations.Single(preparation => preparation.EffectClaims.Length != 0),
+            new WorkerBudgets(),
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
         if (outcome != null)
-        { Assert.That(result.Outcome, Is.TypeOf(outcome), result.Reason.ToString()); }
+        {
+            Assert.That(result.Outcome, Is.TypeOf(outcome), result.Reason.ToString());
+        }
         else
         {
             Assert.That(result.Outcome, Is.Null);
@@ -234,15 +356,28 @@ internal sealed class NativeOpaqueCallTests
     {
         System.ArgumentNullException.ThrowIfNull(body);
         var preparation = Prepare("[DoesNotThrow] public static int Target(System.Version version) { " + body + " }");
-        return await NativeExceptionEffectVerifier.VerifyAsync(preparation, new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
+        return await NativeExceptionEffectVerifier.VerifyAsync(
+            preparation,
+            new WorkerBudgets(),
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
     }
 
     private static async Task<WorkerClaimOutcome> PostconditionAsync(CompilerCallablePreparation preparation)
     {
         System.ArgumentNullException.ThrowIfNull(preparation);
         var resultBuilder = ImmutableArray.CreateBuilder<WorkerClaimResult>();
-        await TotalCallableVerifier.VerifyAsync(preparation, new WorkerBudgets(),
-            check => { System.ArgumentNullException.ThrowIfNull(check); resultBuilder.Add(CallableClaimResultAssembler.FromTotal(preparation, check)); }, null, TestContext.CurrentContext.CancellationToken);
+        await TotalCallableVerifier.VerifyAsync(
+            preparation,
+            new WorkerBudgets(),
+            check =>
+            {
+                System.ArgumentNullException.ThrowIfNull(check);
+                resultBuilder.Add(CallableClaimResultAssembler.FromTotal(preparation, check));
+            },
+            null,
+            TestContext.CurrentContext.CancellationToken
+        );
         var results = resultBuilder.ToImmutable();
         return results.Length == 0 ? WorkerClaimOutcome.Unknown : results[^1].Outcome;
     }
@@ -251,8 +386,16 @@ internal sealed class NativeOpaqueCallTests
     {
         System.ArgumentNullException.ThrowIfNull(method);
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(
-            "using SharpProof.Attributes; public static class C { " + method + " }");
-        CompilerManifestArtifactJson.DeserializePrepared(CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken), out var preparations, cancellationToken: TestContext.CurrentContext.CancellationToken);
+            "using SharpProof.Attributes; public static class C { " + method + " }"
+        );
+        CompilerManifestArtifactJson.DeserializePrepared(
+            CompilerManifestArtifactJson.SerializeProducerValidated(
+                artifact,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            ),
+            out var preparations,
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
         return preparations.Single(preparation => preparation.Entry.CallableId.Contains("C.Target", StringComparison.Ordinal));
     }
 }

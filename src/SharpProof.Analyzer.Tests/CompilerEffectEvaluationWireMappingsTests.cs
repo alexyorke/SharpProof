@@ -3,14 +3,10 @@ using NUnit.Framework;
 using SharpProof.CompilerArtifact;
 using SharpProof.CompilerCollector;
 using SharpProof.Worker.Protocol;
-using CoreEffectEvaluationCertainty =
-    SharpProof.Compiler.Semantics.EffectEvaluationCertainty;
-using CoreEffectEvaluationContractKind =
-    SharpProof.Compiler.Semantics.EffectEvaluationContractKind;
-using CoreEffectEvaluationOutcome =
-    SharpProof.Compiler.Semantics.EffectEvaluationOutcome;
-using CoreEffectEvaluationReason =
-    SharpProof.Compiler.Semantics.EffectEvaluationReason;
+using CoreEffectEvaluationCertainty = SharpProof.Compiler.Semantics.EffectEvaluationCertainty;
+using CoreEffectEvaluationContractKind = SharpProof.Compiler.Semantics.EffectEvaluationContractKind;
+using CoreEffectEvaluationOutcome = SharpProof.Compiler.Semantics.EffectEvaluationOutcome;
+using CoreEffectEvaluationReason = SharpProof.Compiler.Semantics.EffectEvaluationReason;
 
 namespace SharpProof.Analyzer.Test;
 
@@ -23,39 +19,52 @@ public sealed class CompilerEffectEvaluationWireMappingsTests
         AssertClosedMapping(
             Enum.GetValues<CoreEffectEvaluationContractKind>(),
             value => CompilerEffectEvaluationWireMappings.ToWorker(value),
-            Enum.GetValues<WorkerEffectContractKind>()
-                .Where(static value => value != WorkerEffectContractKind.Unspecified));
+            Enum.GetValues<WorkerEffectContractKind>().Where(static value => value != WorkerEffectContractKind.Unspecified)
+        );
         AssertClosedMapping(
             Enum.GetValues<CoreEffectEvaluationOutcome>(),
             value => CompilerEffectEvaluationWireMappings.ToWorker(value),
-            ImmutableArray.Create(WorkerClaimOutcome.Proven, WorkerClaimOutcome.Refuted, WorkerClaimOutcome.Unknown));
+            ImmutableArray.Create(WorkerClaimOutcome.Proven, WorkerClaimOutcome.Refuted, WorkerClaimOutcome.Unknown)
+        );
         AssertClosedMapping(
             Enum.GetValues<CoreEffectEvaluationReason>(),
             value => CompilerEffectEvaluationWireMappings.ToWorker(value),
-            ImmutableArray.Create(WorkerClaimReason.None, WorkerClaimReason.UnsupportedContract, WorkerClaimReason.EffectContractNotEstablished, WorkerClaimReason.EffectSummaryIncomplete, WorkerClaimReason.ResourceLimit, WorkerClaimReason.UnsupportedBody));
+            ImmutableArray.Create(
+                WorkerClaimReason.None,
+                WorkerClaimReason.UnsupportedContract,
+                WorkerClaimReason.EffectContractNotEstablished,
+                WorkerClaimReason.EffectSummaryIncomplete,
+                WorkerClaimReason.ResourceLimit,
+                WorkerClaimReason.UnsupportedBody
+            )
+        );
         AssertClosedMapping(
             Enum.GetValues<CoreEffectEvaluationCertainty>(),
             value => CompilerEffectEvaluationWireMappings.ToWorker(value),
-            ImmutableArray.Create(WorkerEffectEvidenceCertainty.IncompleteMayEffectSummary, WorkerEffectEvidenceCertainty.CompleteMayEffectSummary, WorkerEffectEvidenceCertainty.TrustedCompleteBoundary, WorkerEffectEvidenceCertainty.DefiniteViolation, WorkerEffectEvidenceCertainty.Unavailable));
+            ImmutableArray.Create(
+                WorkerEffectEvidenceCertainty.IncompleteMayEffectSummary,
+                WorkerEffectEvidenceCertainty.CompleteMayEffectSummary,
+                WorkerEffectEvidenceCertainty.TrustedCompleteBoundary,
+                WorkerEffectEvidenceCertainty.DefiniteViolation,
+                WorkerEffectEvidenceCertainty.Unavailable
+            )
+        );
     }
 
     [Test]
     public void FutureNeutralEffectEvaluationValuesFailClosed()
     {
-        AssertInvalid(() => CompilerEffectEvaluationWireMappings.ToWorker(
-            (CoreEffectEvaluationContractKind)int.MaxValue));
-        AssertInvalid(() => CompilerEffectEvaluationWireMappings.ToWorker(
-            (CoreEffectEvaluationOutcome)int.MaxValue));
-        AssertInvalid(() => CompilerEffectEvaluationWireMappings.ToWorker(
-            (CoreEffectEvaluationReason)int.MaxValue));
-        AssertInvalid(() => CompilerEffectEvaluationWireMappings.ToWorker(
-            (CoreEffectEvaluationCertainty)int.MaxValue));
+        AssertInvalid(() => CompilerEffectEvaluationWireMappings.ToWorker((CoreEffectEvaluationContractKind)int.MaxValue));
+        AssertInvalid(() => CompilerEffectEvaluationWireMappings.ToWorker((CoreEffectEvaluationOutcome)int.MaxValue));
+        AssertInvalid(() => CompilerEffectEvaluationWireMappings.ToWorker((CoreEffectEvaluationReason)int.MaxValue));
+        AssertInvalid(() => CompilerEffectEvaluationWireMappings.ToWorker((CoreEffectEvaluationCertainty)int.MaxValue));
     }
 
     private static void AssertClosedMapping<TSource, TTarget>(
         IEnumerable<TSource> values,
         Func<TSource, TTarget> map,
-        IEnumerable<TTarget> expected)
+        IEnumerable<TTarget> expected
+    )
     {
         System.ArgumentNullException.ThrowIfNull(expected);
         System.ArgumentNullException.ThrowIfNull(map);

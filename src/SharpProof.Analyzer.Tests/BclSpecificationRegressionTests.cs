@@ -35,7 +35,8 @@ public sealed class BclSpecificationRegressionTests
             }
             """,
             "effects",
-            ["SP0002"]);
+            ["SP0002"]
+        );
 
         Assert.That(diagnostics, Is.Empty);
     }
@@ -45,6 +46,7 @@ public sealed class BclSpecificationRegressionTests
     public async Task NullableValueRemainsConservativeUntilItsGuardIsModeled(string expression)
     {
         ArgumentException.ThrowIfNullOrEmpty(expression);
+
         // Nullable.Value can consult resource-message culture callbacks on its
         // empty path. The advisory effect model has no relationship between
         // HasValue and Value, so even a guarded unwrap retains that boundary.
@@ -57,7 +59,8 @@ public sealed class BclSpecificationRegressionTests
             }
             """,
             "effects",
-            ["SP0002"]);
+            ["SP0002"]
+        );
 
         AnalyzerTestHost.AssertIds(diagnostics, "SP0002", 1);
         AnalyzerTestHost.AssertMessageContains(diagnostics.Single(), "Unwrap");

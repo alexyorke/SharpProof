@@ -19,9 +19,9 @@ public sealed class FloatingPredicateApproximationControlAuditTests
     public async Task IndependentResultTautologyRemainsProven(string valueType, bool inequality)
     {
         System.ArgumentNullException.ThrowIfNull(valueType);
+
         var comparison = inequality ? "!=" : "==";
-        var source = CreateSource(valueType + " value", "",
-            "var copy = value; var ignored = value " + comparison + " copy; return true;");
+        var source = CreateSource(valueType + " value", "", "var copy = value; var ignored = value " + comparison + " copy; return true;");
         object witness = valueType == "double" ? (object)double.NaN : float.NaN;
         await ObserveAndVerifyAsync(valueType + "-independent-" + (inequality ? "neq" : "eq"), source, [witness]);
     }
@@ -33,9 +33,13 @@ public sealed class FloatingPredicateApproximationControlAuditTests
     public async Task UnreachableFloatingComparisonRemainsProven(string valueType, bool inequality)
     {
         System.ArgumentNullException.ThrowIfNull(valueType);
+
         var comparison = inequality ? "!=" : "==";
-        var source = CreateSource(valueType + " value, bool compare", "!compare",
-            "var copy = value; if (compare) return value " + comparison + " copy; return true;");
+        var source = CreateSource(
+            valueType + " value, bool compare",
+            "!compare",
+            "var copy = value; if (compare) return value " + comparison + " copy; return true;"
+        );
         object witness = valueType == "double" ? (object)double.NaN : float.NaN;
         await ObserveAndVerifyAsync(valueType + "-unreachable-" + (inequality ? "neq" : "eq"), source, [witness, false]);
     }
@@ -52,21 +56,27 @@ public sealed class FloatingPredicateApproximationControlAuditTests
         System.ArgumentNullException.ThrowIfNull(body);
         System.ArgumentNullException.ThrowIfNull(parameters);
         System.ArgumentNullException.ThrowIfNull(requires);
-        return "#undef SHARPPROOF_CONTRACTS\nusing SharpProof.Attributes;\npublic static class Subject {\n" +
-            "    public static bool Target(" + parameters + ") {\n" +
-            (requires.Length == 0 ? "" : "        Contract.Requires(" + requires + ");\n") +
-            "        Contract.Ensures(Contract.Result<bool>());\n" +
-            "        " + body + "\n    }\n}\n";
+        return "#undef SHARPPROOF_CONTRACTS\nusing SharpProof.Attributes;\npublic static class Subject {\n"
+            + "    public static bool Target("
+            + parameters
+            + ") {\n"
+            + (requires.Length == 0 ? "" : "        Contract.Requires(" + requires + ");\n")
+            + "        Contract.Ensures(Contract.Result<bool>());\n"
+            + "        "
+            + body
+            + "\n    }\n}\n";
     }
 
     private static async Task ObserveAndVerifyAsync(string scenario, string source, ImmutableArray<object?> witnesses)
     {
         if (witnesses.IsDefault)
-        { throw new ArgumentNullException(nameof(witnesses)); }
+        {
+            throw new ArgumentNullException(nameof(witnesses));
+        }
         System.ArgumentNullException.ThrowIfNull(scenario);
         System.ArgumentNullException.ThrowIfNull(source);
-        var repository = Environment.GetEnvironmentVariable("SHARPPROOF_REPO_ROOT") ??
-            throw new AssertionException("Canonical container repository root is missing.");
+        var repository = Environment.GetEnvironmentVariable("SHARPPROOF_REPO_ROOT")
+            ?? throw new AssertionException("Canonical container repository root is missing.");
         var evidence = Path.Combine(repository, "artifacts", "correctness", "floating-predicates-audit", "approximation-controls");
         Directory.CreateDirectory(evidence);
         await File.WriteAllTextAsync(Path.Combine(evidence, scenario + ".observed.cs"), source);
@@ -84,35 +94,54 @@ public sealed class FloatingPredicateApproximationControlAuditTests
         {
             var method = runtime.LoadFromStream(image).GetType("Subject")!.GetMethod("Target")!;
             var actual = (bool)method.Invoke(null, witnesses.ToArray())!;
-            runtimeObservation = $"scenario={scenario}; CLR={actual}; " +
-                $"IL={Convert.ToHexString(method.GetMethodBody()!.GetILAsByteArray()!)}; " +
-                $"sourceSHA256={WorkerProtocolJson.ComputeSha256((Encoding.UTF8.GetBytes(source)).ToImmutableArray())}; " +
-                $"PE_SHA256={WorkerProtocolJson.ComputeSha256(imageBytes)}";
+            runtimeObservation =
+                $"scenario={scenario}; CLR={actual}; "
+                + $"IL={Convert.ToHexString(method.GetMethodBody()!.GetILAsByteArray()!)}; "
+                + $"sourceSHA256={WorkerProtocolJson.ComputeSha256((Encoding.UTF8.GetBytes(source)).ToImmutableArray())}; "
+                + $"PE_SHA256={WorkerProtocolJson.ComputeSha256(imageBytes)}";
             TestContext.WriteLine(runtimeObservation);
             await File.WriteAllTextAsync(Path.Combine(evidence, scenario + ".clr.txt"), runtimeObservation + "\n");
             Assert.That(actual, Is.True, runtimeObservation);
         }
-        finally { runtime.Unload(); }
+        finally
+        {
+            runtime.Unload();
+        }
 
         // The emitted CLR oracle and captured contract use this same compilation.
         var discovery = new ClaimManifestBuilder(compilation).Build();
-        var artifact = CompilerManifestArtifactProducer.Create(compilation, "/project", "net9.0", WorkerFeatureSet.All,
-            discovery, WorkerBudgets.DefaultMaximumExpressionDepth, TestContext.CurrentContext.CancellationToken);
+        var artifact = CompilerManifestArtifactProducer.Create(
+            compilation,
+            "/project",
+            "net9.0",
+            WorkerFeatureSet.All,
+            discovery,
+            WorkerBudgets.DefaultMaximumExpressionDepth,
+            TestContext.CurrentContext.CancellationToken
+        );
         Assert.That(artifact.Manifest.Claims, Has.Length.EqualTo(1));
-        await File.WriteAllTextAsync(Path.Combine(evidence, scenario + ".compiler-artifact.json"),
-            CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken));
+        await File.WriteAllTextAsync(
+            Path.Combine(evidence, scenario + ".compiler-artifact.json"),
+            CompilerManifestArtifactJson.SerializeProducerValidated(
+                artifact,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            )
+        );
         var hasTotal = artifact.Callables.Single().Total != null;
         Assert.That(hasTotal, Is.True, "The control requires an admitted compiler-captured total body.");
         using var project = await ShadowTestProject.CreateAsync(artifact, cacheEnabled: false);
         artifact = project.Artifact;
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
-        await File.WriteAllTextAsync(Path.Combine(evidence, scenario + ".worker-response.json"), WorkerProtocolJson.SerializeResponse(response));
+        await File.WriteAllTextAsync(
+            Path.Combine(evidence, scenario + ".worker-response.json"),
+            WorkerProtocolJson.SerializeResponse(response)
+        );
         Assert.That(response.Errors, Is.Empty);
         Assert.That(WorkerProtocolJson.Validate(response, project.Bind().InputHash, response.Manifest).IsValid, Is.True);
         var claim = response.ClaimResults.Single();
-        var observation = runtimeObservation +
-            $"; capturedTotal={hasTotal}; native={claim.Outcome}; reason={claim.Reason}; vacuity={claim.Vacuity}";
+        var observation =
+            runtimeObservation + $"; capturedTotal={hasTotal}; native={claim.Outcome}; reason={claim.Reason}; vacuity={claim.Vacuity}";
         TestContext.WriteLine(observation);
         await File.WriteAllTextAsync(Path.Combine(evidence, scenario + ".observation.txt"), observation + "\n");
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), observation);

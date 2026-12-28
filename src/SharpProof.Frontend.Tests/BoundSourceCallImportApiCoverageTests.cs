@@ -22,22 +22,34 @@ public sealed class BoundSourceCallImportApiCoverageTests
     public async Task ActualBoundCalleeRetainsImporterAndMarkerAdmission(string clauseKind, bool longPath)
     {
         System.ArgumentNullException.ThrowIfNull(clauseKind);
+
         var clause = clauseKind switch
         {
             "assume" => "SharpProof.Attributes.Contract.Assume(true);",
             "requires" => "SharpProof.Attributes.Contract.Requires(value >= 0);",
-            _ => ""
+            _ => "",
         };
-        var source = "public static class Subject { public static int Target(int value) => Helper(value); " +
-            "public static int Helper(int value) { " + clause + " return value + 1; } }";
+        var source =
+            "public static class Subject { public static int Target(int value) => Helper(value); "
+            + "public static int Helper(int value) { "
+            + clause
+            + " return value + 1; } }";
         var path = longPath ? new string('p', 4097) + ".cs" : "bound-source.cs";
         var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp12), path);
-        var compilation = CSharpCompilation.Create("BoundSourceCallSubject", [tree], TestMetadataReferences.WithSharpProof,
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release));
+        var compilation = CSharpCompilation.Create(
+            "BoundSourceCallSubject",
+            [tree],
+            TestMetadataReferences.WithSharpProof,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release)
+        );
+
         Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
+
         Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+
         var load = new AssemblyLoadContext("BoundSourceCallSubject", isCollectible: true);
         try
         {
@@ -47,7 +59,10 @@ public sealed class BoundSourceCallImportApiCoverageTests
             Assert.That(runtime.GetMethod("Target")!.Invoke(null, [5]), Is.EqualTo(6));
             Assert.That(runtime.GetMethod("Helper")!.Invoke(null, [5]), Is.EqualTo(6));
             var model = compilation.GetSemanticModel(tree);
-            var methods = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().ToImmutableArray();
+            var methods = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+                .DescendantNodes()
+                .OfType<MethodDeclarationSyntax>()
+                .ToImmutableArray();
             var targetSyntax = methods.Single(m => m.Identifier.ValueText == "Target");
             var helperSyntax = methods.Single(m => m.Identifier.ValueText == "Helper");
             var targetGraph = ControlFlowGraph.Create(targetSyntax, model)!;
@@ -69,19 +84,34 @@ public sealed class BoundSourceCallImportApiCoverageTests
                 Assert.That(binding.Clauses, Has.Length.EqualTo(clauseKind == "plain" ? 0 : 1));
                 if (clauseKind != "plain")
                 {
-                    Assert.That(binding.Clauses[0].Kind, Is.EqualTo(clauseKind == "assume" ? BoundContractKind.Assume : BoundContractKind.Requires));
+                    Assert.That(
+                        binding.Clauses[0].Kind,
+                        Is.EqualTo(clauseKind == "assume" ? BoundContractKind.Assume : BoundContractKind.Requires)
+                    );
                     Assert.That(factory.GetOperationInfo(binding.Clauses[0].SourceOperation).SourceSpan!.Document, Is.EqualTo(path));
                 }
-                candidate.SourceCallPreconditions = [.. binding.Clauses.Where(c => c.Kind == BoundContractKind.Requires)
-                    .Select(c => new TotalSourcePrecondition(c.Value, c.SafeCondition, c.SourceOperation))];
+                candidate.SourceCallPreconditions =
+                [
+                    .. binding
+                        .Clauses.Where(c => c.Kind == BoundContractKind.Requires)
+                        .Select(c => new TotalSourcePrecondition(c.Value, c.SafeCondition, c.SourceOperation)),
+                ];
                 var prepared = RoslynProgramLowering.LowerCandidate(helperGraph, candidate);
                 Assert.That(candidate.Compilation, Is.SameAs(compilation));
                 Assert.That(prepared.IsExact, Is.True);
                 Assert.That(prepared.ConstructionLimitExceeded, Is.False);
-                Assert.That(prepared.Program.Blocks.SelectMany(b => b.Instructions).OfType<IrAssumeInstruction>().Count(),
-                    Is.EqualTo(clauseKind == "assume" ? 1 : 0));
-                var direct = new IrProgramInterpreter(factory).Execute(prepared.Program,
-                    ImmutableDictionaryCapture.Create(candidate.Parameters, p => p.Entry, p => factory.CreateIntegerValue(factory.GetVariableInfo(p.Entry).Type, 5)));
+                Assert.That(
+                    prepared.Program.Blocks.SelectMany(b => b.Instructions).OfType<IrAssumeInstruction>().Count(),
+                    Is.EqualTo(clauseKind == "assume" ? 1 : 0)
+                );
+                var direct = new IrProgramInterpreter(factory).Execute(
+                    prepared.Program,
+                    ImmutableDictionaryCapture.Create(
+                        candidate.Parameters,
+                        p => p.Entry,
+                        p => factory.CreateIntegerValue(factory.GetVariableInfo(p.Entry).Type, 5)
+                    )
+                );
                 Assert.That(direct.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
                 Assert.That(direct.ConsumedApproximation, Is.False);
                 Assert.That(direct.ReturnValue!.IntegerNumericValue, Is.EqualTo(new BigInteger(6)));
@@ -102,8 +132,14 @@ public sealed class BoundSourceCallImportApiCoverageTests
             {
                 Assert.That(lowered.IsExact, Is.True);
                 Assert.That(lowered.CallPreconditions, Has.Count.EqualTo(clauseKind == "requires" ? 1 : 0));
-                var replay = new IrProgramInterpreter(factory).Execute(lowered.Program,
-                    ImmutableDictionaryCapture.Create(context.Parameters, p => p.Entry, p => factory.CreateIntegerValue(factory.GetVariableInfo(p.Entry).Type, 5)));
+                var replay = new IrProgramInterpreter(factory).Execute(
+                    lowered.Program,
+                    ImmutableDictionaryCapture.Create(
+                        context.Parameters,
+                        p => p.Entry,
+                        p => factory.CreateIntegerValue(factory.GetVariableInfo(p.Entry).Type, 5)
+                    )
+                );
                 Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
                 Assert.That(replay.ConsumedApproximation, Is.False);
                 Assert.That(replay.ReturnValue!.IntegerNumericValue, Is.EqualTo(new BigInteger(6)));

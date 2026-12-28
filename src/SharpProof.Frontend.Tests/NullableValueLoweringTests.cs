@@ -17,20 +17,29 @@ public sealed class NullableValueLoweringTests
     public void NullableConversionToAReferenceSkipsTheOperatorWhenAbsent(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
-        using var subject = TypedProgramSubject.Create(member,
-            "public readonly struct Header { public static implicit operator string(Header h) => \"host\"; } " +
-            "public sealed class Request { public Header Host => default; public Header this[string key] => default; }");
+
+        using var subject = TypedProgramSubject.Create(
+            member,
+            "public readonly struct Header { public static implicit operator string(Header h) => \"host\"; } "
+                + "public sealed class Request { public Header Host => default; public Header this[string key] => default; }"
+        );
+
         Assert.That(subject.Invoke([false]), Is.Null);
         Assert.That(subject.Invoke([true]), Is.EqualTo("host"));
+
         var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
     }
 
     [Test]
     public void ExplicitNullableConversionToAReference()
     {
-        using var subject = TypedProgramSubject.Create("string Target(bool present) { Header? h = present ? new Header() : null; return (string)h; }",
-            "public readonly struct Header { public static explicit operator string(Header h) => \"host\"; }");
+        using var subject = TypedProgramSubject.Create(
+            "string Target(bool present) { Header? h = present ? new Header() : null; return (string)h; }",
+            "public readonly struct Header { public static explicit operator string(Header h) => \"host\"; }"
+        );
+
         Assert.That(subject.Invoke([false]), Is.Null);
         Assert.That(subject.Invoke([true]), Is.EqualTo("host"));
         Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.True);
@@ -39,24 +48,46 @@ public sealed class NullableValueLoweringTests
     [Test]
     public void NullableReferenceConversionRequiresALowerableOperand()
     {
-        using var subject = TypedProgramSubject.Create("string Target(Header? value) => __refvalue(__makeref(value), Header?);",
-            "public readonly struct Header { public static implicit operator string(Header h) => \"host\"; }");
+        using var subject = TypedProgramSubject.Create(
+            "string Target(Header? value) => __refvalue(__makeref(value), Header?);",
+            "public readonly struct Header { public static implicit operator string(Header h) => \"host\"; }"
+        );
+
         Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
     }
 
-    [TestCase("public readonly struct Header { public static implicit operator string(Header value) { SharpProof.Attributes.Contract.Requires(false); return \"ok\"; } }")]
-    [TestCase("public readonly struct Header { static Header() { throw new System.Exception(); } public static implicit operator string(Header value) => \"ok\"; }")]
+    [TestCase(
+        "public readonly struct Header { public static implicit operator string(Header value) { SharpProof.Attributes.Contract.Requires(false); return \"ok\"; } }"
+    )]
+    [TestCase(
+        "public readonly struct Header { static Header() { throw new System.Exception(); } public static implicit operator string(Header value) => \"ok\"; }"
+    )]
     public void NullableConversionRetainsOperatorAdmissionChecks(string declaration)
     {
         ArgumentNullException.ThrowIfNull(declaration);
+
         using var subject = TypedProgramSubject.Create("string Target(Header? value) => value;", declaration);
-        var lowered = RoslynProgramLowering.LowerCandidate(subject.Graph, subject.Context, frame =>
-        {
-            var binding = new TotalContractBinder(subject.Compilation, frame.Factory).BindTotalRequires(frame);
-            frame.SourceCallPreconditions = [.. binding.Clauses.Select(static clause =>
-                new TotalSourcePrecondition(clause.Value, clause.SafeCondition, clause.SourceOperation))];
-            return binding.IsSuccess;
-        }, null, TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
+        var lowered = RoslynProgramLowering.LowerCandidate(
+            subject.Graph,
+            subject.Context,
+            frame =>
+            {
+                var binding = new TotalContractBinder(subject.Compilation, frame.Factory).BindTotalRequires(frame);
+                frame.SourceCallPreconditions =
+                [
+                    .. binding.Clauses.Select(static clause => new TotalSourcePrecondition(
+                        clause.Value,
+                        clause.SafeCondition,
+                        clause.SourceOperation
+                    )),
+                ];
+                return binding.IsSuccess;
+            },
+            null,
+            TestContext.CurrentContext.CancellationToken,
+            opaqueCalls: true
+        );
+
         Assert.That(lowered.IsExact, Is.False);
     }
 
@@ -97,7 +128,9 @@ public sealed class NullableValueLoweringTests
     [TestCase("long Target(int x) { " + Maybe + "return (n + 1L) ?? -1L; }")]
     [TestCase("int Target(int x) { bool? b = x < 0 ? null : x > 5; return b == true ? 1 : b == false ? 0 : -1; }")]
     [TestCase("int Target(int x) { bool? b = x < 0 ? null : x > 5; return (!b) == true ? 1 : 0; }")]
-    [TestCase("int Target(int x) { System.DayOfWeek? d = x < 0 ? null : (System.DayOfWeek)x; return d == System.DayOfWeek.Monday ? 1 : d < System.DayOfWeek.Friday ? 2 : 0; }")]
+    [TestCase(
+        "int Target(int x) { System.DayOfWeek? d = x < 0 ? null : (System.DayOfWeek)x; return d == System.DayOfWeek.Monday ? 1 : d < System.DayOfWeek.Friday ? 2 : 0; }"
+    )]
     // The variable holds the value, not a copy of a mutable cell.
     [TestCase("int Target(int x) { " + Maybe + "var m = n; n = null; return (m ?? -1) * 10 + (n ?? -1); }")]
     [TestCase("int Target(int x) { " + Maybe + "n++; return n ?? -1; }")]
@@ -117,11 +150,21 @@ public sealed class NullableValueLoweringTests
     [TestCase("int Target(int x) { uint? u = x < 0 ? null : (uint)x * 1000000000u; return u.GetHashCode(); }")]
     [TestCase("int Target(int x) { bool? b = x < 0 ? null : x > 5; return b.GetHashCode(); }")]
     [TestCase("int Target(int x) { System.DayOfWeek? d = x < 0 ? null : (System.DayOfWeek)x; return d.GetHashCode(); }")]
-    [TestCase("int Target(int x) { bool? b = x < 0 ? null : x > 5; var t = b.ToString(); return t == \"True\" ? 1 : t == \"False\" ? 0 : t == \"\" ? -1 : -2; }")]
-    [TestCase("int Target(int x) { System.DayOfWeek? d = x < 0 ? null : (System.DayOfWeek)x; return (int)((d + 1) ?? System.DayOfWeek.Sunday); }")]
-    [TestCase("int Target(int x) { System.DayOfWeek? d = x < 0 ? null : (System.DayOfWeek)x; return (d - System.DayOfWeek.Monday) ?? -9; }")]
-    [TestCase("int Target(int x) { System.DayOfWeek? d = x < 0 ? null : (System.DayOfWeek)x; d++; return (int)(d ?? System.DayOfWeek.Sunday); }")]
-    [TestCase("int Target(int x) { System.DayOfWeek? d = x < 0 ? null : (System.DayOfWeek)x; return (int)((d | System.DayOfWeek.Monday) ?? System.DayOfWeek.Sunday); }")]
+    [TestCase(
+        "int Target(int x) { bool? b = x < 0 ? null : x > 5; var t = b.ToString(); return t == \"True\" ? 1 : t == \"False\" ? 0 : t == \"\" ? -1 : -2; }"
+    )]
+    [TestCase(
+        "int Target(int x) { System.DayOfWeek? d = x < 0 ? null : (System.DayOfWeek)x; return (int)((d + 1) ?? System.DayOfWeek.Sunday); }"
+    )]
+    [TestCase(
+        "int Target(int x) { System.DayOfWeek? d = x < 0 ? null : (System.DayOfWeek)x; return (d - System.DayOfWeek.Monday) ?? -9; }"
+    )]
+    [TestCase(
+        "int Target(int x) { System.DayOfWeek? d = x < 0 ? null : (System.DayOfWeek)x; d++; return (int)(d ?? System.DayOfWeek.Sunday); }"
+    )]
+    [TestCase(
+        "int Target(int x) { System.DayOfWeek? d = x < 0 ? null : (System.DayOfWeek)x; return (int)((d | System.DayOfWeek.Monday) ?? System.DayOfWeek.Sunday); }"
+    )]
     [TestCase("int Target(int x) { var d = (System.DayOfWeek)x; return (int)(d + 2) * 10 + (d - System.DayOfWeek.Tuesday); }")]
     [TestCase("int Target(int x) { var d = (System.DayOfWeek)x; d++; return (int)d; }")]
     // Operations on a null literal and on a value made present, the type patterns of a nullable,
@@ -133,7 +176,9 @@ public sealed class NullableValueLoweringTests
     [TestCase("int Target(int x) { " + Maybe + "return n is not int ? 1 : 0; }")]
     [TestCase("int Target(int x) { " + Maybe + "return n switch { int => 1, _ => 0 }; }")]
     [TestCase("int Target(int x) { " + Maybe + "object o = x > 1 ? (object)3 : null; return n.Equals(o) ? 1 : 0; }")]
-    [TestCase("int Target(int x) { " + Maybe + "return n.Equals((object)Get(x)) ? 1 : 0; } static int? Get(int x) => x % 2 == 0 ? null : x;")]
+    [TestCase(
+        "int Target(int x) { " + Maybe + "return n.Equals((object)Get(x)) ? 1 : 0; } static int? Get(int x) => x % 2 == 0 ? null : x;"
+    )]
     [TestCase("int Target(int x) { char? c = x < 0 ? null : 'a'; int? r = -c; return r ?? 0; }")]
     [TestCase("int Target(int x) { " + Maybe + "n += Get(x); return n ?? 0; } static int? Get(int x) => x % 2 == 0 ? null : x;")]
     [TestCase("int Target(int x) { " + Maybe + "return (Get(x) + n) ?? 0; } static int? Get(int x) => x % 2 == 0 ? null : x;")]
@@ -155,8 +200,12 @@ public sealed class NullableValueLoweringTests
     [TestCase("int Target(int x) { " + Maybe + "return n is { } ? 1 : 0; }")]
     [TestCase("int Target(int x) { " + Maybe + "return n is not { } ? 1 : 0; }")]
     [TestCase("int Target(int x) { " + Maybe + "return n is { } v ? v + 1 : -1; }")]
-    [TestCase("int Target(int x) { Cell c = default; c.Number = x; Cell? n = x == 0 ? null : c; return n is { Number: > 0 } v ? v.Number : -1; } public struct Cell { public int Number; }")]
-    [TestCase("int Target(int x) { Cell c = default; c.Number = x; Cell? n = x == 0 ? null : c; return n is not { Number: > 0 } ? 1 : 0; } public struct Cell { public int Number; }")]
+    [TestCase(
+        "int Target(int x) { Cell c = default; c.Number = x; Cell? n = x == 0 ? null : c; return n is { Number: > 0 } v ? v.Number : -1; } public struct Cell { public int Number; }"
+    )]
+    [TestCase(
+        "int Target(int x) { Cell c = default; c.Number = x; Cell? n = x == 0 ? null : c; return n is not { Number: > 0 } ? 1 : 0; } public struct Cell { public int Number; }"
+    )]
     [TestCase("int Target(int x) { " + Maybe + "return n is { } and > 1 ? 1 : 0; }")]
     [TestCase("int Target(int x) { " + Maybe + "return n is { } or null ? 1 : 0; }")]
     [TestCase("int Target(int x) { " + Maybe + "return n is not { } or < 3 ? 1 : 0; }")]
@@ -187,7 +236,9 @@ public sealed class NullableValueLoweringTests
     public void UnaryNullablesReplayLikeTheRuntime(string members)
     {
         foreach (var input in new[] { -3, 0, 1, 3, 6, 12 })
-        { AssertAgrees(members, [input]); }
+        {
+            AssertAgrees(members, [input]);
+        }
     }
 
     [TestCase("int Target(int x, int y) { " + Pair + "return (a + b) ?? -1; }")]
@@ -217,7 +268,9 @@ public sealed class NullableValueLoweringTests
         foreach (var x in new[] { -1, 0, 3, 50000 })
         {
             foreach (var y in new[] { -1, 0, 2, 50000 })
-            { AssertAgrees(members, [x, y]); }
+            {
+                AssertAgrees(members, [x, y]);
+            }
         }
     }
 
@@ -229,7 +282,9 @@ public sealed class NullableValueLoweringTests
     public void CheckedNullablesFaultLikeTheRuntime(string members)
     {
         foreach (var input in new[] { -1, 0, 1, 2, 3 })
-        { AssertAgrees(members, [input]); }
+        {
+            AssertAgrees(members, [input]);
+        }
     }
 
     // Formatting a present value goes through the current culture: an unknown
@@ -240,9 +295,11 @@ public sealed class NullableValueLoweringTests
     public void FormattingAPresentValueIsAnUnknownCall(string members)
     {
         System.ArgumentNullException.ThrowIfNull(members);
+
         AssertAgrees(members, [-1]);
         using var subject = TypedProgramSubject.Create(members);
         var replay = subject.Execute(subject.LowerSourceCalls(), [5]);
+
         Assert.That(replay.Status != IrProgramExecutionStatus.Returned || replay.ConsumedApproximation, Is.True);
     }
 
@@ -255,6 +312,7 @@ public sealed class NullableValueLoweringTests
     {
         using var subject = TypedProgramSubject.Create(members);
         var lowered = subject.LowerSourceCalls();
+
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
         Assert.That(subject.Invoke([-1]), Is.InstanceOf<System.InvalidOperationException>());
         Assert.That(subject.Execute(lowered, [-1]).Status, Is.Not.EqualTo(IrProgramExecutionStatus.Returned));
@@ -266,10 +324,14 @@ public sealed class NullableValueLoweringTests
     public void OpaqueNullableConstructionDoesNotCallAConstructor(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
+
         using var subject = TypedProgramSubject.Create(member);
         var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+
         var instructions = lowered.Program.Blocks.SelectMany(block => block.Instructions).ToArray();
+
         Assert.That(instructions.OfType<IrHavocInstruction>(), Is.Not.Empty);
         Assert.That(instructions.OfType<IrCallInstruction>(), Is.Empty);
         Assert.That(instructions.OfType<IrAllocationInstruction>(), Is.Empty);
@@ -282,10 +344,15 @@ public sealed class NullableValueLoweringTests
     public void NullablePropertyPatternsBranchBeforeReadingMembers(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
+
         using var subject = TypedProgramSubject.Create(member);
         var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
-        Assert.That(lowered.Program.Blocks.Select(block => block.Terminator).OfType<IrBranchInstruction>().Count(), Is.GreaterThanOrEqualTo(2));
+        Assert.That(
+            lowered.Program.Blocks.Select(block => block.Terminator).OfType<IrBranchInstruction>().Count(),
+            Is.GreaterThanOrEqualTo(2)
+        );
     }
 
     // Equals with an argument of another type, hash codes whose formula
@@ -320,6 +387,7 @@ public sealed class NullableValueLoweringTests
     public void OtherNullableShapesStayClosed(string members)
     {
         using var subject = TypedProgramSubject.Create(members);
+
         Assert.That(subject.LowerSourceCalls().IsExact, Is.False);
     }
 
@@ -339,8 +407,14 @@ public sealed class NullableValueLoweringTests
         }
         Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned), context);
         var value = replay.ReturnValue!;
-        Assert.That(value.Kind == IrValueKind.Boolean ? (object)value.Boolean : value.IntegerNumericValue,
-            Is.EqualTo(expected is bool flag ? flag : new System.Numerics.BigInteger(System.Convert.ToInt64(expected, System.Globalization.CultureInfo.InvariantCulture))),
-            context);
+        Assert.That(
+            value.Kind == IrValueKind.Boolean ? (object)value.Boolean : value.IntegerNumericValue,
+            Is.EqualTo(
+                expected is bool flag
+                    ? flag
+                    : new System.Numerics.BigInteger(System.Convert.ToInt64(expected, System.Globalization.CultureInfo.InvariantCulture))
+            ),
+            context
+        );
     }
 }

@@ -17,27 +17,34 @@ public sealed class ScalarUnaryAlgebraCoverageTests
     [TestCase(UnaryOperatorKind.Minus, 64, 64, 17L, -17L, true, false)]
     [TestCase(UnaryOperatorKind.BitwiseNegation, 32, 32, 17L, -18L, false, false)]
     public void OwnedIntegerAlgebraPreservesValuesPromotionAndOverflow(
-        UnaryOperatorKind kind, int inputWidth, int targetWidth, long input,
-        long expected, bool isChecked, bool overflow)
+        UnaryOperatorKind kind,
+        int inputWidth,
+        int targetWidth,
+        long input,
+        long expected,
+        bool isChecked,
+        bool overflow
+    )
     {
         var factory = new IrFactory();
         var inputType = factory.GetOrCreateIntegerType(inputWidth, true);
         var target = factory.GetOrCreateIntegerType(targetWidth, true);
         var variable = factory.CreateVariable("value", inputType);
-        var rule = CSharpOperationSemantics.ApplyUnaryScalar(
-            factory, kind, isChecked, factory.Variable(variable), target);
-        var environment = global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(variable, factory.CreateIntegerValue(inputType, input));
+        var rule = CSharpOperationSemantics.ApplyUnaryScalar(factory, kind, isChecked, factory.Variable(variable), target);
+        var environment = global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(
+            variable,
+            factory.CreateIntegerValue(inputType, input)
+        );
         var interpreter = new IrInterpreter(factory);
+
         Assert.That(rule.Classification.IsExact, Is.True);
         Assert.That(rule.Value.Type, Is.EqualTo(target));
-        Assert.That(interpreter.Evaluate(rule.Value, environment).Value!.IntegerNumericValue,
-            Is.EqualTo(new BigInteger(expected)));
+        Assert.That(interpreter.Evaluate(rule.Value, environment).Value!.IntegerNumericValue, Is.EqualTo(new BigInteger(expected)));
         if (isChecked && kind == UnaryOperatorKind.Minus)
         {
             Assert.That(rule.Throws, Has.Length.EqualTo(1));
             Assert.That(rule.Throws[0].Kind, Is.EqualTo(IrExceptionKind.Overflow));
-            Assert.That(interpreter.Evaluate(rule.Throws[0].Condition, environment).Value!.Boolean,
-                Is.EqualTo(overflow));
+            Assert.That(interpreter.Evaluate(rule.Throws[0].Condition, environment).Value!.Boolean, Is.EqualTo(overflow));
         }
         else
         {
@@ -50,8 +57,14 @@ public sealed class ScalarUnaryAlgebraCoverageTests
     public void OwnedBooleanNotAlgebraPreservesBooleanResult(bool input)
     {
         var factory = new IrFactory();
-        var rule = CSharpOperationSemantics.ApplyUnaryScalar(factory,
-            UnaryOperatorKind.Not, false, factory.Boolean(input), factory.BooleanType);
+        var rule = CSharpOperationSemantics.ApplyUnaryScalar(
+            factory,
+            UnaryOperatorKind.Not,
+            false,
+            factory.Boolean(input),
+            factory.BooleanType
+        );
+
         Assert.That(rule.Classification.IsExact, Is.True);
         Assert.That(rule.Throws, Is.Empty);
         Assert.That(new IrInterpreter(factory).Evaluate(rule.Value).Value!.Boolean, Is.EqualTo(!input));
@@ -60,14 +73,13 @@ public sealed class ScalarUnaryAlgebraCoverageTests
     [TestCase(UnaryOperatorKind.Not, false)]
     [TestCase(UnaryOperatorKind.None, false)]
     [TestCase(UnaryOperatorKind.Plus, true)]
-    public void OwnedRejectedUnaryDomainsReturnTheTypedScalarAbstention(
-        UnaryOperatorKind kind, bool booleanOperand)
+    public void OwnedRejectedUnaryDomainsReturnTheTypedScalarAbstention(UnaryOperatorKind kind, bool booleanOperand)
     {
         var factory = new IrFactory();
         var type = factory.GetOrCreateIntegerType(32, true);
         IrTerm operand = booleanOperand ? factory.Boolean(true) : factory.Integer(type, 17L);
-        var rule = CSharpOperationSemantics.ApplyUnaryScalar(factory, kind, false, operand,
-            booleanOperand ? factory.BooleanType : type);
+        var rule = CSharpOperationSemantics.ApplyUnaryScalar(factory, kind, false, operand, booleanOperand ? factory.BooleanType : type);
+
         Assert.That(rule.Classification.IsExact, Is.False);
         Assert.That(rule.Classification.Abstention, Is.EqualTo(FrontendAbstention.UnsupportedOperationKind));
         Assert.That(rule.Throws, Is.Empty);
@@ -78,8 +90,14 @@ public sealed class ScalarUnaryAlgebraCoverageTests
     public void AnIncompatibleUnaryResultTypeAbstainsInsteadOfThrowing()
     {
         var factory = new IrFactory();
-        var rule = CSharpOperationSemantics.ApplyUnaryScalar(factory, UnaryOperatorKind.Plus, false,
-            factory.Integer(17), factory.BooleanType);
+        var rule = CSharpOperationSemantics.ApplyUnaryScalar(
+            factory,
+            UnaryOperatorKind.Plus,
+            false,
+            factory.Integer(17),
+            factory.BooleanType
+        );
+
         Assert.That(rule.Classification.IsExact, Is.False);
         Assert.That(rule.Classification.Abstention, Is.EqualTo(FrontendAbstention.UnsupportedType));
     }
@@ -94,11 +112,15 @@ public sealed class ScalarUnaryAlgebraCoverageTests
     {
         System.ArgumentNullException.ThrowIfNull(input);
         System.ArgumentNullException.ThrowIfNull(source);
+
         using var subject = TypedProgramSubject.Create(source);
         var native = subject.Invoke([input]);
         var lowered = subject.Lower();
+
         Assert.That(lowered.Classification.IsExact, Is.True);
+
         var execution = subject.Execute(lowered, [input]);
+
         Assert.That(execution.ConsumedApproximation, Is.False);
         if (native is OverflowException)
         {
@@ -115,8 +137,10 @@ public sealed class ScalarUnaryAlgebraCoverageTests
             }
             else
             {
-                Assert.That(execution.ReturnValue!.IntegerNumericValue,
-                    Is.EqualTo(new BigInteger(Convert.ToInt64(native, System.Globalization.CultureInfo.InvariantCulture))));
+                Assert.That(
+                    execution.ReturnValue!.IntegerNumericValue,
+                    Is.EqualTo(new BigInteger(Convert.ToInt64(native, System.Globalization.CultureInfo.InvariantCulture)))
+                );
             }
         }
     }

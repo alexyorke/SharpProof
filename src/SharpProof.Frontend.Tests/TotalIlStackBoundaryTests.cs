@@ -15,13 +15,31 @@ public sealed class TotalIlStackBoundaryTests
     public void AStackShapeTheModelDoesNotHoldIsRejected(string name, string codes)
     {
         System.ArgumentNullException.ThrowIfNull(codes);
-        var compilation = CSharpCompilation.Create("Il",
-            [CSharpSyntaxTree.ParseText("public static class C { public static void M(double x) { } public static int Add() => 0; public static void Call() { } public static double D() => 0; }")],
-            TestMetadataReferences.Platform, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+
+        var compilation = CSharpCompilation.Create(
+            "Il",
+            [
+                CSharpSyntaxTree.ParseText(
+                    "public static class C { public static void M(double x) { } public static int Add() => 0; public static void Call() { } public static double D() => 0; }"
+                ),
+            ],
+            TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
         var type = compilation.GetTypeByMetadataName("C")!;
         var called = type.GetMembers("D").OfType<IMethodSymbol>().Single();
-        var instructions = codes.Split(',').Select((code, offset) => new TotalIlInstruction(offset, code, 0, method: code == "Call" ? called : null));
-        var body = new TotalIlBody(type.GetMembers(name).OfType<IMethodSymbol>().Single(), new string('0', 64), "library", [], true, 8, [.. instructions]);
+        var instructions = codes
+            .Split(',')
+            .Select((code, offset) => new TotalIlInstruction(offset, code, 0, method: code == "Call" ? called : null));
+        var body = new TotalIlBody(
+            type.GetMembers(name).OfType<IMethodSymbol>().Single(),
+            new string('0', 64),
+            "library",
+            [],
+            true,
+            8,
+            [.. instructions]
+        );
 
         Assert.That(TotalIlStack.TryValidate(body, static _ => true, out _), Is.False);
     }

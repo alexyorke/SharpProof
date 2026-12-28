@@ -46,27 +46,39 @@ public sealed class LongFuzzRuntimeArrayLengthReproTests
     [Test]
     public async Task OriginalArrayLengthNineHitFindsCompiledClrWitness()
     {
-        Assert.That(Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(OriginalHit))),
-            Is.EqualTo("AF24AC741BF99A29A7DE74EE1A6CFB46B0DAD03B05FF13C0955836889A29AF58"));
+        Assert.That(
+            Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(OriginalHit))),
+            Is.EqualTo("AF24AC741BF99A29A7DE74EE1A6CFB46B0DAD03B05FF13C0955836889A29AF58")
+        );
+
         var source = OriginalHit[OriginalHit.IndexOf("using System;", StringComparison.Ordinal)..].TrimEnd();
         var (generatedSource, mode, claim) = new ContractClaimProgramGenerator(new Random(448627802)).Program();
+
         Assert.That(generatedSource.Replace("\r\n", "\n", StringComparison.Ordinal), Is.EqualTo(source));
         Assert.That(mode, Is.EqualTo(ContractClaimProgramGenerator.EnforcePure));
         Assert.That(claim, Is.EqualTo("[EnforcePure] requires !((a == null ? 0 : a.Length) != 9)"));
-        Assert.That(Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(source))),
-            Is.EqualTo("5E1615E488DA79F249F89BBECBD436E7D88ECA7A9FC70B14912692BB2151F860"));
+        Assert.That(
+            Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(source))),
+            Is.EqualTo("5E1615E488DA79F249F89BBECBD436E7D88ECA7A9FC70B14912692BB2151F860")
+        );
 
         // Same-source Release CLR compilation with contract calls disabled, as in
         // the default harness. RunCase separately emits its tracked-state image.
-        var tree = CSharpSyntaxTree.ParseText(source,
-            new CSharpParseOptions(LanguageVersion.CSharp12, preprocessorSymbols: []));
-        var compilation = CSharpCompilation.Create("OriginalArrayLengthNineHit", [tree],
+        var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp12, preprocessorSymbols: []));
+        var compilation = CSharpCompilation.Create(
+            "OriginalArrayLengthNineHit",
+            [tree],
             TestMetadataReferences.WithSharpProof,
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary,
-                optimizationLevel: OptimizationLevel.Release, nullableContextOptions: NullableContextOptions.Enable));
+            new CSharpCompilationOptions(
+                OutputKind.DynamicallyLinkedLibrary,
+                optimizationLevel: OptimizationLevel.Release,
+                nullableContextOptions: NullableContextOptions.Enable
+            )
+        );
         TestCompilation.AssertNoErrors(compilation);
         using var image = new MemoryStream();
         var emission = compilation.Emit(image);
+
         Assert.That(emission.Success, Is.True, string.Join("\n", emission.Diagnostics));
         image.Position = 0;
         var context = new AssemblyLoadContext("OriginalArrayLengthNineHit", isCollectible: true);
@@ -86,17 +98,20 @@ public sealed class LongFuzzRuntimeArrayLengthReproTests
         }
 
         var countsBuilder = ImmutableDictionary.CreateBuilder<string, int>(StringComparer.Ordinal);
-        var result = await AnalyzerPipelineLongFuzzTests.RunCase(source, mode,
-            key => { System.ArgumentNullException.ThrowIfNull(key); countsBuilder[key] = countsBuilder.GetValueOrDefault(key) + 1; });
+        var result = await AnalyzerPipelineLongFuzzTests.RunCase(source, mode, key =>
+        {
+            System.ArgumentNullException.ThrowIfNull(key);
+            countsBuilder[key] = countsBuilder.GetValueOrDefault(key) + 1;
+        });
         var counts = countsBuilder.ToImmutable();
         TestContext.WriteLine($"Native: {result.Outcome} {result.Reason}; default runtime: {result.Runtime}");
         TestContext.WriteLine(string.Join("\n", result.Problems.Select(problem => problem.Kind + ": " + problem.Details)));
+
         Assert.That(counts.GetValueOrDefault("compiled"), Is.EqualTo(1));
         Assert.That(counts.GetValueOrDefault("manifest"), Is.EqualTo(1));
         Assert.That(result.Outcome, Is.EqualTo("Refuted"));
         Assert.That(result.Reason, Is.EqualTo("None"));
         Assert.That(result.Problems.Where(problem => problem.Kind != "RefutedNotObserved"), Is.Empty);
-        Assert.That(result.Problems, Is.Empty,
-            "The default public LongFuzz path should observe the compiled CLR purity witness.");
+        Assert.That(result.Problems, Is.Empty, "The default public LongFuzz path should observe the compiled CLR purity witness.");
     }
 }

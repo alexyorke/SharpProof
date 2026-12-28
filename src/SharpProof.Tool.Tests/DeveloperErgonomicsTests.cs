@@ -16,20 +16,35 @@ public sealed class DeveloperErgonomicsTests
     public async Task ScalarExportRetainsTheOverflowContextInsideParentheses(string context)
     {
         ArgumentException.ThrowIfNullOrEmpty(context);
+
         var tree = CSharpSyntaxTree.ParseText("class Api { int Run(int value) { return (" + context + "((value + 1))); } }");
-        var compilation = CSharpCompilation.Create("Api", [tree],
-            [MetadataReference.CreateFromFile(typeof(object).Assembly.Location)]);
+        var compilation = CSharpCompilation.Create("Api", [tree], [MetadataReference.CreateFromFile(typeof(object).Assembly.Location)]);
         var model = compilation.GetSemanticModel(tree);
-        var method = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var method = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+            .DescendantNodes()
+            .OfType<MethodDeclarationSyntax>()
+            .Single();
         var rewriter = new NUnitExporter.ScalarContractRewriter(model, model.GetDeclaredSymbol(method)!);
         var expression = method.DescendantNodes().OfType<ReturnStatementSyntax>().Single().Expression!;
+
         Assert.That(rewriter.Rewrite(expression), Does.StartWith(context + "(_argument0 + "));
     }
 
     [Test]
     public void CommandOptionsSupportsInlineValuesShortAliasesAndTypoSuggestions()
     {
-        var parsed = CommandOptions.Parse(["explain", "-r", "a.json", "--format=json", "-c", "claim-1", "-m", "Midpoint", "--only-failures"]);
+        var parsed = CommandOptions.Parse([
+            "explain",
+            "-r",
+            "a.json",
+            "--format=json",
+            "-c",
+            "claim-1",
+            "-m",
+            "Midpoint",
+            "--only-failures",
+        ]);
+
         Assert.That(parsed.Get("result"), Is.EqualTo("a.json"));
         Assert.That(parsed.Get("format"), Is.EqualTo("json"));
         Assert.That(parsed.Get("claim"), Is.EqualTo("claim-1"));
@@ -37,6 +52,7 @@ public sealed class DeveloperErgonomicsTests
         Assert.That(parsed.Has("only-failures"), Is.True);
 
         var shortProjectAndOutput = CommandOptions.Parse(["export-test", "-p", "App.csproj", "-o", "out", "-f", "markdown"]);
+
         Assert.That(shortProjectAndOutput.Get("project"), Is.EqualTo("App.csproj"));
         Assert.That(shortProjectAndOutput.Get("output"), Is.EqualTo("out"));
         Assert.That(shortProjectAndOutput.Get("format"), Is.EqualTo("markdown"));
@@ -48,6 +64,7 @@ public sealed class DeveloperErgonomicsTests
         Assert.That(emptyInline!.Message, Does.Contain("Missing value for --project"));
 
         var typoOptions = CommandOptions.Parse(["doctor", "--formta", "json"]);
+
         var typo = Assert.Throws<ArgumentException>((Action)(() => typoOptions.Allow("project", "verification", "format")));
         Assert.That(typo!.Message, Does.Contain("Unknown option --formta").And.Contain("Did you mean --format?"));
     }
@@ -84,8 +101,13 @@ public sealed class DeveloperErgonomicsTests
     {
         using var output = new StringWriter(CultureInfo.InvariantCulture);
         using var error = new StringWriter(CultureInfo.InvariantCulture);
-        var exit = await DeveloperCommands.RunAsync(["explain", "--result", "missing.json", "--method", " "],
-            output, error, TestContext.CurrentContext.CancellationToken);
+        var exit = await DeveloperCommands.RunAsync(
+            ["explain", "--result", "missing.json", "--method", " "],
+            output,
+            error,
+            TestContext.CurrentContext.CancellationToken
+        );
+
         Assert.That(exit, Is.EqualTo(2));
         Assert.That(error.ToString(), Does.Contain("--method"));
     }
@@ -96,6 +118,7 @@ public sealed class DeveloperErgonomicsTests
     public void OutcomeFiltersMustNameAnOutcome(string raw)
     {
         ArgumentNullException.ThrowIfNull(raw);
+
         Assert.Throws<ArgumentException>((Action)(() => ExplainFilter.ParseOutcomes(raw, onlyFailures: false)));
     }
 
@@ -109,31 +132,45 @@ public sealed class DeveloperErgonomicsTests
         Assert.That(invalid!.Message, Does.Contain("proven, refuted, or unknown"));
 
         Assert.That(ExplainFilter.ParseOutcomes(null, onlyFailures: false), Is.Empty);
-        Assert.That(ExplainFilter.ParseOutcomes(null, onlyFailures: true), Is.EquivalentTo([WorkerClaimOutcome.Refuted, WorkerClaimOutcome.Unknown]));
-        Assert.That(ExplainFilter.ParseOutcomes("proven, refuted", onlyFailures: false), Is.EquivalentTo([WorkerClaimOutcome.Proven, WorkerClaimOutcome.Refuted]));
+        Assert.That(
+            ExplainFilter.ParseOutcomes(null, onlyFailures: true),
+            Is.EquivalentTo([WorkerClaimOutcome.Refuted, WorkerClaimOutcome.Unknown])
+        );
+        Assert.That(
+            ExplainFilter.ParseOutcomes("proven, refuted", onlyFailures: false),
+            Is.EquivalentTo([WorkerClaimOutcome.Proven, WorkerClaimOutcome.Refuted])
+        );
 
         var response = CreateSampleResponse();
         var filter = new ExplainFilter(Outcomes: [WorkerClaimOutcome.Refuted], MethodFilter: "Midpoint");
         using var writer = new StringWriter(CultureInfo.InvariantCulture);
         VerificationReport.Write(writer, response, filter);
         var rendered = writer.ToString();
+
         Assert.That(rendered, Does.Contain("Filter: showing 1 of 2 claims."));
         Assert.That(rendered, Does.Contain("claim-refuted"));
         Assert.That(rendered, Does.Not.Contain("claim-proven"));
 
         var presentation = CommandPresentation.CreateExplainFiltered(response, filter, 0, rendered);
+
         Assert.That(presentation.Outcomes.Count(static o => o.Kind == "claim"), Is.EqualTo(1));
         Assert.That(presentation.Outcomes.Single(static o => o.Kind == "claim").Id, Is.EqualTo("claim-refuted"));
 
         using var claimWriter = new StringWriter(CultureInfo.InvariantCulture);
         VerificationReport.Write(claimWriter, response, "claim-refuted");
+
         Assert.That(claimWriter.ToString(), Does.Contain("claim-refuted").And.Not.Contain("claim-proven"));
 
         Assert.Throws<ArgumentException>((Action)(() => VerificationReport.Write(claimWriter, response, "missing-claim")));
-        Assert.Throws<ArgumentException>((Action)(() => CommandPresentation.CreateExplainFiltered(response, new ExplainFilter(ClaimId: "missing-claim"), 0, string.Empty)));
+        Assert.Throws<ArgumentException>(
+            (Action)(
+                () => CommandPresentation.CreateExplainFiltered(response, new ExplainFilter(ClaimId: "missing-claim"), 0, string.Empty)
+            )
+        );
 
         using var noMatchWriter = new StringWriter(CultureInfo.InvariantCulture);
         VerificationReport.Write(noMatchWriter, response, new ExplainFilter(MethodFilter: "DoesNotExist"));
+
         Assert.That(noMatchWriter.ToString(), Does.Contain("Filter: showing 0 of 2 claims."));
     }
 
@@ -141,6 +178,7 @@ public sealed class DeveloperErgonomicsTests
     public void ExportMethodCannotSelectAnUnrelatedClaimBySignatureType()
     {
         var response = CreateSampleResponse();
+
         var error = Assert.Throws<ArgumentException>((Action)(() => DeveloperCommands.ResolveExportClaimId(response, null, "Int32")));
         Assert.That(error!.Message, Does.Contain("No refuted claim matched"));
         Assert.That(DeveloperCommands.ResolveExportClaimId(response, null, "search.mid"), Is.EqualTo("claim-refuted"));
@@ -153,8 +191,10 @@ public sealed class DeveloperErgonomicsTests
     {
         ArgumentException.ThrowIfNullOrEmpty(callableId);
         ArgumentException.ThrowIfNullOrEmpty(unrelated);
+
         var claim = new WorkerClaimManifestEntry { CallableId = callableId };
         var result = new WorkerClaimResult();
+
         Assert.That(new ExplainFilter(MethodFilter: unrelated).Matches(claim, result), Is.False);
         Assert.That(new ExplainFilter(MethodFilter: "search.fin").Matches(claim, result), Is.True);
         Assert.That(new ExplainFilter(MethodFilter: callableId).Matches(claim, result), Is.True);
@@ -165,6 +205,7 @@ public sealed class DeveloperErgonomicsTests
     {
         var claim = new WorkerClaimManifestEntry { CallableId = "spm1:" + new string('a', 64) };
         var result = new WorkerClaimResult { Presentation = new() { Name = "Search.Find" } };
+
         Assert.That(new ExplainFilter(MethodFilter: "find").Matches(claim, result), Is.True);
         Assert.That(new ExplainFilter(MethodFilter: "aaaa").Matches(claim, result), Is.False);
     }
@@ -173,6 +214,7 @@ public sealed class DeveloperErgonomicsTests
     public void ExportClaimResolutionAndMultiFrameworkRenderingWork()
     {
         var response = CreateSampleResponse();
+
         Assert.That(DeveloperCommands.ResolveExportClaimId(response, "claim-refuted", null), Is.EqualTo("claim-refuted"));
         Assert.That(DeveloperCommands.ResolveExportClaimId(response, null, "Midpoint"), Is.EqualTo("claim-refuted"));
         Assert.Throws<ArgumentException>((Action)(() => DeveloperCommands.ResolveExportClaimId(response, "claim-refuted", "Midpoint")));
@@ -182,9 +224,12 @@ public sealed class DeveloperErgonomicsTests
         // Multiple refuted claims matching --method should report ambiguity
         var twoRefuted = response with
         {
-            ClaimResults = [.. response.ClaimResults.Select(static c => c with { Outcome = WorkerClaimOutcome.Refuted })]
+            ClaimResults = [.. response.ClaimResults.Select(static c => c with { Outcome = WorkerClaimOutcome.Refuted })],
         };
-        var ambiguous = Assert.Throws<ArgumentException>((Action)(() => DeveloperCommands.ResolveExportClaimId(twoRefuted, null, "Search")));
+
+        var ambiguous = Assert.Throws<ArgumentException>(
+            (Action)(() => DeveloperCommands.ResolveExportClaimId(twoRefuted, null, "Search"))
+        );
         Assert.That(ambiguous!.Message, Does.Contain("Multiple refuted claims matched"));
 
         Assert.That(NUnitExporter.ParseTestFramework(null), Is.EqualTo(RegressionTestFramework.NUnit));
@@ -204,16 +249,54 @@ public sealed class DeveloperErgonomicsTests
         Assert.That(NUnitExporter.ResolveTestHostTargetFramework("net48"), Is.EqualTo("net48"));
         Assert.Throws<InvalidOperationException>((Action)(() => NUnitExporter.ResolveTestHostTargetFramework("netcoreapp3.1")));
 
-        var nunitSource = NUnitExporter.RenderRegressionSource("c1", ["        int _argument0 = 1;"], "int", "M.F(_argument0)", "checked", "_sharpProofResult > 0", RegressionTestFramework.NUnit);
-        var xunitSource = NUnitExporter.RenderRegressionSource("c1", ["        int _argument0 = 1;"], "int", "M.F(_argument0)", "checked", "_sharpProofResult > 0", RegressionTestFramework.XUnit);
-        var mstestSource = NUnitExporter.RenderRegressionSource("c1", ["        int _argument0 = 1;"], "int", "M.F(_argument0)", "checked", "_sharpProofResult > 0", RegressionTestFramework.MSTest);
+        var nunitSource = NUnitExporter.RenderRegressionSource(
+            "c1",
+            ["        int _argument0 = 1;"],
+            "int",
+            "M.F(_argument0)",
+            "checked",
+            "_sharpProofResult > 0",
+            RegressionTestFramework.NUnit
+        );
+        var xunitSource = NUnitExporter.RenderRegressionSource(
+            "c1",
+            ["        int _argument0 = 1;"],
+            "int",
+            "M.F(_argument0)",
+            "checked",
+            "_sharpProofResult > 0",
+            RegressionTestFramework.XUnit
+        );
+        var mstestSource = NUnitExporter.RenderRegressionSource(
+            "c1",
+            ["        int _argument0 = 1;"],
+            "int",
+            "M.F(_argument0)",
+            "checked",
+            "_sharpProofResult > 0",
+            RegressionTestFramework.MSTest
+        );
+
         Assert.That(nunitSource, Does.Contain("[global::NUnit.Framework.TestFixture]").And.Contain("global::NUnit.Framework.Assert.That("));
         Assert.That(xunitSource, Does.Contain("[global::Xunit.Fact]").And.Contain("global::Xunit.Assert.True("));
-        Assert.That(mstestSource, Does.Contain("[global::Microsoft.VisualStudio.TestTools.UnitTesting.TestClass]").And.Contain("global::Microsoft.VisualStudio.TestTools.UnitTesting.Assert.IsTrue("));
+        Assert.That(
+            mstestSource,
+            Does.Contain("[global::Microsoft.VisualStudio.TestTools.UnitTesting.TestClass]")
+                .And.Contain("global::Microsoft.VisualStudio.TestTools.UnitTesting.Assert.IsTrue(")
+        );
 
-        Assert.That(NUnitExporter.FrameworkPackages(RegressionTestFramework.NUnit).Select(static e => (string?)e.Attribute("Include")), Is.EquivalentTo(["NUnit", "NUnit3TestAdapter"]));
-        Assert.That(NUnitExporter.FrameworkPackages(RegressionTestFramework.XUnit).Select(static e => (string?)e.Attribute("Include")), Is.EquivalentTo(["xunit", "xunit.runner.visualstudio"]));
-        Assert.That(NUnitExporter.FrameworkPackages(RegressionTestFramework.MSTest).Select(static e => (string?)e.Attribute("Include")), Is.EquivalentTo(["MSTest.TestFramework", "MSTest.TestAdapter"]));
+        Assert.That(
+            NUnitExporter.FrameworkPackages(RegressionTestFramework.NUnit).Select(static e => (string?)e.Attribute("Include")),
+            Is.EquivalentTo(["NUnit", "NUnit3TestAdapter"])
+        );
+        Assert.That(
+            NUnitExporter.FrameworkPackages(RegressionTestFramework.XUnit).Select(static e => (string?)e.Attribute("Include")),
+            Is.EquivalentTo(["xunit", "xunit.runner.visualstudio"])
+        );
+        Assert.That(
+            NUnitExporter.FrameworkPackages(RegressionTestFramework.MSTest).Select(static e => (string?)e.Attribute("Include")),
+            Is.EquivalentTo(["MSTest.TestFramework", "MSTest.TestAdapter"])
+        );
     }
 
     [Test]
@@ -225,27 +308,59 @@ public sealed class DeveloperErgonomicsTests
         Directory.CreateDirectory(feedDir);
         Directory.CreateDirectory(projectDir);
         var projectPath = Path.Combine(projectDir, "App.csproj");
-        await File.WriteAllTextAsync(projectPath, "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>", TestContext.CurrentContext.CancellationToken);
+        await File.WriteAllTextAsync(
+            projectPath,
+            "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>",
+            TestContext.CurrentContext.CancellationToken
+        );
         try
         {
-            await Assert.ThatAsync(async () =>
-            {
-                _ = await SetupInitializer.InitializeAsync(projectPath, "portable", false, null, Path.Combine(root, "missing"), TestContext.CurrentContext.CancellationToken);
-            },
-                Throws.TypeOf<ArgumentException>().With.Message.Contains("--local-feed"));
+            await Assert.ThatAsync(
+                async () =>
+                {
+                    _ = await SetupInitializer.InitializeAsync(
+                        projectPath,
+                        "portable",
+                        false,
+                        null,
+                        Path.Combine(root, "missing"),
+                        TestContext.CurrentContext.CancellationToken
+                    );
+                },
+                Throws.TypeOf<ArgumentException>().With.Message.Contains("--local-feed")
+            );
 
-            var result = await SetupInitializer.InitializeAsync(projectPath, "portable", true, null, feedDir, TestContext.CurrentContext.CancellationToken);
+            var result = await SetupInitializer.InitializeAsync(
+                projectPath,
+                "portable",
+                true,
+                null,
+                feedDir,
+                TestContext.CurrentContext.CancellationToken
+            );
             Assert.That(result.Files.Any(static f => f.Path.EndsWith("NuGet.Config", StringComparison.OrdinalIgnoreCase)), Is.True);
-            var nugetConfig = await File.ReadAllTextAsync(Path.Combine(projectDir, "NuGet.Config"), TestContext.CurrentContext.CancellationToken);
+            var nugetConfig = await File.ReadAllTextAsync(
+                Path.Combine(projectDir, "NuGet.Config"),
+                TestContext.CurrentContext.CancellationToken
+            );
             Assert.That(nugetConfig, Does.Contain("SharpProofLocal").And.Contain(feedDir));
 
             var otherFeed = Path.Combine(root, "other-feed");
             Directory.CreateDirectory(otherFeed);
-            await Assert.ThatAsync(async () =>
-            {
-                _ = await SetupInitializer.InitializeAsync(projectPath, "portable", false, null, otherFeed, TestContext.CurrentContext.CancellationToken);
-            },
-                Throws.TypeOf<InvalidOperationException>());
+            await Assert.ThatAsync(
+                async () =>
+                {
+                    _ = await SetupInitializer.InitializeAsync(
+                        projectPath,
+                        "portable",
+                        false,
+                        null,
+                        otherFeed,
+                        TestContext.CurrentContext.CancellationToken
+                    );
+                },
+                Throws.TypeOf<InvalidOperationException>()
+            );
         }
         finally
         {
@@ -255,7 +370,14 @@ public sealed class DeveloperErgonomicsTests
 
     private static WorkerVerifyResponse CreateSampleResponse()
     {
-        var location = new WorkerSourceLocation { Path = "Search.cs", Line = 10, Column = 5, Start = 100, Length = 20 };
+        var location = new WorkerSourceLocation
+        {
+            Path = "Search.cs",
+            Line = 10,
+            Column = 5,
+            Start = 100,
+            Length = 20,
+        };
         var midpointId = "M:Search.Midpoint(System.Int32,System.Int32)~System.Int32";
         var okId = "M:Search.Ok(System.Int32)~System.Int32";
         var manifest = new WorkerClaimManifest
@@ -268,7 +390,7 @@ public sealed class DeveloperErgonomicsTests
                     SelectedFeatures = [WorkerSelectedFeature.Contracts],
                     SelectionReasons = [WorkerSelectionReason.DiscoveredPostcondition],
                     ClaimIds = ["claim-refuted"],
-                    Location = location
+                    Location = location,
                 },
                 new()
                 {
@@ -276,8 +398,8 @@ public sealed class DeveloperErgonomicsTests
                     SelectedFeatures = [WorkerSelectedFeature.Contracts],
                     SelectionReasons = [WorkerSelectionReason.DiscoveredPostcondition],
                     ClaimIds = ["claim-proven"],
-                    Location = location
-                }
+                    Location = location,
+                },
             ],
             Claims =
             [
@@ -288,7 +410,7 @@ public sealed class DeveloperErgonomicsTests
                     Ordinal = 0,
                     Kind = WorkerClaimKind.Postcondition,
                     Evidence = WorkerClaimEvidence.DirectClause,
-                    Location = location
+                    Location = location,
                 },
                 new()
                 {
@@ -297,9 +419,9 @@ public sealed class DeveloperErgonomicsTests
                     Ordinal = 0,
                     Kind = WorkerClaimKind.Postcondition,
                     Evidence = WorkerClaimEvidence.DirectClause,
-                    Location = location
-                }
-            ]
+                    Location = location,
+                },
+            ],
         };
         WorkerProtocolJson.SealManifest(manifest);
         return new WorkerVerifyResponse
@@ -311,8 +433,18 @@ public sealed class DeveloperErgonomicsTests
             Manifest = manifest,
             CallableResults =
             [
-                new() { CallableId = midpointId, Coverage = WorkerCallableCoverage.Complete, Reason = WorkerCallableCoverageReason.None },
-                new() { CallableId = okId, Coverage = WorkerCallableCoverage.Complete, Reason = WorkerCallableCoverageReason.None }
+                new()
+                {
+                    CallableId = midpointId,
+                    Coverage = WorkerCallableCoverage.Complete,
+                    Reason = WorkerCallableCoverageReason.None,
+                },
+                new()
+                {
+                    CallableId = okId,
+                    Coverage = WorkerCallableCoverage.Complete,
+                    Reason = WorkerCallableCoverageReason.None,
+                },
             ],
             ClaimResults =
             [
@@ -322,7 +454,7 @@ public sealed class DeveloperErgonomicsTests
                     Outcome = WorkerClaimOutcome.Refuted,
                     Reason = WorkerClaimReason.None,
                     Vacuity = WorkerVacuityKind.None,
-                    Presentation = new() { Name = "Search.Midpoint", ParameterNames = ["low", "high"] }
+                    Presentation = new() { Name = "Search.Midpoint", ParameterNames = ["low", "high"] },
                 },
                 new()
                 {
@@ -330,14 +462,10 @@ public sealed class DeveloperErgonomicsTests
                     Outcome = WorkerClaimOutcome.Proven,
                     Reason = WorkerClaimReason.None,
                     Vacuity = WorkerVacuityKind.None,
-                    Presentation = new() { Name = "Search.Ok", ParameterNames = ["x"] }
-                }
+                    Presentation = new() { Name = "Search.Ok", ParameterNames = ["x"] },
+                },
             ],
-            Summary = new()
-            {
-                CacheStatus = WorkerCacheStatus.Miss,
-                ElapsedMilliseconds = 12
-            }
+            Summary = new() { CacheStatus = WorkerCacheStatus.Miss, ElapsedMilliseconds = 12 },
         };
     }
 }

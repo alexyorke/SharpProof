@@ -9,8 +9,7 @@ namespace SharpProof.Analyzer.Test;
 [TestFixture]
 public sealed class RequiresAndControlTests
 {
-    private const string NonCompletingGuardSource =
-        """
+    private const string NonCompletingGuardSource = """
         using System;
         using SharpProof.Attributes;
         public static class Guard {
@@ -23,8 +22,7 @@ public sealed class RequiresAndControlTests
         }
         """;
 
-    private const string PositiveGuardSource =
-        """
+    private const string PositiveGuardSource = """
         using SharpProof.Attributes;
         public static class Guard {
             public static int Positive(int value) {
@@ -38,336 +36,376 @@ public sealed class RequiresAndControlTests
     {
         return
         [
-        RequiresCase(
-            "ParenthesizedDirectCallsReplayPreconditionsInEveryOwnedShape",
-            """
-            using SharpProof.Attributes;
+            RequiresCase(
+                "ParenthesizedDirectCallsReplayPreconditionsInEveryOwnedShape",
+                """
+                using SharpProof.Attributes;
 
-            public static class Subject {
-                private static int Positive(int value) {
-                    Contract.Requires(value > 0);
-                    return value;
-                }
-
-                public static int ExpressionBody() => (Positive(-1));
-                public static int Return() { return ((Positive(-2))); }
-                public static int LocalInitializer() {
-                    var value = (((Positive(-3))));
-                    return value;
-                }
-                public static int Assignment() {
-                    int value;
-                    value = ((Positive(-4)));
-                    return value;
-                }
-                public static int ParenthesizedArgument() =>
-                    (Positive((((-5)))));
-                public static int PlainControl() => Positive(-6);
-                public static int ValidControl() => (Positive(1));
-            }
-            """, "SP0027", 6),
-        RequiresCase(
-            "IndexerAccessorsBindIndexAndSetterValueArguments",
-            """
-            using SharpProof.Attributes;
-            public sealed class Subject {
-                public int this[int index] {
-                    get { Contract.Requires(index > 0); return index; }
-                    set { Contract.Requires(index > 0 && value > 0); }
-                }
-                public void Invalid() { _ = this[-1]; this[-1] = -2; }
-                public void Valid() { _ = this[1]; this[1] = 2; }
-            }
-            """, "SP0027", 2),
-        RequiresCase(
-            "StaticAccessorsAndConditionalAccessCheckRequires",
-            """
-            using SharpProof.Attributes;
-            public sealed class Subject {
-                private static int _staticValue;
-                public static int StaticValue {
-                    get { Contract.Requires(false); return _staticValue; }
-                    set { Contract.Requires(value > 0); _staticValue = value; }
-                }
-                public int InstanceValue { get { Contract.Requires(false); return 0; } }
-                public static void StaticCalls() { _ = StaticValue; StaticValue = -1; }
-                public static void ConditionalCall(Subject? subject) { _ = subject?.InstanceValue; }
-            }
-            """, "SP0027", 3),
-        RequiresCase(
-            "AllNormallyEvaluatedArgumentsCanProduceARefutation",
-            """
-            using SharpProof.Attributes;
-
-            public static class Fixture {
-                private static void Positive(int ignored, int value) {
-                    Contract.Requires(value > 0);
-                }
-
-                public static void Call() {
-                    Positive(1, -1);
-                }
-            }
-            """, "SP0027"),
-        RequiresCase(
-            "DefinitelyNonThrowingSourcePrefixPreservesRefutation",
-            """
-            using SharpProof.Attributes;
-
-            public static class Fixture {
-                private static int Identity(int value) => value;
-
-                private static void Positive(int value) {
-                    Contract.Requires(value > 0);
-                }
-
-                public static void Call(int value) {
-                    var probe = Identity(value);
-                    _ = probe;
-                    Positive(-1);
-                }
-            }
-            """, "SP0027"),
-        RequiresCase(
-            "UncheckedOverflowFailsClosedButConcreteViolationsReport",
-            """
-            using SharpProof.Attributes;
-
-            public static class Fixture {
-                private static void Negative(int value) {
-                    Contract.Requires(value < 0);
-                }
-
-                private static void Positive(int value) {
-                    Contract.Requires(value > 0);
-                }
-
-                public static void JoinedOverflowSatisfies(bool condition) {
-                    int value;
-                    if (condition) {
-                        value = int.MaxValue;
+                public static class Subject {
+                    private static int Positive(int value) {
+                        Contract.Requires(value > 0);
+                        return value;
                     }
-                    else {
-                        value = int.MaxValue;
+
+                    public static int ExpressionBody() => (Positive(-1));
+                    public static int Return() { return ((Positive(-2))); }
+                    public static int LocalInitializer() {
+                        var value = (((Positive(-3))));
+                        return value;
                     }
-                    Negative(unchecked(value + 1));
-                }
-
-                public static void ConcreteOverflowViolates() {
-                    Positive(unchecked(int.MaxValue + 1));
-                }
-            }
-            """, "SP0027"),
-        RequiresCase(
-            "NarrowingConversionsFailClosedButConcreteViolationsReport",
-            """
-            using SharpProof.Attributes;
-
-            public static class Fixture {
-                private static void Zero(int value) {
-                    Contract.Requires(value == 0);
-                }
-
-                private static void Positive(int value) {
-                    Contract.Requires(value > 0);
-                }
-
-                public static void JoinedNarrowingSatisfies(bool condition) {
-                    long value;
-                    if (condition) {
-                        value = 4294967296L;
+                    public static int Assignment() {
+                        int value;
+                        value = ((Positive(-4)));
+                        return value;
                     }
-                    else {
-                        value = 8589934592L;
+                    public static int ParenthesizedArgument() =>
+                        (Positive((((-5)))));
+                    public static int PlainControl() => Positive(-6);
+                    public static int ValidControl() => (Positive(1));
+                }
+                """,
+                "SP0027",
+                6
+            ),
+            RequiresCase(
+                "IndexerAccessorsBindIndexAndSetterValueArguments",
+                """
+                using SharpProof.Attributes;
+                public sealed class Subject {
+                    public int this[int index] {
+                        get { Contract.Requires(index > 0); return index; }
+                        set { Contract.Requires(index > 0 && value > 0); }
                     }
-                    Zero(unchecked((int)value));
+                    public void Invalid() { _ = this[-1]; this[-1] = -2; }
+                    public void Valid() { _ = this[1]; this[1] = 2; }
+                }
+                """,
+                "SP0027",
+                2
+            ),
+            RequiresCase(
+                "StaticAccessorsAndConditionalAccessCheckRequires",
+                """
+                using SharpProof.Attributes;
+                public sealed class Subject {
+                    private static int _staticValue;
+                    public static int StaticValue {
+                        get { Contract.Requires(false); return _staticValue; }
+                        set { Contract.Requires(value > 0); _staticValue = value; }
+                    }
+                    public int InstanceValue { get { Contract.Requires(false); return 0; } }
+                    public static void StaticCalls() { _ = StaticValue; StaticValue = -1; }
+                    public static void ConditionalCall(Subject? subject) { _ = subject?.InstanceValue; }
+                }
+                """,
+                "SP0027",
+                3
+            ),
+            RequiresCase(
+                "AllNormallyEvaluatedArgumentsCanProduceARefutation",
+                """
+                using SharpProof.Attributes;
+
+                public static class Fixture {
+                    private static void Positive(int ignored, int value) {
+                        Contract.Requires(value > 0);
+                    }
+
+                    public static void Call() {
+                        Positive(1, -1);
+                    }
+                }
+                """,
+                "SP0027"
+            ),
+            RequiresCase(
+                "DefinitelyNonThrowingSourcePrefixPreservesRefutation",
+                """
+                using SharpProof.Attributes;
+
+                public static class Fixture {
+                    private static int Identity(int value) => value;
+
+                    private static void Positive(int value) {
+                        Contract.Requires(value > 0);
+                    }
+
+                    public static void Call(int value) {
+                        var probe = Identity(value);
+                        _ = probe;
+                        Positive(-1);
+                    }
+                }
+                """,
+                "SP0027"
+            ),
+            RequiresCase(
+                "UncheckedOverflowFailsClosedButConcreteViolationsReport",
+                """
+                using SharpProof.Attributes;
+
+                public static class Fixture {
+                    private static void Negative(int value) {
+                        Contract.Requires(value < 0);
+                    }
+
+                    private static void Positive(int value) {
+                        Contract.Requires(value > 0);
+                    }
+
+                    public static void JoinedOverflowSatisfies(bool condition) {
+                        int value;
+                        if (condition) {
+                            value = int.MaxValue;
+                        }
+                        else {
+                            value = int.MaxValue;
+                        }
+                        Negative(unchecked(value + 1));
+                    }
+
+                    public static void ConcreteOverflowViolates() {
+                        Positive(unchecked(int.MaxValue + 1));
+                    }
+                }
+                """,
+                "SP0027"
+            ),
+            RequiresCase(
+                "NarrowingConversionsFailClosedButConcreteViolationsReport",
+                """
+                using SharpProof.Attributes;
+
+                public static class Fixture {
+                    private static void Zero(int value) {
+                        Contract.Requires(value == 0);
+                    }
+
+                    private static void Positive(int value) {
+                        Contract.Requires(value > 0);
+                    }
+
+                    public static void JoinedNarrowingSatisfies(bool condition) {
+                        long value;
+                        if (condition) {
+                            value = 4294967296L;
+                        }
+                        else {
+                            value = 8589934592L;
+                        }
+                        Zero(unchecked((int)value));
+                    }
+
+                    public static void ConcreteNarrowingViolates() {
+                        Positive(unchecked((int)long.MinValue));
+                    }
+                }
+                """,
+                "SP0027"
+            ),
+            RequiresCase(
+                "IncrementAndDecrementUpdateSubsequentIntervalFacts",
+                """
+                using SharpProof.Attributes;
+
+                public static class Fixture {
+                    private static void Positive(int value) {
+                        Contract.Requires(value > 0);
+                    }
+
+                    public static void Calls(bool condition) {
+                        var safe = condition ? 0 : 1;
+                        safe++;
+                        Positive(safe);
+
+                        var violated = 0;
+                        violated--;
+                        Positive(violated);
+                    }
+                }
+                """,
+                "SP0027"
+            ),
+            RequiresCase(
+                "ImplicitThisReceiverReplaysConcretePreconditions",
+                """
+                using SharpProof.Attributes;
+
+                public sealed class Fixture {
+                    private int Positive(int value) {
+                        Contract.Requires(value > 0);
+                        return value;
+                    }
+
+                    public int Call() => Positive(-1);
+                }
+                """,
+                "SP0027"
+            ),
+            DiagnosticCase(
+                "UnsupportedCallableStillReportsMalformedAttributes",
+                """
+                using System;
+                using System.Threading.Tasks;
+                using SharpProof.Attributes;
+
+                public static class Fixture {
+                    [AllowedCapabilities((SharpProofCapability)(1 << 30))]
+                    [AllowedExceptions(typeof(string))]
+                    [AllowedExceptions(typeof(int))]
+                    [EffectContract((SharpProofEffect)(1L << 40))]
+                    public static async Task Unsupported() {
+                        await Task.Yield();
+                    }
+                }
+                """,
+                "effects",
+                ["SP0024"],
+                false,
+                "SP0024",
+                4
+            ),
+            DiagnosticCase(
+                "VoidMethodCannotPromiseANonNullResult",
+                """
+                using SharpProof.Attributes;
+                public static class Fixture {
+                    [return: NonNull] public static void Read() { }
+                    [return: NonNull] public static string ReadText() => "ok";
+                }
+                """,
+                "contracts",
+                ["SP0024"],
+                false,
+                "SP0024",
+                1
+            ),
+            DiagnosticCase(
+                "UnsupportedCallableReportsEveryMalformedClosedContract",
+                """
+                using System.Threading.Tasks;
+                using SharpProof.Attributes;
+
+                public static class Fixture {
+                    [return: Positive]
+                    public static async Task Unsupported(
+                        [Positive] string text,
+                        [NonNull] int count,
+                        [InRange(5, 1)] int range) {
+                        await Task.Yield();
+                    }
+
+                    [return: NonNull]
+                    public static async Task<string> Valid(
+                        [NonNull] string text,
+                        [Positive] int count,
+                        [InRange(1, 5)] int range) {
+                        await Task.Yield();
+                        return text;
+                    }
+                }
+                """,
+                "contracts",
+                ["SP0024"],
+                false,
+                "SP0024",
+                4
+            ),
+            DiagnosticCase(
+                "BodylessDeclarationsReportEveryMalformedAttribute",
+                """
+                using System;
+                using SharpProof.Attributes;
+
+                public interface IFixture {
+                    [AllowedExceptions(typeof(string))]
+                    [return: Positive]
+                    string InterfaceMethod(
+                        [NonNull] int count,
+                        [InRange(5, 1)] int range);
                 }
 
-                public static void ConcreteNarrowingViolates() {
-                    Positive(unchecked((int)long.MinValue));
+                public abstract class Fixture {
+                    [SharpProofTrusted(" ")]
+                    public abstract void AbstractMethod();
                 }
-            }
-            """, "SP0027"),
-        RequiresCase(
-            "IncrementAndDecrementUpdateSubsequentIntervalFacts",
-            """
-            using SharpProof.Attributes;
+                """,
+                "all-experimental",
+                ["SP0024"],
+                false,
+                "SP0024",
+                5
+            ),
+            DiagnosticCase(
+                "EmptyTypesReportMalformedControlReasonsWithoutMethods",
+                """
+                using SharpProof.Attributes;
 
-            public static class Fixture {
-                private static void Positive(int value) {
-                    Contract.Requires(value > 0);
+                [SharpProofSuppress("")]
+                public sealed class Empty { }
+
+                public sealed class Outer {
+                    [SharpProofTrusted(" ")]
+                    public sealed class Nested { }
                 }
+                """,
+                "all-experimental",
+                [],
+                false,
+                "SP0024",
+                2
+            ),
+            DiagnosticCase(
+                "MethodlessAssemblyReportsMalformedControlReason",
+                """
+                using SharpProof.Attributes;
 
-                public static void Calls(bool condition) {
-                    var safe = condition ? 0 : 1;
-                    safe++;
-                    Positive(safe);
+                [assembly: SharpProofTrusted("")]
+                """,
+                "all-experimental",
+                [],
+                false,
+                "SP0024"
+            ),
+            // The variable-on-the-right branch used to evaluate the other operand
+            // against an empty environment rather than the live one.
+            RequiresCase(
+                "ReversedPreconditionsRefineAgainstCallSiteFacts",
+                """
+                using SharpProof.Attributes;
 
-                    var violated = 0;
-                    violated--;
-                    Positive(violated);
+                public static class Fixture {
+                    public static void Reversed(long value) {
+                        Contract.Requires(0 < value);
+                    }
+
+                    public static void Call() {
+                        Reversed(-1);
+                    }
                 }
-            }
-            """, "SP0027"),
-        RequiresCase(
-            "ImplicitThisReceiverReplaysConcretePreconditions",
-            """
-            using SharpProof.Attributes;
-
-            public sealed class Fixture {
-                private int Positive(int value) {
-                    Contract.Requires(value > 0);
-                    return value;
-                }
-
-                public int Call() => Positive(-1);
-            }
-            """, "SP0027"),
-        DiagnosticCase(
-            "UnsupportedCallableStillReportsMalformedAttributes",
-            """
-            using System;
-            using System.Threading.Tasks;
-            using SharpProof.Attributes;
-
-            public static class Fixture {
-                [AllowedCapabilities((SharpProofCapability)(1 << 30))]
-                [AllowedExceptions(typeof(string))]
-                [AllowedExceptions(typeof(int))]
-                [EffectContract((SharpProofEffect)(1L << 40))]
-                public static async Task Unsupported() {
-                    await Task.Yield();
-                }
-            }
-            """, "effects", ["SP0024"], false, "SP0024", 4),
-        DiagnosticCase(
-            "VoidMethodCannotPromiseANonNullResult",
-            """
-            using SharpProof.Attributes;
-            public static class Fixture {
-                [return: NonNull] public static void Read() { }
-                [return: NonNull] public static string ReadText() => "ok";
-            }
-            """, "contracts", ["SP0024"], false, "SP0024", 1),
-        DiagnosticCase(
-            "UnsupportedCallableReportsEveryMalformedClosedContract",
-            """
-            using System.Threading.Tasks;
-            using SharpProof.Attributes;
-
-            public static class Fixture {
-                [return: Positive]
-                public static async Task Unsupported(
-                    [Positive] string text,
-                    [NonNull] int count,
-                    [InRange(5, 1)] int range) {
-                    await Task.Yield();
-                }
-
-                [return: NonNull]
-                public static async Task<string> Valid(
-                    [NonNull] string text,
-                    [Positive] int count,
-                    [InRange(1, 5)] int range) {
-                    await Task.Yield();
-                    return text;
-                }
-            }
-            """, "contracts", ["SP0024"], false, "SP0024", 4),
-        DiagnosticCase(
-            "BodylessDeclarationsReportEveryMalformedAttribute",
-            """
-            using System;
-            using SharpProof.Attributes;
-
-            public interface IFixture {
-                [AllowedExceptions(typeof(string))]
-                [return: Positive]
-                string InterfaceMethod(
-                    [NonNull] int count,
-                    [InRange(5, 1)] int range);
-            }
-
-            public abstract class Fixture {
-                [SharpProofTrusted(" ")]
-                public abstract void AbstractMethod();
-            }
-            """, "all-experimental", ["SP0024"], false, "SP0024", 5),
-        DiagnosticCase(
-            "EmptyTypesReportMalformedControlReasonsWithoutMethods",
-            """
-            using SharpProof.Attributes;
-
-            [SharpProofSuppress("")]
-            public sealed class Empty { }
-
-            public sealed class Outer {
-                [SharpProofTrusted(" ")]
-                public sealed class Nested { }
-            }
-            """, "all-experimental", [], false, "SP0024", 2),
-        DiagnosticCase(
-            "MethodlessAssemblyReportsMalformedControlReason",
-            """
-            using SharpProof.Attributes;
-
-            [assembly: SharpProofTrusted("")]
-            """, "all-experimental", [], false, "SP0024"),
-        // The variable-on-the-right branch used to evaluate the other operand
-        // against an empty environment rather than the live one.
-        RequiresCase(
-            "ReversedPreconditionsRefineAgainstCallSiteFacts",
-            """
-            using SharpProof.Attributes;
-
-            public static class Fixture {
-                public static void Reversed(long value) {
-                    Contract.Requires(0 < value);
-                }
-
-                public static void Call() {
-                    Reversed(-1);
-                }
-            }
-            """, "SP0027"),
-        QuietCase(
-            "MemberInitializersStopAfterNonCompletingOperands",
-            MemberInitializersStopAfterNonCompletingOperandsSource),
-        QuietCase(
-            "MemberInitializerSequencesStopAfterNonCompletion",
-            MemberInitializerSequencesStopAfterNonCompletionSource),
-        QuietCase(
-            "PrimaryConstructorStopsAfterNonCompletingArgument",
-            PrimaryConstructorStopsAfterNonCompletingArgumentSource),
-        QuietCase(
-            "PrimaryConstructorHonorsNestedEvaluationOrder",
-            PrimaryConstructorHonorsNestedEvaluationOrderSource),
-        QuietCase(
-            "PrimaryConstructorStopsAtNonCompletingSwitchGuard",
-            PrimaryConstructorStopsAtNonCompletingSwitchGuardSource),
-        QuietCase(
-            "NonCompletingCallPrefixCannotProduceARefutation",
-            NonCompletingCallPrefixCannotProduceARefutationSource),
-        QuietCase(
-            "NonCompletingPrefixSuppressesAccessorAndListPatternRefutations",
-            NonCompletingPrefixSuppressesAccessorAndListPatternRefutationsSource),
-        QuietCase(
-            "ApprovedApiResultFactsDischargeCallSitePreconditions",
-            ApprovedApiResultFactsDischargeCallSitePreconditionsSource),
-        QuietCase(
-            "ObjectInitializerEffectsFollowConstructorPreconditions",
-            ObjectInitializerEffectsFollowConstructorPreconditionsSource),
-        QuietCase(
-            "DirectClauseSourceDoesNotMixInCompanionPreconditions",
-            DirectClauseSourceDoesNotMixInCompanionPreconditionsSource),
+                """,
+                "SP0027"
+            ),
+            QuietCase("MemberInitializersStopAfterNonCompletingOperands", MemberInitializersStopAfterNonCompletingOperandsSource),
+            QuietCase("MemberInitializerSequencesStopAfterNonCompletion", MemberInitializerSequencesStopAfterNonCompletionSource),
+            QuietCase("PrimaryConstructorStopsAfterNonCompletingArgument", PrimaryConstructorStopsAfterNonCompletingArgumentSource),
+            QuietCase("PrimaryConstructorHonorsNestedEvaluationOrder", PrimaryConstructorHonorsNestedEvaluationOrderSource),
+            QuietCase("PrimaryConstructorStopsAtNonCompletingSwitchGuard", PrimaryConstructorStopsAtNonCompletingSwitchGuardSource),
+            QuietCase("NonCompletingCallPrefixCannotProduceARefutation", NonCompletingCallPrefixCannotProduceARefutationSource),
+            QuietCase(
+                "NonCompletingPrefixSuppressesAccessorAndListPatternRefutations",
+                NonCompletingPrefixSuppressesAccessorAndListPatternRefutationsSource
+            ),
+            QuietCase("ApprovedApiResultFactsDischargeCallSitePreconditions", ApprovedApiResultFactsDischargeCallSitePreconditionsSource),
+            QuietCase(
+                "ObjectInitializerEffectsFollowConstructorPreconditions",
+                ObjectInitializerEffectsFollowConstructorPreconditionsSource
+            ),
+            QuietCase("DirectClauseSourceDoesNotMixInCompanionPreconditions", DirectClauseSourceDoesNotMixInCompanionPreconditionsSource),
         ];
     }
 
-    private static TestCaseData RequiresCase(
-        string name,
-        string source,
-        string expectedId,
-        int expectedCount = 1)
+    private static TestCaseData RequiresCase(string name, string source, string expectedId, int expectedCount = 1)
     {
         System.ArgumentNullException.ThrowIfNull(expectedId);
         System.ArgumentNullException.ThrowIfNull(name);
@@ -389,20 +427,16 @@ public sealed class RequiresAndControlTests
         ImmutableArray<string> enabledIds,
         bool allowCompilationErrors,
         string? expectedId,
-        int expectedCount = 1)
+        int expectedCount = 1
+    )
     {
         if (enabledIds.IsDefault)
-        { throw new ArgumentNullException(nameof(enabledIds)); }
+        {
+            throw new ArgumentNullException(nameof(enabledIds));
+        }
         System.ArgumentNullException.ThrowIfNull(name);
         System.ArgumentNullException.ThrowIfNull(source);
-        return new TestCaseData(
-                source,
-                mode,
-                enabledIds,
-                allowCompilationErrors,
-                expectedId,
-                expectedCount)
-            .SetName(name);
+        return new TestCaseData(source, mode, enabledIds, allowCompilationErrors, expectedId, expectedCount).SetName(name);
     }
 
     [TestCaseSource(nameof(DiagnosticCases))]
@@ -412,16 +446,16 @@ public sealed class RequiresAndControlTests
         ImmutableArray<string> enabledIds,
         bool allowCompilationErrors,
         string? expectedId,
-        int expectedCount)
+        int expectedCount
+    )
     {
         if (enabledIds.IsDefault)
-        { throw new ArgumentNullException(nameof(enabledIds)); }
+        {
+            throw new ArgumentNullException(nameof(enabledIds));
+        }
         System.ArgumentNullException.ThrowIfNull(source);
-        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
-            source,
-            mode,
-            enabledIds,
-            allowCompilationErrors: allowCompilationErrors);
+
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(source, mode, enabledIds, allowCompilationErrors: allowCompilationErrors);
 
         if (expectedId is null)
         {
@@ -450,7 +484,8 @@ public sealed class RequiresAndControlTests
             """,
             "contracts",
             ["SP0027"],
-            filePath: "ParenthesizedCall.g.cs");
+            filePath: "ParenthesizedCall.g.cs"
+        );
 
         Assert.That(diagnostics, Is.Empty);
     }
@@ -498,13 +533,14 @@ public sealed class RequiresAndControlTests
             }
             """,
             "contracts",
-            []);
+            []
+        );
 
         AnalyzerTestHost.AssertIds(diagnostics, "SP0027", 2);
         Assert.That(
-            diagnostics.Select(static diagnostic => diagnostic.GetMessage(
-                CultureInfo.InvariantCulture)),
-            Has.All.Contains("get_Reachable"));
+            diagnostics.Select(static diagnostic => diagnostic.GetMessage(CultureInfo.InvariantCulture)),
+            Has.All.Contains("get_Reachable")
+        );
     }
 
     [Test]
@@ -523,14 +559,15 @@ public sealed class RequiresAndControlTests
             """,
             "contracts",
             ["SP0027"],
-            filePath: "Generated.Accessors.g.cs");
+            filePath: "Generated.Accessors.g.cs"
+        );
 
         Assert.That(diagnostics, Is.Empty);
     }
 
     private const string MemberInitializersStopAfterNonCompletingOperandsSource =
-            NonCompletingGuardSource +
-            """
+        NonCompletingGuardSource
+        + """
             public sealed class Subject {
                 private int field = Guard.Fail() + Guard.Positive(-1);
                 private int Property { get; } =
@@ -539,8 +576,8 @@ public sealed class RequiresAndControlTests
             """;
 
     private const string MemberInitializerSequencesStopAfterNonCompletionSource =
-            NonCompletingGuardSource +
-            """
+        NonCompletingGuardSource
+        + """
             public sealed class Subject {
                 private int first = Guard.Fail(), second = Guard.Positive(-1);
                 private int third = Guard.Positive(-2);
@@ -556,14 +593,15 @@ public sealed class RequiresAndControlTests
     public async Task PartialMemberInitializersStopAfterEarlierPartDoesNotComplete()
     {
         var compilation = AnalyzerTestHost.CreateCompilation(
-            NonCompletingGuardSource +
-            """
-            public sealed partial class Subject {
-                private int first = Guard.Fail();
-            }
-            """,
+            NonCompletingGuardSource
+                + """
+                public sealed partial class Subject {
+                    private int first = Guard.Fail();
+                }
+                """,
             ["SP0027"],
-            filePath: "Subject.First.cs");
+            filePath: "Subject.First.cs"
+        );
         compilation = compilation.AddSyntaxTrees(
             CSharpSyntaxTree.ParseText(
                 """
@@ -572,11 +610,11 @@ public sealed class RequiresAndControlTests
                 }
                 """,
                 (CSharpParseOptions)compilation.SyntaxTrees.Single().Options,
-                path: "Subject.Second.cs"));
+                path: "Subject.Second.cs"
+            )
+        );
 
-        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
-            compilation,
-            "contracts");
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(compilation, "contracts");
 
         Assert.That(diagnostics, Is.Empty);
     }
@@ -596,7 +634,8 @@ public sealed class RequiresAndControlTests
             """,
             "contracts",
             [],
-            filePath: "Generated.Initializers.g.cs");
+            filePath: "Generated.Initializers.g.cs"
+        );
 
         Assert.That(diagnostics, Is.Empty);
     }
@@ -613,94 +652,92 @@ public sealed class RequiresAndControlTests
             public sealed class Derived() : Base() { }
             """,
             "contracts",
-            []);
+            []
+        );
 
         Assert.That(diagnostics, Is.Empty);
     }
 
-    private const string PrimaryConstructorStopsAfterNonCompletingArgumentSource =
-            """
-            using System;
-            using SharpProof.Attributes;
-            public static class Guard {
-                public static int Positive(int value) {
-                    Contract.Requires(value > 0);
-                    return value;
-                }
+    private const string PrimaryConstructorStopsAfterNonCompletingArgumentSource = """
+        using System;
+        using SharpProof.Attributes;
+        public static class Guard {
+            public static int Positive(int value) {
+                Contract.Requires(value > 0);
+                return value;
             }
-            public class Base {
-                public Base(string text, int value) {
-                    Contract.Requires(false);
-                }
+        }
+        public class Base {
+            public Base(string text, int value) {
+                Contract.Requires(false);
             }
-            public sealed class Derived(int marker) : Base(
-                (string?)null ?? throw new InvalidOperationException(),
-                Guard.Positive(-1)) { }
-            """;
+        }
+        public sealed class Derived(int marker) : Base(
+            (string?)null ?? throw new InvalidOperationException(),
+            Guard.Positive(-1)) { }
+        """;
 
-    private const string PrimaryConstructorHonorsNestedEvaluationOrderSource =
-            """
-            using System;
-            using SharpProof.Attributes;
-            public static class Guard {
-                public static int Positive(int value) {
-                    Contract.Requires(value > 0);
-                    return value;
-                }
-                public static int Fail() =>
-                    throw new InvalidOperationException();
-                public static bool FailBool() =>
-                    throw new InvalidOperationException();
-                public static Box Wrap(int value) {
-                    Contract.Requires(false);
-                    return new Box();
-                }
+    private const string PrimaryConstructorHonorsNestedEvaluationOrderSource = """
+        using System;
+        using SharpProof.Attributes;
+        public static class Guard {
+            public static int Positive(int value) {
+                Contract.Requires(value > 0);
+                return value;
             }
-            public sealed class Box {
-                public int A { get; set; }
-                public int B { get; set; }
+            public static int Fail() =>
+                throw new InvalidOperationException();
+            public static bool FailBool() =>
+                throw new InvalidOperationException();
+            public static Box Wrap(int value) {
+                Contract.Requires(false);
+                return new Box();
             }
-            public sealed class CheckedBox {
-                public CheckedBox(int value) {
-                    Contract.Requires(false);
-                }
+        }
+        public sealed class Box {
+            public int A { get; set; }
+            public int B { get; set; }
+        }
+        public sealed class CheckedBox {
+            public CheckedBox(int value) {
+                Contract.Requires(false);
             }
-            public class BoxBase { public BoxBase(Box value) { } }
-            public class CheckedBase { public CheckedBase(CheckedBox value) { } }
-            public sealed class InitializerDerived(int marker) : BoxBase(
-                new Box {
-                    A = Guard.Fail(),
-                    B = Guard.Positive(-1)
-                }) { }
-            public sealed class InvocationDerived(int marker) : BoxBase(
-                Guard.Wrap(Guard.Fail())) { }
-            public sealed class CreationDerived(int marker) : CheckedBase(
-                new CheckedBox(Guard.Fail())) { }
-            public sealed class ConditionalDerived(int marker) : CheckedBase(
-                Guard.FailBool()
-                    ? new CheckedBox(Guard.Positive(-1))
-                    : new CheckedBox(0)) { }
-            """;
+        }
+        public class BoxBase { public BoxBase(Box value) { } }
+        public class CheckedBase { public CheckedBase(CheckedBox value) { } }
+        public sealed class InitializerDerived(int marker) : BoxBase(
+            new Box {
+                A = Guard.Fail(),
+                B = Guard.Positive(-1)
+            }) { }
+        public sealed class InvocationDerived(int marker) : BoxBase(
+            Guard.Wrap(Guard.Fail())) { }
+        public sealed class CreationDerived(int marker) : CheckedBase(
+            new CheckedBox(Guard.Fail())) { }
+        public sealed class ConditionalDerived(int marker) : CheckedBase(
+            Guard.FailBool()
+                ? new CheckedBox(Guard.Positive(-1))
+                : new CheckedBox(0)) { }
+        """;
 
-    private const string PrimaryConstructorStopsAtNonCompletingSwitchGuardSource =
-            """
-            using System;
-            using SharpProof.Attributes;
-            public static class Guard {
-                public static int Positive(int value) {
-                    Contract.Requires(value > 0);
-                    return value;
-                }
-                public static bool FailBool() =>
-                    throw new InvalidOperationException();
+    private const string PrimaryConstructorStopsAtNonCompletingSwitchGuardSource = """
+        using System;
+        using SharpProof.Attributes;
+        public static class Guard {
+            public static int Positive(int value) {
+                Contract.Requires(value > 0);
+                return value;
             }
-            public class Base { public Base(int value) { } }
-            public sealed class Derived(int marker) : Base(
-                0 switch {
-                    _ when Guard.FailBool() => Guard.Positive(-1),
-                    _ => 0
-                }) { }
-            """;
+            public static bool FailBool() =>
+                throw new InvalidOperationException();
+        }
+        public class Base { public Base(int value) { } }
+        public sealed class Derived(int marker) : Base(
+            0 switch {
+                _ when Guard.FailBool() => Guard.Positive(-1),
+                _ => 0
+            }) { }
+        """;
 
     [Test]
     public async Task GeneratedCodeAttributeSuppressesMemberInitializerCalls()
@@ -708,25 +745,31 @@ public sealed class RequiresAndControlTests
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
             """
             using System.CodeDom.Compiler;
-            """ + PositiveGuardSource + """
-            [GeneratedCode("test", "1")]
-            public sealed class GeneratedSubject {
-                private int _value = Guard.Positive(-1);
-            }
-            """,
+            """
+                + PositiveGuardSource
+                + """
+                [GeneratedCode("test", "1")]
+                public sealed class GeneratedSubject {
+                    private int _value = Guard.Positive(-1);
+                }
+                """,
             "contracts",
-            ["SP0027"]);
+            ["SP0027"]
+        );
         var propertyDiagnostics = await AnalyzerTestHost.AnalyzeAsync(
             """
             using System.CodeDom.Compiler;
-            """ + PositiveGuardSource + """
-            public sealed class Subject {
-                [GeneratedCode("test", "1")]
-                private int Value { get; } = Guard.Positive(-1);
-            }
-            """,
+            """
+                + PositiveGuardSource
+                + """
+                public sealed class Subject {
+                    [GeneratedCode("test", "1")]
+                    private int Value { get; } = Guard.Positive(-1);
+                }
+                """,
             "contracts",
-            ["SP0027"]);
+            ["SP0027"]
+        );
 
         using (Assert.EnterMultipleScope())
         {
@@ -739,13 +782,15 @@ public sealed class RequiresAndControlTests
     public async Task GeneratedPartialConstructorSuppressesMemberInitializerCalls()
     {
         var compilation = AnalyzerTestHost.CreateCompilation(
-            PositiveGuardSource + """
-            public sealed partial class Subject {
-                private int _value = Guard.Positive(-1);
-            }
-            """,
+            PositiveGuardSource
+                + """
+                public sealed partial class Subject {
+                    private int _value = Guard.Positive(-1);
+                }
+                """,
             ["SP0027"],
-            filePath: "Subject.cs");
+            filePath: "Subject.cs"
+        );
         compilation = compilation.AddSyntaxTrees(
             CSharpSyntaxTree.ParseText(
                 """
@@ -754,121 +799,119 @@ public sealed class RequiresAndControlTests
                 }
                 """,
                 (CSharpParseOptions)compilation.SyntaxTrees.Single().Options,
-                path: "Subject.g.cs"));
+                path: "Subject.g.cs"
+            )
+        );
 
-        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
-            compilation,
-            "contracts");
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(compilation, "contracts");
 
         Assert.That(diagnostics, Is.Empty);
     }
 
-    private const string NonCompletingCallPrefixCannotProduceARefutationSource =
-            """
-            #nullable enable
-            using SharpProof.Attributes;
+    private const string NonCompletingCallPrefixCannotProduceARefutationSource = """
+        #nullable enable
+        using SharpProof.Attributes;
 
-            public static class Fixture {
-                private sealed class Receiver {
-                    public void Positive(int ignored, int value) {
-                        Contract.Requires(value > 0);
-                    }
-
-                    public int Identity(int value) => value;
-                }
-
-                private static void Positive(int ignored, int value) {
+        public static class Fixture {
+            private sealed class Receiver {
+                public void Positive(int ignored, int value) {
                     Contract.Requires(value > 0);
                 }
 
-                private static class Initialization {
-                    static Initialization() => throw new System.Exception();
-                    internal static int Identity(int value) => value;
-                }
-
-                private static class StaticTarget {
-                    static StaticTarget() => throw new System.Exception();
-                    internal static void Positive(int value) {
-                        Contract.Requires(value > 0);
-                    }
-                }
-
-                private sealed class ConstructedTarget {
-                    static ConstructedTarget() => throw new System.Exception();
-                    internal ConstructedTarget(int value) {
-                        Contract.Requires(value > 0);
-                    }
-                }
-
-                public static void ThrowingEarlierArgument() {
-                    Positive(((string)null!).Length, -1);
-                }
-
-                public static void NullReceiver() {
-                    ((Receiver)null!).Positive(0, -1);
-                }
-
-                public static void ThrowingPriorStatement() {
-                    var zero = 0;
-                    _ = 1 / zero;
-                    Positive(0, -1);
-                }
-
-                public static void NullReceiverPriorStatement() {
-                    Receiver receiver = null!;
-                    _ = receiver.Identity(0);
-                    Positive(0, -1);
-                }
-
-                public static void TypeInitializerPriorStatement() {
-                    _ = Initialization.Identity(0);
-                    Positive(0, -1);
-                }
-
-                public static void TargetTypeInitializer() {
-                    StaticTarget.Positive(-1);
-                }
-
-                public static void ConstructorTypeInitializer() {
-                    new ConstructedTarget(-1);
-                }
+                public int Identity(int value) => value;
             }
-            """;
 
-    private const string NonCompletingPrefixSuppressesAccessorAndListPatternRefutationsSource =
-            """
-            using SharpProof.Attributes;
+            private static void Positive(int ignored, int value) {
+                Contract.Requires(value > 0);
+            }
 
-            public sealed class Subject {
-                public int Value {
-                    get { Contract.Requires(false); return 0; }
+            private static class Initialization {
+                static Initialization() => throw new System.Exception();
+                internal static int Identity(int value) => value;
+            }
+
+            private static class StaticTarget {
+                static StaticTarget() => throw new System.Exception();
+                internal static void Positive(int value) {
+                    Contract.Requires(value > 0);
                 }
             }
 
-            public sealed class ListLike {
-                public int Length {
-                    get { Contract.Requires(false); return 1; }
-                }
-
-                public int this[int index] => 0;
-            }
-
-            public static class Fixture {
-                private static void Stop() =>
-                    throw new System.Exception();
-
-                public static int UnreachableAccessor() {
-                    Stop();
-                    var subject = new Subject();
-                    return subject.Value;
-                }
-
-                public static bool UnreachableList(ListLike value) {
-                    Stop();
-                    return value is [0];
+            private sealed class ConstructedTarget {
+                static ConstructedTarget() => throw new System.Exception();
+                internal ConstructedTarget(int value) {
+                    Contract.Requires(value > 0);
                 }
             }
-            """;
+
+            public static void ThrowingEarlierArgument() {
+                Positive(((string)null!).Length, -1);
+            }
+
+            public static void NullReceiver() {
+                ((Receiver)null!).Positive(0, -1);
+            }
+
+            public static void ThrowingPriorStatement() {
+                var zero = 0;
+                _ = 1 / zero;
+                Positive(0, -1);
+            }
+
+            public static void NullReceiverPriorStatement() {
+                Receiver receiver = null!;
+                _ = receiver.Identity(0);
+                Positive(0, -1);
+            }
+
+            public static void TypeInitializerPriorStatement() {
+                _ = Initialization.Identity(0);
+                Positive(0, -1);
+            }
+
+            public static void TargetTypeInitializer() {
+                StaticTarget.Positive(-1);
+            }
+
+            public static void ConstructorTypeInitializer() {
+                new ConstructedTarget(-1);
+            }
+        }
+        """;
+
+    private const string NonCompletingPrefixSuppressesAccessorAndListPatternRefutationsSource = """
+        using SharpProof.Attributes;
+
+        public sealed class Subject {
+            public int Value {
+                get { Contract.Requires(false); return 0; }
+            }
+        }
+
+        public sealed class ListLike {
+            public int Length {
+                get { Contract.Requires(false); return 1; }
+            }
+
+            public int this[int index] => 0;
+        }
+
+        public static class Fixture {
+            private static void Stop() =>
+                throw new System.Exception();
+
+            public static int UnreachableAccessor() {
+                Stop();
+                var subject = new Subject();
+                return subject.Value;
+            }
+
+            public static bool UnreachableList(ListLike value) {
+                Stop();
+                return value is [0];
+            }
+        }
+        """;
 
     [Test]
     public async Task ArgumentFactsUseEachArgumentsOwnEvaluationPoint()
@@ -895,7 +938,8 @@ public sealed class RequiresAndControlTests
             }
             """,
             "contracts",
-            ["SP0027"]);
+            ["SP0027"]
+        );
 
         Assert.That(diagnostics, Has.Length.EqualTo(1));
         using (Assert.EnterMultipleScope())
@@ -903,8 +947,8 @@ public sealed class RequiresAndControlTests
             Assert.That(diagnostics[0].Id, Is.EqualTo("SP0027"));
             Assert.That(
                 diagnostics[0].GetMessage(CultureInfo.InvariantCulture),
-                Does.StartWith(
-                    "Call to 'FirstMustBeOne' violates precondition "));
+                Does.StartWith("Call to 'FirstMustBeOne' violates precondition ")
+            );
         }
     }
 
@@ -933,64 +977,60 @@ public sealed class RequiresAndControlTests
             }
             """,
             "contracts",
-            []);
+            []
+        );
 
         AnalyzerTestHost.AssertIds(diagnostics, ["SP0027"]);
-        Assert.That(
-            diagnostics[0].GetMessage(CultureInfo.InvariantCulture),
-            Does.StartWith(
-                "Call to 'RequireOne' violates precondition "));
+        Assert.That(diagnostics[0].GetMessage(CultureInfo.InvariantCulture), Does.StartWith("Call to 'RequireOne' violates precondition "));
     }
 
-    private const string ApprovedApiResultFactsDischargeCallSitePreconditionsSource =
-            """
-            using System;
-            using SharpProof.Attributes;
+    private const string ApprovedApiResultFactsDischargeCallSitePreconditionsSource = """
+        using System;
+        using SharpProof.Attributes;
 
-            public static class Fixture {
-                private static void NonNull(int[] values) {
-                    Contract.Requires(values != null);
-                }
-
-                private static void Empty(int count) {
-                    Contract.Requires(count == 0);
-                }
-
-                public static void Call() {
-                    var values = Array.Empty<int>();
-                    NonNull(values);
-                    Empty(values.Length);
-                }
-            }
-            """;
-
-    private const string ObjectInitializerEffectsFollowConstructorPreconditionsSource =
-            """
-            using SharpProof.Attributes;
-
-            public sealed class Target {
-                public Target(int value) {
-                    Contract.Requires(value > 0);
-                }
-
-                public int Value { get; set; }
+        public static class Fixture {
+            private static void NonNull(int[] values) {
+                Contract.Requires(values != null);
             }
 
-            public static class Fixture {
-                public static void Create(bool condition) {
-                    int value;
-                    if (condition) {
-                        value = 1;
-                    }
-                    else {
-                        value = 2;
-                    }
-                    _ = new Target(value) {
-                        Value = (value = -1)
-                    };
-                }
+            private static void Empty(int count) {
+                Contract.Requires(count == 0);
             }
-            """;
+
+            public static void Call() {
+                var values = Array.Empty<int>();
+                NonNull(values);
+                Empty(values.Length);
+            }
+        }
+        """;
+
+    private const string ObjectInitializerEffectsFollowConstructorPreconditionsSource = """
+        using SharpProof.Attributes;
+
+        public sealed class Target {
+            public Target(int value) {
+                Contract.Requires(value > 0);
+            }
+
+            public int Value { get; set; }
+        }
+
+        public static class Fixture {
+            public static void Create(bool condition) {
+                int value;
+                if (condition) {
+                    value = 1;
+                }
+                else {
+                    value = 2;
+                }
+                _ = new Target(value) {
+                    Value = (value = -1)
+                };
+            }
+        }
+        """;
 
     [Test]
     public async Task GeneratedImplicitBaseInitializerRemainsQuiet()
@@ -1008,7 +1048,8 @@ public sealed class RequiresAndControlTests
             """,
             "contracts",
             ["SP0027"],
-            filePath: "ImplicitBase.g.cs");
+            filePath: "ImplicitBase.g.cs"
+        );
 
         Assert.That(diagnostics, Is.Empty);
     }
@@ -1054,39 +1095,36 @@ public sealed class RequiresAndControlTests
             }
             """,
             "contracts",
-            []);
+            []
+        );
 
         AnalyzerTestHost.AssertIds(diagnostics, ["SP0027", "SP0027"]);
-        Assert.That(
-            diagnostics.Select(diagnostic =>
-                diagnostic.GetMessage(CultureInfo.InvariantCulture)),
-            Has.All.Contain("Positive"));
+        Assert.That(diagnostics.Select(diagnostic => diagnostic.GetMessage(CultureInfo.InvariantCulture)), Has.All.Contain("Positive"));
     }
 
-    private const string DirectClauseSourceDoesNotMixInCompanionPreconditionsSource =
-            """
-            using SharpProof.Attributes;
+    private const string DirectClauseSourceDoesNotMixInCompanionPreconditionsSource = """
+        using SharpProof.Attributes;
 
-            public static class Fixture {
-                public static int Positive(int value) {
-                    Contract.Ensures(
-                        Contract.Result<int>() == value);
-                    return value;
-                }
-
-                public static void Call() {
-                    Positive(-1);
-                }
+        public static class Fixture {
+            public static int Positive(int value) {
+                Contract.Ensures(
+                    Contract.Result<int>() == value);
+                return value;
             }
 
-            [ContractFor(typeof(Fixture))]
-            public static class FixtureContracts {
-                public static int Positive(int value) {
-                    Contract.Requires(value > 0);
-                    return value;
-                }
+            public static void Call() {
+                Positive(-1);
             }
-            """;
+        }
+
+        [ContractFor(typeof(Fixture))]
+        public static class FixtureContracts {
+            public static int Positive(int value) {
+                Contract.Requires(value > 0);
+                return value;
+            }
+        }
+        """;
 
     [Test]
     public async Task UnsupportedCallableAbstainsSilently()
@@ -1107,7 +1145,8 @@ public sealed class RequiresAndControlTests
             }
             """,
             "effects",
-            ["SP0002"]);
+            ["SP0002"]
+        );
 
         Assert.That(diagnostics, Is.Empty);
     }
@@ -1130,19 +1169,14 @@ public sealed class RequiresAndControlTests
             }
             """,
             "contracts",
-            ["SP0024"]);
+            ["SP0024"]
+        );
 
         Assert.That(diagnostics, Has.Length.EqualTo(2));
-        var messages = diagnostics
-            .Select(static diagnostic =>
-                diagnostic.GetMessage(CultureInfo.InvariantCulture))
-            .ToImmutableArray();
-        Assert.That(
-            messages.All(static message =>
-                message.Contains(
-                    "nullable or reference-capable",
-                    StringComparison.Ordinal)),
-            Is.True);
+
+        var messages = diagnostics.Select(static diagnostic => diagnostic.GetMessage(CultureInfo.InvariantCulture)).ToImmutableArray();
+
+        Assert.That(messages.All(static message => message.Contains("nullable or reference-capable", StringComparison.Ordinal)), Is.True);
     }
 
     [Test]
@@ -1178,11 +1212,13 @@ public sealed class RequiresAndControlTests
             """,
             mode: null,
             [],
-            features: "effects");
+            features: "effects"
+        );
 
         AnalyzerTestHost.AssertIds(diagnostics, "SP0024", 4);
-        var messages = diagnostics.Select(diagnostic =>
-            diagnostic.GetMessage(CultureInfo.InvariantCulture)).ToImmutableArray();
+
+        var messages = diagnostics.Select(diagnostic => diagnostic.GetMessage(CultureInfo.InvariantCulture)).ToImmutableArray();
+
         Assert.That(messages[0], Does.Contain("Contract.Result").And.Contain("<placement>"));
         Assert.That(messages[1], Does.Contain("Contract.Old").And.Contain("<placement>"));
         Assert.That(messages[2], Does.Contain("Contract.Old").And.Contain("<nesting>"));
@@ -1235,13 +1271,11 @@ public sealed class RequiresAndControlTests
             }
             """,
             "contracts",
-            []);
+            []
+        );
 
         AnalyzerTestHost.AssertIds(diagnostics, "SP0024", 4);
-        Assert.That(
-            diagnostics.Select(diagnostic =>
-                diagnostic.GetMessage(CultureInfo.InvariantCulture)),
-            Has.All.Contain("<placement>"));
+        Assert.That(diagnostics.Select(diagnostic => diagnostic.GetMessage(CultureInfo.InvariantCulture)), Has.All.Contain("<placement>"));
     }
 
     [Test]
@@ -1277,12 +1311,11 @@ public sealed class RequiresAndControlTests
             mode: null,
             enabledIds: [],
             profile: "strict",
-            features: "contracts");
+            features: "contracts"
+        );
 
         AnalyzerTestHost.AssertIds(diagnostics, ["SP0024"]);
-        Assert.That(
-            diagnostics.Single().Severity,
-            Is.EqualTo(DiagnosticSeverity.Error));
+        Assert.That(diagnostics.Single().Severity, Is.EqualTo(DiagnosticSeverity.Error));
     }
 
     [Test]
@@ -1313,17 +1346,18 @@ public sealed class RequiresAndControlTests
             }
             """,
             "contracts",
-            []);
+            []
+        );
 
         AnalyzerTestHost.AssertIds(diagnostics, ["SP0024", "SP0024"]);
         Assert.That(
-            diagnostics.Select(diagnostic =>
-                diagnostic.GetMessage(CultureInfo.InvariantCulture)),
-            Has.Some.Contain("Contract.Ensures"));
+            diagnostics.Select(diagnostic => diagnostic.GetMessage(CultureInfo.InvariantCulture)),
+            Has.Some.Contain("Contract.Ensures")
+        );
         Assert.That(
-            diagnostics.Select(diagnostic =>
-                diagnostic.GetMessage(CultureInfo.InvariantCulture)),
-            Has.Some.Contain("Contract.Assume"));
+            diagnostics.Select(diagnostic => diagnostic.GetMessage(CultureInfo.InvariantCulture)),
+            Has.Some.Contain("Contract.Assume")
+        );
     }
 
     [Test]
@@ -1345,12 +1379,10 @@ public sealed class RequiresAndControlTests
             }
             """,
             "contracts",
-            ["SP0047"]);
+            ["SP0047"]
+        );
 
-        Assert.That(
-            diagnostics.Select(diagnostic =>
-                diagnostic.GetMessage(CultureInfo.InvariantCulture)),
-            Has.None.Contain("'Outer'"));
+        Assert.That(diagnostics.Select(diagnostic => diagnostic.GetMessage(CultureInfo.InvariantCulture)), Has.None.Contain("'Outer'"));
     }
 
     [Test]
@@ -1397,19 +1429,16 @@ public sealed class RequiresAndControlTests
             }
             """,
             "contracts",
-            ["SP0047"]);
+            ["SP0047"]
+        );
 
-        var messages = diagnostics.Select(diagnostic =>
-            diagnostic.GetMessage(CultureInfo.InvariantCulture)).ToImmutableArray();
+        var messages = diagnostics.Select(diagnostic => diagnostic.GetMessage(CultureInfo.InvariantCulture)).ToImmutableArray();
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(messages, Has.Length.EqualTo(2));
-            Assert.That(
-                messages,
-                Has.Some.Contain("'SelectedByCompanion'"));
-            Assert.That(
-                messages,
-                Has.Some.Contain("'SelectedByMalformedCompanion'"));
+            Assert.That(messages, Has.Some.Contain("'SelectedByCompanion'"));
+            Assert.That(messages, Has.Some.Contain("'SelectedByMalformedCompanion'"));
         }
     }
 
@@ -1461,19 +1490,17 @@ public sealed class RequiresAndControlTests
             }
             """,
             "contracts",
-            ["SP0024", "SP0047"]);
+            ["SP0024", "SP0047"]
+        );
 
-        var invalid = diagnostics
-            .Where(static diagnostic => diagnostic.Id == "SP0024")
-            .ToImmutableArray();
+        var invalid = diagnostics.Where(static diagnostic => diagnostic.Id == "SP0024").ToImmutableArray();
+
         Assert.That(invalid, Has.Length.EqualTo(3));
         Assert.That(
-            invalid.Select(static diagnostic =>
-                diagnostic.GetMessage(CultureInfo.InvariantCulture)),
-            Has.All.Contain("override or interface implementation"));
-        Assert.That(
-            diagnostics.Select(static diagnostic => diagnostic.Id),
-            Does.Not.Contain("SP0047"));
+            invalid.Select(static diagnostic => diagnostic.GetMessage(CultureInfo.InvariantCulture)),
+            Has.All.Contain("override or interface implementation")
+        );
+        Assert.That(diagnostics.Select(static diagnostic => diagnostic.Id), Does.Not.Contain("SP0047"));
     }
 
     [Test]
@@ -1500,7 +1527,8 @@ public sealed class RequiresAndControlTests
             }
             """,
             "effects",
-            ["SP0002", "SP0024"]);
+            ["SP0002", "SP0024"]
+        );
 
         AnalyzerTestHost.AssertIds(diagnostics, ["SP0002"]);
         AnalyzerTestHost.AssertMessageContains(diagnostics[0], "TrustedWithoutSummary");
@@ -1519,11 +1547,10 @@ public sealed class RequiresAndControlTests
             }
             """,
             "all-experimental",
-            ["SP0024"]);
+            ["SP0024"]
+        );
 
-        Assert.That(
-            diagnostics.Count(static diagnostic => diagnostic.Id == "SP0024"),
-            Is.EqualTo(1));
+        Assert.That(diagnostics.Count(static diagnostic => diagnostic.Id == "SP0024"), Is.EqualTo(1));
     }
 
     [Test]
@@ -1545,10 +1572,9 @@ public sealed class RequiresAndControlTests
             }
             """,
             "effects",
-            ["SP0002", "SP0024"]);
+            ["SP0002", "SP0024"]
+        );
 
-        Assert.That(
-            diagnostics.Select(static diagnostic => diagnostic.Id),
-            Is.EquivalentTo(["SP0002", "SP0024", "SP0024"]));
+        Assert.That(diagnostics.Select(static diagnostic => diagnostic.Id), Is.EquivalentTo(["SP0002", "SP0024", "SP0024"]));
     }
 }

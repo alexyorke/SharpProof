@@ -17,49 +17,35 @@ public sealed class CallableVerificationPolicyRegressionTests
             {
                 CallableId = "M:Subject.Verify()",
                 ClaimIds = [claimId],
-                Assumptions = [
-                    new WorkerAssumptionEvidence
-                    {
-                        Id = "spa1:requires",
-                        Kind = WorkerAssumptionKind.Precondition
-                    }
-                ]
+                Assumptions = [new WorkerAssumptionEvidence { Id = "spa1:requires", Kind = WorkerAssumptionKind.Precondition }],
             },
-            WorkerClaimReason.UnsupportedBody)
+            WorkerClaimReason.UnsupportedBody
+        )
         {
-            EffectClaims = [
+            EffectClaims =
+            [
                 new CompilerEffectClaimArtifact
                 {
                     ClaimId = claimId,
                     ContractKind = WorkerEffectContractKind.ZeroAllocations,
                     Outcome = WorkerClaimOutcome.Refuted,
                     Reason = WorkerClaimReason.None,
-                    Certainty = WorkerEffectEvidenceCertainty.DefiniteViolation
-                }
-            ]
+                    Certainty = WorkerEffectEvidenceCertainty.DefiniteViolation,
+                },
+            ],
         };
 
-        var result = CallableVerificationPolicy.FailedLowering(
-            target,
-            TestContext.CurrentContext.CancellationToken);
+        var result = CallableVerificationPolicy.FailedLowering(target, TestContext.CurrentContext.CancellationToken);
         var claim = result.Claims.Single();
 
         using (Assert.EnterMultipleScope())
         {
             Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
-            Assert.That(
-                claim.Reason,
-                Is.EqualTo(WorkerClaimReason.UnsupportedBody));
-            Assert.That(
-                claim.EffectCertainty,
-                Is.EqualTo(WorkerEffectEvidenceCertainty.Unavailable));
+            Assert.That(claim.Reason, Is.EqualTo(WorkerClaimReason.UnsupportedBody));
+            Assert.That(claim.EffectCertainty, Is.EqualTo(WorkerEffectEvidenceCertainty.Unavailable));
             Assert.That(claim.EffectWitness, Is.Null);
-            Assert.That(
-                result.Callable.Coverage,
-                Is.EqualTo(WorkerCallableCoverage.Incomplete));
-            Assert.That(
-                result.Callable.Reason,
-                Is.EqualTo(WorkerCallableCoverageReason.SemanticUnknown));
+            Assert.That(result.Callable.Coverage, Is.EqualTo(WorkerCallableCoverage.Incomplete));
+            Assert.That(result.Callable.Reason, Is.EqualTo(WorkerCallableCoverageReason.SemanticUnknown));
         }
     }
 }

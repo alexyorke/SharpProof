@@ -23,16 +23,24 @@ public sealed class ExpressionBodiedGetterRequiresRegressionTests
     public async Task ReportsViolationsThroughExpressionBodiedGetters(string body, string? message)
     {
         System.ArgumentNullException.ThrowIfNull(body);
+
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
-            "using SharpProof.Attributes; public static class Subject { " +
-            "private static int Need(int value) { Contract.Requires(value > 0); return value; } " +
-            "private static int Arrow => 0; " +
-            "private static int Accessor { get => 0; } " +
-            "public sealed class Grid { public int Arrow => 0; public int Accessor { get => 0; } " +
-            "public int this[int a, int b] => a + b; public int this[int a] { get => a; } } " +
-            "public static int Caller(int input) { " + body + " } }",
-            "contracts", ["SP0027"]);
-        Assert.That(diagnostics.Select(static diagnostic => diagnostic.GetMessage(CultureInfo.InvariantCulture)),
-            message == null ? Is.Empty : Is.EqualTo([message]));
+            "using SharpProof.Attributes; public static class Subject { "
+                + "private static int Need(int value) { Contract.Requires(value > 0); return value; } "
+                + "private static int Arrow => 0; "
+                + "private static int Accessor { get => 0; } "
+                + "public sealed class Grid { public int Arrow => 0; public int Accessor { get => 0; } "
+                + "public int this[int a, int b] => a + b; public int this[int a] { get => a; } } "
+                + "public static int Caller(int input) { "
+                + body
+                + " } }",
+            "contracts",
+            ["SP0027"]
+        );
+
+        Assert.That(
+            diagnostics.Select(static diagnostic => diagnostic.GetMessage(CultureInfo.InvariantCulture)),
+            message == null ? Is.Empty : Is.EqualTo([message])
+        );
     }
 }

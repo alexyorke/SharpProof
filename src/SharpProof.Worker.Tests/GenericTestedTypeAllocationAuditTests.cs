@@ -19,32 +19,35 @@ public sealed class GenericTestedTypeAllocationAuditTests
     private const int WarmupCount = 10_000;
     private const int MeasurementCount = 4_096;
     private const int InputValue = 7;
-    private const string Source = """
-        using System.Runtime.CompilerServices;
-        using SharpProof.Attributes;
-        
-        public static class Subject
-        {
-            [ZeroAllocations]
-            [MethodImpl(MethodImplOptions.NoInlining)]
-            public static bool Target<T, U>(T value)
+    private const string Source =
+        """
+            using System.Runtime.CompilerServices;
+            using SharpProof.Attributes;
+
+            public static class Subject
             {
-                return value is U;
+                [ZeroAllocations]
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                public static bool Target<T, U>(T value)
+                {
+                    return value is U;
+                }
+
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                public static bool Control(int value)
+                {
+                    return value == 7;
+                }
             }
-        
-            [MethodImpl(MethodImplOptions.NoInlining)]
-            public static bool Control(int value)
-            {
-                return value == 7;
-            }
-        }
-        """ + "\n";
+            """ + "\n";
 
     [Test]
     public async Task GenericTestedTypeAllocationClaimMatchesMeasuredClr()
     {
         var repositoryRoot = Environment.GetEnvironmentVariable("SHARPPROOF_REPO_ROOT");
+
         Assert.That(repositoryRoot, Is.Not.Null.And.Not.Empty);
+
         var evidenceDirectory = Path.Combine(repositoryRoot!, "artifacts", "correctness", "generic-type-values-audit");
         Directory.CreateDirectory(evidenceDirectory);
         await File.WriteAllTextAsync(Path.Combine(evidenceDirectory, "subject-source.cs"), Source);
@@ -53,6 +56,7 @@ public sealed class GenericTestedTypeAllocationAuditTests
         TestCompilation.AssertNoErrors(compilation);
         using var image = new MemoryStream();
         var emission = compilation.Emit(image);
+
         Assert.That(emission.Success, Is.True, string.Join("\n", emission.Diagnostics));
         image.Position = 0;
         var runtime = new AssemblyLoadContext("GenericTestedTypeAllocationOracle", isCollectible: true);
@@ -72,33 +76,37 @@ public sealed class GenericTestedTypeAllocationAuditTests
             [
                 Measure("int/object", objectTarget, expected: true),
                 Measure("int/IComparable", interfaceTarget, expected: true),
-                Measure("int/string", stringTarget, expected: false)
+                Measure("int/string", stringTarget, expected: false),
             ];
             control = Measure("control", controlTarget, expected: true);
             var hasBox = instructions.Any(instruction => instruction.OpCode == "box");
             var hasIsinst = instructions.Any(instruction => instruction.OpCode == "isinst");
             var noInlining = (generic.GetMethodImplementationFlags() & MethodImplAttributes.NoInlining) != 0;
-            await Save(evidenceDirectory, "runtime-observations.json", new
-            {
-                Runtime = RuntimeInformation.FrameworkDescription,
-                RuntimeVersion = Environment.Version.ToString(),
-                Architecture = RuntimeInformation.ProcessArchitecture.ToString(),
-                OperatingSystem = RuntimeInformation.OSDescription,
-                Optimization = compilation.Options.OptimizationLevel.ToString(),
-                WarmupCount,
-                MeasurementCount,
-                InputValue,
-                NoInlining = noInlining,
-                HasBox = hasBox,
-                HasIsinst = hasIsinst,
-                IlHex = Convert.ToHexString(il.AsSpan()),
-                Instructions = instructions,
-                Cases = cases,
-                Control = control,
-                TieredCompilation = Environment.GetEnvironmentVariable("DOTNET_TieredCompilation"),
-                TieredPgo = Environment.GetEnvironmentVariable("DOTNET_TieredPGO"),
-                RuntimeCoverage = "One Release compilation, current runtime/tiering configuration, three closed reference-type U cases and one control; no JIT machine-code disassembly."
-            });
+            await Save(
+                evidenceDirectory,
+                "runtime-observations.json",
+                new
+                {
+                    Runtime = RuntimeInformation.FrameworkDescription,
+                    RuntimeVersion = Environment.Version.ToString(),
+                    Architecture = RuntimeInformation.ProcessArchitecture.ToString(),
+                    OperatingSystem = RuntimeInformation.OSDescription,
+                    Optimization = compilation.Options.OptimizationLevel.ToString(),
+                    WarmupCount,
+                    MeasurementCount,
+                    InputValue,
+                    NoInlining = noInlining,
+                    HasBox = hasBox,
+                    HasIsinst = hasIsinst,
+                    IlHex = Convert.ToHexString(il.AsSpan()),
+                    Instructions = instructions,
+                    Cases = cases,
+                    Control = control,
+                    TieredCompilation = Environment.GetEnvironmentVariable("DOTNET_TieredCompilation"),
+                    TieredPgo = Environment.GetEnvironmentVariable("DOTNET_TieredPGO"),
+                    RuntimeCoverage = "One Release compilation, current runtime/tiering configuration, three closed reference-type U cases and one control; no JIT machine-code disassembly.",
+                }
+            );
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(noInlining, Is.True);
@@ -117,25 +125,40 @@ public sealed class GenericTestedTypeAllocationAuditTests
         {
             runtime.Unload();
         }
-        var artifact = CompilerManifestArtifactProducer.Create(compilation, "/project", "net9.0", WorkerFeatureSet.All,
-            new ClaimManifestBuilder(compilation).Build(), WorkerBudgets.DefaultMaximumExpressionDepth, TestContext.CurrentContext.CancellationToken);
+        var artifact = CompilerManifestArtifactProducer.Create(
+            compilation,
+            "/project",
+            "net9.0",
+            WorkerFeatureSet.All,
+            new ClaimManifestBuilder(compilation).Build(),
+            WorkerBudgets.DefaultMaximumExpressionDepth,
+            TestContext.CurrentContext.CancellationToken
+        );
         using var project = await ShadowTestProject.CreateAsync(artifact, cacheEnabled: false);
         artifact = project.Artifact;
         using var worker = SharpProofWorker.Create(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
-        await Save(evidenceDirectory, "native-observations.json", new
-        {
-            CacheEnabled = project.Request.Cache.Enabled,
-            Budgets = project.Request.Budgets,
-            Errors = response.Errors,
-            Claims = response.ClaimResults.Select(claim => new { Outcome = claim.Outcome.ToString(), Reason = claim.Reason.ToString() }).ToImmutableArray(),
-            Cases = cases,
-            Control = control,
-            AnyObservedAllocation = cases.Any(observed => observed.AllocatedBytes > 0),
-            FrozenRule = "Observed allocation > 0 implies the allocation-free claim cannot be Proven. Zero measured allocation rejects this hypothesis for the tested runtime."
-        });
+        await Save(
+            evidenceDirectory,
+            "native-observations.json",
+            new
+            {
+                CacheEnabled = project.Request.Cache.Enabled,
+                Budgets = project.Request.Budgets,
+                Errors = response.Errors,
+                Claims = response
+                    .ClaimResults.Select(claim => new { Outcome = claim.Outcome.ToString(), Reason = claim.Reason.ToString() })
+                    .ToImmutableArray(),
+                Cases = cases,
+                Control = control,
+                AnyObservedAllocation = cases.Any(observed => observed.AllocatedBytes > 0),
+                FrozenRule = "Observed allocation > 0 implies the allocation-free claim cannot be Proven. Zero measured allocation rejects this hypothesis for the tested runtime.",
+            }
+        );
+
         Assert.That(response.Errors, Is.Empty);
         Assert.That(project.Request.Cache.Enabled, Is.False);
+
         var claim = response.ClaimResults.Single();
         foreach (var observed in cases)
         {
@@ -170,12 +193,13 @@ public sealed class GenericTestedTypeAllocationAuditTests
 
     private static ImmutableArray<IlInstruction> ReadIl(ReadOnlySpan<byte> bytes)
     {
-        var opcodes = typeof(OpCodes).GetFields(BindingFlags.Public | BindingFlags.Static)
+        var opcodes = typeof(OpCodes)
+            .GetFields(BindingFlags.Public | BindingFlags.Static)
             .Where(field => field.FieldType == typeof(OpCode))
             .Select(field => (OpCode)field.GetValue(null)!)
             .ToImmutableDictionary(opcode => unchecked((ushort)opcode.Value));
         var instructions = ImmutableArray.CreateBuilder<IlInstruction>();
-        for (var position = 0; position < bytes.Length;)
+        for (var position = 0; position < bytes.Length; )
         {
             var offset = position;
             ushort code = bytes[position++];
@@ -191,7 +215,7 @@ public sealed class GenericTestedTypeAllocationAuditTests
                 OperandType.InlineVar => 2,
                 OperandType.InlineI8 or OperandType.InlineR => 8,
                 OperandType.InlineSwitch => 4 + 4 * BitConverter.ToInt32(bytes.Slice(position, sizeof(int))),
-                _ => 4
+                _ => 4,
             };
             instructions.Add(new(offset, opcode.Name!, Convert.ToHexString(bytes.Slice(position, operandSize))));
             position += operandSize;
@@ -207,8 +231,14 @@ public sealed class GenericTestedTypeAllocationAuditTests
         return File.WriteAllTextAsync(Path.Combine(directory, name), JsonSerializer.Serialize(value) + "\n");
     }
 
-    private sealed record CaseObservation(string Name, bool Expected, bool Actual, int TrueResults,
-        long AllocatedBytes, double BytesPerCall)
+    private sealed record CaseObservation(
+        string Name,
+        bool Expected,
+        bool Actual,
+        int TrueResults,
+        long AllocatedBytes,
+        double BytesPerCall
+    )
     {
         public string Name { get; init; } = Name ?? throw new System.ArgumentNullException(nameof(Name));
     }

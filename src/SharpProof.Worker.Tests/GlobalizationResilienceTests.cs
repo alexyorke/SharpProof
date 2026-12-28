@@ -17,14 +17,7 @@ public sealed class GlobalizationResilienceTests
 {
     private const string UnicodeDirectorySuffix = "Jörg 山田/my project";
 
-    private static readonly ImmutableArray<string> TestedCultures =
-    [
-        string.Empty,
-        "tr-TR",
-        "de-DE",
-        "ar-SA",
-        "th-TH"
-    ];
+    private static readonly ImmutableArray<string> TestedCultures = [string.Empty, "tr-TR", "de-DE", "ar-SA", "th-TH"];
 
     private const string VerificationSource = """
         using SharpProof.Attributes;
@@ -57,9 +50,9 @@ public sealed class GlobalizationResilienceTests
     [Test]
     public async Task WorkerVerificationAndSarifOutputRemainInvariantAcrossCulturesAndUnicodePaths()
     {
-        var baseline = await RunUnderCultureAsync(
-            CultureInfo.InvariantCulture,
-            () => VerifyWithUnicodePathAsync(TestContext.CurrentContext.CancellationToken));
+        var baseline = await RunUnderCultureAsync(CultureInfo.InvariantCulture, () =>
+            VerifyWithUnicodePathAsync(TestContext.CurrentContext.CancellationToken)
+        );
 
         Assert.That(baseline.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
         Assert.That(baseline.Outcomes.Count(static o => o == WorkerClaimOutcome.Proven), Is.EqualTo(1));
@@ -75,16 +68,13 @@ public sealed class GlobalizationResilienceTests
                 continue;
             }
 
-            var actual = await RunUnderCultureAsync(
-                culture,
-                () => VerifyWithUnicodePathAsync(TestContext.CurrentContext.CancellationToken));
+            var actual = await RunUnderCultureAsync(culture, () =>
+                VerifyWithUnicodePathAsync(TestContext.CurrentContext.CancellationToken)
+            );
 
-            Assert.That(actual.RunStatus, Is.EqualTo(baseline.RunStatus),
-                $"RunStatus differed under culture '{cultureName}'.");
-            Assert.That(actual.Outcomes, Is.EqualTo(baseline.Outcomes),
-                $"Claim outcomes differed under culture '{cultureName}'.");
-            Assert.That(actual.SarifUri, Is.EqualTo(baseline.SarifUri),
-                $"SARIF URI differed under culture '{cultureName}'.");
+            Assert.That(actual.RunStatus, Is.EqualTo(baseline.RunStatus), $"RunStatus differed under culture '{cultureName}'.");
+            Assert.That(actual.Outcomes, Is.EqualTo(baseline.Outcomes), $"Claim outcomes differed under culture '{cultureName}'.");
+            Assert.That(actual.SarifUri, Is.EqualTo(baseline.SarifUri), $"SARIF URI differed under culture '{cultureName}'.");
         }
     }
 
@@ -113,6 +103,7 @@ public sealed class GlobalizationResilienceTests
         var compilation = TestCompilation.CreateExact("InvariantWorkerTest", [(sourceFile, source)]);
         TestCompilation.AssertNoErrors(compilation);
         using var pe = new MemoryStream();
+
         Assert.That(compilation.Emit(pe).Success, Is.True);
 
         var artifact = CompilerManifestArtifactProducer.Create(
@@ -122,7 +113,8 @@ public sealed class GlobalizationResilienceTests
             WorkerFeatureSet.All,
             new ClaimManifestBuilder(compilation, WorkerFeatureSet.All, ct).Build(),
             WorkerBudgets.DefaultMaximumExpressionDepth,
-            ct);
+            ct
+        );
 
         var manifestPath = Path.Combine(unicodeProjectDir, "compiler-manifest.json");
         var requestPath = Path.Combine(unicodeProjectDir, "request.json");
@@ -131,7 +123,9 @@ public sealed class GlobalizationResilienceTests
         await File.WriteAllTextAsync(manifestPath, CompilerManifestArtifactJson.Serialize(artifact, ct), ct).ConfigureAwait(false);
 
         var workerAssembly = ResolveRunnableWorkerAssembly();
+
         Assert.That(File.Exists(workerAssembly), Is.True, $"Missing runnable worker assembly: {workerAssembly}");
+
         var dotnetHost = Environment.ProcessPath ?? throw new InvalidOperationException("Current dotnet host path unavailable.");
         var startInfo = ProcessRunner.CreateStartInfo(
             unicodeProjectDir,
@@ -139,30 +133,42 @@ public sealed class GlobalizationResilienceTests
             [
                 workerAssembly,
                 WorkerInvocationArguments.Command,
-                WorkerInvocationArguments.RequestOption, requestPath,
-                WorkerInvocationArguments.ResultOption, resultPath,
-                "--compiler-manifest", manifestPath,
-                "--verify-policy", "require-proven",
-                "--assumption-policy", "error",
-                "--publish-request", Path.Combine(unicodeProjectDir, "pub-request.json"),
-                "--publish-result", Path.Combine(unicodeProjectDir, "pub-result.json"),
-                "--publish-compiler-manifest", Path.Combine(unicodeProjectDir, "pub-manifest.json"),
-                "--publish-sarif", sarifPath
-            ]);
-        TrustedChildEnvironment.Apply(
-            startInfo,
-            dotnetHost,
-            name => string.Equals(name, "DOTNET_SYSTEM_GLOBALIZATION_INVARIANT", StringComparison.Ordinal)
+                WorkerInvocationArguments.RequestOption,
+                requestPath,
+                WorkerInvocationArguments.ResultOption,
+                resultPath,
+                "--compiler-manifest",
+                manifestPath,
+                "--verify-policy",
+                "require-proven",
+                "--assumption-policy",
+                "error",
+                "--publish-request",
+                Path.Combine(unicodeProjectDir, "pub-request.json"),
+                "--publish-result",
+                Path.Combine(unicodeProjectDir, "pub-result.json"),
+                "--publish-compiler-manifest",
+                Path.Combine(unicodeProjectDir, "pub-manifest.json"),
+                "--publish-sarif",
+                sarifPath,
+            ]
+        );
+        TrustedChildEnvironment.Apply(startInfo, dotnetHost, name =>
+            string.Equals(name, "DOTNET_SYSTEM_GLOBALIZATION_INVARIANT", StringComparison.Ordinal)
                 ? "1"
-                : Environment.GetEnvironmentVariable(name));
+                : Environment.GetEnvironmentVariable(name)
+        );
+
         Assert.That(startInfo.Environment["DOTNET_SYSTEM_GLOBALIZATION_INVARIANT"], Is.EqualTo("1"));
 
         var run = await ProcessRunner.RunCapturedAsync(startInfo, ct).ConfigureAwait(false);
+
         Assert.That(run.ExitCode, Is.Zero, run.CombinedOutput);
         Assert.That(File.Exists(resultPath), Is.True, "Worker must write result.json under invariant globalization.");
         Assert.That(File.Exists(sarifPath), Is.True, "Worker must write SARIF under invariant globalization.");
 
         var response = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(resultPath, ct).ConfigureAwait(false));
+
         Assert.That(response, Is.Not.Null);
         Assert.That(response!.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
         Assert.That(response.ClaimResults.Single().Outcome, Is.EqualTo(WorkerClaimOutcome.Proven));
@@ -184,23 +190,25 @@ public sealed class GlobalizationResilienceTests
             WorkerFeatureSet.All,
             new ClaimManifestBuilder(compilation, WorkerFeatureSet.All, cancellationToken).Build(),
             WorkerBudgets.DefaultMaximumExpressionDepth,
-            cancellationToken);
+            cancellationToken
+        );
 
         using var project = await ShadowTestProject.CreateAsync(artifact, cacheEnabled: false);
         var response = await WorkerHost.VerifyAsync(project.Request, cancellationToken, project.Snapshot).ConfigureAwait(false);
         var sarifText = SarifProjection.Serialize(project.Request, response, projectDir);
         using var sarifDocument = JsonDocument.Parse(sarifText);
-        var uri = sarifDocument.RootElement
-            .GetProperty("runs")[0]
+        var uri = sarifDocument
+            .RootElement.GetProperty("runs")[0]
             .GetProperty("results")[0]
             .GetProperty("locations")[0]
             .GetProperty("physicalLocation")
             .GetProperty("artifactLocation")
             .GetProperty("uri")
-            .GetString() ?? string.Empty;
+            .GetString()
+            ?? string.Empty;
 
-        var outcomes = response.ClaimResults
-            .OrderBy(static c => c.ClaimId, StringComparer.Ordinal)
+        var outcomes = response
+            .ClaimResults.OrderBy(static c => c.ClaimId, StringComparer.Ordinal)
             .Select(static c => c.Outcome)
             .ToImmutableArray();
 
@@ -238,8 +246,8 @@ public sealed class GlobalizationResilienceTests
 
     private static string ResolveRunnableWorkerAssembly()
     {
-        var configuration = typeof(SharpProofWorker).Assembly
-            .GetCustomAttribute<AssemblyConfigurationAttribute>()?.Configuration ?? "Release";
+        var configuration = typeof(SharpProofWorker).Assembly.GetCustomAttribute<AssemblyConfigurationAttribute>()?.Configuration
+            ?? "Release";
         return Path.Combine(
             TestRepository.FindRoot(),
             "src",
@@ -247,11 +255,9 @@ public sealed class GlobalizationResilienceTests
             "bin",
             configuration,
             "net10.0",
-            "SharpProof.Worker.dll");
+            "SharpProof.Worker.dll"
+        );
     }
 
-    private sealed record VerificationSnapshot(
-        WorkerRunStatus RunStatus,
-        ImmutableArray<WorkerClaimOutcome> Outcomes,
-        string SarifUri);
+    private sealed record VerificationSnapshot(WorkerRunStatus RunStatus, ImmutableArray<WorkerClaimOutcome> Outcomes, string SarifUri);
 }

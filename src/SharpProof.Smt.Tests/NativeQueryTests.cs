@@ -19,10 +19,16 @@ public sealed class NativeQueryTests
         var equalsOne = factory.Binary(IrBinaryOperator.Equal, factory.Variable(x), one);
         var equalsTwo = factory.Binary(IrBinaryOperator.Equal, factory.Variable(x), factory.Integer(2));
         var assumption = new Assumption(factory, equalsOne, new LoweredJustification(factory.CreateOperation()));
-        var valid = new VerificationQuery(factory, [assumption],
-            new Goal(factory, equalsOne, ProofDiagnosticKind.Postcondition, new SourceLocationId(0)));
-        var invalid = new VerificationQuery(factory, [assumption],
-            new Goal(factory, equalsTwo, ProofDiagnosticKind.Postcondition, new SourceLocationId(0)));
+        var valid = new VerificationQuery(
+            factory,
+            [assumption],
+            new Goal(factory, equalsOne, ProofDiagnosticKind.Postcondition, new SourceLocationId(0))
+        );
+        var invalid = new VerificationQuery(
+            factory,
+            [assumption],
+            new Goal(factory, equalsTwo, ProofDiagnosticKind.Postcondition, new SourceLocationId(0))
+        );
         var options = new IrSmtBackendOptions();
         using var session = new CallableSolverSession(factory, options);
         var validResult = await session.CheckAsync(valid, token);

@@ -12,41 +12,29 @@ internal static class TestRepository
 
     internal static string FindRoot(string? start = null)
     {
-        return RepositoryRoot.Find(
-            start,
-            "SharpProof.slnx",
-            "global.json") ??
-            throw new DirectoryNotFoundException(
-                "Could not locate the SharpProof repository root.");
+        return RepositoryRoot.Find(start, "SharpProof.slnx", "global.json")
+            ?? throw new DirectoryNotFoundException("Could not locate the SharpProof repository root.");
     }
 
-    internal static JsonDocument ReadSchema(
-        string projectDirectory,
-        string schemaFileName)
+    internal static JsonDocument ReadSchema(string projectDirectory, string schemaFileName)
     {
         System.ArgumentNullException.ThrowIfNull(projectDirectory);
         System.ArgumentNullException.ThrowIfNull(schemaFileName);
-        return JsonDocument.Parse(File.ReadAllText(Path.Combine(
-            FindRoot(),
-            projectDirectory,
-            schemaFileName)));
+        return JsonDocument.Parse(File.ReadAllText(Path.Combine(FindRoot(), projectDirectory, schemaFileName)));
     }
 
     internal static void RequireCanonicalContainer()
     {
-        if (OperatingSystem.IsLinux() &&
-            RuntimeInformation.ProcessArchitecture == Architecture.X64 &&
-            RuntimeInformation.OSArchitecture == Architecture.X64 &&
-            string.Equals(
-                Environment.GetEnvironmentVariable("SHARPPROOF_CONTAINER"),
-                "1",
-                StringComparison.Ordinal))
+        if (
+            OperatingSystem.IsLinux()
+            && RuntimeInformation.ProcessArchitecture == Architecture.X64
+            && RuntimeInformation.OSArchitecture == Architecture.X64
+            && string.Equals(Environment.GetEnvironmentVariable("SHARPPROOF_CONTAINER"), "1", StringComparison.Ordinal)
+        )
         {
             return;
         }
 
-        Assert.Ignore(
-            "This test needs the canonical Linux amd64 tooling container.");
+        Assert.Ignore("This test needs the canonical Linux amd64 tooling container.");
     }
-
 }

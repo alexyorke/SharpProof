@@ -19,11 +19,15 @@ public sealed class ResourceForkJoinProjectionTests
     {
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(extra);
+
         var (compilation, method) = await CreateAsync(body, extra);
         var result = CompilerForkJoinResourceLowering.Lower(method, compilation, "root", TestContext.CurrentContext.CancellationToken);
+
         Assert.That(result.UnknownReason, Is.Null);
         Assert.That(result.Projection, Is.Not.Null);
+
         var projection = result.Projection!;
+
         Assert.That(projection.RootCallableId, Is.EqualTo("root"));
         Assert.That(projection.FrameworkAssemblyIdentity, Does.Contain("System.Private.CoreLib"));
         Assert.That(projection.Children.Length, Is.EqualTo(2));
@@ -38,25 +42,38 @@ public sealed class ResourceForkJoinProjectionTests
             Assert.That(child.Owner.ValidEffectClaimIds, Is.Empty);
             Assert.That(child.Owner.EffectsCompleteAtEntry, Is.True);
             Assert.That(child.Cost, Is.Not.Null);
-            Assert.That(child.Owner.Program.Blocks.SelectMany(static block => block.Instructions),
-                Has.Some.Matches<IrInstruction>(instruction => instruction is IrBranchInstruction && child.Owner.Program.Factory.GetOperationInfo(instruction.Operation).Description is { } description &&
-                    child.Owner.Program.Factory.GetString(description) == IrSourceLoopEntry.GuardMarker));
+            Assert.That(
+                child.Owner.Program.Blocks.SelectMany(static block => block.Instructions),
+                Has.Some.Matches<IrInstruction>(instruction =>
+                    instruction is IrBranchInstruction
+                    && child.Owner.Program.Factory.GetOperationInfo(instruction.Operation).Description is { } description
+                    && child.Owner.Program.Factory.GetString(description) == IrSourceLoopEntry.GuardMarker
+                )
+            );
         }
     }
 
     [Test]
     public async Task NamedArgumentsPreserveFormalOrdinalsAndRootIdentity()
     {
-        var source = "using System.Threading.Tasks; public static class C { " +
-            "public static Task Root(int n,int m) => Task.WhenAll(Task.Run(()=>Child(right:m,left:n)),Task.Run(()=>Child(-3,n))); " +
-            "static void Child(int left,int right) {for(int i=0;i<left;i++) {}} }";
+        var source =
+            "using System.Threading.Tasks; public static class C { "
+            + "public static Task Root(int n,int m) => Task.WhenAll(Task.Run(()=>Child(right:m,left:n)),Task.Run(()=>Child(-3,n))); "
+            + "static void Child(int left,int right) {for(int i=0;i<left;i++) {}} }";
         var (compilation, method) = await CompileAsync(source);
-        var projection = CompilerForkJoinResourceLowering.Lower(method, compilation, "root", TestContext.CurrentContext.CancellationToken).Projection!;
+        var projection = CompilerForkJoinResourceLowering
+            .Lower(method, compilation, "root", TestContext.CurrentContext.CancellationToken)
+            .Projection!;
+
         Assert.That(projection, Is.Not.Null);
-        Assert.That(projection.Children[0].Arguments, Is.EqualTo(new[] {
-            new CompilerForkJoinArgument(1, 1, null), new CompilerForkJoinArgument(0, 0, null) }));
-        Assert.That(projection.Children[1].Arguments, Is.EqualTo(new[] {
-            new CompilerForkJoinArgument(0, null, -3), new CompilerForkJoinArgument(1, 0, null) }));
+        Assert.That(
+            projection.Children[0].Arguments,
+            Is.EqualTo(new[] { new CompilerForkJoinArgument(1, 1, null), new CompilerForkJoinArgument(0, 0, null) })
+        );
+        Assert.That(
+            projection.Children[1].Arguments,
+            Is.EqualTo(new[] { new CompilerForkJoinArgument(0, null, -3), new CompilerForkJoinArgument(1, 0, null) })
+        );
     }
 
     [TestCase("while(true) {}")]
@@ -71,8 +88,10 @@ public sealed class ResourceForkJoinProjectionTests
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(extra);
         ArgumentNullException.ThrowIfNull(imports);
+
         var (compilation, method) = await CreateAsync(body, extra, imports);
         var result = CompilerForkJoinResourceLowering.Lower(method, compilation, "root", TestContext.CurrentContext.CancellationToken);
+
         Assert.That(result.Projection, Is.Null);
         Assert.That(result.UnknownReason, Is.Not.Null.And.Not.Empty);
     }
@@ -80,8 +99,11 @@ public sealed class ResourceForkJoinProjectionTests
     [Test]
     public async Task OneUnsupportedLaterChildCannotPublishTheFirstChild()
     {
-        var (compilation, method) = await CompileAsync("using System.Threading.Tasks; public static class C { public static Task Root(int n) => Task.WhenAll(Task.Run(()=>Good(n)),Task.Run(()=>Bad(n))); static void Good(int n) {for(int i=0;i<n;i++){}} static void Bad(int n) {while(true){}} }");
+        var (compilation, method) = await CompileAsync(
+            "using System.Threading.Tasks; public static class C { public static Task Root(int n) => Task.WhenAll(Task.Run(()=>Good(n)),Task.Run(()=>Bad(n))); static void Good(int n) {for(int i=0;i<n;i++){}} static void Bad(int n) {while(true){}} }"
+        );
         var result = CompilerForkJoinResourceLowering.Lower(method, compilation, "root", TestContext.CurrentContext.CancellationToken);
+
         Assert.That(result.Projection, Is.Null);
         Assert.That(result.UnknownReason, Does.StartWith("ForkJoinChildCostUnknown:"));
     }
@@ -91,7 +113,8 @@ public sealed class ResourceForkJoinProjectionTests
     public async Task EnclosingChildInitializerRejectsTheWholeProjection(bool initializeOuter)
     {
         var initializer = initializeOuter ? "static Outer() { var allocated = new int[3]; }" : "";
-        var (compilation, method) = await CompileAsync("""
+        var (compilation, method) = await CompileAsync(
+            """
             using System.Threading.Tasks;
             public static class C {
                 public static Task Root(int n) => Task.WhenAll(
@@ -99,19 +122,27 @@ public sealed class ResourceForkJoinProjectionTests
                 static void Good(int count) { for(int i=0;i<count;i++) {} }
             }
             public static class Outer {
-            """ + initializer + """
-                public static class Nested {
-                    public static void Child(int count) { for(int i=0;i<count;i++) {} }
+            """
+                + initializer
+                + """
+                    public static class Nested {
+                        public static void Child(int count) { for(int i=0;i<count;i++) {} }
+                    }
                 }
-            }
-            """);
+                """
+        );
         var result = CompilerForkJoinResourceLowering.Lower(method, compilation, "root", TestContext.CurrentContext.CancellationToken);
         if (initializeOuter)
         {
-            Assert.That(result.Projection, Is.Null, "The clean first child cannot survive an unknown enclosing initializer on the second child.");
+            Assert.That(
+                result.Projection,
+                Is.Null,
+                "The clean first child cannot survive an unknown enclosing initializer on the second child."
+            );
             Assert.That(result.UnknownReason, Is.EqualTo("ForkJoinEntryInitializationUnknown"));
             return;
         }
+
         Assert.That(result.UnknownReason, Is.Null);
         Assert.That(result.Projection, Is.Not.Null);
         Assert.That(result.Projection!.Children.Length, Is.EqualTo(2));
@@ -123,8 +154,15 @@ public sealed class ResourceForkJoinProjectionTests
     {
         var body = "int value=count;" + string.Concat(Enumerable.Repeat("value++;", 300));
         var calls = string.Join(",", Enumerable.Repeat("Task.Run(()=>Child(n))", 16));
-        var (compilation, method) = await CompileAsync("using System.Threading.Tasks; public static class C {public static Task Root(int n)=>Task.WhenAll(" + calls + "); static void Child(int count) {" + body + "}} ");
+        var (compilation, method) = await CompileAsync(
+            "using System.Threading.Tasks; public static class C {public static Task Root(int n)=>Task.WhenAll("
+                + calls
+                + "); static void Child(int count) {"
+                + body
+                + "}} "
+        );
         var result = CompilerForkJoinResourceLowering.Lower(method, compilation, "root", TestContext.CurrentContext.CancellationToken);
+
         Assert.That(result.Projection, Is.Null);
         Assert.That(result.UnknownReason, Is.EqualTo("ForkJoinProjectionBudgetExceeded"));
     }
@@ -135,9 +173,20 @@ public sealed class ResourceForkJoinProjectionTests
         var (compilation, method) = await CreateAsync("for(int i=0;i<count;i++){}");
         using var cancellation = new CancellationTokenSource();
         await cancellation.CancelAsync();
-        Action lower = () => { _ = CompilerForkJoinResourceLowering.Lower(method, compilation, "root", cancellation.Token); };
+        Action lower = () =>
+        {
+            _ = CompilerForkJoinResourceLowering.Lower(method, compilation, "root", cancellation.Token);
+        };
+
         Assert.Throws<OperationCanceledException>(lower);
-        var result = CompilerForkJoinResourceLowering.Lower(method, compilation.RemoveAllSyntaxTrees(), "root", TestContext.CurrentContext.CancellationToken);
+
+        var result = CompilerForkJoinResourceLowering.Lower(
+            method,
+            compilation.RemoveAllSyntaxTrees(),
+            "root",
+            TestContext.CurrentContext.CancellationToken
+        );
+
         Assert.That(result.Projection, Is.Null);
         Assert.That(result.UnknownReason, Is.EqualTo("ForkJoinShapeUnsupported"));
     }
@@ -148,21 +197,26 @@ public sealed class ResourceForkJoinProjectionTests
     [TestCase(OptimizationLevel.Release, true)]
     public async Task CarrierCaptureUsesEmittedFields(OptimizationLevel optimization, bool configured)
     {
-        var (initial, _) = await CompileAsync("using System.Threading.Tasks; public static class C { public static " +
-            (configured ? "async Task" : "Task") + " Root(int n) => " + (configured ? "await " : "") +
-            "Task.WhenAll(Task.Run(()=>Child(n)),Task.Run(()=>Child(3)))" +
-            (configured ? ".ConfigureAwait(false)" : "") + "; static void Child(int n) {} }");
+        var (initial, _) = await CompileAsync(
+            "using System.Threading.Tasks; public static class C { public static "
+                + (configured ? "async Task" : "Task")
+                + " Root(int n) => "
+                + (configured ? "await " : "")
+                + "Task.WhenAll(Task.Run(()=>Child(n)),Task.Run(()=>Child(3)))"
+                + (configured ? ".ConfigureAwait(false)" : "")
+                + "; static void Child(int n) {} }"
+        );
         var compilation = initial.WithOptions(initial.Options.WithOptimizationLevel(optimization));
         var method = compilation.GetTypeByMetadataName("C")!.GetMembers("Root").OfType<IMethodSymbol>().Single();
         var capture = new CompilerTaskCarrierCollector(compilation).Capture(method, "root", TestContext.CurrentContext.CancellationToken);
+
         Assert.That(capture.UnknownReason, Is.Null);
         Assert.That(capture.Shapes, Is.Not.Null);
         Assert.That(capture.Shapes!.RootCallableId, Is.EqualTo("root"));
         Assert.That(capture.Shapes.ModuleSha256, Has.Length.EqualTo(64));
         Assert.That(capture.Shapes.CompilerIdentity, Does.Contain("Microsoft.CodeAnalysis.CSharp"));
         Assert.That(capture.Shapes.MatchedCallbacks, Is.EqualTo(2));
-        Assert.That(capture.Shapes.CallbackFrames.SelectMany(static frame => frame.Fields),
-            Does.Contain(ResourceStorageKind.Word32));
+        Assert.That(capture.Shapes.CallbackFrames.SelectMany(static frame => frame.Fields), Does.Contain(ResourceStorageKind.Word32));
         Assert.That(capture.Shapes.StateMachine != null, Is.EqualTo(configured));
         if (configured)
         {
@@ -178,12 +232,23 @@ public sealed class ResourceForkJoinProjectionTests
         var collector = new CompilerTaskCarrierCollector(compilation);
         using var cancellation = new CancellationTokenSource();
         await cancellation.CancelAsync();
-        Action capture = () => { _ = collector.Capture(method, "root", cancellation.Token); };
+        Action capture = () =>
+        {
+            _ = collector.Capture(method, "root", cancellation.Token);
+        };
+
         Assert.Throws<OperationCanceledException>(capture);
         Assert.That(collector.Capture(method, "root", TestContext.CurrentContext.CancellationToken).Shapes, Is.Not.Null);
-        var broken = compilation.AddSyntaxTrees(CSharpSyntaxTree.ParseText("public class Broken { Missing value; }", (CSharpParseOptions)compilation.SyntaxTrees.First().Options));
+
+        var broken = compilation.AddSyntaxTrees(
+            CSharpSyntaxTree.ParseText(
+                "public class Broken { Missing value; }",
+                (CSharpParseOptions)compilation.SyntaxTrees.First().Options
+            )
+        );
         var brokenMethod = broken.GetTypeByMetadataName("C")!.GetMembers("Root").OfType<IMethodSymbol>().Single();
         var failure = new CompilerTaskCarrierCollector(broken).Capture(brokenMethod, "root", TestContext.CurrentContext.CancellationToken);
+
         Assert.That(failure.Shapes, Is.Null);
         Assert.That(failure.UnknownReason, Is.EqualTo("TaskCarrierEmissionFailed"));
     }
@@ -192,9 +257,12 @@ public sealed class ResourceForkJoinProjectionTests
     public async Task CarrierCaptureReturnsUnknownBeforeOversizedEmission()
     {
         var (initial, _) = await CreateAsync("");
-        var compilation = initial.AddSyntaxTrees(CSharpSyntaxTree.ParseText("/*" + new string('x', 1024 * 1024) + "*/", (CSharpParseOptions)initial.SyntaxTrees.First().Options));
+        var compilation = initial.AddSyntaxTrees(
+            CSharpSyntaxTree.ParseText("/*" + new string('x', 1024 * 1024) + "*/", (CSharpParseOptions)initial.SyntaxTrees.First().Options)
+        );
         var method = compilation.GetTypeByMetadataName("C")!.GetMembers("Root").OfType<IMethodSymbol>().Single();
         var capture = new CompilerTaskCarrierCollector(compilation).Capture(method, "root", TestContext.CurrentContext.CancellationToken);
+
         Assert.That(capture.Shapes, Is.Null);
         Assert.That(capture.UnknownReason, Is.EqualTo("TaskCarrierEmissionBudgetExceeded"));
     }
@@ -203,20 +271,26 @@ public sealed class ResourceForkJoinProjectionTests
     [TestCase(true)]
     public async Task CarrierEmissionCachePreservesNestedNamespaceOwnership(bool configured)
     {
-        var (compilation, method) = await CompileAsync("using System.Threading.Tasks; namespace A.B { public class Outer { public static class Inner { " +
-            "public static " + (configured ? "async " : "") + "Task Root(int n) => " + (configured ? "await " : "") +
-            "Task.WhenAll(Task.Run(()=>Child(n)),Task.Run(()=>Child(3)))" + (configured ? ".ConfigureAwait(false)" : "") +
-            "; static void Child(int n) {} } } }");
+        var (compilation, method) = await CompileAsync(
+            "using System.Threading.Tasks; namespace A.B { public class Outer { public static class Inner { "
+                + "public static "
+                + (configured ? "async " : "")
+                + "Task Root(int n) => "
+                + (configured ? "await " : "")
+                + "Task.WhenAll(Task.Run(()=>Child(n)),Task.Run(()=>Child(3)))"
+                + (configured ? ".ConfigureAwait(false)" : "")
+                + "; static void Child(int n) {} } } }"
+        );
         var collector = new CompilerTaskCarrierCollector(compilation);
         var first = collector.Capture(method, "first", TestContext.CurrentContext.CancellationToken);
         var second = collector.Capture(method, "second", TestContext.CurrentContext.CancellationToken);
+
         Assert.That(first.UnknownReason, Is.Null);
         Assert.That(second.UnknownReason, Is.Null);
         Assert.That(first.Shapes!.RootCallableId, Is.EqualTo("first"));
         Assert.That(second.Shapes!.RootCallableId, Is.EqualTo("second"));
         Assert.That(second.Shapes.ModuleSha256, Is.EqualTo(first.Shapes.ModuleSha256));
-        Assert.That(second.Shapes.CallbackFrames.Select(static frame => frame.MetadataName),
-            Has.Some.StartsWith("A.B.Outer+Inner+"));
+        Assert.That(second.Shapes.CallbackFrames.Select(static frame => frame.MetadataName), Has.Some.StartsWith("A.B.Outer+Inner+"));
     }
 
     [Test]
@@ -224,6 +298,7 @@ public sealed class ResourceForkJoinProjectionTests
     {
         var (compilation, method) = await CreateAsync("");
         var capture = new CompilerTaskCarrierCollector(compilation).Capture(method, " ", TestContext.CurrentContext.CancellationToken);
+
         Assert.That(capture.Shapes, Is.Null);
         Assert.That(capture.UnknownReason, Is.EqualTo("TaskCarrierRootUnsupported"));
     }
@@ -233,6 +308,7 @@ public sealed class ResourceForkJoinProjectionTests
     {
         var (compilation, method) = await CreateAsync("", "public static Task Root(ref int n) => Task.CompletedTask;");
         var capture = new CompilerTaskCarrierCollector(compilation).Capture(method, "root", TestContext.CurrentContext.CancellationToken);
+
         Assert.That(capture.Shapes, Is.Null);
         Assert.That(capture.UnknownReason, Is.EqualTo("TaskCarrierRootMetadataAmbiguous"));
     }
@@ -244,11 +320,14 @@ public sealed class ResourceForkJoinProjectionTests
     {
         ArgumentNullException.ThrowIfNull(budget);
         ArgumentNullException.ThrowIfNull(reason);
+
         var extra = new System.Text.StringBuilder();
         if (budget == "types")
         {
             for (var index = 0; index < 4100; index++)
-            { extra.Append("private class Nested").Append(index).Append(" {} "); }
+            {
+                extra.Append("private class Nested").Append(index).Append(" {} ");
+            }
         }
         else
         {
@@ -258,16 +337,25 @@ public sealed class ResourceForkJoinProjectionTests
                 var arity = budget == "callbacks" ? index + 2 : index + 300;
                 var parameters = string.Join(",", Enumerable.Range(0, arity).Select(static ordinal => "int p" + ordinal));
                 var arguments = string.Join(",", Enumerable.Range(0, arity).Select(static ordinal => "p" + ordinal));
-                extra.Append("public static Task Root(").Append(parameters).Append(") => Task.WhenAll(Task.Run(()=>Sink(")
-                    .Append(arguments).Append(")),Task.Run(()=>Sink(").Append(arguments).Append("))); static void Sink(")
-                    .Append(parameters).Append(") {} ");
+                extra
+                    .Append("public static Task Root(")
+                    .Append(parameters)
+                    .Append(") => Task.WhenAll(Task.Run(()=>Sink(")
+                    .Append(arguments)
+                    .Append(")),Task.Run(()=>Sink(")
+                    .Append(arguments)
+                    .Append("))); static void Sink(")
+                    .Append(parameters)
+                    .Append(") {} ");
             }
         }
         var (compilation, method) = await CreateAsync("", extra.ToString());
         var capture = new CompilerTaskCarrierCollector(compilation).Capture(method, "root", TestContext.CurrentContext.CancellationToken);
+
         Assert.That(capture.Shapes, Is.Null);
         Assert.That(capture.UnknownReason, Is.EqualTo(reason));
     }
+
     [TestCase("short", (int)ResourceStorageKind.Word16)]
     [TestCase("char", (int)ResourceStorageKind.Word16)]
     [TestCase("long", (int)ResourceStorageKind.Word64)]
@@ -275,31 +363,49 @@ public sealed class ResourceForkJoinProjectionTests
     public async Task CarrierCaptureIncludesPrimitiveFieldsFromUncalledOverloads(string type, int storage)
     {
         ArgumentNullException.ThrowIfNull(type);
-        var (compilation, method) = await CreateAsync("", "public static Task Root(" + type +
-            " value) => Task.Run(()=>System.GC.KeepAlive(value));");
+
+        var (compilation, method) = await CreateAsync(
+            "",
+            "public static Task Root(" + type + " value) => Task.Run(()=>System.GC.KeepAlive(value));"
+        );
         var capture = new CompilerTaskCarrierCollector(compilation).Capture(method, "root", TestContext.CurrentContext.CancellationToken);
+
         Assert.That(capture.UnknownReason, Is.Null);
         Assert.That(capture.Shapes, Is.Not.Null);
         Assert.That(capture.Shapes!.MatchedCallbacks, Is.EqualTo(3));
-        Assert.That(capture.Shapes.CallbackFrames.SelectMany(static frame =>
-            frame.Fields), Does.Contain((ResourceStorageKind)storage));
+        Assert.That(capture.Shapes.CallbackFrames.SelectMany(static frame => frame.Fields), Does.Contain((ResourceStorageKind)storage));
     }
 
     [Test]
     public async Task UnmodeledCapturedValuesInAnOverloadPreventPartialCarrierEvidence()
     {
-        var (compilation, method) = await CreateAsync("", "public static Task Root(decimal value) => Task.Run(()=>System.GC.KeepAlive(value));");
+        var (compilation, method) = await CreateAsync(
+            "",
+            "public static Task Root(decimal value) => Task.Run(()=>System.GC.KeepAlive(value));"
+        );
         var capture = new CompilerTaskCarrierCollector(compilation).Capture(method, "root", TestContext.CurrentContext.CancellationToken);
+
         Assert.That(capture.Shapes, Is.Null);
         Assert.That(capture.UnknownReason, Is.EqualTo("TaskCarrierCallbackStorageUnsupported"));
     }
 
-    private static async Task<(CSharpCompilation Compilation, IMethodSymbol Method)> CreateAsync(string body, string extra = "", string imports = "")
+    private static async Task<(CSharpCompilation Compilation, IMethodSymbol Method)> CreateAsync(
+        string body,
+        string extra = "",
+        string imports = ""
+    )
     {
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(extra);
         ArgumentNullException.ThrowIfNull(imports);
-        return await CompileAsync(imports + " using System.Threading.Tasks; public static class C {public static Task Root(int n) => Task.WhenAll(Task.Run(()=>Child(n)),Task.Run(()=>Child(3))); static void Child(int count) {" + body + "} " + extra + "}");
+        return await CompileAsync(
+            imports
+                + " using System.Threading.Tasks; public static class C {public static Task Root(int n) => Task.WhenAll(Task.Run(()=>Child(n)),Task.Run(()=>Child(3))); static void Child(int count) {"
+                + body
+                + "} "
+                + extra
+                + "}"
+        );
     }
 
     private static async Task<(CSharpCompilation Compilation, IMethodSymbol Method)> CompileAsync(string source)
@@ -308,10 +414,15 @@ public sealed class ResourceForkJoinProjectionTests
         var compilation = AnalyzerTestHost.CreateCompilation(source, []);
         Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         var tree = compilation.SyntaxTrees.Single();
-        var declaration = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>()
-            .Where(static method => method.Identifier.ValueText == "Root" &&
-                method.ParameterList.Parameters.All(static parameter => parameter.Modifiers.Count == 0))
-            .OrderBy(static method => method.ParameterList.Parameters.Count).First();
+        var declaration = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+            .DescendantNodes()
+            .OfType<MethodDeclarationSyntax>()
+            .Where(static method =>
+                method.Identifier.ValueText == "Root"
+                && method.ParameterList.Parameters.All(static parameter => parameter.Modifiers.Count == 0)
+            )
+            .OrderBy(static method => method.ParameterList.Parameters.Count)
+            .First();
         return (compilation, (IMethodSymbol)compilation.GetSemanticModel(tree).GetDeclaredSymbol(declaration)!);
     }
 }

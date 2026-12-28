@@ -12,15 +12,24 @@ public sealed class AnalyzerCoreEffectCoverageTests
     [Test]
     public async Task AMethodWithoutEffectClaimsIsNotApplicable()
     {
-        var compilation = AnalyzerTestHost.CreateCompilation(
-            "public static class Fixture { public static int Target() => 1; }", []);
+        var compilation = AnalyzerTestHost.CreateCompilation("public static class Fixture { public static int Target() => 1; }", []);
         var tree = compilation.SyntaxTrees.Single();
-        var declaration = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var declaration = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+            .DescendantNodes()
+            .OfType<MethodDeclarationSyntax>()
+            .Single();
         var method = (IMethodSymbol)compilation.GetSemanticModel(tree).GetDeclaredSymbol(declaration)!;
         var session = new AnalyzerSession(compilation, CompilerConfiguration.AdvisoryAll, TestContext.CurrentContext.CancellationToken);
         var diagnosticsBuilder = ImmutableArray.CreateBuilder<Diagnostic>();
-        var outcome = EffectContractDiagnostics.Analyze(method, declaration, session, diagnosticsBuilder.Add, TestContext.CurrentContext.CancellationToken);
+        var outcome = EffectContractDiagnostics.Analyze(
+            method,
+            declaration,
+            session,
+            diagnosticsBuilder.Add,
+            TestContext.CurrentContext.CancellationToken
+        );
         var diagnostics = diagnosticsBuilder.ToImmutable();
+
         Assert.That(outcome, Is.EqualTo(AnalyzerSemanticOutcome.NotApplicable));
         Assert.That(diagnostics, Is.Empty);
     }
@@ -29,16 +38,23 @@ public sealed class AnalyzerCoreEffectCoverageTests
     public async Task ReviewedSynchronizationBoundaryStillRequiresSynchronizationPermission()
     {
         var external = AnalyzerTestHost.EmitReference(
-            "using SharpProof.Attributes; public static class ExternalFixture { " +
-            "[SharpProofTrusted(\"Reviewed synchronization boundary.\")] " +
-            "[EffectContract(SharpProofEffect.Synchronizes, PreconditionFree = true, Complete = true)] " +
-            "public static extern int Synchronize(); }", "AnalyzerCoreSynchronizationBoundary");
+            "using SharpProof.Attributes; public static class ExternalFixture { "
+                + "[SharpProofTrusted(\"Reviewed synchronization boundary.\")] "
+                + "[EffectContract(SharpProofEffect.Synchronizes, PreconditionFree = true, Complete = true)] "
+                + "public static extern int Synchronize(); }",
+            "AnalyzerCoreSynchronizationBoundary"
+        );
         var factory = new RecordingSessionFactory();
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
-            "using SharpProof.Attributes; public static class Fixture { " +
-            "[AllowedCapabilities(SharpProofCapability.None)] " +
-            "public static int Target() => ExternalFixture.Synchronize(); }",
-            "effects", ["SP0016"], new SharpProofAnalyzer(factory), additionalReferences: [external]);
+            "using SharpProof.Attributes; public static class Fixture { "
+                + "[AllowedCapabilities(SharpProofCapability.None)] "
+                + "public static int Target() => ExternalFixture.Synchronize(); }",
+            "effects",
+            ["SP0016"],
+            new SharpProofAnalyzer(factory),
+            additionalReferences: [external]
+        );
+
         AnalyzerTestHost.AssertIds(diagnostics, ["SP0016"]);
         AnalyzerTestHost.AssertMessageContains(diagnostics[0], "Synchronization");
         Assert.That(factory.Outcomes["Target"], Is.EqualTo(AnalyzerSemanticOutcome.Unknown));
@@ -49,10 +65,14 @@ public sealed class AnalyzerCoreEffectCoverageTests
     {
         var factory = new RecordingSessionFactory();
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
-            "using SharpProof.Attributes; public static class Fixture { " +
-            "[EffectContract(SharpProofEffect.Allocates, Complete = true)] " +
-            "public static object Target() => new object(); }",
-            "effects", ["SP0052"], new SharpProofAnalyzer(factory));
+            "using SharpProof.Attributes; public static class Fixture { "
+                + "[EffectContract(SharpProofEffect.Allocates, Complete = true)] "
+                + "public static object Target() => new object(); }",
+            "effects",
+            ["SP0052"],
+            new SharpProofAnalyzer(factory)
+        );
+
         Assert.That(diagnostics, Is.Empty);
         Assert.That(factory.Outcomes["Target"], Is.EqualTo(AnalyzerSemanticOutcome.Unknown));
     }
@@ -60,9 +80,12 @@ public sealed class AnalyzerCoreEffectCoverageTests
     [TestCase("var value = new object(); return x;", "Allocates", "SharpProofEffect.Throws")]
     [TestCase("lock (gate) { } return x;", "Synchronizes", "SharpProofEffect.Throws | SharpProofEffect.Allocates")]
     [TestCase("return State;", "ReadsReceiverState", "SharpProofEffect.Throws")]
-    [TestCase("values[0] = x; return x;", "WritesArgumentState",
-        "SharpProofEffect.Throws | SharpProofEffect.Allocates | SharpProofEffect.ReadsReceiverState | SharpProofEffect.ReadsArgumentState | " +
-        "SharpProofEffect.ReadsCapturedState | SharpProofEffect.ReadsStaticState | SharpProofEffect.ReadsAmbientState")]
+    [TestCase(
+        "values[0] = x; return x;",
+        "WritesArgumentState",
+        "SharpProofEffect.Throws | SharpProofEffect.Allocates | SharpProofEffect.ReadsReceiverState | SharpProofEffect.ReadsArgumentState | "
+            + "SharpProofEffect.ReadsCapturedState | SharpProofEffect.ReadsStaticState | SharpProofEffect.ReadsAmbientState"
+    )]
     [TestCase("State = x; return x;", "WritesStaticState", "SharpProofEffect.Throws")]
     [TestCase("throw new System.InvalidOperationException();", "Allocates", "SharpProofEffect.Throws")]
     public async Task EffectContractReportsUndeclaredReachableEffects(string body, string detail, string declaredEffects)
@@ -70,12 +93,21 @@ public sealed class AnalyzerCoreEffectCoverageTests
         System.ArgumentNullException.ThrowIfNull(body);
         System.ArgumentNullException.ThrowIfNull(declaredEffects);
         System.ArgumentNullException.ThrowIfNull(detail);
+
         var factory = new RecordingSessionFactory();
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
-            "using SharpProof.Attributes; public class Fixture { public static int State; " +
-            "[EffectContract(" + declaredEffects + ", ThrownExceptions = new[] { typeof(System.Exception) }, Complete = true)] " +
-            "public int Target(int x, object gate, int[] values) { " + body + " } }",
-            "effects", ["SP0052"], new SharpProofAnalyzer(factory));
+            "using SharpProof.Attributes; public class Fixture { public static int State; "
+                + "[EffectContract("
+                + declaredEffects
+                + ", ThrownExceptions = new[] { typeof(System.Exception) }, Complete = true)] "
+                + "public int Target(int x, object gate, int[] values) { "
+                + body
+                + " } }",
+            "effects",
+            ["SP0052"],
+            new SharpProofAnalyzer(factory)
+        );
+
         AnalyzerTestHost.AssertIds(diagnostics, ["SP0052"]);
         AnalyzerTestHost.AssertMessageContains(diagnostics[0], detail);
         Assert.That(factory.Outcomes["Target"], Is.EqualTo(AnalyzerSemanticOutcome.Unknown));
@@ -94,24 +126,34 @@ public sealed class AnalyzerCoreEffectCoverageTests
     {
         System.ArgumentNullException.ThrowIfNull(detail);
         System.ArgumentNullException.ThrowIfNull(effects);
-        var exceptions = effects == "SharpProofEffect.Throws"
-            ? ", ThrownExceptions = new[] { typeof(System.Exception) }" : "";
+
+        var exceptions = effects == "SharpProofEffect.Throws" ? ", ThrownExceptions = new[] { typeof(System.Exception) }" : "";
         var external = AnalyzerTestHost.EmitReference(
-            "using SharpProof.Attributes; public static class ExternalFixture { " +
-            "[SharpProofTrusted(\"Reviewed boundary.\")] [EffectContract(" + effects + exceptions +
-            ", PreconditionFree = true, Complete = true)] " +
-            "public static extern int Value(int[] values); }", "AnalyzerCoreEffectBoundary");
+            "using SharpProof.Attributes; public static class ExternalFixture { "
+                + "[SharpProofTrusted(\"Reviewed boundary.\")] [EffectContract("
+                + effects
+                + exceptions
+                + ", PreconditionFree = true, Complete = true)] "
+                + "public static extern int Value(int[] values); }",
+            "AnalyzerCoreEffectBoundary"
+        );
         var factory = new RecordingSessionFactory();
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
-            "using SharpProof.Attributes; public static class Fixture { " +
-            "[EffectContract(SharpProofEffect.None, Complete = true)] " +
-            "public static int Target(int[] values) => ExternalFixture.Value(values); }",
-            "effects", ["SP0052"], new SharpProofAnalyzer(factory), additionalReferences: [external]);
+            "using SharpProof.Attributes; public static class Fixture { "
+                + "[EffectContract(SharpProofEffect.None, Complete = true)] "
+                + "public static int Target(int[] values) => ExternalFixture.Value(values); }",
+            "effects",
+            ["SP0052"],
+            new SharpProofAnalyzer(factory),
+            additionalReferences: [external]
+        );
+
         AnalyzerTestHost.AssertIds(diagnostics, ["SP0052"]);
         AnalyzerTestHost.AssertMessageContains(diagnostics[0], detail);
         Assert.That(factory.Outcomes["Target"], Is.EqualTo(AnalyzerSemanticOutcome.Unknown));
-        var callee = (IMethodSymbol)factory.Session!.Compilation.GetTypeByMetadataName("ExternalFixture")!
-            .GetMembers("Value").Single();
+
+        var callee = (IMethodSymbol)factory.Session!.Compilation.GetTypeByMetadataName("ExternalFixture")!.GetMembers("Value").Single();
+
         Assert.That(factory.Session.ResolveEffectContract(callee).Kind, Is.EqualTo(EffectContractResolutionKind.Valid));
     }
 
@@ -120,12 +162,17 @@ public sealed class AnalyzerCoreEffectCoverageTests
     {
         var external = AnalyzerTestHost.EmitReference(
             "public static class ExternalFixture { public static extern int Value(); }",
-            "AnalyzerCoreUnspecifiedBoundary");
+            "AnalyzerCoreUnspecifiedBoundary"
+        );
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
-            "using SharpProof.Attributes; public static class Fixture { " +
-            "[EffectContract(SharpProofEffect.None, Complete = true)] " +
-            "public static int Target() => ExternalFixture.Value(); }",
-            "effects", ["SP0052"], additionalReferences: [external]);
+            "using SharpProof.Attributes; public static class Fixture { "
+                + "[EffectContract(SharpProofEffect.None, Complete = true)] "
+                + "public static int Target() => ExternalFixture.Value(); }",
+            "effects",
+            ["SP0052"],
+            additionalReferences: [external]
+        );
+
         AnalyzerTestHost.AssertIds(diagnostics, ["SP0052"]);
         AnalyzerTestHost.AssertMessageContains(diagnostics[0], "UsesReflection");
     }

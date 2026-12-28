@@ -20,42 +20,32 @@ public sealed class CompilerRuntimeSymbolArtifactTests
         var artifact = CreateArtifact();
         var tree = artifact.Compilation.SyntaxTrees.Single();
         var json = CompilerManifestArtifactJson.Serialize(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken);
-        using var temporary = new TempDirectory(
-            "runtime-symbol-artifact-",
-            TestContext.CurrentContext.WorkDirectory);
+        using var temporary = new TempDirectory("runtime-symbol-artifact-", TestContext.CurrentContext.WorkDirectory);
         var path = Path.Combine(temporary.FullName, "manifest.json");
         var request = await WriteRequestAsync(path, json);
 
         var snapshot = await WorkerInputSnapshot.LoadAsync(
             request,
             await WorkerCacheIdentity.GetCurrentAsync(),
-            TestContext.CurrentContext.CancellationToken);
+            TestContext.CurrentContext.CancellationToken
+        );
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(
-                artifact.SchemaVersion,
-                Is.EqualTo(CompilerManifestArtifactVersions.Current));
-            Assert.That(
-                tree.PreprocessorSymbols,
-                Does.Contain(Contract.ConditionalSymbol));
-            Assert.That(
-                tree.EffectivePreprocessorSymbols,
-                Does.Not.Contain(Contract.ConditionalSymbol));
+            Assert.That(artifact.SchemaVersion, Is.EqualTo(CompilerManifestArtifactVersions.Current));
+            Assert.That(tree.PreprocessorSymbols, Does.Contain(Contract.ConditionalSymbol));
+            Assert.That(tree.EffectivePreprocessorSymbols, Does.Not.Contain(Contract.ConditionalSymbol));
             Assert.That(snapshot.Callables, Is.Empty);
         }
     }
 
     private static CompilerManifestArtifact CreateArtifact()
     {
-        const string source =
-            """
+        const string source = """
             #undef SHARPPROOF_CONTRACTS
             internal static class Subject { }
             """;
-        var compilation = TestCompilation.CreateExact(
-            "CompilerRuntimeSymbolArtifactTests",
-            [("Subject.cs", source)]);
+        var compilation = TestCompilation.CreateExact("CompilerRuntimeSymbolArtifactTests", [("Subject.cs", source)]);
         var discovery = new ClaimManifestBuilder(compilation).Build();
         return CompilerManifestArtifactProducer.Create(
             compilation,
@@ -64,12 +54,11 @@ public sealed class CompilerRuntimeSymbolArtifactTests
             WorkerFeatureSet.All,
             discovery,
             WorkerBudgets.DefaultMaximumExpressionDepth,
-            TestContext.CurrentContext.CancellationToken);
+            TestContext.CurrentContext.CancellationToken
+        );
     }
 
-    private static async Task<WorkerVerifyRequest> WriteRequestAsync(
-        string path,
-        string json)
+    private static async Task<WorkerVerifyRequest> WriteRequestAsync(string path, string json)
     {
         System.ArgumentNullException.ThrowIfNull(json);
         System.ArgumentNullException.ThrowIfNull(path);
@@ -77,16 +66,8 @@ public sealed class CompilerRuntimeSymbolArtifactTests
         await File.WriteAllBytesAsync(path, bytes.AsMemory());
         return new WorkerVerifyRequest
         {
-            CompilerManifest = new WorkerFileReference
-            {
-                Path = path,
-                Sha256 = WorkerProtocolJson.ComputeSha256(bytes)
-            },
-            Cache = new WorkerCacheOptions
-            {
-                Enabled = false
-            }
+            CompilerManifest = new WorkerFileReference { Path = path, Sha256 = WorkerProtocolJson.ComputeSha256(bytes) },
+            Cache = new WorkerCacheOptions { Enabled = false },
         };
     }
-
 }

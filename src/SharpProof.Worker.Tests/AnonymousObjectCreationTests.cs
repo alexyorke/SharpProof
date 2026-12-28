@@ -8,25 +8,36 @@ namespace SharpProof.Worker.Test;
 [TestFixture]
 public sealed class AnonymousObjectCreationTests
 {
-    private const string Types = "using SharpProof.Attributes;\n" +
-        "public sealed class Box { public int Value; }\n";
+    private const string Types = "using SharpProof.Attributes;\n" + "public sealed class Box { public int Value; }\n";
 
-    [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x + 1); int y = x; var o = new { A = y++, B = y }; return y; }")]
+    [TestCase(
+        "public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x + 1); int y = x; var o = new { A = y++, B = y }; return y; }"
+    )]
     [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x * 2); var o = new { A = x }; return x + x; }")]
-    [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == (x > 0 ? 1 : 0)); if (x > 0) { var o = new { A = x }; return 1; } return 0; }")]
-    [TestCase("public static int M(Box b) { Contract.Requires(b != null); Contract.Ensures(Contract.Result<int>() == 3); var o = new { b, N = 1 }; return 3; }")]
+    [TestCase(
+        "public static int M(int x) { Contract.Ensures(Contract.Result<int>() == (x > 0 ? 1 : 0)); if (x > 0) { var o = new { A = x }; return 1; } return 0; }"
+    )]
+    [TestCase(
+        "public static int M(Box b) { Contract.Requires(b != null); Contract.Ensures(Contract.Result<int>() == 3); var o = new { b, N = 1 }; return 3; }"
+    )]
     public async Task AClaimAboutTheLocalValuesStillHolds(string member)
     {
         var result = await ResultAsync(member);
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
     // The values run in the order written, so an increment in the first reaches the second and the caller.
-    [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x); int y = x; var o = new { A = y++ }; return y; }")]
-    [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == 0); int y = x; var o = new { A = y++, B = y }; return y - x; }")]
+    [TestCase(
+        "public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x); int y = x; var o = new { A = y++ }; return y; }"
+    )]
+    [TestCase(
+        "public static int M(int x) { Contract.Ensures(Contract.Result<int>() == 0); int y = x; var o = new { A = y++, B = y }; return y - x; }"
+    )]
     public async Task AClaimThatTheOrderOfTheValuesBreaksIsRefuted(string member)
     {
         var result = await ResultAsync(member);
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted), result.Reason.ToString());
     }
 
@@ -35,6 +46,7 @@ public sealed class AnonymousObjectCreationTests
     public async Task AClaimAboutWhatTheObjectHoldsIsNotDecided(string member)
     {
         var result = await ResultAsync(member);
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.Reason.ToString());
     }
 
@@ -45,8 +57,10 @@ public sealed class AnonymousObjectCreationTests
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete), string.Join("; ", response.Errors));
-        var claim = response.Manifest.Claims.Single(static claim => claim.CallableId.Contains("C.M", StringComparison.Ordinal) &&
-            claim.Kind is WorkerClaimKind.Postcondition or WorkerClaimKind.Effect);
+        var claim = response.Manifest.Claims.Single(static claim =>
+            claim.CallableId.Contains("C.M", StringComparison.Ordinal)
+            && claim.Kind is WorkerClaimKind.Postcondition or WorkerClaimKind.Effect
+        );
         return response.ClaimResults.Single(result => result.ClaimId == claim.ClaimId);
     }
 }

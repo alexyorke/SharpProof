@@ -34,7 +34,7 @@ public sealed class LongConcatenationTests
         "return (unchecked(a + e + e) + (x == 5 ? e : e) + e + e).Length;",
         "return (unchecked($\"{a}{e}{e}\") + (x == 5 ? e : e) + e + e).Length;",
         "return $\"{(string)(a + e + e)}{e}{(x == 5 ? e : e)}\".Length;",
-        "return $\"{string.Concat(a, e)}{e}{e}{(x == 5 ? e : e)}\".Length;"
+        "return $\"{string.Concat(a, e)}{e}{e}{(x == 5 ? e : e)}\".Length;",
     ];
 
     [TestCase(0)]
@@ -54,11 +54,16 @@ public sealed class LongConcatenationTests
     public async Task HandlerAndArrayStringsCannotProveZeroAllocations(int index)
     {
         if (index < 0)
-        { throw new System.ArgumentException("Value must be initialized.", nameof(index)); }
+        {
+            throw new System.ArgumentException("Value must be initialized.", nameof(index));
+        }
 
         var source = ZeroAllocations(s_allocating[index]);
+
         Assert.That(AllocatedBytes(source), Is.GreaterThan(0));
+
         var native = await VerifyAllocationsAsync(source);
+
         Assert.That(native.Outcome, Is.Not.TypeOf<ProvenOutcome>(), native.Reason.ToString());
     }
 
@@ -71,27 +76,42 @@ public sealed class LongConcatenationTests
     public async Task ShortSplicedChainsStillProveZeroAllocations(string body)
     {
         System.ArgumentNullException.ThrowIfNull(body);
+
         var source = ZeroAllocations(body);
+
         Assert.That(AllocatedBytes(source), Is.Zero);
+
         var native = await VerifyAllocationsAsync(source);
+
         Assert.That(native.Outcome, Is.TypeOf<ProvenOutcome>(), native.Reason.ToString());
     }
 
     private static string ZeroAllocations(string body)
     {
         System.ArgumentNullException.ThrowIfNull(body);
-        return "using SharpProof.Attributes; public static class C { [ZeroAllocations] public static int Target(int x) { " +
-            Letter + body + " } }";
+        return "using SharpProof.Attributes; public static class C { [ZeroAllocations] public static int Target(int x) { "
+            + Letter
+            + body
+            + " } }";
     }
 
     private static async Task<PassiveCallableCheckResult> VerifyAllocationsAsync(string source)
     {
         System.ArgumentNullException.ThrowIfNull(source);
-        var json = CompilerManifestArtifactJson.SerializeProducerValidated(CompilerTotalCallableArtifactTests.CreateArtifact(source),
-            cancellationToken: TestContext.CurrentContext.CancellationToken);
-        CompilerManifestArtifactJson.DeserializePrepared(json, out var preparations, cancellationToken: TestContext.CurrentContext.CancellationToken);
-        return await NativeEffectSiteVerifier.VerifyAsync(preparations.Single(), new WorkerBudgets(),
-            cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var json = CompilerManifestArtifactJson.SerializeProducerValidated(
+            CompilerTotalCallableArtifactTests.CreateArtifact(source),
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+        CompilerManifestArtifactJson.DeserializePrepared(
+            json,
+            out var preparations,
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+        return await NativeEffectSiteVerifier.VerifyAsync(
+            preparations.Single(),
+            new WorkerBudgets(),
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
     }
 
     // The handler copies the one operand left into a new string.
@@ -100,6 +120,7 @@ public sealed class LongConcatenationTests
     public async Task HandlerStringIsNotItsOperand(string body)
     {
         System.ArgumentNullException.ThrowIfNull(body);
+
         Assert.That((await VerifyAsync("string a", body)).Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven));
     }
 
@@ -114,7 +135,9 @@ public sealed class LongConcatenationTests
     {
         System.ArgumentNullException.ThrowIfNull(parameters);
         System.ArgumentNullException.ThrowIfNull(body);
+
         var result = await VerifyAsync(parameters, body);
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
@@ -122,6 +145,7 @@ public sealed class LongConcatenationTests
     public async Task LongChainContentIsNotClaimed()
     {
         var result = await VerifyAsync("string a", "var s = \"x\" + a + \"y\" + a + \"z\"; return s.Length >= 3 ? 1 : 0;");
+
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven));
     }
 
@@ -129,13 +153,18 @@ public sealed class LongConcatenationTests
     public async Task AChainBeyondTheOperandBoundIsNotLowered()
     {
         var result = await VerifyAsync("string a", "var s = a" + string.Concat(Enumerable.Repeat(" + a", 64)) + "; return 1;");
+
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven));
     }
 
     private static async Task<WorkerClaimResult> VerifyAsync(string parameters, string body)
     {
-        var source = "using SharpProof.Attributes; public static class C { public static int M(" + parameters +
-            ") { Contract.Ensures(Contract.Result<int>() == 1); " + body + " } }";
+        var source =
+            "using SharpProof.Attributes; public static class C { public static int M("
+            + parameters
+            + ") { Contract.Ensures(Contract.Result<int>() == 1); "
+            + body
+            + " } }";
         using var project = await ShadowTestProject.CreateAsync(source);
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
@@ -156,13 +185,19 @@ public sealed class LongConcatenationTests
         {
             var run = context.LoadFromStream(image).GetType("C")!.GetMethod("Target")!.CreateDelegate<Func<int, int>>();
             for (var repeat = 0; repeat < 3; repeat++)
-            { run(0); }
+            {
+                run(0);
+            }
             var before = GC.GetAllocatedBytesForCurrentThread();
             for (var repeat = 0; repeat < 32; repeat++)
-            { run(0); }
+            {
+                run(0);
+            }
             return GC.GetAllocatedBytesForCurrentThread() - before;
         }
         finally
-        { context.Unload(); }
+        {
+            context.Unload();
+        }
     }
 }

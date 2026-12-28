@@ -15,16 +15,49 @@ internal sealed partial class NativeSpecifiedCallTests
     [TestCase("Contract.Requires(data != null && data.Count == 23); return data.Count;", 23)]
     public async Task ConcreteListParametersShareCountAndContents(string body, int expected)
     {
-        await CheckInterfaceArrayContract("System.Collections.Generic.List<int> data", "Contract.Ensures(Contract.Result<int>() == " + expected + "); " + body,
-            WorkerClaimOutcome.Proven);
+        await CheckInterfaceArrayContract(
+            "System.Collections.Generic.List<int> data",
+            "Contract.Ensures(Contract.Result<int>() == " + expected + "); " + body,
+            WorkerClaimOutcome.Proven
+        );
     }
 
-    [TestCase("System.Collections.Generic.List<int>", "Contract.Requires(data != null && data.Count == 1 && data[0] == 23); return data[0];", "24", WorkerClaimOutcome.Refuted)]
-    [TestCase("System.Collections.Generic.List<int>", "Contract.Requires(data != null && data.Count == 1); data[0] = 17; return data[0];", "18", WorkerClaimOutcome.Refuted)]
-    [TestCase("System.Collections.Generic.List<object>", "Contract.Requires(data != null && data.Count == 1 && data[0] == null); return data[0] == null ? 1 : 0;", "1", WorkerClaimOutcome.Proven)]
-    [TestCase("System.Collections.Generic.List<bool>", "Contract.Requires(data != null && data.Count == 1 && data[0]); return data[0] ? 1 : 0;", "1", WorkerClaimOutcome.Proven)]
-    [TestCase("System.Collections.Generic.IList<int>", "Contract.Requires(data != null); data[0] = 17; return data[0];", "17", WorkerClaimOutcome.Unknown)]
-    public async Task ConcreteListEntryClaimsPreserveDomainsAndRejectWrongClaims(string type, string body, string expected, WorkerClaimOutcome outcome)
+    [TestCase(
+        "System.Collections.Generic.List<int>",
+        "Contract.Requires(data != null && data.Count == 1 && data[0] == 23); return data[0];",
+        "24",
+        WorkerClaimOutcome.Refuted
+    )]
+    [TestCase(
+        "System.Collections.Generic.List<int>",
+        "Contract.Requires(data != null && data.Count == 1); data[0] = 17; return data[0];",
+        "18",
+        WorkerClaimOutcome.Refuted
+    )]
+    [TestCase(
+        "System.Collections.Generic.List<object>",
+        "Contract.Requires(data != null && data.Count == 1 && data[0] == null); return data[0] == null ? 1 : 0;",
+        "1",
+        WorkerClaimOutcome.Proven
+    )]
+    [TestCase(
+        "System.Collections.Generic.List<bool>",
+        "Contract.Requires(data != null && data.Count == 1 && data[0]); return data[0] ? 1 : 0;",
+        "1",
+        WorkerClaimOutcome.Proven
+    )]
+    [TestCase(
+        "System.Collections.Generic.IList<int>",
+        "Contract.Requires(data != null); data[0] = 17; return data[0];",
+        "17",
+        WorkerClaimOutcome.Unknown
+    )]
+    public async Task ConcreteListEntryClaimsPreserveDomainsAndRejectWrongClaims(
+        string type,
+        string body,
+        string expected,
+        WorkerClaimOutcome outcome
+    )
     {
         await CheckInterfaceArrayContract(type + " data", "Contract.Ensures(Contract.Result<int>() == " + expected + "); " + body, outcome);
     }
@@ -32,16 +65,22 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task ConcreteListSourceHelpersShareCallerState()
     {
-        await CheckInterfaceArrayContract("", "Contract.Ensures(Contract.Result<int>() == 240); var data = new System.Collections.Generic.List<int>() { 17 }; return Use(data);",
-            WorkerClaimOutcome.Proven, members: "private static int Use(System.Collections.Generic.List<int> data) { data.Add(23); return data.Count * 100 + data[0] + data[1]; }");
+        await CheckInterfaceArrayContract(
+            "",
+            "Contract.Ensures(Contract.Result<int>() == 240); var data = new System.Collections.Generic.List<int>() { 17 }; return Use(data);",
+            WorkerClaimOutcome.Proven,
+            members: "private static int Use(System.Collections.Generic.List<int> data) { data.Add(23); return data.Count * 100 + data[0] + data[1]; }"
+        );
     }
 
     [Test]
     public async Task LocalAssignmentReceiverRetainsFreshListCount()
     {
-        await CheckInterfaceArrayContract("",
+        await CheckInterfaceArrayContract(
+            "",
             "Contract.Ensures(Contract.Result<int>() == 0); System.Collections.Generic.IList<int> alias = null; return (alias = new System.Collections.Generic.List<int>()).Count;",
-            WorkerClaimOutcome.Proven);
+            WorkerClaimOutcome.Proven
+        );
     }
 
     [TestCase("sbyte", "sbyte.MinValue")]
@@ -57,27 +96,40 @@ internal sealed partial class NativeSpecifiedCallTests
     {
         ArgumentNullException.ThrowIfNull(type);
         ArgumentNullException.ThrowIfNull(extreme);
-        await CheckInterfaceArrayContract("System.Collections.Generic.List<" + type + "> data",
-            "Contract.Requires(data != null && data.Count == 1 && data[0] == " + extreme + "); Contract.Ensures(Contract.Result<int>() == 1); return data[0] == " + extreme + " ? 1 : 0;",
-            WorkerClaimOutcome.Proven);
+
+        await CheckInterfaceArrayContract(
+            "System.Collections.Generic.List<" + type + "> data",
+            "Contract.Requires(data != null && data.Count == 1 && data[0] == "
+                + extreme
+                + "); Contract.Ensures(Contract.Result<int>() == 1); return data[0] == "
+                + extreme
+                + " ? 1 : 0;",
+            WorkerClaimOutcome.Proven
+        );
     }
 
     [Test]
     public async Task ConcreteListEntrySnapshotsSurviveLaterStores()
     {
-        await CheckInterfaceArrayContract("System.Collections.Generic.List<int> data",
+        await CheckInterfaceArrayContract(
+            "System.Collections.Generic.List<int> data",
             "Contract.Requires(data != null && data.Count == 1 && data[0] == 23); Contract.Ensures(Contract.Result<int>() == Contract.Old(data[0])); data[0] = 31; return 23;",
-            WorkerClaimOutcome.Proven);
-        await CheckInterfaceArrayContract("System.Collections.Generic.List<int> data",
+            WorkerClaimOutcome.Proven
+        );
+        await CheckInterfaceArrayContract(
+            "System.Collections.Generic.List<int> data",
             "Contract.Requires(data != null && data.Count == 1); Contract.Ensures(data.Count == Contract.Old(data.Count)); data[0] = 31; return 0;",
-            WorkerClaimOutcome.Proven);
+            WorkerClaimOutcome.Proven
+        );
     }
 
     [Test]
     public async Task ConcreteListUnknownMutationDiscardsEntryCells()
     {
-        await CheckInterfaceArrayContract("System.Collections.Generic.List<int> data",
+        await CheckInterfaceArrayContract(
+            "System.Collections.Generic.List<int> data",
             "Contract.Requires(data != null && data.Count == 1 && data[0] == 23); Contract.Ensures(Contract.Result<int>() == 23); data.Reverse(); return data[0];",
-            WorkerClaimOutcome.Unknown);
+            WorkerClaimOutcome.Unknown
+        );
     }
 }

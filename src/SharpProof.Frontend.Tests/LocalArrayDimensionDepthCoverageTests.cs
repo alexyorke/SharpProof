@@ -12,10 +12,13 @@ public sealed class LocalArrayDimensionDepthCoverageTests
     {
         var dimension = string.Concat(Enumerable.Repeat("0 + (", depth)) + "1" + new string(')', depth);
         using var subject = TypedProgramSubject.Create(
-            "int Target(int input) { int local = input; var values = new int[" + dimension +
-            "] { local }; return values.Length; }");
+            "int Target(int input) { int local = input; var values = new int[" + dimension + "] { local }; return values.Length; }"
+        );
+
         Assert.That(subject.Invoke([5]), Is.EqualTo(1));
+
         var lowering = subject.Lower();
+
         Assert.That(lowering.IsExact, Is.EqualTo(exact), lowering.Classification.Abstention.ToString());
         if (exact)
         {

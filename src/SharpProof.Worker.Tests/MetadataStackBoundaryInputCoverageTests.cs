@@ -41,22 +41,28 @@ public sealed class MetadataStackBoundaryInputCoverageTests
     public async Task ActualPeStackAdmissionAgreesWithRuntime(string name, bool admitted)
     {
         System.ArgumentNullException.ThrowIfNull(name);
+
         using var directory = new TempDirectory("sharpproof-stack-input-");
         var image = CreateImage(Code(name));
         var path = Path.Combine(directory.FullName, "StackBoundary.dll");
         await File.WriteAllBytesAsync(path, image.AsMemory(), TestContext.CurrentContext.CancellationToken);
-        var compilation = CSharpCompilation.Create("StackConsumer",
+        var compilation = CSharpCompilation.Create(
+            "StackConsumer",
             [CSharpSyntaxTree.ParseText("public static class Subject { public static int Target(int value) => Library.Target(value); }")],
             TestMetadataReferences.WithSharpProof.Add(MetadataReference.CreateFromFile(path)),
-            TestCompilation.CreateOptions(OutputKind.DynamicallyLinkedLibrary));
+            TestCompilation.CreateOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
         TestCompilation.AssertNoErrors(compilation);
         var method = compilation.GetTypeByMetadataName("Library")!.GetMembers("Target").OfType<IMethodSymbol>().Single();
         var provider = new CompilerTotalIlBodyProvider(compilation, null);
         var session = new TotalSourceCallSession(compilation, null, provider.Resolve, TestContext.CurrentContext.CancellationToken);
         var body = session.PrepareIl(method);
+
         Assert.That(body, Is.Not.Null, name + " must reach the real decoded stack boundary.");
-        Assert.That(body!.ImageSha256.ToUpperInvariant(),
-            Is.EqualTo(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(image.AsSpan()))));
+        Assert.That(
+            body!.ImageSha256.ToUpperInvariant(),
+            Is.EqualTo(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(image.AsSpan())))
+        );
         Assert.That(TotalIlStack.TryValidate(body, session.Spend, out var shapes), Is.EqualTo(admitted));
         Assert.That(session.ConstructionLimitExceeded, Is.False);
         if (name == "widening-control")
@@ -82,7 +88,9 @@ public sealed class MetadataStackBoundaryInputCoverageTests
             }
         }
         finally
-        { runtime.Unload(); }
+        {
+            runtime.Unload();
+        }
     }
 
     private static ImmutableArray<byte> Code(string name)
@@ -114,36 +122,72 @@ public sealed class MetadataStackBoundaryInputCoverageTests
             // The delayed int argument widens that stored shape and requeues
             // the shared nop before the return is validated again.
             "widening-control" => [0x02, 0x2d, 4, 0x02, 0x00, 0x2b, 1, 0x16, 0x00, 0x2a],
-            _ => throw new ArgumentException("Unknown PE stack input.", nameof(name))
+            _ => throw new ArgumentException("Unknown PE stack input.", nameof(name)),
         };
     }
 
     private static ImmutableArray<byte> CreateImage(ImmutableArray<byte> code)
     {
         if (code.IsDefault)
-        { throw new ArgumentNullException(nameof(code)); }
+        {
+            throw new ArgumentNullException(nameof(code));
+        }
         var metadata = new MetadataBuilder();
         metadata.AddModule(0, metadata.GetOrAddString("StackBoundary.dll"), metadata.GetOrAddGuid(Guid.NewGuid()), default, default);
-        metadata.AddAssembly(metadata.GetOrAddString("StackBoundary"), new Version(1, 0, 0, 0), default, default,
-            (AssemblyFlags)0, System.Reflection.AssemblyHashAlgorithm.None);
+        metadata.AddAssembly(
+            metadata.GetOrAddString("StackBoundary"),
+            new Version(1, 0, 0, 0),
+            default,
+            default,
+            (AssemblyFlags)0,
+            System.Reflection.AssemblyHashAlgorithm.None
+        );
         var coreName = typeof(object).Assembly.GetName();
-        var core = metadata.AddAssemblyReference(metadata.GetOrAddString(coreName.Name!), coreName.Version!, default,
-            metadata.GetOrAddBlob(ImmutableArray.Create<byte>((coreName.GetPublicKeyToken() ?? []).AsSpan())), (AssemblyFlags)0, default);
+        var core = metadata.AddAssemblyReference(
+            metadata.GetOrAddString(coreName.Name!),
+            coreName.Version!,
+            default,
+            metadata.GetOrAddBlob(ImmutableArray.Create<byte>((coreName.GetPublicKeyToken() ?? []).AsSpan())),
+            (AssemblyFlags)0,
+            default
+        );
         var objectType = metadata.AddTypeReference(core, metadata.GetOrAddString("System"), metadata.GetOrAddString("Object"));
         var parameter = metadata.AddParameter(ParameterAttributes.None, metadata.GetOrAddString("value"), 1);
-        metadata.AddMethodDefinition(MethodAttributes.Public | MethodAttributes.Static | MethodAttributes.HideBySig,
-            MethodImplAttributes.Managed, metadata.GetOrAddString("Target"), metadata.GetOrAddBlob(ImmutableArray.Create<byte>(0, 1, 8, 8)), 4, parameter);
-        metadata.AddTypeDefinition(TypeAttributes.NotPublic, default, metadata.GetOrAddString("<Module>"), default,
-            MetadataTokens.FieldDefinitionHandle(1), MetadataTokens.MethodDefinitionHandle(1));
-        metadata.AddTypeDefinition(TypeAttributes.Public | TypeAttributes.Sealed | TypeAttributes.Abstract, default,
-            metadata.GetOrAddString("Library"), objectType, MetadataTokens.FieldDefinitionHandle(1), MetadataTokens.MethodDefinitionHandle(1));
+        metadata.AddMethodDefinition(
+            MethodAttributes.Public | MethodAttributes.Static | MethodAttributes.HideBySig,
+            MethodImplAttributes.Managed,
+            metadata.GetOrAddString("Target"),
+            metadata.GetOrAddBlob(ImmutableArray.Create<byte>(0, 1, 8, 8)),
+            4,
+            parameter
+        );
+        metadata.AddTypeDefinition(
+            TypeAttributes.NotPublic,
+            default,
+            metadata.GetOrAddString("<Module>"),
+            default,
+            MetadataTokens.FieldDefinitionHandle(1),
+            MetadataTokens.MethodDefinitionHandle(1)
+        );
+        metadata.AddTypeDefinition(
+            TypeAttributes.Public | TypeAttributes.Sealed | TypeAttributes.Abstract,
+            default,
+            metadata.GetOrAddString("Library"),
+            objectType,
+            MetadataTokens.FieldDefinitionHandle(1),
+            MetadataTokens.MethodDefinitionHandle(1)
+        );
         var il = new BlobBuilder();
         il.WriteBytes(ImmutableArray.Create<byte>(0, 0, 0, 0));
         il.WriteByte(checked((byte)((code.Length << 2) | 2)));
         il.WriteBytes(code);
         var image = new BlobBuilder();
-        new ManagedPEBuilder(new PEHeaderBuilder(imageCharacteristics: Characteristics.Dll), new MetadataRootBuilder(metadata),
-            il, flags: CorFlags.ILOnly).Serialize(image);
+        new ManagedPEBuilder(
+            new PEHeaderBuilder(imageCharacteristics: Characteristics.Dll),
+            new MetadataRootBuilder(metadata),
+            il,
+            flags: CorFlags.ILOnly
+        ).Serialize(image);
         using var stream = new MemoryStream();
         image.WriteContentTo(stream);
         return ImmutableArray.Create<byte>(stream.GetBuffer().AsSpan(0, checked((int)stream.Length)));

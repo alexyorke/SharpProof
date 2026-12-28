@@ -8,8 +8,7 @@ namespace SharpProof.Worker.Test;
 [TestFixture]
 internal sealed class WorkerVcStringEqualityTests
 {
-    private const string Source =
-        """
+    private const string Source = """
         #nullable enable
         using SharpProof.Attributes;
         public static class Subject {
@@ -114,7 +113,9 @@ internal sealed class WorkerVcStringEqualityTests
     public void ContentEqualityIsDecided(string method, WorkerClaimOutcome expected)
     {
         System.ArgumentNullException.ThrowIfNull(method);
+
         var claim = Claim(method);
+
         Assert.That(claim.Outcome, Is.EqualTo(expected), claim.Reason.ToString());
     }
 
@@ -122,11 +123,14 @@ internal sealed class WorkerVcStringEqualityTests
     public void ContractConcatenationDescribesContentAndLength()
     {
         var response = s_response!;
-        var callable = response.Manifest.Callables.Single(callable =>
-            callable.CallableId.Contains(".Greeting(", StringComparison.Ordinal));
+        var callable = response.Manifest.Callables.Single(callable => callable.CallableId.Contains(".Greeting(", StringComparison.Ordinal));
         var claims = response.ClaimResults.Where(result => callable.ClaimIds.Contains(result.ClaimId)).ToImmutableArray();
-        Assert.That(claims.Select(claim => claim.Outcome).ToImmutableArray(), Has.Length.EqualTo(2).And.All.EqualTo(WorkerClaimOutcome.Proven),
-            string.Join(", ", claims.Select(claim => claim.Reason)));
+
+        Assert.That(
+            claims.Select(claim => claim.Outcome).ToImmutableArray(),
+            Has.Length.EqualTo(2).And.All.EqualTo(WorkerClaimOutcome.Proven),
+            string.Join(", ", claims.Select(claim => claim.Reason))
+        );
     }
 
     // A string equal in content to a literal need not be the literal's object.
@@ -141,7 +145,8 @@ internal sealed class WorkerVcStringEqualityTests
         System.ArgumentNullException.ThrowIfNull(method);
         var response = s_response!;
         var callable = response.Manifest.Callables.Single(callable =>
-            callable.CallableId.Contains("." + method + "(", StringComparison.Ordinal));
+            callable.CallableId.Contains("." + method + "(", StringComparison.Ordinal)
+        );
         return response.ClaimResults.Single(result => callable.ClaimIds.Contains(result.ClaimId));
     }
 }

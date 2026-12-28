@@ -15,7 +15,8 @@ internal static class ExceptionConstructorNormalReplay
         {
             ArgumentNullException.ThrowIfNull(request);
             return request.Origin == IrHavocOrigin.Approximation && factory.GetVariableInfo(request.Variable).Type == factory.BooleanType
-                ? factory.CreateBooleanValue(false) : null;
+                ? factory.CreateBooleanValue(false)
+                : null;
         });
     }
 

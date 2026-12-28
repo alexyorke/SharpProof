@@ -21,13 +21,12 @@ internal sealed class ArrayReadScalarAlgebraCoverageTests
     [TestCase("ushort", (ushort)0, false)]
     [TestCase("ushort", ushort.MaxValue, false)]
     [TestCase("int", 0, false)]
-    public async Task OwnedArrayReadPreservesCompilerPromotionAndOrderedNativeFaults(
-        string type, object index, bool nullArray)
+    public async Task OwnedArrayReadPreservesCompilerPromotionAndOrderedNativeFaults(string type, object index, bool nullArray)
     {
         System.ArgumentNullException.ThrowIfNull(index);
         System.ArgumentNullException.ThrowIfNull(type);
-        using var subject = TypedProgramSubject.Create(
-            $"int Target(int[] values, {type} index) => values[index];");
+
+        using var subject = TypedProgramSubject.Create($"int Target(int[] values, {type} index) => values[index];");
         int[]? values = nullArray ? null : [17];
         var native = subject.Invoke([values!, index]);
         var bindings = subject.Context.Parameters;
@@ -35,13 +34,20 @@ internal sealed class ArrayReadScalarAlgebraCoverageTests
         var position = subject.Factory.Variable(bindings[1].Current);
         var arrayType = receiver.Type;
         var elementType = subject.Factory.GetTypeInfo(arrayType).ElementType!.Value;
-        var arrayValue = nullArray ? subject.Factory.CreateNullValue(arrayType)
+        var arrayValue = nullArray
+            ? subject.Factory.CreateNullValue(arrayType)
             : subject.Factory.CreateSequenceValue(arrayType, [subject.Factory.CreateIntegerValue(elementType, 17L)]);
         var indexValue = subject.Value(bindings[1].Current, index);
-        var environment = global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(bindings[0].Current, arrayValue).SetItem(bindings[1].Current, indexValue);
+        var environment = global::System
+            .Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(bindings[0].Current, arrayValue)
+            .SetItem(bindings[1].Current, indexValue);
         var tree = subject.Compilation.SyntaxTrees.Single();
-        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<ElementAccessExpressionSyntax>().Single();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+            .DescendantNodes()
+            .OfType<ElementAccessExpressionSyntax>()
+            .Single();
         var access = (IArrayElementReferenceOperation)subject.Compilation.GetSemanticModel(tree).GetOperation(syntax)!;
+
         Assert.That(access.Indices, Has.Length.EqualTo(1));
         Assert.That(access.Indices[0].Type!.SpecialType, Is.EqualTo(SpecialType.System_Int32));
         if (type != "int")
@@ -50,21 +56,24 @@ internal sealed class ArrayReadScalarAlgebraCoverageTests
             Assert.That(((IConversionOperation)access.Indices[0]).IsImplicit, Is.True);
         }
         var compilerIndex = new RoslynTotalExpressionLowerer(subject.Context).LowerClause(access.Indices[0]);
+
         Assert.That(compilerIndex.Classification.IsExact, Is.True);
+
         var rule = CSharpOperationSemantics.ArrayReadScalar(subject.Factory, receiver, position);
+
         Assert.That(rule.Classification.IsExact, Is.True);
         Assert.That(rule.Throws, Has.Length.EqualTo(2));
         Assert.That(rule.Throws[0].Kind, Is.EqualTo(IrExceptionKind.NullReference));
         Assert.That(rule.Throws[1].Kind, Is.EqualTo(IrExceptionKind.IndexOutOfRange));
         Assert.That(rule.Value, Is.TypeOf<IrSequenceAccessTerm>());
+
         var read = (IrSequenceAccessTerm)rule.Value;
         var interpreter = new IrInterpreter(subject.Factory);
         var promoted = interpreter.Evaluate(read.Index, environment).Value!.IntegerNumericValue;
+
         Assert.That(promoted, Is.EqualTo(new BigInteger(Convert.ToInt64(index, CultureInfo.InvariantCulture))));
-        Assert.That(interpreter.Evaluate(compilerIndex.Value, environment).Value!.IntegerNumericValue,
-            Is.EqualTo(promoted));
-        Assert.That(interpreter.Evaluate(rule.Throws[0].Condition, environment).Value!.Boolean,
-            Is.EqualTo(nullArray));
+        Assert.That(interpreter.Evaluate(compilerIndex.Value, environment).Value!.IntegerNumericValue, Is.EqualTo(promoted));
+        Assert.That(interpreter.Evaluate(rule.Throws[0].Condition, environment).Value!.Boolean, Is.EqualTo(nullArray));
         if (nullArray)
         {
             Assert.That(native, Is.TypeOf<NullReferenceException>());
@@ -80,20 +89,28 @@ internal sealed class ArrayReadScalarAlgebraCoverageTests
             else
             {
                 Assert.That(native, Is.EqualTo(17));
-                Assert.That(interpreter.Evaluate(rule.Value, environment).Value!.IntegerNumericValue,
-                    Is.EqualTo(new BigInteger(17)));
+                Assert.That(interpreter.Evaluate(rule.Value, environment).Value!.IntegerNumericValue, Is.EqualTo(new BigInteger(17)));
             }
         }
         var lowering = subject.Lower();
+
         Assert.That(lowering.IsExact, Is.True);
-        var replay = new IrProgramInterpreter(subject.Factory).Execute(lowering.Program,
-            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(bindings[0].Entry, arrayValue).SetItem(bindings[1].Entry, indexValue));
+
+        var replay = new IrProgramInterpreter(subject.Factory).Execute(
+            lowering.Program,
+            global::System
+                .Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(bindings[0].Entry, arrayValue)
+                .SetItem(bindings[1].Entry, indexValue)
+        );
+
         Assert.That(replay.ConsumedApproximation, Is.False);
         if (native is Exception exception)
         {
             Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Exception));
-            Assert.That(replay.Exception!.Kind, Is.EqualTo(exception is NullReferenceException
-                ? IrExceptionKind.NullReference : IrExceptionKind.IndexOutOfRange));
+            Assert.That(
+                replay.Exception!.Kind,
+                Is.EqualTo(exception is NullReferenceException ? IrExceptionKind.NullReference : IrExceptionKind.IndexOutOfRange)
+            );
         }
         else
         {
@@ -104,18 +121,24 @@ internal sealed class ArrayReadScalarAlgebraCoverageTests
 
     [TestCase("bool Target(int[] values, bool index) => values != null && index;", true, FrontendAbstention.UnsupportedType)]
     [TestCase("int Target(int[] values, long index) => values[index];", 0L, FrontendAbstention.UnsupportedOperationKind)]
-    public void OwnedArrayReadRetainsBooleanAndWideIndexRejection(
-        string source, object input, FrontendAbstention expected)
+    public void OwnedArrayReadRetainsBooleanAndWideIndexRejection(string source, object input, FrontendAbstention expected)
     {
         System.ArgumentNullException.ThrowIfNull(input);
         System.ArgumentNullException.ThrowIfNull(source);
+
         using var subject = TypedProgramSubject.Create(source);
         int[] values = [17];
         var native = subject.Invoke([values, input]);
+
         Assert.That(native, Is.EqualTo(input is bool ? true : (object)17));
+
         var parameters = subject.Context.Parameters;
-        var rule = CSharpOperationSemantics.ArrayReadScalar(subject.Factory,
-            subject.Factory.Variable(parameters[0].Current), subject.Factory.Variable(parameters[1].Current));
+        var rule = CSharpOperationSemantics.ArrayReadScalar(
+            subject.Factory,
+            subject.Factory.Variable(parameters[0].Current),
+            subject.Factory.Variable(parameters[1].Current)
+        );
+
         Assert.That(rule.Classification.IsExact, Is.False);
         Assert.That(rule.Classification.Abstention, Is.EqualTo(expected));
         Assert.That(rule.Throws, Is.Empty);
@@ -130,17 +153,23 @@ internal sealed class ArrayReadScalarAlgebraCoverageTests
     [TestCase(4U, 0)]
     public void MixedWidthRemainderPreservesArrayBoundsAndDivisionFaults(uint numerator, int divisor)
     {
-        using var subject = TypedProgramSubject.Create(
-            "int Target(uint n, int d) => new[] { 17, 42, 19 }[n % d];");
+        using var subject = TypedProgramSubject.Create("int Target(uint n, int d) => new[] { 17, 42, 19 }[n % d];");
         var lowering = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
+
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+
         var native = subject.Invoke([numerator, divisor]);
         var replay = subject.Execute(lowering, [numerator, divisor]);
+
         Assert.That(replay.ConsumedApproximation, Is.False);
         if (native is DivideByZeroException)
-        { Assert.That(replay.Exception!.Kind, Is.EqualTo(IrExceptionKind.DivideByZero)); }
+        {
+            Assert.That(replay.Exception!.Kind, Is.EqualTo(IrExceptionKind.DivideByZero));
+        }
         else if (native is IndexOutOfRangeException)
-        { Assert.That(replay.Exception!.Kind, Is.EqualTo(IrExceptionKind.IndexOutOfRange)); }
+        {
+            Assert.That(replay.Exception!.Kind, Is.EqualTo(IrExceptionKind.IndexOutOfRange));
+        }
         else
         {
             Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
@@ -154,7 +183,9 @@ internal sealed class ArrayReadScalarAlgebraCoverageTests
     public void MixedWidthRemainderDoesNotAdmitWideIndexesOrStores(string source)
     {
         ArgumentNullException.ThrowIfNull(source);
+
         using var subject = TypedProgramSubject.Create(source);
+
         Assert.That(subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true).IsExact, Is.False);
     }
 
@@ -168,12 +199,17 @@ internal sealed class ArrayReadScalarAlgebraCoverageTests
     {
         using var subject = TypedProgramSubject.Create($"int Target(ulong n) => new[] {{ 17, 42, 19 }}[n >> {shift}];");
         var lowering = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
+
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+
         var native = subject.Invoke([value]);
         var replay = subject.Execute(lowering, [value]);
+
         Assert.That(replay.ConsumedApproximation, Is.False);
         if (native is IndexOutOfRangeException)
-        { Assert.That(replay.Exception!.Kind, Is.EqualTo(IrExceptionKind.IndexOutOfRange)); }
+        {
+            Assert.That(replay.Exception!.Kind, Is.EqualTo(IrExceptionKind.IndexOutOfRange));
+        }
         else
         {
             Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
@@ -189,7 +225,9 @@ internal sealed class ArrayReadScalarAlgebraCoverageTests
     public void ShiftedIndexesRetainWideAndStoreRestrictions(string source)
     {
         ArgumentNullException.ThrowIfNull(source);
+
         using var subject = TypedProgramSubject.Create(source);
+
         Assert.That(subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true).IsExact, Is.False);
     }
 
@@ -204,34 +242,48 @@ internal sealed class ArrayReadScalarAlgebraCoverageTests
         var receiver = subject.Factory.Variable(bindings[0].Current);
         var position = subject.Factory.Variable(bindings[1].Current);
         var elementType = subject.Factory.GetTypeInfo(receiver.Type).ElementType!.Value;
-        var arrayValue = subject.Factory.CreateSequenceValue(receiver.Type,
-            [subject.Factory.CreateIntegerValue(elementType, 17L)]);
+        var arrayValue = subject.Factory.CreateSequenceValue(receiver.Type, [subject.Factory.CreateIntegerValue(elementType, 17L)]);
         var indexValue = subject.Value(bindings[1].Current, index);
-        var environment = global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(bindings[0].Current, arrayValue).SetItem(bindings[1].Current, indexValue);
+        var environment = global::System
+            .Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(bindings[0].Current, arrayValue)
+            .SetItem(bindings[1].Current, indexValue);
         var tree = subject.Compilation.SyntaxTrees.Single();
-        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<ElementAccessExpressionSyntax>().Single();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+            .DescendantNodes()
+            .OfType<ElementAccessExpressionSyntax>()
+            .Single();
         var access = (IArrayElementReferenceOperation)subject.Compilation.GetSemanticModel(tree).GetOperation(syntax)!;
+
         Assert.That(access.Indices, Has.Length.EqualTo(1));
         Assert.That(access.Indices[0].Type!.SpecialType, Is.EqualTo(SpecialType.System_UInt32));
+
         var compilerIndex = new RoslynTotalExpressionLowerer(subject.Context).LowerClause(access.Indices[0]);
+
         Assert.That(compilerIndex.Classification.IsExact, Is.True);
         Assert.That(subject.Factory.GetTypeInfo(compilerIndex.Value.Type).Width, Is.EqualTo(32));
         Assert.That(subject.Factory.GetTypeInfo(compilerIndex.Value.Type).Signed, Is.False);
+
         var rule = CSharpOperationSemantics.ArrayReadScalar(subject.Factory, receiver, position);
+
         Assert.That(rule.Classification.IsExact, Is.True);
         Assert.That(rule.Throws, Has.Length.EqualTo(2));
         Assert.That(rule.Throws[0].Kind, Is.EqualTo(IrExceptionKind.NullReference));
         Assert.That(rule.Throws[1].Kind, Is.EqualTo(IrExceptionKind.IndexOutOfRange));
         Assert.That(rule.Value, Is.TypeOf<IrSequenceAccessTerm>());
+
         var read = (IrSequenceAccessTerm)rule.Value;
+
         Assert.That(read.Index.Type, Is.EqualTo(subject.Factory.IntegerType));
+
         var interpreter = new IrInterpreter(subject.Factory);
-        Assert.That(interpreter.Evaluate(compilerIndex.Value, environment).Value!.IntegerNumericValue,
-            Is.EqualTo(new BigInteger(index)));
+
+        Assert.That(interpreter.Evaluate(compilerIndex.Value, environment).Value!.IntegerNumericValue, Is.EqualTo(new BigInteger(index)));
         Assert.That(interpreter.Evaluate(rule.Throws[0].Condition, environment).Value!.Boolean, Is.False);
         Assert.That(interpreter.Evaluate(rule.Throws[1].Condition, environment).Value!.Boolean, Is.EqualTo(boundsFault));
-        Assert.That(interpreter.Evaluate(read.Index, environment).Value!.IntegerNumericValue,
-            Is.EqualTo(boundsFault ? new BigInteger(-1) : BigInteger.Zero));
+        Assert.That(
+            interpreter.Evaluate(read.Index, environment).Value!.IntegerNumericValue,
+            Is.EqualTo(boundsFault ? new BigInteger(-1) : BigInteger.Zero)
+        );
         if (boundsFault)
         {
             Assert.That(native, Is.TypeOf<IndexOutOfRangeException>());
@@ -239,13 +291,19 @@ internal sealed class ArrayReadScalarAlgebraCoverageTests
         else
         {
             Assert.That(native, Is.EqualTo(17));
-            Assert.That(interpreter.Evaluate(rule.Value, environment).Value!.IntegerNumericValue,
-                Is.EqualTo(new BigInteger(17)));
+            Assert.That(interpreter.Evaluate(rule.Value, environment).Value!.IntegerNumericValue, Is.EqualTo(new BigInteger(17)));
         }
         var lowering = subject.Lower();
+
         Assert.That(lowering.IsExact, Is.True);
-        var replay = new IrProgramInterpreter(subject.Factory).Execute(lowering.Program,
-            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(bindings[0].Entry, arrayValue).SetItem(bindings[1].Entry, indexValue));
+
+        var replay = new IrProgramInterpreter(subject.Factory).Execute(
+            lowering.Program,
+            global::System
+                .Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(bindings[0].Entry, arrayValue)
+                .SetItem(bindings[1].Entry, indexValue)
+        );
+
         Assert.That(replay.ConsumedApproximation, Is.False);
         if (boundsFault)
         {

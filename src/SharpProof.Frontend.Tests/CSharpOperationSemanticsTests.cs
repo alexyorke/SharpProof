@@ -22,9 +22,13 @@ public sealed class CSharpOperationSemanticsTests
         var parameter = subject.Context.Parameters.Single().Current;
         var rule = CSharpOperationSemantics.Int32MathAbs(subject.Factory, subject.Factory.Variable(parameter));
         var interpreter = new IrInterpreter(subject.Factory);
-        var environment = global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(parameter, subject.Value(parameter, value));
+        var environment = global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(
+            parameter,
+            subject.Value(parameter, value)
+        );
         var runtime = subject.Invoke([value]);
         var overflow = interpreter.Evaluate(rule.Throws.Single().Condition, environment).Value!.Boolean;
+
         Assert.That(overflow, Is.EqualTo(runtime is OverflowException));
         Assert.That(rule.Throws.Single().Kind, Is.EqualTo(IrExceptionKind.Overflow));
         if (!overflow)
@@ -40,26 +44,49 @@ public sealed class CSharpOperationSemanticsTests
     {
         System.ArgumentNullException.ThrowIfNull(input);
         System.ArgumentNullException.ThrowIfNull(members);
+
         using var subject = TypedProgramSubject.Create(members);
+
         Assert.That(subject.Invoke([input]), Is.EqualTo(input));
+
         var tree = subject.Compilation.SyntaxTrees.Single();
-        var method = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var method = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+            .DescendantNodes()
+            .OfType<MethodDeclarationSyntax>()
+            .Single();
         var operation = subject.Compilation.GetSemanticModel(tree).GetOperation(method.ExpressionBody!.Expression)!;
         var ownedInput = new RoslynTotalExpressionLowerer(subject.Context).LowerClause(operation);
+
         Assert.That(ownedInput.Classification.IsExact, Is.True);
+
         var rule = CSharpOperationSemantics.Int32MathAbs(subject.Factory, ownedInput.Value);
+
         Assert.That(rule.Classification.IsExact, Is.False);
         Assert.That(rule.Classification.Abstention, Is.EqualTo(FrontendAbstention.UnsupportedType));
         Assert.That(rule.Throws, Is.Empty);
-        Assert.That(new IrInterpreter(subject.Factory).Evaluate(rule.Value, global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty).Value!.Boolean, Is.False);
+        Assert.That(
+            new IrInterpreter(subject.Factory)
+                .Evaluate(rule.Value, global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty)
+                .Value!.Boolean,
+            Is.False
+        );
+
         var lowering = subject.Lower();
+
         Assert.That(lowering.IsExact, Is.True);
         Assert.That(lowering.ConstructionLimitExceeded, Is.False);
+
         var replay = subject.Execute(lowering, [input]);
+
         Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
         Assert.That(replay.ConsumedApproximation, Is.False);
-        Assert.That(input is bool boolean ? replay.ReturnValue!.Boolean == boolean
-            : replay.ReturnValue!.IntegerNumericValue == new System.Numerics.BigInteger(Convert.ToInt64(input, System.Globalization.CultureInfo.InvariantCulture)), Is.True);
+        Assert.That(
+            input is bool boolean
+                ? replay.ReturnValue!.Boolean == boolean
+                : replay.ReturnValue!.IntegerNumericValue
+                    == new System.Numerics.BigInteger(Convert.ToInt64(input, System.Globalization.CultureInfo.InvariantCulture)),
+            Is.True
+        );
     }
 
     [Test]
@@ -76,9 +103,13 @@ public sealed class CSharpOperationSemanticsTests
     public async Task SharedThrowClassificationCoversExecutedScalarFaults(string members, int a, int b)
     {
         System.ArgumentNullException.ThrowIfNull(members);
+
         using var subject = TypedProgramSubject.Create(members);
         var tree = subject.Compilation.SyntaxTrees.Single();
-        var method = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var method = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+            .DescendantNodes()
+            .OfType<MethodDeclarationSyntax>()
+            .Single();
         ExpressionSyntax syntax = method.ExpressionBody!.Expression;
         while (syntax is CheckedExpressionSyntax checkedExpression)
         {
@@ -86,8 +117,12 @@ public sealed class CSharpOperationSemanticsTests
         }
         var operation = subject.Compilation.GetSemanticModel(tree).GetOperation(syntax)!;
         var expression = new RoslynTotalExpressionLowerer(subject.Context).LowerClause(operation);
-        var environment = ImmutableDictionaryCapture.Create(subject.Context.Parameters, binding => binding.Current,
-            binding => subject.Value(binding.Current, binding.Parameter.Ordinal == 0 ? a : b));
+        var environment = ImmutableDictionaryCapture.Create(
+            subject.Context.Parameters,
+            binding => binding.Current,
+            binding => subject.Value(binding.Current, binding.Parameter.Ordinal == 0 ? a : b)
+        );
+
         Assert.That(subject.Invoke([a, b]), Is.InstanceOf<ArithmeticException>());
         Assert.That(expression.Classification.IsExact, Is.True);
         Assert.That(new IrInterpreter(subject.Factory).Evaluate(expression.SafeCondition, environment).Value!.Boolean, Is.False);
@@ -101,15 +136,25 @@ public sealed class CSharpOperationSemanticsTests
     public async Task PureGuardPreservesTakenFaultsAfterValueFolding(string members, int a, int b, bool safe, bool value)
     {
         System.ArgumentNullException.ThrowIfNull(members);
+
         using var subject = TypedProgramSubject.Create(members);
         var tree = subject.Compilation.SyntaxTrees.Single();
-        var method = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var method = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+            .DescendantNodes()
+            .OfType<MethodDeclarationSyntax>()
+            .Single();
         var operation = subject.Compilation.GetSemanticModel(tree).GetOperation(method.ExpressionBody!.Expression)!;
         var expression = new RoslynTotalExpressionLowerer(subject.Context).LowerClause(operation);
+
         Assert.That(expression.Classification.IsExact, Is.True);
-        var environment = ImmutableDictionaryCapture.Create(subject.Context.Parameters, binding => binding.Current,
-            binding => subject.Value(binding.Current, binding.Parameter.Ordinal == 0 ? a : b));
+
+        var environment = ImmutableDictionaryCapture.Create(
+            subject.Context.Parameters,
+            binding => binding.Current,
+            binding => subject.Value(binding.Current, binding.Parameter.Ordinal == 0 ? a : b)
+        );
         var interpreter = new IrInterpreter(subject.Factory);
+
         Assert.That(interpreter.Evaluate(expression.SafeCondition, environment).Value!.Boolean, Is.EqualTo(safe));
         Assert.That(interpreter.Evaluate(expression.Value, environment).Value!.Boolean, Is.EqualTo(value));
         Assert.That(subject.Invoke([a, b]) is DivideByZeroException, Is.EqualTo(!safe));

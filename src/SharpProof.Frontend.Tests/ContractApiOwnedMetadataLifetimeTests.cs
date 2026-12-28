@@ -22,9 +22,12 @@ public sealed class ContractApiOwnedMetadataLifetimeTests
     public async Task LiveOwnedImageResolvesTheShippedContractApi()
     {
         using var owner = AssemblyMetadata.CreateFromImage(
-            await File.ReadAllBytesAsync(typeof(Contract).Assembly.Location, TestContext.CurrentContext.CancellationToken));
+            await File.ReadAllBytesAsync(typeof(Contract).Assembly.Location, TestContext.CurrentContext.CancellationToken)
+        );
         var reference = owner.GetReference(filePath: null);
+
         Assert.That(reference.FilePath, Is.Null);
+
         var compilation = CreateAndEmit(reference);
         var candidate = ReadAndAssertPrefix(compilation, reference);
 
@@ -40,18 +43,28 @@ public sealed class ContractApiOwnedMetadataLifetimeTests
     public async Task DisposedOwnedImageReportsTheUnreadableContractApi()
     {
         using var owner = AssemblyMetadata.CreateFromImage(
-            await File.ReadAllBytesAsync(typeof(Contract).Assembly.Location, TestContext.CurrentContext.CancellationToken));
+            await File.ReadAllBytesAsync(typeof(Contract).Assembly.Location, TestContext.CurrentContext.CancellationToken)
+        );
         var reference = owner.GetReference(filePath: null);
+
         Assert.That(reference.FilePath, Is.Null);
+
         var compilation = CreateAndEmit(reference);
         var before = ReadAndAssertPrefix(compilation, reference);
 
         owner.Dispose();
-        var disposed = Assert.Throws<ObjectDisposedException>((Action)(() =>
-        {
-            _ = owner.GetModules();
-        }));
+
+        var disposed = Assert.Throws<ObjectDisposedException>(
+            (Action)(
+                () =>
+                {
+                    _ = owner.GetModules();
+                }
+            )
+        );
+
         var after = ReadAndAssertPrefix(compilation, reference);
+
         Assert.That(after, Is.SameAs(before));
 
         var resolver = ContractApiIdentityResolver.ForCompilation(compilation);
@@ -65,41 +78,35 @@ public sealed class ContractApiOwnedMetadataLifetimeTests
     private static CSharpCompilation CreateAndEmit(PortableExecutableReference reference)
     {
         ArgumentNullException.ThrowIfNull(reference);
-        var options = new CSharpParseOptions(LanguageVersion.CSharp12,
-            preprocessorSymbols: [Contract.ConditionalSymbol]);
+        var options = new CSharpParseOptions(LanguageVersion.CSharp12, preprocessorSymbols: [Contract.ConditionalSymbol]);
         var tree = CSharpSyntaxTree.ParseText(Source, options);
         var compilation = CSharpCompilation.Create(
             "OwnedMetadataLifetime",
             [tree],
             TestMetadataReferences.WithoutSharpProof.Add(reference),
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
-        Assert.That(compilation.GetDiagnostics().Where(
-            diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
+        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
-        Assert.That(emitted.Success, Is.True,
-            string.Join(Environment.NewLine, emitted.Diagnostics));
+        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
         Assert.That(image.Length, Is.GreaterThan(0));
         return compilation;
     }
 
-    private static INamedTypeSymbol ReadAndAssertPrefix(
-        CSharpCompilation compilation,
-        PortableExecutableReference reference)
+    private static INamedTypeSymbol ReadAndAssertPrefix(CSharpCompilation compilation, PortableExecutableReference reference)
     {
         ArgumentNullException.ThrowIfNull(compilation);
         ArgumentNullException.ThrowIfNull(reference);
         Assert.That(compilation.GetTypeByMetadataName("System.Attribute"), Is.Not.Null);
-        Assert.That(compilation.GetTypeByMetadataName("System.Diagnostics.ConditionalAttribute"),
-            Is.Not.Null);
+        Assert.That(compilation.GetTypeByMetadataName("System.Diagnostics.ConditionalAttribute"), Is.Not.Null);
         var candidate = compilation.GetTypeByMetadataName("SharpProof.Attributes.Contract");
         Assert.That(candidate, Is.Not.Null);
         Assert.That(candidate!.ContainingType, Is.Null);
         Assert.That(candidate.MetadataName, Is.EqualTo("Contract"));
         Assert.That(candidate.ContainingNamespace.Name, Is.EqualTo("Attributes"));
         Assert.That(candidate.ContainingNamespace.ContainingNamespace.Name, Is.EqualTo("SharpProof"));
-        Assert.That(candidate.ContainingNamespace.ContainingNamespace.ContainingNamespace.IsGlobalNamespace,
-            Is.True);
+        Assert.That(candidate.ContainingNamespace.ContainingNamespace.ContainingNamespace.IsGlobalNamespace, Is.True);
         Assert.That(candidate.Locations.Any(location => location.IsInSource), Is.False);
         var assembly = candidate.ContainingAssembly;
         Assert.That(assembly.Identity.Name, Is.EqualTo("SharpProof.Attributes"));

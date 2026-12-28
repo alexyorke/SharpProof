@@ -15,14 +15,22 @@ public sealed class ChildExpressionAdmissionCoverageTests
     public void UnresolvedChildCallStaysClosedAndSourceInliningMatchesCSharp(string members, int expected)
     {
         System.ArgumentNullException.ThrowIfNull(members);
+
         using var subject = TypedProgramSubject.Create(members);
+
         Assert.That(Convert.ToInt32(subject.Invoke([]), CultureInfo.InvariantCulture), Is.EqualTo(expected));
+
         var withoutSource = subject.Lower();
+
         Assert.That(withoutSource.IsExact, Is.False);
         Assert.That(withoutSource.Classification.Abstention, Is.Not.EqualTo(FrontendAbstention.None));
+
         var withSource = subject.LowerSourceCalls();
+
         Assert.That(withSource.IsExact, Is.True, withSource.Classification.Abstention.ToString());
+
         var execution = subject.Execute(withSource, []);
+
         Assert.That(execution.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
         Assert.That(execution.ReturnValue!.IntegerNumericValue, Is.EqualTo(new BigInteger(expected)));
     }
@@ -32,19 +40,29 @@ public sealed class ChildExpressionAdmissionCoverageTests
     public async Task StringEqualityChildCallsRetainTheReceiverAndArgumentAdmission(string members)
     {
         System.ArgumentNullException.ThrowIfNull(members);
+
         using var subject = TypedProgramSubject.Create(members);
+
         Assert.That(subject.Invoke([]), Is.EqualTo(true));
         Assert.That(subject.Lower().IsExact, Is.False);
+
         var tree = subject.Compilation.SyntaxTrees.Single();
-        var method = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>()
+        var method = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+            .DescendantNodes()
+            .OfType<MethodDeclarationSyntax>()
             .Single(declaration => declaration.Identifier.ValueText == "Target");
         var invocation = subject.Compilation.GetSemanticModel(tree).GetOperation(method.ExpressionBody!.Expression)!;
         var clause = new RoslynTotalExpressionLowerer(subject.Context).LowerClause(invocation);
+
         Assert.That(clause.Classification.IsExact, Is.False);
         Assert.That(clause.Classification.Abstention, Is.EqualTo(FrontendAbstention.UnsupportedInvocationShape));
+
         var withSource = subject.LowerSourceCalls();
+
         Assert.That(withSource.IsExact, Is.True, withSource.Classification.Abstention.ToString());
+
         var execution = subject.Execute(withSource, []);
+
         Assert.That(execution.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
         Assert.That(execution.ReturnValue!.Boolean, Is.True);
     }
@@ -55,10 +73,14 @@ public sealed class ChildExpressionAdmissionCoverageTests
     {
         System.ArgumentNullException.ThrowIfNull(control);
         System.ArgumentNullException.ThrowIfNull(source);
+
         using var subject = TypedProgramSubject.Create(source);
         using var supported = TypedProgramSubject.Create(control);
+
         Assert.That(subject.Invoke([]), Is.EqualTo(supported.Invoke([])));
+
         var rejected = await LowerDirectBodyAsync(subject);
+
         Assert.That(rejected.Classification.IsExact, Is.False);
         Assert.That(rejected.Classification.Abstention, Is.Not.EqualTo(FrontendAbstention.None));
         Assert.That((await LowerDirectBodyAsync(supported)).Classification.IsExact, Is.True);
@@ -69,11 +91,17 @@ public sealed class ChildExpressionAdmissionCoverageTests
     public void SupportedStringEqualityStillMatchesCompiledCSharp(string members, bool expected)
     {
         System.ArgumentNullException.ThrowIfNull(members);
+
         using var subject = TypedProgramSubject.Create(members);
+
         Assert.That(subject.Invoke([]), Is.EqualTo(expected));
+
         var lowering = subject.Lower();
+
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+
         var execution = subject.Execute(lowering, []);
+
         Assert.That(execution.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
         Assert.That(execution.ReturnValue!.Boolean, Is.EqualTo(expected));
     }
@@ -82,7 +110,9 @@ public sealed class ChildExpressionAdmissionCoverageTests
     {
         System.ArgumentNullException.ThrowIfNull(subject);
         var tree = subject.Compilation.SyntaxTrees.Single();
-        var method = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>()
+        var method = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+            .DescendantNodes()
+            .OfType<MethodDeclarationSyntax>()
             .Single(declaration => declaration.Identifier.ValueText == "Target");
         var operation = subject.Compilation.GetSemanticModel(tree).GetOperation(method.ExpressionBody!.Expression)!;
         var builder = new IrProgramBuilder(subject.Factory);

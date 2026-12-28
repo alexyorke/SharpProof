@@ -8,23 +8,23 @@ using NUnit.Framework;
 internal static class ExtensionsValueTaskStub
 {
     internal const string Source =
-        "namespace System.Threading.Tasks { " +
-        "public struct ValueTaskAwaiter : System.Runtime.CompilerServices.INotifyCompletion { public bool IsCompleted => true; public void OnCompleted(System.Action a) { } public void GetResult() { } }" +
-        " public struct ValueTaskAwaiter<T> : System.Runtime.CompilerServices.INotifyCompletion { public bool IsCompleted => true; public void OnCompleted(System.Action a) { } public T GetResult() => default; }" +
-        " public struct ConfiguredValueTaskAwaitable { public ValueTaskAwaiter GetAwaiter() => default; }" +
-        " public struct ConfiguredValueTaskAwaitable<T> { public ValueTaskAwaiter<T> GetAwaiter() => default; }" +
-        " [System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(System.Runtime.CompilerServices.AsyncValueTaskMethodBuilder))] public readonly struct ValueTask {" +
-        " public ValueTaskAwaiter GetAwaiter() => default; public ConfiguredValueTaskAwaitable ConfigureAwait(bool c) => default; }" +
-        " [System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(System.Runtime.CompilerServices.AsyncValueTaskMethodBuilder<>))] public readonly struct ValueTask<T> {" +
-        " public ValueTask(T result) { } public ValueTaskAwaiter<T> GetAwaiter() => default; public ConfiguredValueTaskAwaitable<T> ConfigureAwait(bool c) => default; } }" +
-        " namespace System.Runtime.CompilerServices { public struct AsyncValueTaskMethodBuilder { public static AsyncValueTaskMethodBuilder Create() => default; public System.Threading.Tasks.ValueTask Task => default;" +
-        " public void Start<TStateMachine>(ref TStateMachine s) where TStateMachine : IAsyncStateMachine => s.MoveNext(); public void SetStateMachine(IAsyncStateMachine s) { } public void SetResult() { } public void SetException(System.Exception e) { }" +
-        " public void AwaitOnCompleted<TAwaiter, TStateMachine>(ref TAwaiter a, ref TStateMachine s) where TAwaiter : INotifyCompletion where TStateMachine : IAsyncStateMachine { }" +
-        " public void AwaitUnsafeOnCompleted<TAwaiter, TStateMachine>(ref TAwaiter a, ref TStateMachine s) where TAwaiter : ICriticalNotifyCompletion where TStateMachine : IAsyncStateMachine { } }" +
-        " public struct AsyncValueTaskMethodBuilder<T> { public static AsyncValueTaskMethodBuilder<T> Create() => default; public System.Threading.Tasks.ValueTask<T> Task => default;" +
-        " public void Start<TStateMachine>(ref TStateMachine s) where TStateMachine : IAsyncStateMachine => s.MoveNext(); public void SetStateMachine(IAsyncStateMachine s) { } public void SetResult(T r) { } public void SetException(System.Exception e) { }" +
-        " public void AwaitOnCompleted<TAwaiter, TStateMachine>(ref TAwaiter a, ref TStateMachine s) where TAwaiter : INotifyCompletion where TStateMachine : IAsyncStateMachine { }" +
-        " public void AwaitUnsafeOnCompleted<TAwaiter, TStateMachine>(ref TAwaiter a, ref TStateMachine s) where TAwaiter : ICriticalNotifyCompletion where TStateMachine : IAsyncStateMachine { } } }";
+        "namespace System.Threading.Tasks { "
+        + "public struct ValueTaskAwaiter : System.Runtime.CompilerServices.INotifyCompletion { public bool IsCompleted => true; public void OnCompleted(System.Action a) { } public void GetResult() { } }"
+        + " public struct ValueTaskAwaiter<T> : System.Runtime.CompilerServices.INotifyCompletion { public bool IsCompleted => true; public void OnCompleted(System.Action a) { } public T GetResult() => default; }"
+        + " public struct ConfiguredValueTaskAwaitable { public ValueTaskAwaiter GetAwaiter() => default; }"
+        + " public struct ConfiguredValueTaskAwaitable<T> { public ValueTaskAwaiter<T> GetAwaiter() => default; }"
+        + " [System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(System.Runtime.CompilerServices.AsyncValueTaskMethodBuilder))] public readonly struct ValueTask {"
+        + " public ValueTaskAwaiter GetAwaiter() => default; public ConfiguredValueTaskAwaitable ConfigureAwait(bool c) => default; }"
+        + " [System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(System.Runtime.CompilerServices.AsyncValueTaskMethodBuilder<>))] public readonly struct ValueTask<T> {"
+        + " public ValueTask(T result) { } public ValueTaskAwaiter<T> GetAwaiter() => default; public ConfiguredValueTaskAwaitable<T> ConfigureAwait(bool c) => default; } }"
+        + " namespace System.Runtime.CompilerServices { public struct AsyncValueTaskMethodBuilder { public static AsyncValueTaskMethodBuilder Create() => default; public System.Threading.Tasks.ValueTask Task => default;"
+        + " public void Start<TStateMachine>(ref TStateMachine s) where TStateMachine : IAsyncStateMachine => s.MoveNext(); public void SetStateMachine(IAsyncStateMachine s) { } public void SetResult() { } public void SetException(System.Exception e) { }"
+        + " public void AwaitOnCompleted<TAwaiter, TStateMachine>(ref TAwaiter a, ref TStateMachine s) where TAwaiter : INotifyCompletion where TStateMachine : IAsyncStateMachine { }"
+        + " public void AwaitUnsafeOnCompleted<TAwaiter, TStateMachine>(ref TAwaiter a, ref TStateMachine s) where TAwaiter : ICriticalNotifyCompletion where TStateMachine : IAsyncStateMachine { } }"
+        + " public struct AsyncValueTaskMethodBuilder<T> { public static AsyncValueTaskMethodBuilder<T> Create() => default; public System.Threading.Tasks.ValueTask<T> Task => default;"
+        + " public void Start<TStateMachine>(ref TStateMachine s) where TStateMachine : IAsyncStateMachine => s.MoveNext(); public void SetStateMachine(IAsyncStateMachine s) { } public void SetResult(T r) { } public void SetException(System.Exception e) { }"
+        + " public void AwaitOnCompleted<TAwaiter, TStateMachine>(ref TAwaiter a, ref TStateMachine s) where TAwaiter : INotifyCompletion where TStateMachine : IAsyncStateMachine { }"
+        + " public void AwaitUnsafeOnCompleted<TAwaiter, TStateMachine>(ref TAwaiter a, ref TStateMachine s) where TAwaiter : ICriticalNotifyCompletion where TStateMachine : IAsyncStateMachine { } } }";
 
     internal static MetadataReference Create(string assemblyName)
     {
@@ -45,9 +45,12 @@ internal static class ExtensionsValueTaskStub
     private static byte[] Emit(string assemblyName)
     {
         var parse = new CSharpParseOptions(LanguageVersion.CSharp12);
-        var stub = CSharpCompilation.Create(assemblyName,
+        var stub = CSharpCompilation.Create(
+            assemblyName,
             [CSharpSyntaxTree.ParseText(Source, parse, cancellationToken: TestContext.CurrentContext.CancellationToken)],
-            TestMetadataReferences.Platform, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+            TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
         using var image = new MemoryStream();
         Assert.That(stub.Emit(image, cancellationToken: TestContext.CurrentContext.CancellationToken).Success, Is.True);
         return image.ToArray();

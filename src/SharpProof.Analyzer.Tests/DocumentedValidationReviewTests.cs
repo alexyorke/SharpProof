@@ -37,29 +37,39 @@ public sealed class DocumentedValidationReviewTests
     public async Task AnAcceptedClaimIsComparedWithTheRuntimeGuards()
     {
         var diagnostics = await AnalyzeWithFile(Source, Entry("accepted", "interval", 0, 100, "zero through one hundred"));
+
         AnalyzerTestHost.AssertIds(diagnostics, [MismatchRule]);
-        AnalyzerTestHost.AssertMessageContains(diagnostics[0],
-            "Parameter 'page' is documented as 'zero through one hundred', but its declarations and runtime guards admit 0 through 90");
+        AnalyzerTestHost.AssertMessageContains(
+            diagnostics[0],
+            "Parameter 'page' is documented as 'zero through one hundred', but its declarations and runtime guards admit 0 through 90"
+        );
     }
 
     [Test]
     public async Task AProposalAwaitingReviewIsReportedAndNotChecked()
     {
         var diagnostics = await AnalyzeWithFile(Source, Entry("proposed", "interval", 0, 100, "zero through one hundred"));
+
         AnalyzerTestHost.AssertIds(diagnostics, [ReviewRule]);
-        AnalyzerTestHost.AssertMessageContains(diagnostics[0],
-            "Parameter 'page' has a validation claim proposed from its documentation that awaits review: 'zero through one hundred'");
+        AnalyzerTestHost.AssertMessageContains(
+            diagnostics[0],
+            "Parameter 'page' has a validation claim proposed from its documentation that awaits review: 'zero through one hundred'"
+        );
     }
 
     [Test]
     public async Task APropertyWithoutBoundsStillReportsAPendingReview()
     {
-        var diagnostics = await AnalyzeWithFile("""
+        var diagnostics = await AnalyzeWithFile(
+            """
             public sealed class Request {
                 /// <summary>Page number, zero through one hundred.</summary>
                 public int page { get; set; }
             }
-            """, Entry("proposed", "interval", 0, 100, "zero through one hundred"));
+            """,
+            Entry("proposed", "interval", 0, 100, "zero through one hundred")
+        );
+
         AnalyzerTestHost.AssertIds(diagnostics, [ReviewRule]);
         AnalyzerTestHost.AssertMessageContains(diagnostics[0], "Property 'page' has a validation claim proposed");
     }
@@ -68,9 +78,12 @@ public sealed class DocumentedValidationReviewTests
     public async Task AnAmbiguousEntryIsReportedAndNotChecked()
     {
         var diagnostics = await AnalyzeWithFile(Source, Entry("ambiguous", "interval", 0, 100, "zero through one hundred"));
+
         AnalyzerTestHost.AssertIds(diagnostics, [ReviewRule]);
-        AnalyzerTestHost.AssertMessageContains(diagnostics[0],
-            "Parameter 'page' has documentation the local model could not read as a validation claim:");
+        AnalyzerTestHost.AssertMessageContains(
+            diagnostics[0],
+            "Parameter 'page' has documentation the local model could not read as a validation claim:"
+        );
     }
 
     // Contradictory prose such as "between 5 and 1" admits nothing to compare with.
@@ -78,6 +91,7 @@ public sealed class DocumentedValidationReviewTests
     public async Task AContradictoryClaimIsNotCompared()
     {
         var diagnostics = await AnalyzeWithFile(Source, Entry("accepted", "interval", 5, 1, "between 5 and 1"));
+
         AnalyzerTestHost.AssertIds(diagnostics, []);
     }
 
@@ -86,6 +100,7 @@ public sealed class DocumentedValidationReviewTests
     {
         var entry = Entry("accepted", "interval", 0, 90, "zero through ninety")
             .Replace("\"upper\":90", "\"upper\":1.5", System.StringComparison.Ordinal);
+
         AnalyzerTestHost.AssertIds(await AnalyzeWithFile(Source, entry), []);
     }
 
@@ -93,6 +108,7 @@ public sealed class DocumentedValidationReviewTests
     public async Task ARejectedEntryIsIgnored()
     {
         var diagnostics = await AnalyzeWithFile(Source, Entry("rejected", "interval", 0, 100, "zero through one hundred"));
+
         AnalyzerTestHost.AssertIds(diagnostics, []);
     }
 
@@ -103,6 +119,7 @@ public sealed class DocumentedValidationReviewTests
             [{"key":"0000000000000000000000000000000000000000000000000000000000000000","param":"page","text":"Page number, zero through one hundred.","status":"accepted","kind":"interval","lower":0,"upper":100,"source_text":"zero through one hundred","reason":"","model":"reviewer"}]
             """;
         var diagnostics = await AnalyzeWithFile(Source, stale);
+
         AnalyzerTestHost.AssertIds(diagnostics, []);
     }
 
@@ -118,18 +135,29 @@ public sealed class DocumentedValidationReviewTests
     {
         string Row(string status, string reason)
         {
-            return "{\"key\":\"" + PageKey + "\",\"param\":\"page\",\"text\":\"" + DocumentedText + "\",\"status\":\"" + status +
-                "\",\"source_text\":\"zero through one hundred\",\"reason\":\"" + reason + "\"}";
+            return "{\"key\":\""
+                + PageKey
+                + "\",\"param\":\"page\",\"text\":\""
+                + DocumentedText
+                + "\",\"status\":\""
+                + status
+                + "\",\"source_text\":\"zero through one hundred\",\"reason\":\""
+                + reason
+                + "\"}";
         }
         var json = "[" + string.Join(",", Row("proposed", "p"), Row("rejected", "r"), Row("ambiguous", "a"), Row("withdrawn", "w")) + "]";
-        var sidecar = ClaimReviewSidecar.Read([new MemoryAdditionalText("page.sharpproof-claims.json", json)], TestContext.CurrentContext.CancellationToken);
+        var sidecar = ClaimReviewSidecar.Read(
+            [new MemoryAdditionalText("page.sharpproof-claims.json", json)],
+            TestContext.CurrentContext.CancellationToken
+        );
         var entries = sidecar.For("page", DocumentedText);
+
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(entries.Select(static entry => (entry.Status, entry.Reason)), Is.EqualTo(new[]
-            {
-                (ReviewStatus.Proposed, "p"), (ReviewStatus.Rejected, "r"), (ReviewStatus.Ambiguous, "a")
-            }));
+            Assert.That(
+                entries.Select(static entry => (entry.Status, entry.Reason)),
+                Is.EqualTo(new[] { (ReviewStatus.Proposed, "p"), (ReviewStatus.Rejected, "r"), (ReviewStatus.Ambiguous, "a") })
+            );
             Assert.That(entries.Select(static entry => entry.SourceText), Is.All.EqualTo("zero through one hundred"));
             Assert.That(entries.Select(static entry => entry.Claim), Is.All.Null);
             Assert.That(sidecar.IsEmpty, Is.False);
@@ -140,9 +168,21 @@ public sealed class DocumentedValidationReviewTests
 
     private static string Entry(string status, string kind, long lower, long upper, string sourceText)
     {
-        return "[{\"key\":\"" + PageKey + "\",\"param\":\"page\",\"text\":\"" + DocumentedText + "\",\"status\":\"" + status +
-            "\",\"kind\":\"" + kind + "\",\"lower\":" + lower + ",\"upper\":" + upper +
-            ",\"source_text\":\"" + sourceText + "\",\"reason\":\"\",\"model\":\"reviewer\"}]";
+        return "[{\"key\":\""
+            + PageKey
+            + "\",\"param\":\"page\",\"text\":\""
+            + DocumentedText
+            + "\",\"status\":\""
+            + status
+            + "\",\"kind\":\""
+            + kind
+            + "\",\"lower\":"
+            + lower
+            + ",\"upper\":"
+            + upper
+            + ",\"source_text\":\""
+            + sourceText
+            + "\",\"reason\":\"\",\"model\":\"reviewer\"}]";
     }
 
     private static Task<ImmutableArray<Diagnostic>> AnalyzeWithFile(string source, string sidecarJson)
@@ -152,12 +192,14 @@ public sealed class DocumentedValidationReviewTests
             StringComparer.OrdinalIgnoreCase,
             [
                 KeyValuePair.Create("build_property.SharpProofProfile", "strict"),
-                KeyValuePair.Create("build_property.SharpProofFeatures", "contracts")
-            ]);
+                KeyValuePair.Create("build_property.SharpProofFeatures", "contracts"),
+            ]
+        );
         return AnalyzerTestHost.AnalyzeAsync(
             compilation,
             values,
-            ImmutableArray.Create<AdditionalText>(new MemoryAdditionalText("page.sharpproof-claims.json", sidecarJson)));
+            ImmutableArray.Create<AdditionalText>(new MemoryAdditionalText("page.sharpproof-claims.json", sidecarJson))
+        );
     }
 
     private sealed class MemoryAdditionalText(string path, string text) : AdditionalText

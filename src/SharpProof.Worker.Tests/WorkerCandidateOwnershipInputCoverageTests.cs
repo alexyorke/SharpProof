@@ -10,9 +10,19 @@ public sealed class WorkerCandidateOwnershipInputCoverageTests
     public void ClausesRequireTheirOriginalOwnedParameterBindings()
     {
         var original = EnrollSourceControl();
-        var exception = Assert.Throws<ArgumentException>(new Action(() =>
-            new PassiveCallableCandidate(original.CallableId, original.Program, [], original.Result,
-                original.Requires, original.Ensures)));
+
+        var exception = Assert.Throws<ArgumentException>(
+            new Action(() =>
+                new PassiveCallableCandidate(
+                    original.CallableId,
+                    original.Program,
+                    [],
+                    original.Result,
+                    original.Requires,
+                    original.Ensures
+                )
+            )
+        );
 
         using (Assert.EnterMultipleScope())
         {
@@ -26,11 +36,22 @@ public sealed class WorkerCandidateOwnershipInputCoverageTests
     public void DisjointInputPairsRequireOwnedNominalReferenceParameters(int right, string message)
     {
         System.ArgumentNullException.ThrowIfNull(message);
+
         var original = EnrollSourceControl();
-        var exception = Assert.Throws<ArgumentException>(new Action(() =>
-            new PassiveCallableCandidate(original.CallableId, original.Program, original.Parameters, original.Result,
-                original.Requires, original.Ensures,
-                disjointInputs: [new CompilerDisjointInputPair(0, right)])));
+
+        var exception = Assert.Throws<ArgumentException>(
+            new Action(() =>
+                new PassiveCallableCandidate(
+                    original.CallableId,
+                    original.Program,
+                    original.Parameters,
+                    original.Result,
+                    original.Requires,
+                    original.Ensures,
+                    disjointInputs: [new CompilerDisjointInputPair(0, right)]
+                )
+            )
+        );
 
         using (Assert.EnterMultipleScope())
         {
@@ -41,7 +62,8 @@ public sealed class WorkerCandidateOwnershipInputCoverageTests
 
     private static PassiveCallableCandidate EnrollSourceControl()
     {
-        var artifact = CompilerTotalCallableArtifactTests.CreateArtifact("""
+        var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(
+            """
             using SharpProof.Attributes;
             public static class Subject {
                 public static int Target(int value, int unused) {
@@ -50,9 +72,16 @@ public sealed class WorkerCandidateOwnershipInputCoverageTests
                     return value;
                 }
             }
-            """);
+            """
+        );
         CompilerManifestArtifactJson.DeserializePrepared(
-            CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken), out var preparations, cancellationToken: TestContext.CurrentContext.CancellationToken);
+            CompilerManifestArtifactJson.SerializeProducerValidated(
+                artifact,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            ),
+            out var preparations,
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
         var candidate = PassiveCallableArtifactAdapter.Enroll(preparations.Single());
         using (Assert.EnterMultipleScope())
         {

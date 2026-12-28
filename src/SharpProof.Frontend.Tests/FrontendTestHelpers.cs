@@ -9,18 +9,16 @@ internal static class FrontendTestHelpers
     {
         System.ArgumentNullException.ThrowIfNull(members);
         return """
-            #nullable enable
-            public static class Subject {
-            """ +
-            Environment.NewLine +
-            members +
-            Environment.NewLine +
-            "}";
+                #nullable enable
+                public static class Subject {
+                """
+            + Environment.NewLine
+            + members
+            + Environment.NewLine
+            + "}";
     }
 
-    internal static IOperation? TryGetExpressionOperation(
-        SemanticModel model,
-        ExpressionSyntax expression)
+    internal static IOperation? TryGetExpressionOperation(SemanticModel model, ExpressionSyntax expression)
     {
         System.ArgumentNullException.ThrowIfNull(expression);
         System.ArgumentNullException.ThrowIfNull(model);
@@ -32,11 +30,9 @@ internal static class FrontendTestHelpers
 
         return expression switch
         {
-            CheckedExpressionSyntax checkedExpression =>
-                TryGetExpressionOperation(model, checkedExpression.Expression),
-            ParenthesizedExpressionSyntax parenthesized =>
-                TryGetExpressionOperation(model, parenthesized.Expression),
-            _ => null
+            CheckedExpressionSyntax checkedExpression => TryGetExpressionOperation(model, checkedExpression.Expression),
+            ParenthesizedExpressionSyntax parenthesized => TryGetExpressionOperation(model, parenthesized.Expression),
+            _ => null,
         };
     }
 }

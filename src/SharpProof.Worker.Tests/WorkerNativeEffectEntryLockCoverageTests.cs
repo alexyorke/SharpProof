@@ -15,8 +15,7 @@ internal sealed partial class WorkerTests
     [TestCase(false, true)]
     [TestCase(true, false)]
     [TestCase(true, true)]
-    public async Task NativeEffectEntryPrecedesActualForbiddenLockWithSatisfiableControls(
-        bool effectSummary, bool contradictory)
+    public async Task NativeEffectEntryPrecedesActualForbiddenLockWithSatisfiableControls(bool effectSummary, bool contradictory)
     {
         var annotation = effectSummary
             ? "[EffectContract(SharpProofEffect.Allocates, Complete = true)]"
@@ -35,18 +34,29 @@ internal sealed partial class WorkerTests
             """;
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(source);
         CompilerManifestArtifactJson.DeserializePrepared(
-            CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken), out var preparations, cancellationToken: TestContext.CurrentContext.CancellationToken);
+            CompilerManifestArtifactJson.SerializeProducerValidated(
+                artifact,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            ),
+            out var preparations,
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
         var preparation = preparations.Single();
+
         Assert.That(preparation.IsSuccess, Is.True, preparation.FailureReason.ToString());
         Assert.That(preparation.Total, Is.Not.Null);
+
         var total = preparation.Total!;
         var claim = preparation.EffectClaims.Single();
         var instructions = total.Program.Blocks.SelectMany(block => block.Instructions).ToImmutableArray();
         var locks = instructions.OfType<IrLockInstruction>().ToImmutableArray();
+
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(claim.ContractKind, Is.EqualTo(effectSummary
-                ? WorkerEffectContractKind.EffectContract : WorkerEffectContractKind.AllowedCapabilities));
+            Assert.That(
+                claim.ContractKind,
+                Is.EqualTo(effectSummary ? WorkerEffectContractKind.EffectContract : WorkerEffectContractKind.AllowedCapabilities)
+            );
             Assert.That(total.ValidEffectClaimIds, Does.Contain(claim.ClaimId));
             Assert.That(claim.Constraint.AllowedCapabilities, Is.EqualTo(WorkerEffectCapabilitySet.None));
             Assert.That(claim.Constraint.AllowedEffects, Is.EqualTo(effectSummary ? WorkerEffectSet.Allocates : WorkerEffectSet.None));
@@ -57,11 +67,24 @@ internal sealed partial class WorkerTests
             Assert.That(locks, Is.Not.Empty);
             Assert.That(locks.All(site => total.Program.Factory.GetOperationInfo(site.Operation).SourceSpan is { Line: > 0 }), Is.True);
             Assert.That(instructions.OfType<IrAllocationInstruction>(), Is.Not.Empty);
-            Assert.That(instructions.OfType<IrHavocInstruction>().Any(instruction => instruction.Origin == IrHavocOrigin.Approximation), Is.False);
+            Assert.That(
+                instructions.OfType<IrHavocInstruction>().Any(instruction => instruction.Origin == IrHavocOrigin.Approximation),
+                Is.False
+            );
         }
+
         var native = effectSummary
-            ? await NativeEffectSiteVerifier.VerifyEffectContractAsync(preparation, new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken)
-            : await NativeEffectSiteVerifier.VerifyCapabilitiesAsync(preparation, new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
+            ? await NativeEffectSiteVerifier.VerifyEffectContractAsync(
+                preparation,
+                new WorkerBudgets(),
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            )
+            : await NativeEffectSiteVerifier.VerifyCapabilitiesAsync(
+                preparation,
+                new WorkerBudgets(),
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            );
+
         Assert.That(native.Reason, Is.EqualTo(WorkerClaimReason.None));
         if (contradictory)
         {
@@ -83,15 +106,21 @@ internal sealed partial class WorkerTests
         var request = await project.CreateRequestAsync(cacheEnabled: false);
         using var worker = SharpProofWorker.Create(request.Budgets);
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
-        var result = AssertClaimVerdict(response,
+        var result = AssertClaimVerdict(
+            response,
             contradictory ? WorkerClaimOutcome.Proven : WorkerClaimOutcome.Refuted,
-            WorkerClaimReason.None, contradictory ? WorkerVacuityKind.ContradictoryPreconditions : WorkerVacuityKind.None);
+            WorkerClaimReason.None,
+            contradictory ? WorkerVacuityKind.ContradictoryPreconditions : WorkerVacuityKind.None
+        );
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
             Assert.That(response.Errors, Is.Empty);
-            Assert.That(result.EffectCertainty, Is.EqualTo(contradictory
-                ? WorkerEffectEvidenceCertainty.VacuousEntry : WorkerEffectEvidenceCertainty.DefiniteViolation));
+            Assert.That(
+                result.EffectCertainty,
+                Is.EqualTo(contradictory ? WorkerEffectEvidenceCertainty.VacuousEntry : WorkerEffectEvidenceCertainty.DefiniteViolation)
+            );
             Assert.That(response.CallableResults.Single().Coverage, Is.EqualTo(WorkerCallableCoverage.Complete));
             Assert.That(WorkerProtocolJson.Validate(response).IsValid, Is.True);
         }

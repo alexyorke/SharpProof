@@ -15,9 +15,11 @@ public sealed class WindowsHostPolicyTests
     public void NativeHostUsesRuntimeArchitectureAndEmbeddedContract(Architecture architecture, string rid)
     {
         ArgumentNullException.ThrowIfNull(rid);
+
         Assert.That(ContainerContract.ValidateHostRequired(true, false, architecture, architecture).Platform, Is.EqualTo(rid));
-        Assert.Throws<PlatformNotSupportedException>((Action)(() =>
-            ContainerContract.ValidateHostRequired(false, false, architecture, architecture)));
+        Assert.Throws<PlatformNotSupportedException>(
+            (Action)(() => ContainerContract.ValidateHostRequired(false, false, architecture, architecture))
+        );
     }
 
     [TestCase(Architecture.Arm64, Architecture.X64)]
@@ -25,8 +27,7 @@ public sealed class WindowsHostPolicyTests
     [TestCase(Architecture.Arm, Architecture.Arm)]
     public void WindowsRejectsTranslatedOrUnsupportedHosts(Architecture host, Architecture process)
     {
-        Assert.Throws<PlatformNotSupportedException>((Action)(() =>
-            ContainerContract.ValidateHostRequired(true, false, host, process)));
+        Assert.Throws<PlatformNotSupportedException>((Action)(() => ContainerContract.ValidateHostRequired(true, false, host, process)));
     }
 
     [TestCase(Architecture.X64, "win-x64")]
@@ -35,15 +36,20 @@ public sealed class WindowsHostPolicyTests
     public void WindowsDllPathBelongsToPackageAndIgnoresNativeRoot(Architecture architecture, string rid)
     {
         ArgumentNullException.ThrowIfNull(rid);
+
         using var temporary = new TempDirectory("SharpProof.WindowsPath.");
         var tools = Path.Combine(temporary.FullName, "tools");
         var assembly = Path.Combine(tools, "net10", "SharpProof.Host.dll");
         var contract = ContainerContract.ValidateWindowsRequired(architecture);
-        Assert.That(ContainerContract.ResolveZ3LibraryPath(contract, true, assembly, "/untrusted/native"),
-            Is.EqualTo(Path.Combine(tools, "native", rid, "libz3.dll")));
+
+        Assert.That(
+            ContainerContract.ResolveZ3LibraryPath(contract, true, assembly, "/untrusted/native"),
+            Is.EqualTo(Path.Combine(tools, "native", rid, "libz3.dll"))
+        );
         Assert.Throws<ArgumentException>((Action)(() => PublicationLease.CanonicalMember(temporary.FullName, true)));
-        Assert.Throws<ArgumentException>((Action)(() =>
-            PublicationLease.CanonicalMember(Path.Combine(temporary.FullName, "ambiguous. ", "result.json"), true)));
+        Assert.Throws<ArgumentException>(
+            (Action)(() => PublicationLease.CanonicalMember(Path.Combine(temporary.FullName, "ambiguous. ", "result.json"), true))
+        );
     }
 
     [TestCase("../outside")]
@@ -54,12 +60,16 @@ public sealed class WindowsHostPolicyTests
     public void WindowsNativePathRejectsUnvalidatedRuntimeIdentifiers(string platform)
     {
         ArgumentNullException.ThrowIfNull(platform);
+
         using var temporary = new TempDirectory("SharpProof.WindowsPath.Invalid.");
         var assembly = Path.Combine(temporary.FullName, "tools", "net10", "SharpProof.Host.dll");
         var contract = ContainerContract.ValidateWindowsRequired(Architecture.X64) with { Platform = platform };
-        Assert.Throws<InvalidDataException>((Action)(() =>
-            ContainerContract.ResolveZ3LibraryPath(contract, true, assembly, "/untrusted/native")));
+
+        Assert.Throws<InvalidDataException>(
+            (Action)(() => ContainerContract.ResolveZ3LibraryPath(contract, true, assembly, "/untrusted/native"))
+        );
     }
+
     [Test]
     public void VerifiedAbsolutePathLoaderLoadsTheExplicitLibrary()
     {
@@ -71,7 +81,10 @@ public sealed class WindowsHostPolicyTests
         {
             Assert.That(NativeLibrary.GetExport(handle, "Z3_get_version"), Is.Not.EqualTo(IntPtr.Zero));
         }
-        finally { NativeLibrary.Free(handle); }
+        finally
+        {
+            NativeLibrary.Free(handle);
+        }
     }
 
     [TestCase(@"\\server\share\result.json")]
@@ -98,8 +111,8 @@ public sealed class WindowsHostPolicyTests
     public void WindowsPathAliasesAndDevicesAreRejected(string path)
     {
         System.ArgumentNullException.ThrowIfNull(path);
-        Assert.Throws<ArgumentException>((Action)(() =>
-            PublicationLease.ValidateWindowsMember(path, _ => true, _ => false)));
+
+        Assert.Throws<ArgumentException>((Action)(() => PublicationLease.ValidateWindowsMember(path, _ => true, _ => false)));
     }
 
     [TestCase(@"C:\PROGRA~1\result.json")]
@@ -109,8 +122,8 @@ public sealed class WindowsHostPolicyTests
     public void WindowsShortNameAliasesAreRejected(string path)
     {
         System.ArgumentNullException.ThrowIfNull(path);
-        Assert.Throws<ArgumentException>((Action)(() =>
-            PublicationLease.ValidateWindowsMember(path, _ => true, _ => false)));
+
+        Assert.Throws<ArgumentException>((Action)(() => PublicationLease.ValidateWindowsMember(path, _ => true, _ => false)));
     }
 
     // A tilde in an ordinary long name is not an 8.3 alias.
@@ -123,15 +136,16 @@ public sealed class WindowsHostPolicyTests
     public void WindowsLongNamesMayContainATilde(string path)
     {
         System.ArgumentNullException.ThrowIfNull(path);
-        Assert.DoesNotThrow((Action)(() =>
-            PublicationLease.ValidateWindowsMember(path, _ => true, _ => false)));
+
+        Assert.DoesNotThrow((Action)(() => PublicationLease.ValidateWindowsMember(path, _ => true, _ => false)));
     }
 
     [Test]
     public void WindowsVolumeRejectionNamesTheVolume()
     {
-        var rejection = Assert.Throws<ArgumentException>((Action)(() =>
-            PublicationLease.ValidateWindowsMember(@"Q:\folder\result.json", _ => false, _ => false)));
+        var rejection = Assert.Throws<ArgumentException>(
+            (Action)(() => PublicationLease.ValidateWindowsMember(@"Q:\folder\result.json", _ => false, _ => false))
+        );
         Assert.That(rejection!.Message, Does.Contain("fixed local NTFS or ReFS volume").And.Contain(@"Q:\"));
     }
 
@@ -186,7 +200,9 @@ public sealed class WindowsHostPolicyTests
 
         var startInfo = new System.Diagnostics.ProcessStartInfo();
         TrustedChildEnvironment.Apply(startInfo, validatedDotNetHostPath: null, name =>
-            name == HostEnvironmentVariables.NativeCacheDir ? nested : null);
+            name == HostEnvironmentVariables.NativeCacheDir ? nested : null
+        );
+
         Assert.That(startInfo.Environment[HostEnvironmentVariables.NativeCacheDir], Is.EqualTo(nested));
     }
 
@@ -199,6 +215,7 @@ public sealed class WindowsHostPolicyTests
     {
         ArgumentNullException.ThrowIfNull(path);
         ArgumentNullException.ThrowIfNull(directory);
+
         Assert.That(PublicationPaths.IsWithin(path, directory, PublicationPaths.Comparison), Is.EqualTo(expected));
     }
 
@@ -206,18 +223,27 @@ public sealed class WindowsHostPolicyTests
     public void WindowsPublicationRequiresLocalNtfsAndNoReparsePoints()
     {
         const string path = @"C:\folder with spaces\result.json";
-        Assert.Throws<ArgumentException>((Action)(() =>
-            PublicationLease.ValidateWindowsMember(path, _ => false, _ => false)));
-        Assert.Throws<ArgumentException>((Action)(() =>
-            PublicationLease.ValidateWindowsMember(path, _ => true, _ => true)));
+
+        Assert.Throws<ArgumentException>((Action)(() => PublicationLease.ValidateWindowsMember(path, _ => false, _ => false)));
+        Assert.Throws<ArgumentException>((Action)(() => PublicationLease.ValidateWindowsMember(path, _ => true, _ => true)));
+
         var visited = ImmutableArray.CreateBuilder<string>();
-        Assert.DoesNotThrow((Action)(() => PublicationLease.ValidateWindowsMember(path,
-            root => (root == @"C:\"), member =>
-            {
-                System.ArgumentNullException.ThrowIfNull(member);
-                visited.Add(member);
-                return false;
-            })));
+
+        Assert.DoesNotThrow(
+            (Action)(
+                () =>
+                    PublicationLease.ValidateWindowsMember(
+                        path,
+                        root => (root == @"C:\"),
+                        member =>
+                        {
+                            System.ArgumentNullException.ThrowIfNull(member);
+                            visited.Add(member);
+                            return false;
+                        }
+                    )
+            )
+        );
         Assert.That(visited.ToImmutable(), Is.EqualTo(ImmutableArray.Create(@"C:\folder with spaces", path)));
         Assert.That(PublicationLease.IsLocalNtfs("/"), Is.False);
     }
@@ -230,6 +256,7 @@ public sealed class WindowsHostPolicyTests
         await File.WriteAllTextAsync(file, "test", TestContext.CurrentContext.CancellationToken);
         var link = Path.Combine(temporary.FullName, "link");
         File.CreateSymbolicLink(link, file);
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(PublicationLease.IsReparsePoint(file), Is.False);

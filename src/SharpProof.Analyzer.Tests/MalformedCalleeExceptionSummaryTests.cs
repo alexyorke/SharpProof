@@ -10,7 +10,6 @@ namespace SharpProof.Analyzer.Test;
 [TestFixture]
 public sealed class MalformedCalleeExceptionSummaryTests
 {
-
     [Test]
     public async Task FormatTypesUsesFallbackForErrorAndUnencodableSymbols()
     {
@@ -22,36 +21,38 @@ public sealed class MalformedCalleeExceptionSummaryTests
                 public object Anonymous() => new { Value = 1 };
             }
             """,
-            []);
+            []
+        );
         var tree = compilation.SyntaxTrees.Single();
         var root = await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken);
         var model = compilation.GetSemanticModel(tree);
         var errorSyntax = root.DescendantNodes()
             .OfType<IdentifierNameSyntax>()
-            .Single(static syntax =>
-                syntax.Identifier.ValueText == "MissingException");
+            .Single(static syntax => syntax.Identifier.ValueText == "MissingException");
         var errorType = (INamedTypeSymbol)model.GetTypeInfo(errorSyntax).Type!;
-        var anonymousSyntax = root.DescendantNodes()
-            .OfType<AnonymousObjectCreationExpressionSyntax>()
-            .Single();
+        var anonymousSyntax = root.DescendantNodes().OfType<AnonymousObjectCreationExpressionSyntax>().Single();
         var anonymousType = (INamedTypeSymbol)model.GetTypeInfo(anonymousSyntax).Type!;
-        var validType = compilation.GetTypeByMetadataName(
-            "System.InvalidOperationException")!;
+        var validType = compilation.GetTypeByMetadataName("System.InvalidOperationException")!;
 
         Assert.That(errorType.TypeKind, Is.EqualTo(TypeKind.Error));
         Assert.That(anonymousType.IsAnonymousType, Is.True);
-        Assert.That(
-            DocumentationCommentId.CreateReferenceId(anonymousType),
-            Is.Null.Or.Empty);
-        Assert.Throws<InvalidOperationException>((Action)(() =>
-        {
-            _ = CompilerExceptionTypeIdentity.Encode(anonymousType);
-        }));
-        var expected = string.Join(",", ImmutableArray.Create("<error-type>", CompilerExceptionTypeIdentity.Encode(validType))
-            .OrderBy(static value => value, StringComparer.Ordinal));
-        Assert.That(
-            EffectContractDiagnostics.FormatTypes(
-                [errorType, anonymousType, validType]),
-            Is.EqualTo(expected));
+        Assert.That(DocumentationCommentId.CreateReferenceId(anonymousType), Is.Null.Or.Empty);
+        Assert.Throws<InvalidOperationException>(
+            (Action)(
+                () =>
+                {
+                    _ = CompilerExceptionTypeIdentity.Encode(anonymousType);
+                }
+            )
+        );
+
+        var expected = string.Join(
+            ",",
+            ImmutableArray
+                .Create("<error-type>", CompilerExceptionTypeIdentity.Encode(validType))
+                .OrderBy(static value => value, StringComparer.Ordinal)
+        );
+
+        Assert.That(EffectContractDiagnostics.FormatTypes([errorType, anonymousType, validType]), Is.EqualTo(expected));
     }
 }

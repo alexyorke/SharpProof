@@ -16,44 +16,38 @@ public sealed class CompilationModelProviderTests
         var tree = CSharpSyntaxTree.ParseText("static class C { static int A() => 1; static int B() => 2; }");
         var first = CreateCompilation("First", tree, TestMetadataReferences.Platform);
         var second = CreateCompilation("Second", tree, TestMetadataReferences.Platform);
-        var methods = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().ToArray();
+        var methods = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+            .DescendantNodes()
+            .OfType<MethodDeclarationSyntax>()
+            .ToArray();
         var token = TestContext.CurrentContext.CancellationToken;
         var graph = CompilationModelProvider.GetCalleeGraph(first, methods[0], token);
+
         Assert.That(graph, Is.Not.Null);
         Assert.That(CompilationModelProvider.GetCalleeGraph(first, methods[0], token), Is.SameAs(graph));
         Assert.That(CompilationModelProvider.GetCalleeGraph(first, methods[1], token), Is.Not.SameAs(graph));
+
         var other = CompilationModelProvider.GetCalleeGraph(second, methods[0], token);
+
         Assert.That(other, Is.Not.SameAs(graph));
         Assert.That(other!.OriginalOperation.SemanticModel!.Compilation, Is.SameAs(second));
-        Assert.Throws<OperationCanceledException>((Action)(() =>
-            CompilationModelProvider.GetCalleeGraph(first, methods[0], new CancellationToken(canceled: true))));
+        Assert.Throws<OperationCanceledException>(
+            (Action)(() => CompilationModelProvider.GetCalleeGraph(first, methods[0], new CancellationToken(canceled: true)))
+        );
     }
 
     [Test]
     public void ResolvesTreesFromNestedSourceCompilationReferences()
     {
-        var leafTree = CSharpSyntaxTree.ParseText(
-            "internal static class Leaf { internal static int Value => 1; }");
+        var leafTree = CSharpSyntaxTree.ParseText("internal static class Leaf { internal static int Value => 1; }");
         var leaf = CreateCompilation("Leaf", leafTree, []);
-        var middleTree = CSharpSyntaxTree.ParseText(
-            "internal static class Middle { internal static int Value => 2; }");
-        var middle = CreateCompilation(
-            "Middle",
-            middleTree,
-            [leaf.ToMetadataReference()]);
-        var rootTree = CSharpSyntaxTree.ParseText(
-            "internal static class Root { internal static int Value => 3; }");
-        var root = CreateCompilation(
-            "Root",
-            rootTree,
-            [middle.ToMetadataReference()]);
+        var middleTree = CSharpSyntaxTree.ParseText("internal static class Middle { internal static int Value => 2; }");
+        var middle = CreateCompilation("Middle", middleTree, [leaf.ToMetadataReference()]);
+        var rootTree = CSharpSyntaxTree.ParseText("internal static class Root { internal static int Value => 3; }");
+        var root = CreateCompilation("Root", rootTree, [middle.ToMetadataReference()]);
 
-        var rootModel = CompilationModelProvider.GetSemanticModel(
-            root,
-            rootTree);
-        var leafModel = CompilationModelProvider.GetSemanticModel(
-            root,
-            leafTree);
+        var rootModel = CompilationModelProvider.GetSemanticModel(root, rootTree);
+        var leafModel = CompilationModelProvider.GetSemanticModel(root, leafTree);
 
         using (Assert.EnterMultipleScope())
         {
@@ -84,16 +78,10 @@ public sealed class CompilationModelProviderTests
     [Test]
     public void RejectsTreeOutsideCompilationReferenceClosure()
     {
-        var root = CreateCompilation(
-            "Root",
-            CSharpSyntaxTree.ParseText(
-                "internal static class Root { }"), []);
-        var unrelated = CSharpSyntaxTree.ParseText(
-            "internal static class Unrelated { }");
+        var root = CreateCompilation("Root", CSharpSyntaxTree.ParseText("internal static class Root { }"), []);
+        var unrelated = CSharpSyntaxTree.ParseText("internal static class Unrelated { }");
 
-        var exception = Assert.Throws<ArgumentException>(
-            (Action)(() =>
-                CompilationModelProvider.GetSemanticModel(root, unrelated)));
+        var exception = Assert.Throws<ArgumentException>((Action)(() => CompilationModelProvider.GetSemanticModel(root, unrelated)));
 
         Assert.That(exception!.ParamName, Is.EqualTo("tree"));
     }
@@ -101,19 +89,16 @@ public sealed class CompilationModelProviderTests
     [Test]
     public void RejectsTreeOwnedByMultipleSourceCompilations()
     {
-        var sharedTree = CSharpSyntaxTree.ParseText(
-            "internal static class Shared { }");
+        var sharedTree = CSharpSyntaxTree.ParseText("internal static class Shared { }");
         var firstOwner = CreateCompilation("FirstOwner", sharedTree, []);
         var secondOwner = CreateCompilation("SecondOwner", sharedTree, []);
         var root = CreateCompilation(
             "Root",
             CSharpSyntaxTree.ParseText("internal static class Root { }"),
-            [firstOwner.ToMetadataReference(),
-            secondOwner.ToMetadataReference()]);
+            [firstOwner.ToMetadataReference(), secondOwner.ToMetadataReference()]
+        );
 
-        var exception = Assert.Throws<ArgumentException>(
-            (Action)(() =>
-                CompilationModelProvider.GetSemanticModel(root, sharedTree)));
+        var exception = Assert.Throws<ArgumentException>((Action)(() => CompilationModelProvider.GetSemanticModel(root, sharedTree)));
 
         Assert.That(exception!.ParamName, Is.EqualTo("tree"));
     }
@@ -121,19 +106,13 @@ public sealed class CompilationModelProviderTests
     [Test]
     public void KeepsEquivalentRootCompilationsInSeparateOwnershipCaches()
     {
-        var firstTree = CSharpSyntaxTree.ParseText(
-            "internal static class Same { internal static int Value => 1; }");
-        var secondTree = CSharpSyntaxTree.ParseText(
-            "internal static class Same { internal static int Value => 1; }");
+        var firstTree = CSharpSyntaxTree.ParseText("internal static class Same { internal static int Value => 1; }");
+        var secondTree = CSharpSyntaxTree.ParseText("internal static class Same { internal static int Value => 1; }");
         var first = CreateCompilation("First", firstTree, []);
         var second = CreateCompilation("Second", secondTree, []);
 
-        var firstModel = CompilationModelProvider.GetSemanticModel(
-            first,
-            firstTree);
-        var secondModel = CompilationModelProvider.GetSemanticModel(
-            second,
-            secondTree);
+        var firstModel = CompilationModelProvider.GetSemanticModel(first, firstTree);
+        var secondModel = CompilationModelProvider.GetSemanticModel(second, secondTree);
 
         using (Assert.EnterMultipleScope())
         {
@@ -150,8 +129,8 @@ public sealed class CompilationModelProviderTests
         var root = CreateCompilation("Root", tree, [dependency.ToMetadataReference()]);
 
         var model = CompilationModelProvider.GetRootSemanticModel(root, tree);
-        var exception = Assert.Throws<ArgumentException>(
-            (Action)(() => CompilationModelProvider.GetSemanticModel(root, tree)));
+
+        var exception = Assert.Throws<ArgumentException>((Action)(() => CompilationModelProvider.GetSemanticModel(root, tree)));
 
         Assert.That(model.Compilation, Is.SameAs(root));
         Assert.That(exception!.ParamName, Is.EqualTo("tree"));
@@ -162,12 +141,16 @@ public sealed class CompilationModelProviderTests
     {
         var dependencyTree = CSharpSyntaxTree.ParseText("internal static class Dependency { }");
         var dependency = CreateCompilation("Dependency", dependencyTree, []);
-        var root = CreateCompilation("Root",
+        var root = CreateCompilation(
+            "Root",
             CSharpSyntaxTree.ParseText("internal static class Root { }"),
-            [dependency.ToMetadataReference()]);
+            [dependency.ToMetadataReference()]
+        );
 
         var exception = Assert.Throws<ArgumentException>(
-            (Action)(() => CompilationModelProvider.GetRootSemanticModel(root, dependencyTree)));
+            (Action)(() => CompilationModelProvider.GetRootSemanticModel(root, dependencyTree))
+        );
+
         var referenceModel = CompilationModelProvider.GetSemanticModel(root, dependencyTree);
 
         Assert.That(exception!.ParamName, Is.EqualTo("tree"));
@@ -182,28 +165,20 @@ public sealed class CompilationModelProviderTests
         var root = CreateCompilation("Root", tree, []);
 
         var exception = Assert.Throws<ArgumentNullException>(
-            (Action)(() => CompilationModelProvider.GetRootSemanticModel(
-                nullCompilation ? null! : root,
-                nullCompilation ? tree : null!)));
+            (Action)(() => CompilationModelProvider.GetRootSemanticModel(nullCompilation ? null! : root, nullCompilation ? tree : null!))
+        );
 
-        Assert.That(exception!.ParamName,
-            Is.EqualTo(nullCompilation ? "compilation" : "tree"));
+        Assert.That(exception!.ParamName, Is.EqualTo(nullCompilation ? "compilation" : "tree"));
     }
 
-    private static CSharpCompilation CreateCompilation(
-        string name,
-        SyntaxTree tree,
-        ImmutableArray<MetadataReference> references)
+    private static CSharpCompilation CreateCompilation(string name, SyntaxTree tree, ImmutableArray<MetadataReference> references)
     {
         if (references.IsDefault)
-        { throw new ArgumentNullException(nameof(references)); }
+        {
+            throw new ArgumentNullException(nameof(references));
+        }
         System.ArgumentNullException.ThrowIfNull(name);
         System.ArgumentNullException.ThrowIfNull(tree);
-        return CSharpCompilation.Create(
-            name,
-            [tree],
-            references,
-            new CSharpCompilationOptions(
-                OutputKind.DynamicallyLinkedLibrary));
+        return CSharpCompilation.Create(name, [tree], references, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
     }
 }

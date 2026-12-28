@@ -24,18 +24,31 @@ internal sealed class Wave8ProtocolEffectWitnessAuditTests
 
     [TestCaseSource(nameof(WitnessCases))]
     public async Task RefutationWitnessMustDescribeTheDeclaredContractViolation(
-        WorkerEffectContractKind contract, WorkerEffectSet effects, bool expectedValid, string boundary)
+        WorkerEffectContractKind contract,
+        WorkerEffectSet effects,
+        bool expectedValid,
+        string boundary
+    )
     {
         System.ArgumentNullException.ThrowIfNull(boundary);
+
         var request = CreateRequest();
         var response = CreateResponse(request, contract, effects);
         var json = WorkerProtocolJson.SerializeResponse(response);
-        await TestContext.Out.WriteLineAsync($"contract={contract} effects={effects} boundary={boundary} bytes={Encoding.UTF8.GetByteCount(json)} sha256={WorkerProtocolJson.ComputeSha256((Encoding.UTF8.GetBytes(json)).ToImmutableArray())}");
+        await TestContext.Out.WriteLineAsync(
+            $"contract={contract} effects={effects} boundary={boundary} bytes={Encoding.UTF8.GetByteCount(json)} sha256={WorkerProtocolJson.ComputeSha256((Encoding.UTF8.GetBytes(json)).ToImmutableArray())}"
+        );
         if (boundary == "validation")
         {
             var decoded = WorkerProtocolJson.DeserializeResponse(json)!;
-            var validation = WorkerProtocolJson.ValidateForRequest(decoded, response.RequestHash, response.InputHash,
-                response.Manifest, request, response.Summary.Versions);
+            var validation = WorkerProtocolJson.ValidateForRequest(
+                decoded,
+                response.RequestHash,
+                response.InputHash,
+                response.Manifest,
+                request,
+                response.Summary.Versions
+            );
             Assert.That(validation.IsValid, Is.EqualTo(expectedValid));
         }
         else
@@ -43,8 +56,13 @@ internal sealed class Wave8ProtocolEffectWitnessAuditTests
             using var directory = new TempDirectory("wave8-witness-");
             var path = Path.Combine(directory.FullName, "response.json");
             await File.WriteAllTextAsync(path, json);
-            var (exitCode, accepted, validated) = await LauncherProgram.ValidateAndReportAsync(path, request, response.InputHash,
-                response.Manifest, response.Summary.Versions);
+            var (exitCode, accepted, validated) = await LauncherProgram.ValidateAndReportAsync(
+                path,
+                request,
+                response.InputHash,
+                response.Manifest,
+                response.Summary.Versions
+            );
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(exitCode, Is.EqualTo(expectedValid ? 5 : 3));
@@ -58,25 +76,42 @@ internal sealed class Wave8ProtocolEffectWitnessAuditTests
     [TestCase(WorkerEffectContractKind.ZeroAllocations)]
     public async Task ActualNativeRefutationRejectsReplacementWithUnrelatedEffect(WorkerEffectContractKind contract)
     {
-        var source = contract == WorkerEffectContractKind.DoesNotThrow
-            ? "using SharpProof.Attributes; public static class Subject { [DoesNotThrow] public static void Target() { throw new System.InvalidOperationException(); } }"
-            : "using SharpProof.Attributes; public static class Subject { [ZeroAllocations] public static object Target() { return new object(); } }";
+        var source =
+            contract == WorkerEffectContractKind.DoesNotThrow
+                ? "using SharpProof.Attributes; public static class Subject { [DoesNotThrow] public static void Target() { throw new System.InvalidOperationException(); } }"
+                : "using SharpProof.Attributes; public static class Subject { [ZeroAllocations] public static object Target() { return new object(); } }";
         using var project = await ShadowTestProject.CreateAsync(source);
         using var worker = SharpProofWorker.Create(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         var claim = response.ClaimResults.Single();
+
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted));
-        Assert.That(WorkerProtocolJson.ValidateForRequest(response, response.RequestHash, response.InputHash,
-            response.Manifest, project.Request, response.Summary.Versions).IsValid, Is.True);
+        Assert.That(
+            WorkerProtocolJson
+                .ValidateForRequest(
+                    response,
+                    response.RequestHash,
+                    response.InputHash,
+                    response.Manifest,
+                    project.Request,
+                    response.Summary.Versions
+                )
+                .IsValid,
+            Is.True
+        );
         Assert.That(claim.EffectWitness, Is.Not.Null);
-        Assert.That(claim.EffectWitness!.Effects, Is.EqualTo(contract == WorkerEffectContractKind.DoesNotThrow
-            ? WorkerEffectSet.Throws : WorkerEffectSet.Allocates));
+        Assert.That(
+            claim.EffectWitness!.Effects,
+            Is.EqualTo(contract == WorkerEffectContractKind.DoesNotThrow ? WorkerEffectSet.Throws : WorkerEffectSet.Allocates)
+        );
         {
             var originalFixtureRow4428 = claim;
             claim = claim with
             {
-                EffectWitness = CreateWitness(contract == WorkerEffectContractKind.DoesNotThrow
-            ? WorkerEffectSet.Allocates : WorkerEffectSet.Throws, claim.EffectWitness.Location)
+                EffectWitness = CreateWitness(
+                    contract == WorkerEffectContractKind.DoesNotThrow ? WorkerEffectSet.Allocates : WorkerEffectSet.Throws,
+                    claim.EffectWitness.Location
+                ),
             };
             response = response with { ClaimResults = response.ClaimResults.ReplaceReference(originalFixtureRow4428, claim) };
         }
@@ -84,8 +119,14 @@ internal sealed class Wave8ProtocolEffectWitnessAuditTests
         using var directory = new TempDirectory("wave8-native-witness-");
         var path = Path.Combine(directory.FullName, "response.json");
         await File.WriteAllTextAsync(path, json);
-        var (exitCode, accepted, validated) = await LauncherProgram.ValidateAndReportAsync(path, project.Request, response.InputHash,
-            response.Manifest, response.Summary.Versions);
+        var (exitCode, accepted, validated) = await LauncherProgram.ValidateAndReportAsync(
+            path,
+            project.Request,
+            response.InputHash,
+            response.Manifest,
+            response.Summary.Versions
+        );
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(exitCode, Is.EqualTo(3));
@@ -99,44 +140,88 @@ internal sealed class Wave8ProtocolEffectWitnessAuditTests
         return new WorkerVerifyRequest
         {
             CompilerManifest = new WorkerFileReference { Path = "compiler.manifest.json", Sha256 = WorkerProtocolVersions.EmptySha256 },
-            Cache = new WorkerCacheOptions { Enabled = false }
+            Cache = new WorkerCacheOptions { Enabled = false },
         };
     }
 
-    private static WorkerVerifyResponse CreateResponse(WorkerVerifyRequest request, WorkerEffectContractKind contract, WorkerEffectSet effects)
+    private static WorkerVerifyResponse CreateResponse(
+        WorkerVerifyRequest request,
+        WorkerEffectContractKind contract,
+        WorkerEffectSet effects
+    )
     {
         System.ArgumentNullException.ThrowIfNull(request);
-        var location = new WorkerSourceLocation { Path = "Subject.cs", Start = 1, Length = 1, Line = 1, Column = 1 };
+        var location = new WorkerSourceLocation
+        {
+            Path = "Subject.cs",
+            Start = 1,
+            Length = 1,
+            Line = 1,
+            Column = 1,
+        };
         var manifest = new WorkerClaimManifest
         {
-            Callables = [new WorkerCallableManifestEntry
-            {
-                CallableId = "M:Subject.Target", SelectedFeatures = [WorkerSelectedFeature.Effects],
-                SelectionReasons = [WorkerSelectionReason.ExplicitAnnotation], Location = location, ClaimIds = ["effect:0"]
-            }],
-            Claims = [new WorkerClaimManifestEntry
-            {
-                ClaimId = "effect:0", CallableId = "M:Subject.Target", Ordinal = 0,
-                Kind = WorkerClaimKind.Effect, Evidence = WorkerClaimEvidence.Attribute,
-                EffectContractKind = contract, Location = location
-            }]
+            Callables =
+            [
+                new WorkerCallableManifestEntry
+                {
+                    CallableId = "M:Subject.Target",
+                    SelectedFeatures = [WorkerSelectedFeature.Effects],
+                    SelectionReasons = [WorkerSelectionReason.ExplicitAnnotation],
+                    Location = location,
+                    ClaimIds = ["effect:0"],
+                },
+            ],
+            Claims =
+            [
+                new WorkerClaimManifestEntry
+                {
+                    ClaimId = "effect:0",
+                    CallableId = "M:Subject.Target",
+                    Ordinal = 0,
+                    Kind = WorkerClaimKind.Effect,
+                    Evidence = WorkerClaimEvidence.Attribute,
+                    EffectContractKind = contract,
+                    Location = location,
+                },
+            ],
         };
         WorkerProtocolJson.SealManifest(manifest);
-        return WorkerResultAssembler.Create(WorkerProtocolVersions.EmptySha256, manifest,
-            WorkerRunStatus.Complete, WorkerRunFailureReason.None,
-            [new WorkerCallableResult { CallableId = "M:Subject.Target", Coverage = WorkerCallableCoverage.Complete, Reason = WorkerCallableCoverageReason.None }],
-            [new WorkerClaimResult
-            {
-                ClaimId = "effect:0", Outcome = WorkerClaimOutcome.Refuted, Reason = WorkerClaimReason.None,
-                EffectCertainty = WorkerEffectEvidenceCertainty.DefiniteViolation, EffectWitness = CreateWitness(effects, location)
-            }], request.Budgets, WorkerCacheStatus.Disabled, 0,
-            requestHash: WorkerProtocolJson.ComputeRequestHash(request), versions: new WorkerVersionSummary
+        return WorkerResultAssembler.Create(
+            WorkerProtocolVersions.EmptySha256,
+            manifest,
+            WorkerRunStatus.Complete,
+            WorkerRunFailureReason.None,
+            [
+                new WorkerCallableResult
+                {
+                    CallableId = "M:Subject.Target",
+                    Coverage = WorkerCallableCoverage.Complete,
+                    Reason = WorkerCallableCoverageReason.None,
+                },
+            ],
+            [
+                new WorkerClaimResult
+                {
+                    ClaimId = "effect:0",
+                    Outcome = WorkerClaimOutcome.Refuted,
+                    Reason = WorkerClaimReason.None,
+                    EffectCertainty = WorkerEffectEvidenceCertainty.DefiniteViolation,
+                    EffectWitness = CreateWitness(effects, location),
+                },
+            ],
+            request.Budgets,
+            WorkerCacheStatus.Disabled,
+            0,
+            requestHash: WorkerProtocolJson.ComputeRequestHash(request),
+            versions: new WorkerVersionSummary
             {
                 WorkerVersion = "test-worker",
                 ApiSpecVersion = "test-spec",
                 WorkerBinarySha256 = WorkerProtocolVersions.EmptySha256,
-                ApiSpecContentSha256 = WorkerProtocolVersions.EmptySha256
-            });
+                ApiSpecContentSha256 = WorkerProtocolVersions.EmptySha256,
+            }
+        );
     }
 
     private static WorkerEffectViolationWitness CreateWitness(WorkerEffectSet effects, WorkerSourceLocation location)
@@ -147,7 +232,7 @@ internal sealed class Wave8ProtocolEffectWitnessAuditTests
             Kind = effects == WorkerEffectSet.Allocates ? "managed-allocation" : "implicit-throw",
             Detail = "controlled protocol witness",
             Effects = effects,
-            Location = location
+            Location = location,
         };
     }
 }

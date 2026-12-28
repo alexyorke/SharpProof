@@ -12,8 +12,8 @@ public sealed class AnalyzerCoreDuplicateSourceReferenceTests
     [Test]
     public async Task MergedSourceReferenceAliasesRetainConservativeAdvisoryActivation()
     {
-        var origin = AnalyzerTestHost.CreateCompilation(
-            "namespace Remote { public static class Guard { public static int Value() => 1; } }", [])
+        var origin = AnalyzerTestHost
+            .CreateCompilation("namespace Remote { public static class Guard { public static int Value() => 1; } }", [])
             .WithAssemblyName("DuplicateSourceReferenceOrigin");
         var aliased = origin.ToMetadataReference(aliases: ["remote"]);
         var global = origin.ToMetadataReference();
@@ -24,7 +24,10 @@ public sealed class AnalyzerCoreDuplicateSourceReferenceTests
             {
                 public static int Target() => remote::Remote.Guard.Value() + Remote.Guard.Value();
             }
-            """, ["SP0027"], additionalReferences: [aliased, global]);
+            """,
+            ["SP0027"],
+            additionalReferences: [aliased, global]
+        );
 
         Assert.That(aliased, Is.Not.SameAs(global));
         Assert.That(aliased.Compilation, Is.SameAs(origin));
@@ -40,13 +43,21 @@ public sealed class AnalyzerCoreDuplicateSourceReferenceTests
 
         var callerTree = caller.SyntaxTrees.Single();
         var originTree = origin.SyntaxTrees.Single();
+
         Assert.That(caller.ContainsSyntaxTree(callerTree), Is.True);
         Assert.That(caller.ContainsSyntaxTree(originTree), Is.False);
+
         var callerModel = CompilationModelProvider.GetSemanticModel(caller, callerTree);
         var originModel = CompilationModelProvider.GetSemanticModel(caller, originTree);
+
         Assert.That(callerModel.Compilation, Is.SameAs(caller));
         Assert.That(originModel.Compilation, Is.SameAs(origin));
-        var calls = (await callerTree.GetRootAsync().ConfigureAwait(false)).DescendantNodes().OfType<InvocationExpressionSyntax>().ToImmutableArray();
+
+        var calls = (await callerTree.GetRootAsync().ConfigureAwait(false))
+            .DescendantNodes()
+            .OfType<InvocationExpressionSyntax>()
+            .ToImmutableArray();
+
         Assert.That(calls, Has.Length.EqualTo(2));
         foreach (var call in calls)
         {
@@ -56,13 +67,24 @@ public sealed class AnalyzerCoreDuplicateSourceReferenceTests
         }
 
         var factory = new RecordingSessionFactory();
-        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
-            caller, mode: null, analyzer: new SharpProofAnalyzer(factory));
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(caller, mode: null, analyzer: new SharpProofAnalyzer(factory));
+
         Assert.That(diagnostics, Is.Empty);
         Assert.That(factory.CreateCount, Is.EqualTo(1));
+
         var analyzed = factory.Session!.Compilation;
+
         Assert.That(analyzed.SyntaxTrees.Single(), Is.SameAs(callerTree));
-        Assert.That(analyzed.References, Is.EqualTo(caller.References).Using<MetadataReference>((actual, expected) => actual is null ? throw new System.ArgumentNullException(nameof(actual)) : expected is null ? throw new System.ArgumentNullException(nameof(expected)) : (ReferenceEquals(actual, expected))));
+        Assert.That(
+            analyzed.References,
+            Is.EqualTo(caller.References)
+                .Using<MetadataReference>(
+                    (actual, expected) =>
+                        actual is null ? throw new System.ArgumentNullException(nameof(actual))
+                        : expected is null ? throw new System.ArgumentNullException(nameof(expected))
+                        : (ReferenceEquals(actual, expected))
+                )
+        );
         Assert.That(analyzed.Assembly.Identity, Is.EqualTo(caller.Assembly.Identity));
         Assert.That(analyzed.GetAssemblyOrModuleSymbol(aliased), Is.Null);
         Assert.That(analyzed.GetAssemblyOrModuleSymbol(global), Is.Not.Null);

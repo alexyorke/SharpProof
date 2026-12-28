@@ -15,6 +15,7 @@ public sealed class CachedInitializerClassificationTests
     public async Task DefaultAssignmentDoesNotRunGenericTypeCode(string value)
     {
         System.ArgumentNullException.ThrowIfNull(value);
+
         var source = """
             public sealed class Cache<T>
             {
@@ -32,14 +33,27 @@ public sealed class CachedInitializerClassificationTests
             """.Replace("VALUE", value, StringComparison.Ordinal);
         var token = TestContext.CurrentContext.CancellationToken;
         var tree = CSharpSyntaxTree.ParseText(source, cancellationToken: token);
-        var compilation = CSharpCompilation.Create("CachedInitializer", [tree], TestMetadataReferences.Platform,
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var compilation = CSharpCompilation.Create(
+            "CachedInitializer",
+            [tree],
+            TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
         var symbol = compilation.GetTypeByMetadataName("Cache`1")!;
-        var operation = compilation.GetSemanticModel(tree).GetOperation((await tree.GetRootAsync(token))
-            .DescendantNodes().OfType<ConstructorDeclarationSyntax>().Single(), token)!;
-        var values = operation.Descendants().OfType<ISimpleAssignmentOperation>().Select(assignment =>
-            $"{assignment.Value.Syntax}: {assignment.Value.Kind} / {assignment.Value.Type} / {assignment.Value.ConstantValue.HasValue}");
-        Assert.That(TypeInitialization.Classify(compilation, symbol, token), Is.EqualTo(InitializationEffect.FreshValues),
-            string.Join(", ", values));
+        var operation = compilation
+            .GetSemanticModel(tree)
+            .GetOperation((await tree.GetRootAsync(token)).DescendantNodes().OfType<ConstructorDeclarationSyntax>().Single(), token)!;
+        var values = operation
+            .Descendants()
+            .OfType<ISimpleAssignmentOperation>()
+            .Select(assignment =>
+                $"{assignment.Value.Syntax}: {assignment.Value.Kind} / {assignment.Value.Type} / {assignment.Value.ConstantValue.HasValue}"
+            );
+
+        Assert.That(
+            TypeInitialization.Classify(compilation, symbol, token),
+            Is.EqualTo(InitializationEffect.FreshValues),
+            string.Join(", ", values)
+        );
     }
 }

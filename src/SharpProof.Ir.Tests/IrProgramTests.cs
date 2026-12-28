@@ -14,23 +14,14 @@ internal sealed class IrProgramTests
         var value = factory.CreateVariable("value", factory.IntegerType);
         var builder = new IrProgramBuilder(factory);
         var entry = builder.CreateBlock("entry");
-        builder.Assign(
-            entry,
-            factory.CreateOperation("initialize"),
-            value,
-            factory.Integer(4));
+        builder.Assign(entry, factory.CreateOperation("initialize"), value, factory.Integer(4));
         builder.Assign(
             entry,
             factory.CreateOperation("increment"),
             value,
-            factory.Binary(
-                IrBinaryOperator.Add,
-                factory.Variable(value),
-                factory.Integer(3)));
-        builder.Return(
-            entry,
-            factory.CreateOperation("return"),
-            factory.Variable(value));
+            factory.Binary(IrBinaryOperator.Add, factory.Variable(value), factory.Integer(3))
+        );
+        builder.Return(entry, factory.CreateOperation("return"), factory.Variable(value));
 
         var result = new IrProgramInterpreter(factory).Execute(builder.Build());
 
@@ -41,63 +32,39 @@ internal sealed class IrProgramTests
 
     [TestCase(true, 10L)]
     [TestCase(false, 20L)]
-    public void BranchesSelectOneDeterministicSuccessor(
-        bool condition,
-        long expected)
+    public void BranchesSelectOneDeterministicSuccessor(bool condition, long expected)
     {
         var factory = new IrFactory();
         var flag = factory.CreateVariable("flag", factory.BooleanType);
-        var resultVariable =
-            factory.CreateVariable("result", factory.IntegerType);
+        var resultVariable = factory.CreateVariable("result", factory.IntegerType);
         var builder = new IrProgramBuilder(factory);
         var entry = builder.CreateBlock("entry");
         var whenTrue = builder.CreateBlock("true");
         var whenFalse = builder.CreateBlock("false");
         var exit = builder.CreateBlock("exit");
-        builder.Branch(
-            entry,
-            factory.CreateOperation("branch"),
-            factory.Variable(flag),
-            whenTrue,
-            whenFalse);
-        builder.Assign(
-            whenTrue,
-            factory.CreateOperation("true-value"),
-            resultVariable,
-            factory.Integer(10));
-        builder.Goto(
-            whenTrue,
-            factory.CreateOperation("true-exit"),
-            exit);
-        builder.Assign(
-            whenFalse,
-            factory.CreateOperation("false-value"),
-            resultVariable,
-            factory.Integer(20));
-        builder.Goto(
-            whenFalse,
-            factory.CreateOperation("false-exit"),
-            exit);
-        builder.Return(
-            exit,
-            factory.CreateOperation("return"),
-            factory.Variable(resultVariable));
+        builder.Branch(entry, factory.CreateOperation("branch"), factory.Variable(flag), whenTrue, whenFalse);
+        builder.Assign(whenTrue, factory.CreateOperation("true-value"), resultVariable, factory.Integer(10));
+        builder.Goto(whenTrue, factory.CreateOperation("true-exit"), exit);
+        builder.Assign(whenFalse, factory.CreateOperation("false-value"), resultVariable, factory.Integer(20));
+        builder.Goto(whenFalse, factory.CreateOperation("false-exit"), exit);
+        builder.Return(exit, factory.CreateOperation("return"), factory.Variable(resultVariable));
 
         var execution = new IrProgramInterpreter(factory).Execute(
             builder.Build(),
-            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(flag, factory.CreateBooleanValue(condition)));
+            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(
+                flag,
+                factory.CreateBooleanValue(condition)
+            )
+        );
 
-        Assert.That(
-            execution.Status,
-            Is.EqualTo(IrProgramExecutionStatus.Returned));
+        Assert.That(execution.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
         Assert.That(execution.ReturnValue!.Integer, Is.EqualTo(expected));
     }
 
     [TestCase(IrInstructionKind.Assume)]
     [TestCase(IrInstructionKind.Assert)]
     [TestCase(IrInstructionKind.Branch)]
-    public void InterpreterRejectsBooleanValuesWithWrongRuntimeKinds(
-        IrInstructionKind instructionKind)
+    public void InterpreterRejectsBooleanValuesWithWrongRuntimeKinds(IrInstructionKind instructionKind)
     {
         var factory = new IrFactory();
         var flag = factory.CreateVariable("flag", factory.BooleanType);
@@ -108,21 +75,10 @@ internal sealed class IrProgramTests
         var condition = factory.Variable(flag);
         IrInstruction instruction = instructionKind switch
         {
-            IrInstructionKind.Assume => builder.Assume(
-                entry,
-                factory.CreateOperation("assume"),
-                condition),
-            IrInstructionKind.Assert => builder.Assert(
-                entry,
-                factory.CreateOperation("assert"),
-                condition),
-            IrInstructionKind.Branch => builder.Branch(
-                entry,
-                factory.CreateOperation("branch"),
-                condition,
-                whenTrue,
-                whenFalse),
-            _ => throw new ArgumentOutOfRangeException(nameof(instructionKind))
+            IrInstructionKind.Assume => builder.Assume(entry, factory.CreateOperation("assume"), condition),
+            IrInstructionKind.Assert => builder.Assert(entry, factory.CreateOperation("assert"), condition),
+            IrInstructionKind.Branch => builder.Branch(entry, factory.CreateOperation("branch"), condition, whenTrue, whenFalse),
+            _ => throw new ArgumentOutOfRangeException(nameof(instructionKind)),
         };
         if (instructionKind != IrInstructionKind.Branch)
         {
@@ -130,24 +86,18 @@ internal sealed class IrProgramTests
         }
         builder.Return(whenTrue, factory.CreateOperation("true-return"));
         builder.Return(whenFalse, factory.CreateOperation("false-return"));
-        var malformed = new IrValue(
-            factory.BooleanType,
-            IrValueKind.Integer,
-            1L);
+        var malformed = new IrValue(factory.BooleanType, IrValueKind.Integer, 1L);
 
         var result = new IrProgramInterpreter(factory).Execute(
             builder.Build(),
-            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(flag, malformed));
+            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(flag, malformed)
+        );
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(
-                result.Status,
-                Is.EqualTo(IrProgramExecutionStatus.Unsupported));
+            Assert.That(result.Status, Is.EqualTo(IrProgramExecutionStatus.Unsupported));
             Assert.That(result.Instruction, Is.SameAs(instruction));
-            Assert.That(
-                result.Unsupported!.Reason,
-                Is.EqualTo(IrUnsupportedReason.InvalidVariableValue));
+            Assert.That(result.Unsupported!.Reason, Is.EqualTo(IrUnsupportedReason.InvalidVariableValue));
             Assert.That(result.Exception, Is.Null);
         }
     }
@@ -156,74 +106,41 @@ internal sealed class IrProgramTests
     public void BuilderCreatesClosedTypedMemoryAndCallInstructions()
     {
         var factory = new IrFactory();
-        var receiverType = factory.GetOrCreateReferenceType(
-            factory.CreateIdentity(),
-            "Box");
+        var receiverType = factory.GetOrCreateReferenceType(factory.CreateIdentity(), "Box");
         var receiver = factory.CreateVariable("box", receiverType);
         var result = factory.CreateVariable("result", factory.IntegerType);
-        var valueMember = factory.GetOrCreateMember(
-            factory.CreateIdentity(),
-            receiverType,
-            "Value",
-            factory.IntegerType,
-            isStatic: false);
+        var valueMember = factory.GetOrCreateMember(factory.CreateIdentity(), receiverType, "Value", factory.IntegerType, isStatic: false);
         var nextMember = factory.GetOrCreateMember(
             factory.CreateIdentity(),
             receiverType,
             "Next",
             factory.IntegerType,
             isStatic: false,
-            factory.IntegerType);
+            factory.IntegerType
+        );
         var builder = new IrProgramBuilder(factory);
         var entry = builder.CreateBlock("entry");
-        var location = builder.MemberLocation(
-            valueMember,
-            factory.Variable(receiver));
-        builder.Store(
-            entry,
-            factory.CreateOperation("store"),
-            location,
-            factory.Integer(5));
-        builder.Load(
-            entry,
-            factory.CreateOperation("load"),
-            result,
-            location);
-        builder.Call(
-            entry,
-            factory.CreateOperation("call"),
-            result,
-            nextMember,
-            factory.Variable(receiver),
-            factory.Variable(result));
-        builder.Havoc(
-            entry,
-            factory.CreateOperation("havoc"),
-            IrHavocKind.Memory);
-        builder.Return(
-            entry,
-            factory.CreateOperation("return"),
-            factory.Variable(result));
+        var location = builder.MemberLocation(valueMember, factory.Variable(receiver));
+        builder.Store(entry, factory.CreateOperation("store"), location, factory.Integer(5));
+        builder.Load(entry, factory.CreateOperation("load"), result, location);
+        builder.Call(entry, factory.CreateOperation("call"), result, nextMember, factory.Variable(receiver), factory.Variable(result));
+        builder.Havoc(entry, factory.CreateOperation("havoc"), IrHavocKind.Memory);
+        builder.Return(entry, factory.CreateOperation("return"), factory.Variable(result));
 
         var instructions = builder.Build().Blocks.Single().Instructions;
-        ImmutableArray<IrInstructionKind> expectedKinds = [
+        ImmutableArray<IrInstructionKind> expectedKinds =
+        [
             IrInstructionKind.Store,
             IrInstructionKind.Load,
             IrInstructionKind.Call,
             IrInstructionKind.Havoc,
-            IrInstructionKind.Return
+            IrInstructionKind.Return,
         ];
         ImmutableArray<int> expectedIds = [0, 1, 2, 3, 4];
 
-        Assert.That(
-            instructions.Select(static instruction => instruction.Kind),
-            Is.EqualTo(expectedKinds));
-        Assert.That(
-            instructions.Select(static instruction => instruction.Id.Value),
-            Is.EqualTo(expectedIds));
-        Assert.That(
-            ((IrLoadInstruction)instructions[1]).Location.Type,
-            Is.EqualTo(factory.IntegerType));
+        Assert.That(instructions.Select(static instruction => instruction.Kind), Is.EqualTo(expectedKinds));
+        Assert.That(instructions.Select(static instruction => instruction.Id.Value), Is.EqualTo(expectedIds));
+        Assert.That(((IrLoadInstruction)instructions[1]).Location.Type, Is.EqualTo(factory.IntegerType));
     }
 
     [Test]
@@ -233,12 +150,10 @@ internal sealed class IrProgramTests
         var builder = new IrProgramBuilder(factory);
         var sequenceType = factory.GetOrCreateSequenceType(factory.IntegerType);
 
-        var sequenceError = Assert.Throws<ArgumentNullException>(new Action(
-            () => builder.SequenceLocation(null!, factory.Integer(0))));
-        var indexError = Assert.Throws<ArgumentNullException>(new Action(
-            () => builder.SequenceLocation(
-                factory.Null(sequenceType),
-                null!)));
+        var sequenceError = Assert.Throws<ArgumentNullException>(new Action(() => builder.SequenceLocation(null!, factory.Integer(0))));
+        var indexError = Assert.Throws<ArgumentNullException>(
+            new Action(() => builder.SequenceLocation(factory.Null(sequenceType), null!))
+        );
 
         Assert.That(sequenceError!.ParamName, Is.EqualTo("sequence"));
         Assert.That(indexError!.ParamName, Is.EqualTo("index"));
@@ -252,21 +167,18 @@ internal sealed class IrProgramTests
 
         Assert.That(first.Entry, Is.Not.EqualTo(second.Entry));
         Assert.That(first.Entry.Value, Is.EqualTo(second.Entry.Value));
+        Assert.That(first.Blocks.Select(static block => block.Id.Value), Is.EqualTo(second.Blocks.Select(static block => block.Id.Value)));
         Assert.That(
-            first.Blocks.Select(static block => block.Id.Value),
-            Is.EqualTo(second.Blocks.Select(static block => block.Id.Value)));
-        Assert.That(
-            first.Blocks
-                .SelectMany(static block => block.Instructions)
-                .Select(static instruction =>
-                    (instruction.Id.Value, instruction.Kind)),
+            first
+                .Blocks.SelectMany(static block => block.Instructions)
+                .Select(static instruction => (instruction.Id.Value, instruction.Kind)),
             Is.EqualTo(
-                second.Blocks
-                    .SelectMany(static block => block.Instructions)
-                    .Select(static instruction =>
-                        (instruction.Id.Value, instruction.Kind))));
-        Assert.Throws<ArgumentException>(
-            (Action)(() => first.GetBlock(second.Entry)));
+                second
+                    .Blocks.SelectMany(static block => block.Instructions)
+                    .Select(static instruction => (instruction.Id.Value, instruction.Kind))
+            )
+        );
+        Assert.Throws<ArgumentException>((Action)(() => first.GetBlock(second.Entry)));
     }
 
     [Test]
@@ -280,16 +192,19 @@ internal sealed class IrProgramTests
         var entry = closed.CreateBlock("entry");
         closed.Return(entry, factory.CreateOperation("return"));
 
+        Assert.Throws<InvalidOperationException>((Action)(() => empty.Build()));
+        Assert.Throws<InvalidOperationException>((Action)(() => open.Build()));
         Assert.Throws<InvalidOperationException>(
-            (Action)(() => empty.Build()));
-        Assert.Throws<InvalidOperationException>(
-            (Action)(() => open.Build()));
-        Assert.Throws<InvalidOperationException>(
-            (Action)(() => closed.Assign(
-                entry,
-                factory.CreateOperation("late"),
-                factory.CreateVariable("value", factory.IntegerType),
-                factory.Integer(1))));
+            (Action)(
+                () =>
+                    closed.Assign(
+                        entry,
+                        factory.CreateOperation("late"),
+                        factory.CreateVariable("value", factory.IntegerType),
+                        factory.Integer(1)
+                    )
+            )
+        );
     }
 
     [Test]
@@ -301,8 +216,7 @@ internal sealed class IrProgramTests
         builder.Return(entry, factory.CreateOperation("return"));
         builder.Build();
 
-        var consumed = Assert.Throws<InvalidOperationException>(
-            (Action)(() => builder.Return(entry, default)));
+        var consumed = Assert.Throws<InvalidOperationException>((Action)(() => builder.Return(entry, default)));
         Assert.That(consumed!.Message, Does.Contain("already been consumed"));
     }
 
@@ -310,40 +224,32 @@ internal sealed class IrProgramTests
     public void BuilderEnforcesHavocKindVariableConsistency()
     {
         var factory = new IrFactory();
-        var value =
-            factory.CreateVariable("value", factory.IntegerType);
+        var value = factory.CreateVariable("value", factory.IntegerType);
         var builder = new IrProgramBuilder(factory);
         var entry = builder.CreateBlock("entry");
 
         Assert.Throws<ArgumentException>(
-            (Action)(() => builder.Havoc(
-                entry,
-                factory.CreateOperation("memory-with-variable"),
-                IrHavocKind.Memory,
-                value)));
+            (Action)(() => builder.Havoc(entry, factory.CreateOperation("memory-with-variable"), IrHavocKind.Memory, value))
+        );
         Assert.Throws<ArgumentException>(
-            (Action)(() => builder.Havoc(
-                entry,
-                factory.CreateOperation("variables-without-variable"),
-                IrHavocKind.Variables)));
+            (Action)(() => builder.Havoc(entry, factory.CreateOperation("variables-without-variable"), IrHavocKind.Variables))
+        );
         Assert.Throws<ArgumentException>(
-            (Action)(() => builder.Havoc(
-                entry,
-                factory.CreateOperation("combined-without-variable"),
-                IrHavocKind.VariablesAndMemory)));
+            (Action)(() => builder.Havoc(entry, factory.CreateOperation("combined-without-variable"), IrHavocKind.VariablesAndMemory))
+        );
     }
 
     [TestCase(IrInstructionKind.Assume, IrProgramExecutionStatus.AssumptionViolated)]
     [TestCase(IrInstructionKind.Assert, IrProgramExecutionStatus.AssertionFailed)]
     public void InterpreterDistinguishesAssumptionAndAssertionFailures(
         IrInstructionKind instructionKind,
-        IrProgramExecutionStatus expectedStatus)
+        IrProgramExecutionStatus expectedStatus
+    )
     {
         var factory = new IrFactory();
         var builder = new IrProgramBuilder(factory);
         var entry = builder.CreateBlock("entry");
-        var operation = factory.CreateOperation(
-            instructionKind == IrInstructionKind.Assume ? "assume" : "assert");
+        var operation = factory.CreateOperation(instructionKind == IrInstructionKind.Assume ? "assume" : "assert");
         switch (instructionKind)
         {
             case IrInstructionKind.Assume:
@@ -360,12 +266,8 @@ internal sealed class IrProgramTests
 
         var result = interpreter.Execute(builder.Build());
 
-        Assert.That(
-            result.Status,
-            Is.EqualTo(expectedStatus));
-        Assert.That(
-            result.Instruction!.Operation,
-            Is.EqualTo(operation));
+        Assert.That(result.Status, Is.EqualTo(expectedStatus));
+        Assert.That(result.Instruction!.Operation, Is.EqualTo(operation));
     }
 
     [Test]
@@ -374,18 +276,11 @@ internal sealed class IrProgramTests
         var factory = new IrFactory();
         var builder = new IrProgramBuilder(factory);
         var entry = builder.CreateBlock("entry");
-        builder.Goto(
-            entry,
-            factory.CreateOperation("loop"),
-            entry);
+        builder.Goto(entry, factory.CreateOperation("loop"), entry);
 
-        var result = new IrProgramInterpreter(factory).Execute(
-            builder.Build(),
-            maximumSteps: 3);
+        var result = new IrProgramInterpreter(factory).Execute(builder.Build(), maximumSteps: 3);
 
-        Assert.That(
-            result.Status,
-            Is.EqualTo(IrProgramExecutionStatus.StepLimit));
+        Assert.That(result.Status, Is.EqualTo(IrProgramExecutionStatus.StepLimit));
         Assert.That(result.Steps, Is.EqualTo(3));
     }
 
@@ -396,21 +291,11 @@ internal sealed class IrProgramTests
         var value = factory.CreateVariable("value", factory.IntegerType);
         var builder = new IrProgramBuilder(factory);
         var entry = builder.CreateBlock("entry");
-        builder.Assign(
-            entry,
-            factory.CreateOperation("first"),
-            value,
-            factory.Integer(1));
-        builder.Assign(
-            entry,
-            factory.CreateOperation("second"),
-            value,
-            factory.Integer(2));
+        builder.Assign(entry, factory.CreateOperation("first"), value, factory.Integer(1));
+        builder.Assign(entry, factory.CreateOperation("second"), value, factory.Integer(2));
         builder.Return(entry, factory.CreateOperation("return"));
 
-        var result = new IrProgramInterpreter(factory).Execute(
-            builder.Build(),
-            maximumSteps: 1);
+        var result = new IrProgramInterpreter(factory).Execute(builder.Build(), maximumSteps: 1);
 
         using (Assert.EnterMultipleScope())
         {
@@ -423,18 +308,13 @@ internal sealed class IrProgramTests
 
     [TestCase(IrHavocKind.Variables)]
     [TestCase(IrHavocKind.VariablesAndMemory)]
-    public void InterpreterFailsClosedAtVariableHavocAfterInvalidatingValues(
-        IrHavocKind havocKind)
+    public void InterpreterFailsClosedAtVariableHavocAfterInvalidatingValues(IrHavocKind havocKind)
     {
         var (result, havoc, value) = ExecuteHavoc(havocKind);
 
-        Assert.That(
-            result.Status,
-            Is.EqualTo(IrProgramExecutionStatus.Unsupported));
+        Assert.That(result.Status, Is.EqualTo(IrProgramExecutionStatus.Unsupported));
         Assert.That(result.Instruction, Is.SameAs(havoc));
-        Assert.That(
-            result.Unsupported!.Reason,
-            Is.EqualTo(IrUnsupportedReason.UnsupportedOperation));
+        Assert.That(result.Unsupported!.Reason, Is.EqualTo(IrUnsupportedReason.UnsupportedOperation));
         Assert.That(result.GetCurrentValue(value), Is.Null);
     }
 
@@ -443,34 +323,28 @@ internal sealed class IrProgramTests
     {
         var (result, havoc, value) = ExecuteHavoc(IrHavocKind.Memory);
 
-        Assert.That(
-            result.Status,
-            Is.EqualTo(IrProgramExecutionStatus.Unsupported));
+        Assert.That(result.Status, Is.EqualTo(IrProgramExecutionStatus.Unsupported));
         Assert.That(result.Instruction, Is.SameAs(havoc));
         Assert.That(result.GetCurrentValue(value)!.Integer, Is.EqualTo(7));
     }
 
-    private static (
-        IrProgramExecutionResult Result,
-        IrHavocInstruction Havoc,
-        IrVarId Value) ExecuteHavoc(IrHavocKind havocKind)
+    private static (IrProgramExecutionResult Result, IrHavocInstruction Havoc, IrVarId Value) ExecuteHavoc(IrHavocKind havocKind)
     {
         var factory = new IrFactory();
         var value = factory.CreateVariable("value", factory.IntegerType);
         var builder = new IrProgramBuilder(factory);
         var entry = builder.CreateBlock("entry");
         var havocOperation = factory.CreateOperation("havoc");
-        var havoc = havocKind == IrHavocKind.Memory
-            ? builder.Havoc(entry, havocOperation, havocKind)
-            : builder.Havoc(entry, havocOperation, havocKind, value);
-        builder.Return(
-            entry,
-            factory.CreateOperation("return"),
-            factory.Variable(value));
+        var havoc =
+            havocKind == IrHavocKind.Memory
+                ? builder.Havoc(entry, havocOperation, havocKind)
+                : builder.Havoc(entry, havocOperation, havocKind, value);
+        builder.Return(entry, factory.CreateOperation("return"), factory.Variable(value));
 
         var result = new IrProgramInterpreter(factory).Execute(
             builder.Build(),
-            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(value, factory.CreateIntegerValue(7)));
+            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(value, factory.CreateIntegerValue(7))
+        );
         return (result, havoc, value);
     }
 
@@ -490,24 +364,25 @@ internal sealed class IrProgramTests
                 }
                 System.ArgumentNullException.ThrowIfNull(builder);
                 System.ArgumentNullException.ThrowIfNull(factory);
-                var receiverType = factory.GetOrCreateReferenceType(
-                    factory.CreateIdentity(),
-                    "Box");
+                var receiverType = factory.GetOrCreateReferenceType(factory.CreateIdentity(), "Box");
                 var member = factory.GetOrCreateMember(
                     factory.CreateIdentity(),
                     receiverType,
                     "Read",
                     factory.IntegerType,
                     isStatic: false,
-                    factory.IntegerType);
+                    factory.IntegerType
+                );
                 return builder.Call(
                     entry,
                     factory.CreateOperation("call"),
                     resultVariable,
                     member,
                     factory.Null(receiverType),
-                    UnboundRead(factory));
-            });
+                    UnboundRead(factory)
+                );
+            }
+        );
     }
 
     [Test]
@@ -526,60 +401,40 @@ internal sealed class IrProgramTests
                 }
                 System.ArgumentNullException.ThrowIfNull(builder);
                 System.ArgumentNullException.ThrowIfNull(factory);
-                var sequenceType =
-                    factory.GetOrCreateSequenceType(factory.IntegerType);
+                var sequenceType = factory.GetOrCreateSequenceType(factory.IntegerType);
                 return builder.Load(
                     entry,
                     factory.CreateOperation("load"),
                     resultVariable,
-                    builder.SequenceLocation(
-                        factory.Null(sequenceType),
-                        UnboundRead(factory)));
-            });
+                    builder.SequenceLocation(factory.Null(sequenceType), UnboundRead(factory))
+                );
+            }
+        );
     }
 
     [Test]
     public void InterpreterEvaluatesStoreValueBeforeDeferredBoundsCheck()
     {
         var factory = new IrFactory();
-        var sequenceType =
-            factory.GetOrCreateSequenceType(factory.IntegerType);
-        var sequence =
-            factory.CreateVariable("values", sequenceType);
-        var (failingProgram, failingStore) = BuildStoreProgram(
-            factory,
+        var sequenceType = factory.GetOrCreateSequenceType(factory.IntegerType);
+        var sequence = factory.CreateVariable("values", sequenceType);
+        var (failingProgram, failingStore) = BuildStoreProgram(factory, sequence, "failing-store", "failing-return", UnboundRead(factory));
+        var (boundsProgram, boundsStore) = BuildStoreProgram(factory, sequence, "bounds-store", "bounds-return", factory.Integer(7));
+        var values = global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(
             sequence,
-            "failing-store",
-            "failing-return",
-            UnboundRead(factory));
-        var (boundsProgram, boundsStore) = BuildStoreProgram(
-            factory,
-            sequence,
-            "bounds-store",
-            "bounds-return",
-            factory.Integer(7));
-        var values = global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(sequence, factory.CreateSequenceValue(sequenceType, []));
+            factory.CreateSequenceValue(sequenceType, [])
+        );
         var interpreter = new IrProgramInterpreter(factory);
 
-        var failing =
-            interpreter.Execute(failingProgram, values);
-        var bounds =
-            interpreter.Execute(boundsProgram, values);
+        var failing = interpreter.Execute(failingProgram, values);
+        var bounds = interpreter.Execute(boundsProgram, values);
 
-        Assert.That(
-            failing.Status,
-            Is.EqualTo(IrProgramExecutionStatus.Unsupported));
+        Assert.That(failing.Status, Is.EqualTo(IrProgramExecutionStatus.Unsupported));
         Assert.That(failing.Instruction, Is.SameAs(failingStore));
-        Assert.That(
-            failing.Unsupported!.Reason,
-            Is.EqualTo(IrUnsupportedReason.MissingVariable));
-        Assert.That(
-            bounds.Status,
-            Is.EqualTo(IrProgramExecutionStatus.Exception));
+        Assert.That(failing.Unsupported!.Reason, Is.EqualTo(IrUnsupportedReason.MissingVariable));
+        Assert.That(bounds.Status, Is.EqualTo(IrProgramExecutionStatus.Exception));
         Assert.That(bounds.Instruction, Is.SameAs(boundsStore));
-        Assert.That(
-            bounds.Exception!.Kind,
-            Is.EqualTo(IrExceptionKind.IndexOutOfRange));
+        Assert.That(bounds.Exception!.Kind, Is.EqualTo(IrExceptionKind.IndexOutOfRange));
     }
 
     private static (IrProgram Program, IrStoreInstruction Store) BuildStoreProgram(
@@ -587,7 +442,8 @@ internal sealed class IrProgramTests
         IrVarId sequence,
         string storeOperation,
         string returnOperation,
-        IrTerm value)
+        IrTerm value
+    )
     {
         if (sequence.IsDefault)
         {
@@ -602,10 +458,9 @@ internal sealed class IrProgramTests
         var store = builder.Store(
             entry,
             factory.CreateOperation(storeOperation),
-            builder.SequenceLocation(
-                factory.Variable(sequence),
-                factory.Integer(1)),
-            value);
+            builder.SequenceLocation(factory.Variable(sequence), factory.Integer(1)),
+            value
+        );
         builder.Return(entry, factory.CreateOperation(returnOperation));
         return (builder.Build(), store);
     }
@@ -619,19 +474,25 @@ internal sealed class IrProgramTests
         builder.Return(entry, factory.CreateOperation("return"));
         var cancellationToken = new CancellationToken(canceled: true);
 
-        Assert.Throws<OperationCanceledException>(new Action(() =>
-            _ = new IrProgramInterpreter(factory).Execute(
-                builder.Build(), initialValues: null, maximumSteps: 10000,
-                cancellationToken: cancellationToken)));
+        Assert.Throws<OperationCanceledException>(
+            new Action(() =>
+                _ = new IrProgramInterpreter(factory).Execute(
+                    builder.Build(),
+                    initialValues: null,
+                    maximumSteps: 10000,
+                    cancellationToken: cancellationToken
+                )
+            )
+        );
     }
 
     private static void AssertOperandEvaluatedBeforeNullReceiver(
-        Func<IrFactory, IrProgramBuilder, IrBlockId, IrVarId, IrInstruction> append)
+        Func<IrFactory, IrProgramBuilder, IrBlockId, IrVarId, IrInstruction> append
+    )
     {
         System.ArgumentNullException.ThrowIfNull(append);
         var factory = new IrFactory();
-        var resultVariable =
-            factory.CreateVariable("result", factory.IntegerType);
+        var resultVariable = factory.CreateVariable("result", factory.IntegerType);
         var builder = new IrProgramBuilder(factory);
         var entry = builder.CreateBlock("entry");
         var instruction = append(factory, builder, entry, resultVariable);
@@ -639,13 +500,9 @@ internal sealed class IrProgramTests
 
         var result = new IrProgramInterpreter(factory).Execute(builder.Build());
 
-        Assert.That(
-            result.Status,
-            Is.EqualTo(IrProgramExecutionStatus.Unsupported));
+        Assert.That(result.Status, Is.EqualTo(IrProgramExecutionStatus.Unsupported));
         Assert.That(result.Instruction, Is.SameAs(instruction));
-        Assert.That(
-            result.Unsupported!.Reason,
-            Is.EqualTo(IrUnsupportedReason.MissingVariable));
+        Assert.That(result.Unsupported!.Reason, Is.EqualTo(IrUnsupportedReason.MissingVariable));
     }
 
     private static IrProgram CreateShape()
@@ -654,13 +511,8 @@ internal sealed class IrProgramTests
         var builder = new IrProgramBuilder(factory);
         var entry = builder.CreateBlock("entry");
         var exit = builder.CreateBlock("exit");
-        builder.Goto(
-            entry,
-            factory.CreateOperation("goto"),
-            exit);
-        builder.Return(
-            exit,
-            factory.CreateOperation("return"));
+        builder.Goto(entry, factory.CreateOperation("goto"), exit);
+        builder.Return(exit, factory.CreateOperation("return"));
         return builder.Build();
     }
 

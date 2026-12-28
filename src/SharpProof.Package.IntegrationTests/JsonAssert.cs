@@ -32,14 +32,14 @@ internal static class JsonAssert
     private static JsonElement ElementAt(JsonElement root, string path)
     {
         if (root.ValueKind == System.Text.Json.JsonValueKind.Undefined)
-        { throw new System.ArgumentException("Value must be initialized.", nameof(root)); }
+        {
+            throw new System.ArgumentException("Value must be initialized.", nameof(root));
+        }
 
         System.ArgumentNullException.ThrowIfNull(path);
         foreach (var part in path.Split(['.', '[', ']'], StringSplitOptions.RemoveEmptyEntries))
         {
-            root = int.TryParse(part, out var index)
-                ? root[index]
-                : root.GetProperty(part);
+            root = int.TryParse(part, out var index) ? root[index] : root.GetProperty(part);
         }
         return root;
     }

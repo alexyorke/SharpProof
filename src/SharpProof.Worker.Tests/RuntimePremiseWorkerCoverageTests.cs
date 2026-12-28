@@ -16,19 +16,22 @@ internal sealed class RuntimePremiseWorkerCoverageTests
     public void RuntimeBindingRequiresTheOwnedRootAndDeclarationCapture(string missing)
     {
         ArgumentNullException.ThrowIfNull(missing);
+
         var target = Prepare();
+
         Assert.That(NativeResourceTaskRuntimeBinding.Bind(target, TestContext.CurrentContext.CancellationToken).Inputs, Is.Not.Null);
         target = missing switch
         {
             "projection" => target with { ForkJoinProjection = null },
             "entry" => target with { TotalEntry = null },
             "capture" => target with { ForkJoinProjection = target.ForkJoinProjection! with { RuntimePremises = null } },
-            _ => throw new ArgumentOutOfRangeException(nameof(missing))
+            _ => throw new ArgumentOutOfRangeException(nameof(missing)),
         };
 
         var rejected = NativeResourceTaskRuntimeBinding.Bind(target, TestContext.CurrentContext.CancellationToken);
 
         AssertUnbound(rejected, "TaskRuntimePremisesNotDeclared");
+
         Assert.That(target.Entry.Assumptions.Any(static assumption => assumption is not null && assumption.Used), Is.False);
     }
 
@@ -40,16 +43,17 @@ internal sealed class RuntimePremiseWorkerCoverageTests
         var inventory = projection.RuntimePremises!.Inventory!;
         var declarations = inventory.Declarations with { Profile = (WorkerResourceTaskDeploymentProfile)999 };
         var reason = ResourceTaskRuntimePremiseIdentity.Validate(declarations);
+
         Assert.That(reason, Is.Not.Null.And.Not.Empty);
         target = target with
         {
-            ForkJoinProjection = projection with
-            { RuntimePremises = new(inventory with { Declarations = declarations }, null) }
+            ForkJoinProjection = projection with { RuntimePremises = new(inventory with { Declarations = declarations }, null) },
         };
 
         var rejected = NativeResourceTaskRuntimeBinding.Bind(target, TestContext.CurrentContext.CancellationToken);
 
         AssertUnbound(rejected, reason!);
+
         Assert.That(target.Entry.Assumptions.Any(static assumption => assumption is not null && assumption.Used), Is.False);
     }
 
@@ -58,24 +62,37 @@ internal sealed class RuntimePremiseWorkerCoverageTests
     public void RuntimeBindingRequiresBothIndependentReferencePremises(string missing)
     {
         ArgumentNullException.ThrowIfNull(missing);
+
         var target = Prepare();
         var runtime = NativeResourceTaskBinding.Bind(target, TestContext.CurrentContext.CancellationToken);
+
         Assert.That(runtime, Is.Not.Null);
         Assert.That(new NativeResourceLayoutBinding(target).Bind(), Is.Not.Null);
-        target = missing == "layout"
-            ? target with { Compilation = target.Compilation with { ResourceTargetPlatform = "X86" } }
-            : target with
-            {
-                Entry = target.Entry with
+        target =
+            missing == "layout"
+                ? target with
                 {
-                    Assumptions = [.. target.Entry.Assumptions.Where(assumption => assumption is null
-                        ? throw new ArgumentNullException(nameof(assumption)) : assumption.Id != runtime!.AssumptionId)]
+                    Compilation = target.Compilation with { ResourceTargetPlatform = "X86" },
                 }
-            };
+                : target with
+                {
+                    Entry = target.Entry with
+                    {
+                        Assumptions =
+                        [
+                            .. target.Entry.Assumptions.Where(assumption =>
+                                assumption is null
+                                    ? throw new ArgumentNullException(nameof(assumption))
+                                    : assumption.Id != runtime!.AssumptionId
+                            ),
+                        ],
+                    },
+                };
 
         var rejected = NativeResourceTaskRuntimeBinding.Bind(target, TestContext.CurrentContext.CancellationToken);
 
         AssertUnbound(rejected, "TaskRuntimeReferencePremiseNotBound");
+
         Assert.That(target.Entry.Assumptions.Any(static assumption => assumption is not null && assumption.Used), Is.False);
     }
 
@@ -87,12 +104,16 @@ internal sealed class RuntimePremiseWorkerCoverageTests
     public void ConditionalPublicationRequiresACompleteBindingAndACompletedProof(string missing)
     {
         ArgumentNullException.ThrowIfNull(missing);
+
         var target = Prepare();
         var cancellation = TestContext.CurrentContext.CancellationToken;
         var binding = NativeResourceTaskRuntimeBinding.Bind(target, cancellation);
+
         Assert.That(binding.Inputs, Is.Not.Null);
         Assert.That(binding.Evidence, Is.Not.Null);
+
         var result = NativeResourceContractVerifier.Verify(target, target.EffectClaims.Single(), cancellation);
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.ResourceBound?.UnknownReason);
         Assert.That(result.ResourceBound!.RuntimePremises, Is.Not.Null);
         switch (missing)
@@ -129,7 +150,9 @@ internal sealed class RuntimePremiseWorkerCoverageTests
         Assert.That(result.Assumptions, Is.EqualTo(originalAssumptions));
         Assert.That(result.ProofCore, Is.EqualTo(originalCore));
         if (missing == "unknown")
-        { AssertUnknown(result, "TaskRuntimeBoundComparisonUnproved"); }
+        {
+            AssertUnknown(result, "TaskRuntimeBoundComparisonUnproved");
+        }
     }
 
     [TestCase(false)]
@@ -143,11 +166,15 @@ internal sealed class RuntimePremiseWorkerCoverageTests
         {
             var combined = new ResourceExpression[alternatives.Length / 2];
             for (var index = 0; index < combined.Length; index++)
-            { combined[index] = ResourceExpression.Max(alternatives[index * 2], alternatives[index * 2 + 1]); }
+            {
+                combined[index] = ResourceExpression.Max(alternatives[index * 2], alternatives[index * 2 + 1]);
+            }
             alternatives = combined;
         }
         var direct = ResourceExpression.Literal(1000000);
-        var limit = directComparisonFirst ? ResourceExpression.Max(direct, alternatives[0]) : ResourceExpression.Max(alternatives[0], direct);
+        var limit = directComparisonFirst
+            ? ResourceExpression.Max(direct, alternatives[0])
+            : ResourceExpression.Max(alternatives[0], direct);
         var claim = ReplaceLimit(target.EffectClaims.Single(), limit);
 
         var result = NativeResourceContractVerifier.Verify(target, claim, TestContext.CurrentContext.CancellationToken);
@@ -158,13 +185,24 @@ internal sealed class RuntimePremiseWorkerCoverageTests
             Assert.That(result.Reason, Is.EqualTo(WorkerClaimReason.ResourceLimit));
             return;
         }
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.ResourceBound?.UnknownReason);
         Assert.That(result.ResourceBound!.RuntimePremises, Is.Not.Null);
         Assert.That(result.ResourceBound.MetadataAssumptions, Has.Length.EqualTo(2));
-        Assert.That(result.Assumptions.Count(static assumption => assumption is null
-            ? throw new ArgumentNullException(nameof(assumption)) : assumption.Kind == WorkerAssumptionKind.UserAssume && assumption.Used), Is.EqualTo(12));
-        Assert.That(result.ProofCore, Does.Contain("resource-runtime-premise-record:" +
-            WorkerProtocolJson.RuntimePremiseRecordSha256(result.ResourceBound.RuntimePremises!)));
+        Assert.That(
+            result.Assumptions.Count(static assumption =>
+                assumption is null
+                    ? throw new ArgumentNullException(nameof(assumption))
+                    : assumption.Kind == WorkerAssumptionKind.UserAssume && assumption.Used
+            ),
+            Is.EqualTo(12)
+        );
+        Assert.That(
+            result.ProofCore,
+            Does.Contain(
+                "resource-runtime-premise-record:" + WorkerProtocolJson.RuntimePremiseRecordSha256(result.ResourceBound.RuntimePremises!)
+            )
+        );
     }
 
     [Test]
@@ -176,17 +214,31 @@ internal sealed class RuntimePremiseWorkerCoverageTests
         target = target with
         {
             ForkJoinProjection = projection with
-            { Children = projection.Children.SetItem(1, later with { Cost = ResourceProgram.Array(ResourceExpression.One) }) }
+            {
+                Children = projection.Children.SetItem(1, later with { Cost = ResourceProgram.Array(ResourceExpression.One) }),
+            },
         };
         var binding = NativeResourceTaskRuntimeBinding.Bind(target, TestContext.CurrentContext.CancellationToken);
+
         Assert.That(binding.Inputs, Is.Not.Null, binding.UnknownReason);
-        var cost = NativeTaskRuntimeCostVerifier.Check(target.ForkJoinProjection!, target.TotalEntry!, Layout(), binding.Inputs!,
-            TestContext.CurrentContext.CancellationToken);
+
+        var cost = NativeTaskRuntimeCostVerifier.Check(
+            target.ForkJoinProjection!,
+            target.TotalEntry!,
+            Layout(),
+            binding.Inputs!,
+            TestContext.CurrentContext.CancellationToken
+        );
+
         Assert.That(cost.CumulativeUpper, Is.Null);
         Assert.That(cost.RequiredRuntimeModel, Is.Null);
         Assert.That(cost.UnknownReason, Is.Not.Null.And.Not.Empty);
 
-        var result = NativeResourceContractVerifier.Verify(target, target.EffectClaims.Single(), TestContext.CurrentContext.CancellationToken);
+        var result = NativeResourceContractVerifier.Verify(
+            target,
+            target.EffectClaims.Single(),
+            TestContext.CurrentContext.CancellationToken
+        );
 
         AssertUnknown(result, cost.UnknownReason!);
     }
@@ -214,7 +266,9 @@ internal sealed class RuntimePremiseWorkerCoverageTests
         {
             var combined = new ResourceExpression[terms.Length / 2];
             for (var index = 0; index < combined.Length; index++)
-            { combined[index] = ResourceExpression.Add(terms[index * 2], terms[index * 2 + 1]); }
+            {
+                combined[index] = ResourceExpression.Add(terms[index * 2], terms[index * 2 + 1]);
+            }
             terms = combined;
         }
 
@@ -228,10 +282,13 @@ internal sealed class RuntimePremiseWorkerCoverageTests
             Assert.That(check.RequiredRuntimeModel, Is.Null);
             return;
         }
+
         Assert.That(check.UnknownReason, Is.Null);
         Assert.That(check.RequiredRuntimeModel, Is.EqualTo(NativeTaskRuntimeCostVerifier.Model));
-        Assert.That(check.CumulativeUpper!.Evaluate(static _ => 7, TestContext.CurrentContext.CancellationToken),
-            Is.EqualTo(new System.Numerics.BigInteger(8)));
+        Assert.That(
+            check.CumulativeUpper!.Evaluate(static _ => 7, TestContext.CurrentContext.CancellationToken),
+            Is.EqualTo(new System.Numerics.BigInteger(8))
+        );
     }
 
     private static CompilerCallablePreparation Prepare()
@@ -251,23 +308,40 @@ internal sealed class RuntimePremiseWorkerCoverageTests
         var changed = claim with
         {
             Constraint = claim.Constraint with
-            { ResourceUpperBound = claim.Constraint.ResourceUpperBound! with { UpperBound = ResourceExpressionCodec.Encode(limit, TestContext.CurrentContext.CancellationToken) } }
+            {
+                ResourceUpperBound = claim.Constraint.ResourceUpperBound! with
+                {
+                    UpperBound = ResourceExpressionCodec.Encode(limit, TestContext.CurrentContext.CancellationToken),
+                },
+            },
         };
         CompilerEffectClaimArtifactCodec.Seal(changed);
         return changed;
     }
 
-    private static NativeTaskRuntimeCostCheck Compose(CompilerForkJoinProjection projection, ResourceExpression child,
-        ResourceRuntimeLayoutContext layout)
+    private static NativeTaskRuntimeCostCheck Compose(
+        CompilerForkJoinProjection projection,
+        ResourceExpression child,
+        ResourceRuntimeLayoutContext layout
+    )
     {
         ArgumentNullException.ThrowIfNull(projection);
         ArgumentNullException.ThrowIfNull(child);
         ArgumentNullException.ThrowIfNull(layout);
         var compose = typeof(NativeTaskRuntimeCostVerifier).GetMethod("ComposeCosts", BindingFlags.NonPublic | BindingFlags.Static);
         Assert.That(compose, Is.Not.Null);
-        return (NativeTaskRuntimeCostCheck)compose!.Invoke(null,
-            [projection, child, ResourceExpression.One, layout, new NativeTaskRuntimeCostInputs(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
-                TestContext.CurrentContext.CancellationToken])!;
+        return (NativeTaskRuntimeCostCheck)
+            compose!.Invoke(
+                null,
+                [
+                    projection,
+                    child,
+                    ResourceExpression.One,
+                    layout,
+                    new NativeTaskRuntimeCostInputs(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
+                    TestContext.CurrentContext.CancellationToken,
+                ]
+            )!;
     }
 
     private static ResourceRuntimeLayoutContext Layout()

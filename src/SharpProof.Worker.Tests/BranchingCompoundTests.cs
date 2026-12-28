@@ -9,35 +9,65 @@ public sealed class BranchingCompoundTests
 {
     private const string Types = "using SharpProof.Attributes;\n";
 
-    [TestCase("public bool M(System.Action first) { Contract.Ensures(Contract.Result<bool>()); var local = first; return object.ReferenceEquals(local += (local = null), first); }")]
-    [TestCase("public bool M(System.Action first) { Contract.Ensures(Contract.Result<bool>()); var local = first; return object.ReferenceEquals(local -= (local = null), first); }")]
-    [TestCase("public bool M(System.Action first, bool h) { Contract.Ensures(Contract.Result<bool>()); var local = first; local += h ? (local = null) : null; return object.ReferenceEquals(local, first); }")]
-    [TestCase("public bool M(System.Action right) { Contract.Ensures(Contract.Result<bool>()); System.Action local = null; return object.ReferenceEquals(local += right, right); }")]
-    [TestCase("public bool M(System.Action right) { Contract.Ensures(Contract.Result<bool>()); System.Action local = null; return (local -= right) == null; }")]
-    [TestCase("public bool M(System.Action first, System.Action right) { Contract.Requires(first != null); Contract.Ensures(Contract.Result<bool>()); var local = first; return (local += right) != null; }")]
+    [TestCase(
+        "public bool M(System.Action first) { Contract.Ensures(Contract.Result<bool>()); var local = first; return object.ReferenceEquals(local += (local = null), first); }"
+    )]
+    [TestCase(
+        "public bool M(System.Action first) { Contract.Ensures(Contract.Result<bool>()); var local = first; return object.ReferenceEquals(local -= (local = null), first); }"
+    )]
+    [TestCase(
+        "public bool M(System.Action first, bool h) { Contract.Ensures(Contract.Result<bool>()); var local = first; local += h ? (local = null) : null; return object.ReferenceEquals(local, first); }"
+    )]
+    [TestCase(
+        "public bool M(System.Action right) { Contract.Ensures(Contract.Result<bool>()); System.Action local = null; return object.ReferenceEquals(local += right, right); }"
+    )]
+    [TestCase(
+        "public bool M(System.Action right) { Contract.Ensures(Contract.Result<bool>()); System.Action local = null; return (local -= right) == null; }"
+    )]
+    [TestCase(
+        "public bool M(System.Action first, System.Action right) { Contract.Requires(first != null); Contract.Ensures(Contract.Result<bool>()); var local = first; return (local += right) != null; }"
+    )]
     public async Task LocalDelegateUpdatesPreserveAliasAndEvaluationOrder(string member)
     {
         var result = await ResultAsync(member);
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    [TestCase("[DoesNotThrow] public System.Action<string> M(System.Action<string> left, System.Action<string> right) { var local = left; return local += right; }")]
-    [TestCase("[DoesNotThrow] public System.Action<string> M(System.Action<string> left, System.Action<string> right) { var local = left; return local -= right; }")]
-    [TestCase("[DoesNotThrow] public System.Action M(System.Action left) { var local = left; return local += Fail(); } static System.Action Fail() { throw new System.InvalidOperationException(); }")]
+    [TestCase(
+        "[DoesNotThrow] public System.Action<string> M(System.Action<string> left, System.Action<string> right) { var local = left; return local += right; }"
+    )]
+    [TestCase(
+        "[DoesNotThrow] public System.Action<string> M(System.Action<string> left, System.Action<string> right) { var local = left; return local -= right; }"
+    )]
+    [TestCase(
+        "[DoesNotThrow] public System.Action M(System.Action left) { var local = left; return local += Fail(); } static System.Action Fail() { throw new System.InvalidOperationException(); }"
+    )]
     public async Task LocalDelegateUpdatesDoNotHideExceptions(string member)
     {
         var result = await ResultAsync(member);
+
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    [TestCase("System.Action h; public bool M(System.Action first) { Contract.Ensures(Contract.Result<bool>()); h = first; return object.ReferenceEquals(h += (h = null), first); }")]
-    [TestCase("System.Action h; public bool M(System.Action first) { Contract.Ensures(Contract.Result<bool>()); h = first; h -= (h = null); return object.ReferenceEquals(h, first); }")]
-    [TestCase("System.Action h; public bool M(System.Action right) { Contract.Ensures(Contract.Result<bool>()); h = null; return object.ReferenceEquals(h += right, right); }")]
-    [TestCase("System.Action h; public bool M(C other, System.Action first) { Contract.Requires(other != null && other != this); Contract.Ensures(Contract.Result<bool>()); C target = this; h = first; target.h += (target = other).h = null; return object.ReferenceEquals(h, first); }")]
+    [TestCase(
+        "System.Action h; public bool M(System.Action first) { Contract.Ensures(Contract.Result<bool>()); h = first; return object.ReferenceEquals(h += (h = null), first); }"
+    )]
+    [TestCase(
+        "System.Action h; public bool M(System.Action first) { Contract.Ensures(Contract.Result<bool>()); h = first; h -= (h = null); return object.ReferenceEquals(h, first); }"
+    )]
+    [TestCase(
+        "System.Action h; public bool M(System.Action right) { Contract.Ensures(Contract.Result<bool>()); h = null; return object.ReferenceEquals(h += right, right); }"
+    )]
+    [TestCase(
+        "System.Action h; public bool M(C other, System.Action first) { Contract.Requires(other != null && other != this); Contract.Ensures(Contract.Result<bool>()); C target = this; h = first; target.h += (target = other).h = null; return object.ReferenceEquals(h, first); }"
+    )]
     public async Task DelegateFieldUpdatesRetainTheOriginalReceiverAndValue(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
+
         var result = await ResultAsync(member);
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
@@ -46,50 +76,90 @@ public sealed class BranchingCompoundTests
     public async Task DelegateFieldUpdatesExposeWritesAndFaults(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
+
         var result = await ResultAsync(member);
+
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
     // The claims name s, a copy of the parameter that is not assigned: a postcondition reads a parameter as it is at exit.
-    [TestCase("public int M(int t, int s, bool h) { Contract.Requires(s > -1000 && s < 1000 && t == s); Contract.Ensures(Contract.Result<int>() == (h ? s - 1 : s)); t -= h ? 1 : 0; return t; }")]
-    [TestCase("public int M(int t, int s, bool h) { Contract.Requires(s > -1000 && s < 1000 && t == s); Contract.Ensures(Contract.Result<int>() == (h ? s + 4 : s + 9)); t += h ? 4 : 9; return t; }")]
-    [TestCase("public int M(int t, int s, bool h) { Contract.Requires(s > -1000 && s < 1000 && t == s); Contract.Ensures(Contract.Result<int>() == (h ? s * 3 : s * 4)); t *= h ? 3 : 4; return t; }")]
+    [TestCase(
+        "public int M(int t, int s, bool h) { Contract.Requires(s > -1000 && s < 1000 && t == s); Contract.Ensures(Contract.Result<int>() == (h ? s - 1 : s)); t -= h ? 1 : 0; return t; }"
+    )]
+    [TestCase(
+        "public int M(int t, int s, bool h) { Contract.Requires(s > -1000 && s < 1000 && t == s); Contract.Ensures(Contract.Result<int>() == (h ? s + 4 : s + 9)); t += h ? 4 : 9; return t; }"
+    )]
+    [TestCase(
+        "public int M(int t, int s, bool h) { Contract.Requires(s > -1000 && s < 1000 && t == s); Contract.Ensures(Contract.Result<int>() == (h ? s * 3 : s * 4)); t *= h ? 3 : 4; return t; }"
+    )]
     // The value of the expression is the result stored.
-    [TestCase("public int M(int t, int s, bool h) { Contract.Requires(s > -1000 && s < 1000 && t == s); Contract.Ensures(Contract.Result<int>() == (h ? s + 4 : s + 9)); return t += h ? 4 : 9; }")]
+    [TestCase(
+        "public int M(int t, int s, bool h) { Contract.Requires(s > -1000 && s < 1000 && t == s); Contract.Ensures(Contract.Result<int>() == (h ? s + 4 : s + 9)); return t += h ? 4 : 9; }"
+    )]
     // A local, not a parameter.
-    [TestCase("public int M(int s, bool h) { Contract.Requires(s > -1000 && s < 1000); Contract.Ensures(Contract.Result<int>() == (h ? s : s + 1)); int u = s; u += h ? 0 : 1; return u; }")]
+    [TestCase(
+        "public int M(int s, bool h) { Contract.Requires(s > -1000 && s < 1000); Contract.Ensures(Contract.Result<int>() == (h ? s : s + 1)); int u = s; u += h ? 0 : 1; return u; }"
+    )]
     // The operator reads the target before the right-hand side assigned it.
-    [TestCase("public int M(int t, int s, bool h) { Contract.Requires(s > -1000 && s < 1000 && t == s); Contract.Ensures(Contract.Result<int>() == (h ? 5 : 0)); t += h ? (t = 5) : 0; return t - s; }")]
-    [TestCase("public int M(int t, int s, bool h) { Contract.Requires(s > -1000 && s < 1000 && t == s); Contract.Ensures(Contract.Result<int>() == (h ? s + s : s + 1)); t += h ? t : 1; return t; }")]
+    [TestCase(
+        "public int M(int t, int s, bool h) { Contract.Requires(s > -1000 && s < 1000 && t == s); Contract.Ensures(Contract.Result<int>() == (h ? 5 : 0)); t += h ? (t = 5) : 0; return t - s; }"
+    )]
+    [TestCase(
+        "public int M(int t, int s, bool h) { Contract.Requires(s > -1000 && s < 1000 && t == s); Contract.Ensures(Contract.Result<int>() == (h ? s + s : s + 1)); t += h ? t : 1; return t; }"
+    )]
     // The right-hand side runs once, and only the arm taken.
-    [TestCase("public int M(int t, bool h) { Contract.Requires(t > -1000 && t < 1000); Contract.Ensures(Contract.Result<int>() == (h ? 1 : 10)); int n = 0; t += h ? (n += 1) : (n += 10); return n; }")]
+    [TestCase(
+        "public int M(int t, bool h) { Contract.Requires(t > -1000 && t < 1000); Contract.Ensures(Contract.Result<int>() == (h ? 1 : 10)); int n = 0; t += h ? (n += 1) : (n += 10); return n; }"
+    )]
     // A checked result that cannot leave the range does not fault.
-    [TestCase("[DoesNotThrow] public int M(int t, bool h) { Contract.Requires(t > -1000 && t < 1000); checked { t += h ? 1 : 2; } return t; }")]
-    [TestCase("[DoesNotThrow] public void M(byte[] data, bool h) { Contract.Requires(data != null && data.Length > 0); data[0] |= h ? (byte)4 : (byte)8; }")]
-    [TestCase("public int M(byte[] data, bool h) { Contract.Requires(data != null && data.Length > 0); Contract.Ensures(Contract.Result<int>() == 1); int i = 0; data[i++] |= h ? (byte)4 : (byte)8; return i; }")]
+    [TestCase(
+        "[DoesNotThrow] public int M(int t, bool h) { Contract.Requires(t > -1000 && t < 1000); checked { t += h ? 1 : 2; } return t; }"
+    )]
+    [TestCase(
+        "[DoesNotThrow] public void M(byte[] data, bool h) { Contract.Requires(data != null && data.Length > 0); data[0] |= h ? (byte)4 : (byte)8; }"
+    )]
+    [TestCase(
+        "public int M(byte[] data, bool h) { Contract.Requires(data != null && data.Length > 0); Contract.Ensures(Contract.Result<int>() == 1); int i = 0; data[i++] |= h ? (byte)4 : (byte)8; return i; }"
+    )]
     public async Task ABranchingCompoundAssignmentStoresWhatTheOperatorComputed(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
+
         var result = await ResultAsync(member);
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    [TestCase("public int M(int t, int s, bool h) { Contract.Requires(s > -1000 && s < 1000 && t == s); Contract.Ensures(Contract.Result<int>() == s); t -= h ? 1 : 0; return t; }")]
-    [TestCase("public int M(int t, int s, bool h) { Contract.Requires(s > -1000 && s < 1000 && t == s); Contract.Ensures(Contract.Result<int>() == (h ? s : s - 1)); t -= h ? 1 : 0; return t; }")]
-    [TestCase("public int M(int t, int s, bool h) { Contract.Requires(s > -1000 && s < 1000 && t == s); Contract.Ensures(Contract.Result<int>() == s + 4); t += h ? 4 : 9; return t; }")]
+    [TestCase(
+        "public int M(int t, int s, bool h) { Contract.Requires(s > -1000 && s < 1000 && t == s); Contract.Ensures(Contract.Result<int>() == s); t -= h ? 1 : 0; return t; }"
+    )]
+    [TestCase(
+        "public int M(int t, int s, bool h) { Contract.Requires(s > -1000 && s < 1000 && t == s); Contract.Ensures(Contract.Result<int>() == (h ? s : s - 1)); t -= h ? 1 : 0; return t; }"
+    )]
+    [TestCase(
+        "public int M(int t, int s, bool h) { Contract.Requires(s > -1000 && s < 1000 && t == s); Contract.Ensures(Contract.Result<int>() == s + 4); t += h ? 4 : 9; return t; }"
+    )]
     // The operator did not read the target after the right-hand side assigned it.
-    [TestCase("public int M(int t, int s, bool h) { Contract.Requires(s > -1000 && s < 1000 && t == s); Contract.Ensures(Contract.Result<int>() == (h ? 10 : 0)); t += h ? (t = 5) : 0; return t - s; }")]
+    [TestCase(
+        "public int M(int t, int s, bool h) { Contract.Requires(s > -1000 && s < 1000 && t == s); Contract.Ensures(Contract.Result<int>() == (h ? 10 : 0)); t += h ? (t = 5) : 0; return t - s; }"
+    )]
     // The value is the one stored, not the old one.
-    [TestCase("public int M(int t, int s, bool h) { Contract.Requires(s > -1000 && s < 1000 && t == s); Contract.Ensures(Contract.Result<int>() == s); return t += h ? 4 : 9; }")]
+    [TestCase(
+        "public int M(int t, int s, bool h) { Contract.Requires(s > -1000 && s < 1000 && t == s); Contract.Ensures(Contract.Result<int>() == s); return t += h ? 4 : 9; }"
+    )]
     // A checked result can leave the range, and a division can fault.
     [TestCase("[DoesNotThrow] public int M(int t, bool h) { checked { t += h ? 1 : 2; } return t; }")]
     [TestCase("[DoesNotThrow] public int M(int t, bool h) { t /= h ? 0 : 1; return t; }")]
-    [TestCase("[EnforcePure] public void M(byte[] data, bool h) { Contract.Requires(data != null && data.Length > 0); data[0] |= h ? (byte)4 : (byte)8; }")]
+    [TestCase(
+        "[EnforcePure] public void M(byte[] data, bool h) { Contract.Requires(data != null && data.Length > 0); data[0] |= h ? (byte)4 : (byte)8; }"
+    )]
     [TestCase("[DoesNotThrow] public void M(byte[] data, bool h) { data[0] |= h ? (byte)4 : (byte)8; }")]
     public async Task ABranchingCompoundAssignmentIsNotMoreThanItIs(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
+
         var result = await ResultAsync(member);
+
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
@@ -100,8 +170,10 @@ public sealed class BranchingCompoundTests
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete), string.Join("; ", response.Errors));
-        var claim = response.Manifest.Claims.Single(static claim => claim.CallableId.Contains("C.M", StringComparison.Ordinal) &&
-            claim.Kind is WorkerClaimKind.Postcondition or WorkerClaimKind.Effect);
+        var claim = response.Manifest.Claims.Single(static claim =>
+            claim.CallableId.Contains("C.M", StringComparison.Ordinal)
+            && claim.Kind is WorkerClaimKind.Postcondition or WorkerClaimKind.Effect
+        );
         return response.ClaimResults.Single(result => result.ClaimId == claim.ClaimId);
     }
 }

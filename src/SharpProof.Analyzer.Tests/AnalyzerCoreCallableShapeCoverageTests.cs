@@ -12,8 +12,12 @@ public sealed class AnalyzerCoreCallableShapeCoverageTests
     public async Task ActualDelegateAndOrdinaryDeclarationsRetainTheirCallableClassification(bool delegateDeclaration)
     {
         var compilation = AnalyzerTestHost.CreateCompilation(
-            "public delegate int Callback(int value); public static class Fixture { public static int Target(int value) => value; }", []);
+            "public delegate int Callback(int value); public static class Fixture { public static int Target(int value) => value; }",
+            []
+        );
+
         Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+
         var root = await compilation.SyntaxTrees.Single().GetRootAsync().ConfigureAwait(false);
         IMethodSymbol method;
         SyntaxNode declaration;
@@ -29,6 +33,7 @@ public sealed class AnalyzerCoreCallableShapeCoverageTests
             method = (IMethodSymbol)compilation.GetSemanticModel(declaration.SyntaxTree).GetDeclaredSymbol(declaration)!;
             Assert.That(method.MethodKind, Is.EqualTo(MethodKind.Ordinary));
         }
+
         Assert.That(CallableSubset.IsSupported(method, declaration), Is.EqualTo(!delegateDeclaration));
     }
 }

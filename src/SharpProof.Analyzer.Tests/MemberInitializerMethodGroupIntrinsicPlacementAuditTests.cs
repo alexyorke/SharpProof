@@ -15,8 +15,7 @@ namespace SharpProof.Analyzer.Test;
 [TestFixture]
 public sealed class MemberInitializerMethodGroupIntrinsicPlacementAuditTests
 {
-    private const string SourceTemplate =
-        """
+    private const string SourceTemplate = """
         using System;
         using SharpProof.Attributes;
         public sealed class Subject
@@ -45,12 +44,15 @@ public sealed class MemberInitializerMethodGroupIntrinsicPlacementAuditTests
         var filePath = intrinsic ? "initializer-method-group-intrinsics.cs" : "initializer-method-group-helpers.cs";
         var compilation = AnalyzerTestHost.CreateCompilation(source, [], filePath: filePath);
         var compilerDiagnostics = compilation.GetDiagnostics();
+
         Assert.That(compilerDiagnostics.Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+
         var tree = compilation.SyntaxTrees.Single();
         var root = await tree.GetRootAsync();
         var model = compilation.GetSemanticModel(tree);
         var subject = compilation.GetTypeByMetadataName("Subject")!;
         var targetOwner = compilation.GetTypeByMetadataName(intrinsic ? "SharpProof.Attributes.Contract" : "Helpers")!;
+
         Assert.That(subject, Is.Not.Null);
         Assert.That(targetOwner, Is.Not.Null);
         Assert.That(SymbolEqualityComparer.Default.Equals(targetOwner.ContainingAssembly, compilation.Assembly), Is.EqualTo(!intrinsic));
@@ -58,9 +60,13 @@ public sealed class MemberInitializerMethodGroupIntrinsicPlacementAuditTests
         {
             Assert.That(targetOwner.ContainingAssembly.Identity.Name, Is.EqualTo(typeof(ContractApi).Assembly.GetName().Name));
         }
-        var variables = root.DescendantNodes().OfType<VariableDeclaratorSyntax>()
-            .Where(variable => variable.Identifier.ValueText is "ResultDelegate" or "OldDelegate").ToImmutableArray();
+        var variables = root.DescendantNodes()
+            .OfType<VariableDeclaratorSyntax>()
+            .Where(variable => variable.Identifier.ValueText is "ResultDelegate" or "OldDelegate")
+            .ToImmutableArray();
+
         Assert.That(variables, Has.Length.EqualTo(2));
+
         var expectedDiagnosticsBuilder = ImmutableArray.CreateBuilder<string>();
         var bindingsBuilder = ImmutableArray.CreateBuilder<string>();
         foreach (var variable in variables)
@@ -77,7 +83,9 @@ public sealed class MemberInitializerMethodGroupIntrinsicPlacementAuditTests
             var method = methodReference.Method;
             var expectedName = variable.Identifier.ValueText == "ResultDelegate" ? "Result" : "Old";
             var expectedParameterCount = expectedName == "Result" ? 0 : 1;
-            var expectedDefinition = targetOwner.GetMembers(expectedName).OfType<IMethodSymbol>()
+            var expectedDefinition = targetOwner
+                .GetMembers(expectedName)
+                .OfType<IMethodSymbol>()
                 .Single(candidate => candidate.Arity == 1 && candidate.Parameters.Length == expectedParameterCount);
             var member = methodReference.Syntax as MemberAccessExpressionSyntax;
             var delegateType = field!.Type as INamedTypeSymbol;
@@ -87,8 +95,10 @@ public sealed class MemberInitializerMethodGroupIntrinsicPlacementAuditTests
                 Assert.That(field.IsStatic, Is.False);
                 Assert.That(field.IsImplicitlyDeclared, Is.False);
                 Assert.That(SymbolEqualityComparer.Default.Equals(field.ContainingType, subject), Is.True);
-                Assert.That(SymbolEqualityComparer.Default.Equals(
-                    model.GetEnclosingSymbol(methodReference.Syntax.SpanStart), field), Is.True);
+                Assert.That(
+                    SymbolEqualityComparer.Default.Equals(model.GetEnclosingSymbol(methodReference.Syntax.SpanStart), field),
+                    Is.True
+                );
                 Assert.That(methodReference.Parent, Is.SameAs(creation));
                 Assert.That(creation.Target, Is.SameAs(methodReference));
                 Assert.That(operations.OfType<IInvocationOperation>(), Is.Empty);
@@ -119,13 +129,17 @@ public sealed class MemberInitializerMethodGroupIntrinsicPlacementAuditTests
             Assert.That(((GenericNameSyntax)member.Name).TypeArgumentList.Arguments.Single().ToString(), Is.EqualTo("int"));
             Assert.That(member.SyntaxTree, Is.SameAs(tree));
             Assert.That(methodReference.Syntax.Span, Is.EqualTo(variable.Initializer!.Value.Span));
-            bindingsBuilder.Add($"{field.Name}|owner={field}|root={initializer.Kind}|operation={methodReference.Kind}|" +
-                $"delegate={creation.Type}|method={method}|apiAssembly={method.ContainingAssembly.Identity}|span={member.Span}");
+            bindingsBuilder.Add(
+                $"{field.Name}|owner={field}|root={initializer.Kind}|operation={methodReference.Kind}|"
+                    + $"delegate={creation.Type}|method={method}|apiAssembly={method.ContainingAssembly.Identity}|span={member.Span}"
+            );
             if (intrinsic)
             {
-                expectedDiagnosticsBuilder.Add($"SP0024|Error|{filePath}|{member.Span}|" +
-                    $"SharpProof contract 'Contract.{expectedName}' has invalid argument '<placement>': " +
-                    "expected use inside Contract.Ensures");
+                expectedDiagnosticsBuilder.Add(
+                    $"SP0024|Error|{filePath}|{member.Span}|"
+                        + $"SharpProof contract 'Contract.{expectedName}' has invalid argument '<placement>': "
+                        + "expected use inside Contract.Ensures"
+                );
             }
         }
         var expectedDiagnostics = expectedDiagnosticsBuilder.ToImmutable();
@@ -135,18 +149,24 @@ public sealed class MemberInitializerMethodGroupIntrinsicPlacementAuditTests
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(compilation, "contracts");
         var actual = DescribeDiagnostics(diagnostics);
         var expected = string.Join("\n", expectedDiagnostics);
-        var observation = $"sourceSHA256={Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(source)))};" +
-            $"peSHA256={Convert.ToHexString(SHA256.HashData((image).AsSpan()))};compilerErrors=0\n" +
-            string.Join("\n", bindings) + "\n" + runtimeBinding +
-            $"\nExpected complete diagnostics: [{expected}]\nActual complete diagnostics: [{actual}]";
+        var observation =
+            $"sourceSHA256={Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(source)))};"
+            + $"peSHA256={Convert.ToHexString(SHA256.HashData((image).AsSpan()))};compilerErrors=0\n"
+            + string.Join("\n", bindings)
+            + "\n"
+            + runtimeBinding
+            + $"\nExpected complete diagnostics: [{expected}]\nActual complete diagnostics: [{actual}]";
         await TestContext.Out.WriteLineAsync(observation);
+
         Assert.That(actual, Is.EqualTo(expected), observation);
     }
 
     private static string VerifyConstructionAndDelegates(ImmutableArray<byte> image, bool intrinsic)
     {
         if (image.IsDefault)
-        { throw new ArgumentNullException(nameof(image)); }
+        {
+            throw new ArgumentNullException(nameof(image));
+        }
         var runtime = new AssemblyLoadContext("MemberInitializerMethodGroups", isCollectible: true);
         try
         {
@@ -164,8 +184,8 @@ public sealed class MemberInitializerMethodGroupIntrinsicPlacementAuditTests
             var expectedOwner = intrinsic ? typeof(ContractApi) : assembly.GetType("Helpers")!;
             AssertDelegate(resultDelegate, expectedOwner, "Result");
             AssertDelegate(oldDelegate, expectedOwner, "Old");
-            return "CLR construction succeeded; delegates were created without invocation; " +
-                $"Result={resultDelegate.Method};Old={oldDelegate.Method};owner={expectedOwner.AssemblyQualifiedName}";
+            return "CLR construction succeeded; delegates were created without invocation; "
+                + $"Result={resultDelegate.Method};Old={oldDelegate.Method};owner={expectedOwner.AssemblyQualifiedName}";
         }
         finally
         {
@@ -192,9 +212,15 @@ public sealed class MemberInitializerMethodGroupIntrinsicPlacementAuditTests
     private static string DescribeDiagnostics(IEnumerable<Diagnostic> diagnostics)
     {
         System.ArgumentNullException.ThrowIfNull(diagnostics);
-        return string.Join("\n", diagnostics.OrderBy(diagnostic => diagnostic.Location.SourceTree?.FilePath, StringComparer.Ordinal)
-            .ThenBy(diagnostic => diagnostic.Location.SourceSpan.Start).Select(diagnostic =>
-                $"{diagnostic.Id}|{diagnostic.Severity}|{diagnostic.Location.SourceTree?.FilePath}|{diagnostic.Location.SourceSpan}|" +
-                diagnostic.GetMessage(CultureInfo.InvariantCulture)));
+        return string.Join(
+            "\n",
+            diagnostics
+                .OrderBy(diagnostic => diagnostic.Location.SourceTree?.FilePath, StringComparer.Ordinal)
+                .ThenBy(diagnostic => diagnostic.Location.SourceSpan.Start)
+                .Select(diagnostic =>
+                    $"{diagnostic.Id}|{diagnostic.Severity}|{diagnostic.Location.SourceTree?.FilePath}|{diagnostic.Location.SourceSpan}|"
+                    + diagnostic.GetMessage(CultureInfo.InvariantCulture)
+                )
+        );
     }
 }

@@ -9,8 +9,7 @@ namespace SharpProof.Worker.Test;
 [TestFixture]
 internal sealed class WorkerVcFieldTests
 {
-    private const string Source =
-        """
+    private const string Source = """
         using SharpProof.Attributes;
         public sealed class Box {
             public int Value;
@@ -91,7 +90,9 @@ internal sealed class WorkerVcFieldTests
     public void FieldsAreModeled(string method, WorkerClaimOutcome expected)
     {
         System.ArgumentNullException.ThrowIfNull(method);
+
         var claim = Claim(method);
+
         Assert.That(claim.Outcome, Is.EqualTo(expected), claim.Reason.ToString());
     }
 
@@ -100,7 +101,8 @@ internal sealed class WorkerVcFieldTests
         System.ArgumentNullException.ThrowIfNull(method);
         var response = s_response!;
         var callable = response.Manifest.Callables.Single(callable =>
-            callable.CallableId.Contains("." + method + "(", StringComparison.Ordinal));
+            callable.CallableId.Contains("." + method + "(", StringComparison.Ordinal)
+        );
         return response.ClaimResults.Single(result => callable.ClaimIds.Contains(result.ClaimId));
     }
 }

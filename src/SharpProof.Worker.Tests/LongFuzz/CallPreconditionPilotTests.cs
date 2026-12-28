@@ -46,8 +46,11 @@ public sealed class CallPreconditionPilotTests
                 Assert.That(observed.CallerExcluded, Is.GreaterThan(0), "seed " + seed);
                 Assert.That(observed.CalleeAdmittedOnAdmittedCallPath, Is.GreaterThan(0), "seed " + seed);
                 Assert.That(observed.BodyMismatch, Is.False, "seed " + seed + " CLR body differs from expected path");
-                Assert.That(observed.CallerAdmittedViolations > 0,
-                    Is.EqualTo(variant is CallVariant.AlignedFalse or CallVariant.WiderTrue), "seed " + seed);
+                Assert.That(
+                    observed.CallerAdmittedViolations > 0,
+                    Is.EqualTo(variant is CallVariant.AlignedFalse or CallVariant.WiderTrue),
+                    "seed " + seed
+                );
                 if (variant == CallVariant.WiderTrue)
                 {
                     Assert.That(observed.CalleeRejectedOnAdmittedCallPath, Is.GreaterThan(0), "seed " + seed);
@@ -69,41 +72,63 @@ public sealed class CallPreconditionPilotTests
                 }
                 if (claim.Outcome == WorkerClaimOutcome.Refuted && observed.CallerAdmittedViolations == 0)
                 {
-                    findings.Add("RefutedNotObserved seed=" + seed + " on " + observed.CallerAdmitted +
-                        " admitted CLR inputs\n" + source);
+                    findings.Add("RefutedNotObserved seed=" + seed + " on " + observed.CallerAdmitted + " admitted CLR inputs\n" + source);
                 }
-                cases.Add(new
-                {
-                    Seed = seed,
-                    Domain = domain.Name,
-                    Variant = variant.ToString(),
-                    observed.CallerAdmitted,
-                    observed.CallerExcluded,
-                    observed.CalleeRejectedOnAdmittedCallPath,
-                    observed.CalleeAdmittedOnAdmittedCallPath,
-                    observed.GuardedSkippedCalls,
-                    observed.CallerAdmittedViolations,
-                    observed.CallerExcludedViolations,
-                    observed.Witness,
-                    Outcome = claim.Outcome.ToString(),
-                    Reason = claim.Reason.ToString(),
-                    Vacuity = claim.Vacuity.ToString()
-                });
-                await TestContext.Progress.WriteLineAsync("seed=" + seed + " " + domain.Name + "/" + variant +
-                    " admitted=" + observed.CallerAdmitted + " callee-rejected=" + observed.CalleeRejectedOnAdmittedCallPath +
-                    " violation=" + (observed.Witness ?? "none") + " worker=" + claim.Outcome + "/" + claim.Reason);
+                cases.Add(
+                    new
+                    {
+                        Seed = seed,
+                        Domain = domain.Name,
+                        Variant = variant.ToString(),
+                        observed.CallerAdmitted,
+                        observed.CallerExcluded,
+                        observed.CalleeRejectedOnAdmittedCallPath,
+                        observed.CalleeAdmittedOnAdmittedCallPath,
+                        observed.GuardedSkippedCalls,
+                        observed.CallerAdmittedViolations,
+                        observed.CallerExcludedViolations,
+                        observed.Witness,
+                        Outcome = claim.Outcome.ToString(),
+                        Reason = claim.Reason.ToString(),
+                        Vacuity = claim.Vacuity.ToString(),
+                    }
+                );
+                await TestContext.Progress.WriteLineAsync(
+                    "seed="
+                        + seed
+                        + " "
+                        + domain.Name
+                        + "/"
+                        + variant
+                        + " admitted="
+                        + observed.CallerAdmitted
+                        + " callee-rejected="
+                        + observed.CalleeRejectedOnAdmittedCallPath
+                        + " violation="
+                        + (observed.Witness ?? "none")
+                        + " worker="
+                        + claim.Outcome
+                        + "/"
+                        + claim.Reason
+                );
             }
         }
         var output = Path.Combine(TestRepository.FindRoot(), "artifacts", "precondition-pilot");
         Directory.CreateDirectory(output);
-        await File.WriteAllTextAsync(Path.Combine(output, "call-metrics.json"), JsonSerializer.Serialize(new
-        {
-            Baseline = "dbe2f7ad1a6c33320a7d534217f52485372f46db",
-            Inputs = s_values,
-            Totals = totals,
-            Cases = cases,
-            Findings = findings
-        }));
+        await File.WriteAllTextAsync(
+            Path.Combine(output, "call-metrics.json"),
+            JsonSerializer.Serialize(
+                new
+                {
+                    Baseline = "dbe2f7ad1a6c33320a7d534217f52485372f46db",
+                    Inputs = s_values,
+                    Totals = totals,
+                    Cases = cases,
+                    Findings = findings,
+                }
+            )
+        );
+
         Assert.That(totals["compiled"], Is.EqualTo(16));
         Assert.That(findings, Is.Empty, string.Join("\n\n", findings));
     }
@@ -113,7 +138,7 @@ public sealed class CallPreconditionPilotTests
         AlignedTrue,
         AlignedFalse,
         WiderTrue,
-        GuardedTrue
+        GuardedTrue,
     }
 
     private sealed record Domain(string Name, string[] Callee, string[] WiderCaller);
@@ -123,29 +148,36 @@ public sealed class CallPreconditionPilotTests
         yield return new("interval", ["x >= -2", "x <= 2"], ["x >= -3", "x <= 3"]);
         yield return new("implication", ["x >= -2", "x < 1 || y >= 1"], ["x >= -2"]);
         yield return new("excluded-point", ["x >= -3", "x <= 3", "x != 0"], ["x >= -3", "x <= 3"]);
-        yield return new("dependent-boundary", ["x >= -2", "x <= 2", "x < 0 || y >= 0"],
-            ["x >= -2", "x <= 2"]);
+        yield return new("dependent-boundary", ["x >= -2", "x <= 2", "x < 0 || y >= 0"], ["x >= -2", "x <= 2"]);
     }
 
     private static string Source(Domain domain, CallVariant variant)
     {
-        var callerClauses = variant is CallVariant.AlignedTrue or CallVariant.AlignedFalse
-            ? domain.Callee : domain.WiderCaller;
+        var callerClauses = variant is CallVariant.AlignedTrue or CallVariant.AlignedFalse ? domain.Callee : domain.WiderCaller;
         var callerRequires = string.Join(" ", callerClauses.Select(clause => "Contract.Requires(" + clause + ");"));
         var calleeRequires = string.Join(" ", domain.Callee.Select(clause => "Contract.Requires(" + clause + ");"));
         var callerPre = Conjunction(callerClauses);
         var calleePre = Conjunction(domain.Callee);
-        var body = variant == CallVariant.GuardedTrue
-            ? "if (!(" + calleePre + ")) return 1; return Callee(x, y);"
-            : "return Callee(x, y);";
-        return "using SharpProof.Attributes; public static class C { " +
-            "public static bool CallerPre(int x, int y) => " + callerPre + "; " +
-            "public static bool CalleePre(int x, int y) => " + calleePre + "; " +
-            "private static int Callee(int x, int y) { " + calleeRequires +
-            " return (" + calleePre + ") ? 1 : 0; } " +
-            "public static int Target(int x, int y) { " + callerRequires +
-            " Contract.Ensures(Contract.Result<int>() == " + (variant == CallVariant.AlignedFalse ? 0 : 1) +
-            "); " + body + " } }";
+        var body = variant == CallVariant.GuardedTrue ? "if (!(" + calleePre + ")) return 1; return Callee(x, y);" : "return Callee(x, y);";
+        return "using SharpProof.Attributes; public static class C { "
+            + "public static bool CallerPre(int x, int y) => "
+            + callerPre
+            + "; "
+            + "public static bool CalleePre(int x, int y) => "
+            + calleePre
+            + "; "
+            + "private static int Callee(int x, int y) { "
+            + calleeRequires
+            + " return ("
+            + calleePre
+            + ") ? 1 : 0; } "
+            + "public static int Target(int x, int y) { "
+            + callerRequires
+            + " Contract.Ensures(Contract.Result<int>() == "
+            + (variant == CallVariant.AlignedFalse ? 0 : 1)
+            + "); "
+            + body
+            + " } }";
     }
 
     private static string Conjunction(string[] clauses)
@@ -156,17 +188,34 @@ public sealed class CallPreconditionPilotTests
     private static CSharpCompilation Compile(string source, bool contractsEnabled)
     {
         string[] symbols = contractsEnabled ? [Contract.ConditionalSymbol] : [];
-        var tree = CSharpSyntaxTree.ParseText(source,
-            new CSharpParseOptions(LanguageVersion.CSharp12, preprocessorSymbols: symbols), "/project/Subject.cs");
-        return CSharpCompilation.Create("CallPreconditionPilot_" + Guid.NewGuid().ToString("N"), [tree],
+        var tree = CSharpSyntaxTree.ParseText(
+            source,
+            new CSharpParseOptions(LanguageVersion.CSharp12, preprocessorSymbols: symbols),
+            "/project/Subject.cs"
+        );
+        return CSharpCompilation.Create(
+            "CallPreconditionPilot_" + Guid.NewGuid().ToString("N"),
+            [tree],
             TestMetadataReferences.WithSharpProof,
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary,
-                optimizationLevel: OptimizationLevel.Release, nullableContextOptions: NullableContextOptions.Enable));
+            new CSharpCompilationOptions(
+                OutputKind.DynamicallyLinkedLibrary,
+                optimizationLevel: OptimizationLevel.Release,
+                nullableContextOptions: NullableContextOptions.Enable
+            )
+        );
     }
 
-    private sealed record ClrObservation(int CallerAdmitted, int CallerExcluded,
-        int CalleeRejectedOnAdmittedCallPath, int CalleeAdmittedOnAdmittedCallPath, int GuardedSkippedCalls,
-        int CallerAdmittedViolations, int CallerExcludedViolations, string? Witness, bool BodyMismatch);
+    private sealed record ClrObservation(
+        int CallerAdmitted,
+        int CallerExcluded,
+        int CalleeRejectedOnAdmittedCallPath,
+        int CalleeAdmittedOnAdmittedCallPath,
+        int GuardedSkippedCalls,
+        int CallerAdmittedViolations,
+        int CallerExcludedViolations,
+        string? Witness,
+        bool BodyMismatch
+    );
 
     private static ClrObservation ObserveClr(string source, CallVariant variant)
     {
@@ -235,8 +284,17 @@ public sealed class CallPreconditionPilotTests
                     }
                 }
             }
-            return new(admitted, excluded, calleeRejected, calleeAdmitted, skipped,
-                admittedViolations, excludedViolations, witness, bodyMismatch);
+            return new(
+                admitted,
+                excluded,
+                calleeRejected,
+                calleeAdmitted,
+                skipped,
+                admittedViolations,
+                excludedViolations,
+                witness,
+                bodyMismatch
+            );
         }
         finally
         {
@@ -250,8 +308,15 @@ public sealed class CallPreconditionPilotTests
         var errors = compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ToArray();
         Assert.That(errors, Is.Empty, string.Join(" | ", errors.Select(error => error.ToString())) + "\n" + source);
         var discovery = new ClaimManifestBuilder(compilation).Build();
-        var artifact = CompilerManifestArtifactProducer.Create(compilation, "/project", "net9.0", WorkerFeatureSet.All,
-            discovery, WorkerBudgets.DefaultMaximumExpressionDepth, TestContext.CurrentContext.CancellationToken);
+        var artifact = CompilerManifestArtifactProducer.Create(
+            compilation,
+            "/project",
+            "net9.0",
+            WorkerFeatureSet.All,
+            discovery,
+            WorkerBudgets.DefaultMaximumExpressionDepth,
+            TestContext.CurrentContext.CancellationToken
+        );
         using var project = await ShadowTestProject.CreateAsync(artifact);
         using var worker = SharpProofWorker.Create(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
@@ -259,9 +324,15 @@ public sealed class CallPreconditionPilotTests
         Assert.That(WorkerProtocolJson.Validate(response).IsValid, Is.True);
         // Calls also produce call-precondition claims for Target. Select the
         // generated Ensures by kind, then join its response by claim ID.
-        var claims = response.ClaimResults.Where(result => artifact.Manifest.Claims.Any(item =>
-            item.ClaimId == result.ClaimId && item.CallableId.Contains("Target", StringComparison.Ordinal) &&
-            item.Kind == WorkerClaimKind.Postcondition)).ToArray();
+        var claims = response
+            .ClaimResults.Where(result =>
+                artifact.Manifest.Claims.Any(item =>
+                    item.ClaimId == result.ClaimId
+                    && item.CallableId.Contains("Target", StringComparison.Ordinal)
+                    && item.Kind == WorkerClaimKind.Postcondition
+                )
+            )
+            .ToArray();
         Assert.That(claims, Has.Length.EqualTo(1), source);
         return claims[0];
     }

@@ -23,18 +23,32 @@ internal sealed class NativeTaskRuntimePremiseTests
     private const string RuntimeScope = "joined-isolated-cumulative-runtime-premises";
     private static readonly ImmutableArray<string> QuantityNames =
     [
-        "RawTraceArrayAttemptsPerFaultEpisode", "RawTracePayloadBytesPerArrayAttempt",
-        "ResolverArrayAttemptsPerFaultEpisode", "ResolverSlotsPerArrayAttempt",
-        "FaultConstructionBytesPerFaultEpisode", "ResolverReferentBytesPerFaultEpisode",
-        "SchedulingBytesPerChildStartAttempt", "JoinBytesPerJoinAttempt", "AwaitBytesPerConfiguredAwait",
-        "InitializationBytesPerInvocation", "TotalFaultEpisodesPerInvocation"
+        "RawTraceArrayAttemptsPerFaultEpisode",
+        "RawTracePayloadBytesPerArrayAttempt",
+        "ResolverArrayAttemptsPerFaultEpisode",
+        "ResolverSlotsPerArrayAttempt",
+        "FaultConstructionBytesPerFaultEpisode",
+        "ResolverReferentBytesPerFaultEpisode",
+        "SchedulingBytesPerChildStartAttempt",
+        "JoinBytesPerJoinAttempt",
+        "AwaitBytesPerConfiguredAwait",
+        "InitializationBytesPerInvocation",
+        "TotalFaultEpisodesPerInvocation",
     ];
     private static readonly ImmutableArray<long> QuantityValues = [2, 5, 3, 7, 11, 13, 17, 19, 23, 29, 31];
     private static readonly ImmutableArray<string> QuantityUnits =
     [
-        "allocation-attempts", "payload-bytes", "allocation-attempts", "reference-slots",
-        "managed-instance-bytes", "managed-instance-bytes", "managed-instance-bytes", "managed-instance-bytes",
-        "managed-instance-bytes", "managed-instance-bytes", "fault-episodes"
+        "allocation-attempts",
+        "payload-bytes",
+        "allocation-attempts",
+        "reference-slots",
+        "managed-instance-bytes",
+        "managed-instance-bytes",
+        "managed-instance-bytes",
+        "managed-instance-bytes",
+        "managed-instance-bytes",
+        "managed-instance-bytes",
+        "fault-episodes",
     ];
     private static readonly ImmutableArray<string> QuantityScopes =
     [
@@ -48,7 +62,7 @@ internal sealed class NativeTaskRuntimePremiseTests
         "per-join-attempt:remaining-transitive-join-entire-causal-lifecycle-builder-recording-notification-control",
         "per-configured-await:remaining-transitive-await-entire-causal-lifecycle-builder-recording-notification-control",
         "per-root-invocation:all-causally-reached-transitive-cold-initialization-and-retries",
-        "per-root-invocation:all-source-helper-runtime-scheduler-initialization-and-existing-exception-processing-entries"
+        "per-root-invocation:all-source-helper-runtime-scheduler-initialization-and-existing-exception-processing-entries",
     ];
 
     [TestCase(OptimizationLevel.Debug, false)]
@@ -56,18 +70,23 @@ internal sealed class NativeTaskRuntimePremiseTests
     [TestCase(OptimizationLevel.Debug, true)]
     [TestCase(OptimizationLevel.Release, true)]
     public async Task ActualCompilerArtifactPublishesOnlyTheCompleteOwnedConditionalRuntimeProof(
-        OptimizationLevel optimization, bool configured)
+        OptimizationLevel optimization,
+        bool configured
+    )
     {
         var target = Prepare(optimization, configured, Attributes("complete"));
         var projection = target.ForkJoinProjection!;
         var capture = projection.RuntimePremises!;
         var inventory = capture.Inventory!;
         var shapes = projection.Carriers!.Shapes!;
+
         Assert.That(capture.UnknownReason, Is.Null);
         Assert.That(inventory.RootCallableId, Is.EqualTo(target.Entry.CallableId));
         Assert.That(inventory.ModuleSha256, Is.EqualTo(shapes.ModuleSha256));
         Assert.That(inventory.CompilerIdentity, Is.EqualTo(shapes.CompilerIdentity));
+
         var declarations = inventory.Declarations;
+
         Assert.That(declarations.Quantities, Has.Length.EqualTo(11));
         for (var index = 0; index < QuantityNames.Length; index++)
         {
@@ -76,6 +95,7 @@ internal sealed class NativeTaskRuntimePremiseTests
             Assert.That(declarations.Quantities[index].Evidence, Is.EqualTo(QuantityEvidence(index)));
         }
         var result = await Verify(target);
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.ResourceBound?.UnknownReason);
         Assert.That(result.ResourceBound!.ExecutionScope, Is.EqualTo(RuntimeScope));
         Assert.That(result.ResourceBound.InferredUpperBound, Is.EqualTo(ManualSum(projection).ToString(CultureInfo.InvariantCulture)));
@@ -85,7 +105,9 @@ internal sealed class NativeTaskRuntimePremiseTests
         Assert.That(result.ResourceBound.Asymptotic!.Lower!.UnknownReason, Is.Not.Null.And.Not.Empty);
         Assert.That(result.ResourceBound.Expected!.UnknownReason, Is.Not.Null.And.Not.Empty);
         Assert.That(result.ResourceBound.Accounting, Is.Empty);
+
         var evidence = result.ResourceBound.RuntimePremises!;
+
         Assert.That(evidence, Is.Not.Null);
         Assert.That(evidence.Model, Is.EqualTo(ResourceTaskRuntimePremiseIdentity.Model));
         Assert.That(evidence.ProfileCatalogSha256, Is.EqualTo(ResourceTaskRuntimePremiseIdentity.ProfileCatalogSha256));
@@ -108,10 +130,23 @@ internal sealed class NativeTaskRuntimePremiseTests
             Assert.That(quantity.Evidence, Is.EqualTo(QuantityEvidence(index)));
             Assert.That(quantity.Unit, Is.EqualTo(QuantityUnits[index]));
             Assert.That(quantity.Scope, Is.EqualTo(QuantityScopes[index]));
-            Assert.That(quantity.AssumptionId, Is.EqualTo(ResourceTaskRuntimePremiseIdentity.QuantityAssumptionId(declarations, declarations.Quantities[index])));
+            Assert.That(
+                quantity.AssumptionId,
+                Is.EqualTo(ResourceTaskRuntimePremiseIdentity.QuantityAssumptionId(declarations, declarations.Quantities[index]))
+            );
         }
-        Assert.That(result.Assumptions.Count(static assumption => assumption.Kind == WorkerAssumptionKind.UserAssume && assumption.Used), Is.EqualTo(12));
-        Assert.That(target.Entry.Assumptions.Where(static assumption => assumption.Kind == WorkerAssumptionKind.UserAssume).All(static assumption => !assumption.Used), Is.True, "Compiler declarations do not mark assumptions used before verification.");
+
+        Assert.That(
+            result.Assumptions.Count(static assumption => assumption.Kind == WorkerAssumptionKind.UserAssume && assumption.Used),
+            Is.EqualTo(12)
+        );
+        Assert.That(
+            target
+                .Entry.Assumptions.Where(static assumption => assumption.Kind == WorkerAssumptionKind.UserAssume)
+                .All(static assumption => !assumption.Used),
+            Is.True,
+            "Compiler declarations do not mark assumptions used before verification."
+        );
     }
 
     [TestCase(false)]
@@ -121,14 +156,22 @@ internal sealed class NativeTaskRuntimePremiseTests
         var attributes = Attributes("complete").Replace(DeploymentHash, DeploymentHash.ToUpperInvariant(), StringComparison.Ordinal);
         var target = Prepare(OptimizationLevel.Release, configured, attributes);
         var capture = target.ForkJoinProjection!.RuntimePremises!;
+
         Assert.That(capture.UnknownReason, Is.Null);
         Assert.That(capture.Inventory!.Declarations.DeploymentManifestSha256, Is.EqualTo(DeploymentHash));
+
         var result = await Verify(target);
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.ResourceBound?.UnknownReason);
         Assert.That(result.ResourceBound!.RuntimePremises!.DeploymentManifestSha256, Is.EqualTo(DeploymentHash));
-        Assert.That(result.ResourceBound.InferredUpperBound,
-            Is.EqualTo(ManualSum(target.ForkJoinProjection!).ToString(CultureInfo.InvariantCulture)));
-        Assert.That(result.Assumptions.Count(static assumption => assumption.Kind == WorkerAssumptionKind.UserAssume && assumption.Used), Is.EqualTo(12));
+        Assert.That(
+            result.ResourceBound.InferredUpperBound,
+            Is.EqualTo(ManualSum(target.ForkJoinProjection!).ToString(CultureInfo.InvariantCulture))
+        );
+        Assert.That(
+            result.Assumptions.Count(static assumption => assumption.Kind == WorkerAssumptionKind.UserAssume && assumption.Used),
+            Is.EqualTo(12)
+        );
     }
 
     [TestCase("malformed", false)]
@@ -138,25 +181,28 @@ internal sealed class NativeTaskRuntimePremiseTests
     public async Task RuntimePremiseRootRejectsMalformedOrForeignDeclaredBoundsWithoutPartialEvidence(string mutation, bool configured)
     {
         ArgumentNullException.ThrowIfNull(mutation);
+
         var target = Prepare(OptimizationLevel.Release, configured, Attributes("complete"));
         var claim = target.EffectClaims.Single();
         var cancellation = TestContext.CurrentContext.CancellationToken;
         var payload = mutation switch
         {
             "malformed" => Encoding.UTF8.GetBytes("{}"),
-            "foreign-input" => ResourceExpressionCodec.Encode(ResourceExpression.InputSize(
-                new ResourceInput(1, ResourceInputKind.NonNegativeScalar, "foreign", int.MaxValue)), cancellation),
-            _ => throw new ArgumentOutOfRangeException(nameof(mutation))
+            "foreign-input" => ResourceExpressionCodec.Encode(
+                ResourceExpression.InputSize(new ResourceInput(1, ResourceInputKind.NonNegativeScalar, "foreign", int.MaxValue)),
+                cancellation
+            ),
+            _ => throw new ArgumentOutOfRangeException(nameof(mutation)),
         };
         var malformed = claim with
         {
-            Constraint = claim.Constraint with
-            { ResourceUpperBound = claim.Constraint.ResourceUpperBound! with { UpperBound = payload } }
+            Constraint = claim.Constraint with { ResourceUpperBound = claim.Constraint.ResourceUpperBound! with { UpperBound = payload } },
         };
         CompilerEffectClaimArtifactCodec.Seal(malformed);
         var changed = target with { EffectClaims = target.EffectClaims.SetItem(0, malformed) };
         var rejected = await Verify(changed);
         AssertUnknown(rejected);
+
         Assert.That(rejected.Reason, Is.EqualTo(WorkerClaimReason.UnsupportedContract));
         Assert.That(rejected.ResourceBound!.UnknownReason, Is.EqualTo("ForkJoinDeclaredBoundInvalid"));
         Assert.That(rejected.EffectWitness, Is.Null);
@@ -173,11 +219,14 @@ internal sealed class NativeTaskRuntimePremiseTests
     public async Task ActualAttributesNeverSupplyDefaultsForAbsentOrMalformedPremises(string mutation)
     {
         ArgumentNullException.ThrowIfNull(mutation);
+
         var target = Prepare(OptimizationLevel.Release, false, Attributes(mutation));
         var result = await Verify(target);
         AssertUnknown(result);
         if (mutation == "none")
-        { Assert.That(result.ResourceBound!.UnknownReason, Is.EqualTo("TaskPrimitiveHelperDynamicArrayRouteUnproved")); }
+        {
+            Assert.That(result.ResourceBound!.UnknownReason, Is.EqualTo("TaskPrimitiveHelperDynamicArrayRouteUnproved"));
+        }
         else
         {
             var capture = target.ForkJoinProjection!.RuntimePremises!;
@@ -195,28 +244,41 @@ internal sealed class NativeTaskRuntimePremiseTests
     public void ConfiguredEntryAdmitsOnlyTheCompleteUnusedRuntimeManifestSet(string mutation)
     {
         ArgumentNullException.ThrowIfNull(mutation);
+
         var initial = TestCompilation.Create("ConfiguredRuntimeManifest", [("Subject.cs", Source(Attributes("complete"), true, 1000000))]);
-        var compilation = initial.WithReferences(ReviewedRuntimeReferences.Net8)
+        var compilation = initial
+            .WithReferences(ReviewedRuntimeReferences.Net8)
             .WithOptions(initial.Options.WithPlatform(Platform.X64).WithOptimizationLevel(OptimizationLevel.Release));
         TestCompilation.AssertNoErrors(compilation);
         var cancellation = TestContext.CurrentContext.CancellationToken;
         var target = new ClaimManifestBuilder(compilation, WorkerFeatureSet.All, cancellation).Build().Targets.Values.Single();
         var lowerer = new CompilerCallableLowerer(compilation);
+
         Assert.That(lowerer.Prepare(target, cancellation).ForkJoinProjection, Is.Not.Null);
-        var quantities = target.Entry.Assumptions.Where(static assumption => assumption.Kind == WorkerAssumptionKind.UserAssume).ToImmutableArray();
+
+        var quantities = target
+            .Entry.Assumptions.Where(static assumption => assumption.Kind == WorkerAssumptionKind.UserAssume)
+            .ToImmutableArray();
+
         Assert.That(quantities, Has.Length.EqualTo(12));
+
         var later = quantities[quantities.Length - 1];
         var changed = mutation switch
         {
-            "foreign-user-assumption" => target.Entry.Assumptions.Add(new() { Id = "foreign-user-assumption", Kind = WorkerAssumptionKind.UserAssume }),
+            "foreign-user-assumption" => target.Entry.Assumptions.Add(
+                new() { Id = "foreign-user-assumption", Kind = WorkerAssumptionKind.UserAssume }
+            ),
             "partial-set" => target.Entry.Assumptions.Remove(later),
-            "all-missing" => target.Entry.Assumptions.Where(static assumption => assumption.Kind != WorkerAssumptionKind.UserAssume).ToImmutableArray(),
+            "all-missing" => target
+                .Entry.Assumptions.Where(static assumption => assumption.Kind != WorkerAssumptionKind.UserAssume)
+                .ToImmutableArray(),
             "duplicate-id" => target.Entry.Assumptions.Add(later),
             "used" => target.Entry.Assumptions.Replace(later, later with { Used = true }),
             "wrong-kind" => target.Entry.Assumptions.Replace(later, later with { Kind = WorkerAssumptionKind.TrustedBoundary }),
-            _ => throw new ArgumentOutOfRangeException(nameof(mutation))
+            _ => throw new ArgumentOutOfRangeException(nameof(mutation)),
         };
         var rejected = lowerer.Prepare(target with { Entry = target.Entry with { Assumptions = changed } }, cancellation);
+
         Assert.That(rejected.TotalEntry, Is.Null);
         Assert.That(rejected.ForkJoinProjection, Is.Null);
     }
@@ -244,6 +306,7 @@ internal sealed class NativeTaskRuntimePremiseTests
     public async Task MissingOrAlteredOwnershipNeverPublishesAPrefixOrUsedPremise(string mutation)
     {
         ArgumentNullException.ThrowIfNull(mutation);
+
         var target = Prepare(OptimizationLevel.Release, false, Attributes("complete"));
         var projection = target.ForkJoinProjection!;
         var inventory = projection.RuntimePremises!.Inventory!;
@@ -285,10 +348,22 @@ internal sealed class NativeTaskRuntimePremiseTests
                 changed = inventory with { Declarations = declarations with { DeploymentManifestSha256 = new string('b', 64) } };
                 break;
             case "quantity-value":
-                changed = inventory with { Declarations = declarations with { Quantities = declarations.Quantities.SetItem(0, declarations.Quantities[0] with { UpperBound = 3 }) } };
+                changed = inventory with
+                {
+                    Declarations = declarations with
+                    {
+                        Quantities = declarations.Quantities.SetItem(0, declarations.Quantities[0] with { UpperBound = 3 }),
+                    },
+                };
                 break;
             case "quantity-evidence":
-                changed = inventory with { Declarations = declarations with { Quantities = declarations.Quantities.SetItem(0, declarations.Quantities[0] with { Evidence = "changed support" }) } };
+                changed = inventory with
+                {
+                    Declarations = declarations with
+                    {
+                        Quantities = declarations.Quantities.SetItem(0, declarations.Quantities[0] with { Evidence = "changed support" }),
+                    },
+                };
                 break;
             case "missing-deployment-id":
                 entry = entry with { Assumptions = entry.Assumptions.Remove(deployment) };
@@ -300,7 +375,10 @@ internal sealed class NativeTaskRuntimePremiseTests
                 entry = entry with { Assumptions = entry.Assumptions.Replace(quantity, quantity with { Id = quantity.Id + "-changed" }) };
                 break;
             case "assumption-kind":
-                entry = entry with { Assumptions = entry.Assumptions.Replace(quantity, quantity with { Kind = WorkerAssumptionKind.TrustedBoundary }) };
+                entry = entry with
+                {
+                    Assumptions = entry.Assumptions.Replace(quantity, quantity with { Kind = WorkerAssumptionKind.TrustedBoundary }),
+                };
                 break;
             case "duplicate-id":
                 entry = entry with { Assumptions = [.. entry.Assumptions, quantity] };
@@ -310,11 +388,24 @@ internal sealed class NativeTaskRuntimePremiseTests
                 break;
             case "reference-hash":
                 var reference = compilation.ResourceMetadataReferences.Single();
-                compilation = compilation with { ResourceMetadataReferences = [reference with { Modules = [reference.Modules.Single() with { Sha256 = "bad" }] }] };
+                compilation = compilation with
+                {
+                    ResourceMetadataReferences = [reference with { Modules = [reference.Modules.Single() with { Sha256 = "bad" }] }],
+                };
                 break;
             case "reference-conflict":
                 var original = compilation.ResourceMetadataReferences.Single();
-                compilation = compilation with { ResourceMetadataReferences = [original, original with { Modules = [original.Modules.Single() with { Sha256 = new string('b', 64) }] }] };
+                compilation = compilation with
+                {
+                    ResourceMetadataReferences =
+                    [
+                        original,
+                        original with
+                        {
+                            Modules = [original.Modules.Single() with { Sha256 = new string('b', 64) }],
+                        },
+                    ],
+                };
                 break;
             case "layout-platform":
                 compilation = compilation with { ResourceTargetPlatform = "AnyCpu" };
@@ -323,7 +414,9 @@ internal sealed class NativeTaskRuntimePremiseTests
                 throw new ArgumentOutOfRangeException(nameof(mutation));
         }
         if (!ReferenceEquals(changed, inventory))
-        { projection = projection with { RuntimePremises = new(changed, null) }; }
+        {
+            projection = projection with { RuntimePremises = new(changed, null) };
+        }
         target = target with { Entry = entry, Compilation = compilation, ForkJoinProjection = projection };
         AssertUnknown(await Verify(target));
     }
@@ -335,6 +428,7 @@ internal sealed class NativeTaskRuntimePremiseTests
         var target = Prepare(OptimizationLevel.Release, configured, Attributes("complete"), 0);
         var result = await Verify(target);
         AssertUnknown(result);
+
         Assert.That(result.EffectWitness, Is.Null);
     }
 
@@ -352,9 +446,12 @@ internal sealed class NativeTaskRuntimePremiseTests
     public void StrictProjectionCodecRejectsMalformedRuntimePremises(string mutation)
     {
         ArgumentNullException.ThrowIfNull(mutation);
+
         var target = Prepare(OptimizationLevel.Release, false, Attributes("complete"));
         var cancellation = TestContext.CurrentContext.CancellationToken;
-        var json = JsonNode.Parse(CompilerForkJoinProjectionCodec.Encode(target.ForkJoinProjection!, target.TotalEntry!, cancellation))!.AsObject();
+        var json = JsonNode
+            .Parse(CompilerForkJoinProjectionCodec.Encode(target.ForkJoinProjection!, target.TotalEntry!, cancellation))!
+            .AsObject();
         var capture = json["runtimePremises"]!.AsObject();
         var value = capture["value"]!.AsObject();
         switch (mutation)
@@ -397,8 +494,14 @@ internal sealed class NativeTaskRuntimePremiseTests
         }
         var text = json.ToJsonString();
         if (mutation == "duplicate-property")
-        { text = text.Replace("\"runtimePremises\":", "\"runtimePremises\":null,\"runtimePremises\":", StringComparison.Ordinal); }
-        Action decode = () => { _ = CompilerForkJoinProjectionCodec.Decode(Encoding.UTF8.GetBytes(text), target.TotalEntry!, cancellation); };
+        {
+            text = text.Replace("\"runtimePremises\":", "\"runtimePremises\":null,\"runtimePremises\":", StringComparison.Ordinal);
+        }
+        Action decode = () =>
+        {
+            _ = CompilerForkJoinProjectionCodec.Decode(Encoding.UTF8.GetBytes(text), target.TotalEntry!, cancellation);
+        };
+
         Assert.Throws<InvalidDataException>(decode);
     }
 
@@ -408,35 +511,82 @@ internal sealed class NativeTaskRuntimePremiseTests
     {
         using var project = await WorkerTests.TestProject.CreateAsync(Source(Attributes("complete"), configured, 1000000));
         project.UseNetCoreReferencePack(8);
-        var request = await project.CreateRequestAsync(cacheEnabled: true,
-            compilationOptions: TestCompilation.CreateOptions(OutputKind.DynamicallyLinkedLibrary).WithPlatform(Platform.X64));
+        var request = await project.CreateRequestAsync(
+            cacheEnabled: true,
+            compilationOptions: TestCompilation.CreateOptions(OutputKind.DynamicallyLinkedLibrary).WithPlatform(Platform.X64)
+        );
         using var worker = SharpProofWorker.Create(request.Budgets);
         var first = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
         var cached = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
-        Assert.That(first.ClaimResults.Single().Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), first.ClaimResults.Single().ResourceBound?.UnknownReason);
+
+        Assert.That(
+            first.ClaimResults.Single().Outcome,
+            Is.EqualTo(WorkerClaimOutcome.Proven),
+            first.ClaimResults.Single().ResourceBound?.UnknownReason
+        );
         Assert.That(cached.ClaimResults.Single().Outcome, Is.EqualTo(WorkerClaimOutcome.Proven));
         Assert.That(cached.Summary.CacheStatus, Is.EqualTo(WorkerCacheStatus.Hit));
-        Assert.That(WorkerProtocolJson.ValidateForRequest(cached, WorkerProtocolJson.ComputeRequestHash(request), cached.InputHash,
-            cached.Manifest, request, cached.Summary.Versions).IsValid, Is.True);
+        Assert.That(
+            WorkerProtocolJson
+                .ValidateForRequest(
+                    cached,
+                    WorkerProtocolJson.ComputeRequestHash(request),
+                    cached.InputHash,
+                    cached.Manifest,
+                    request,
+                    cached.Summary.Versions
+                )
+                .IsValid,
+            Is.True
+        );
+
         var evidence = cached.ClaimResults.Single().ResourceBound!.RuntimePremises!;
+
         Assert.That(evidence.Quantities, Has.Length.EqualTo(11));
+
         var strict = request with { AssumptionPolicy = WorkerAssumptionPolicy.Error };
         var strictResult = await worker.VerifyAsync(strict, cancellationToken: TestContext.CurrentContext.CancellationToken);
+
         Assert.That(strictResult.ClaimResults.Single().Outcome, Is.EqualTo(WorkerClaimOutcome.Proven));
+
         using var sarif = JsonDocument.Parse(Launcher.SarifProjection.Serialize(strict, strictResult, project.DirectoryPath));
         var rows = sarif.RootElement.GetProperty("runs")[0].GetProperty("results");
         var policy = rows.EnumerateArray().Single(static row => row.GetProperty("ruleId").GetString() == "SP0048");
+
         Assert.That(policy.GetProperty("kind").GetString(), Is.EqualTo("fail"));
         Assert.That(policy.GetProperty("level").GetString(), Is.EqualTo("error"));
         Assert.That(policy.GetProperty("message").GetProperty("text").GetString(), Does.Contain(evidence.DeploymentAssumptionId));
+
         var proven = rows.EnumerateArray().Single(static row => row.GetProperty("ruleId").GetString() == "SharpProof.Proven");
+
         Assert.That(proven.GetProperty("message").GetProperty("text").GetString(), Does.Contain(RuntimeScope));
+
         var reported = proven.GetProperty("properties").GetProperty("result").GetProperty("resourceBound").GetProperty("runtimePremises");
+
         Assert.That(reported.GetProperty("deploymentEvidence").GetString(), Is.EqualTo(DeploymentEvidence));
         Assert.That(reported.GetProperty("quantities").GetArrayLength(), Is.EqualTo(11));
+
         var original = WorkerProtocolJson.SerializeResponse(cached);
-        foreach (var mutation in new[] { "missing-property", "unknown-property", "duplicate-property", "root", "module", "compiler",
-            "reference", "declaration-hash", "deployment-id", "quantity-id", "unit", "scope", "upper", "quantity-evidence", "missing-quantity" })
+        foreach (
+            var mutation in new[]
+            {
+                "missing-property",
+                "unknown-property",
+                "duplicate-property",
+                "root",
+                "module",
+                "compiler",
+                "reference",
+                "declaration-hash",
+                "deployment-id",
+                "quantity-id",
+                "unit",
+                "scope",
+                "upper",
+                "quantity-evidence",
+                "missing-quantity",
+            }
+        )
         {
             var json = JsonNode.Parse(original)!.AsObject();
             var bound = json["claimResults"]![0]!["resourceBound"]!.AsObject();
@@ -492,7 +642,9 @@ internal sealed class NativeTaskRuntimePremiseTests
             }
             var text = json.ToJsonString();
             if (mutation == "duplicate-property")
-            { text = text.Replace("\"runtimePremises\":", "\"runtimePremises\":null,\"runtimePremises\":", StringComparison.Ordinal); }
+            {
+                text = text.Replace("\"runtimePremises\":", "\"runtimePremises\":null,\"runtimePremises\":", StringComparison.Ordinal);
+            }
             AssertMalformedResponse(text, mutation);
         }
     }
@@ -500,8 +652,14 @@ internal sealed class NativeTaskRuntimePremiseTests
     private static async Task<WorkerClaimResult> Verify(CompilerCallablePreparation target)
     {
         ArgumentNullException.ThrowIfNull(target);
-        return (await NativeEffectClaims.VerifyAsync(target, CallableEntryFeasibility.Feasible, new WorkerBudgets(),
-            TestContext.CurrentContext.CancellationToken)).Single();
+        return (
+            await NativeEffectClaims.VerifyAsync(
+                target,
+                CallableEntryFeasibility.Feasible,
+                new WorkerBudgets(),
+                TestContext.CurrentContext.CancellationToken
+            )
+        ).Single();
     }
 
     private static void AssertUnknown(WorkerClaimResult result)
@@ -525,25 +683,46 @@ internal sealed class NativeTaskRuntimePremiseTests
         ArgumentNullException.ThrowIfNull(mutation);
         WorkerVerifyResponse? decoded;
         try
-        { decoded = WorkerProtocolJson.DeserializeResponse(json); }
-        catch (JsonException) { return; }
-        catch (InvalidDataException) { return; }
+        {
+            decoded = WorkerProtocolJson.DeserializeResponse(json);
+        }
+        catch (JsonException)
+        {
+            return;
+        }
+        catch (InvalidDataException)
+        {
+            return;
+        }
         Assert.That(decoded, Is.Not.Null, mutation);
         Assert.That(WorkerProtocolJson.Validate(decoded!).IsValid, Is.False, mutation);
     }
 
-    private static CompilerCallablePreparation Prepare(OptimizationLevel optimization, bool configured, string attributes, long upper = 1000000)
+    private static CompilerCallablePreparation Prepare(
+        OptimizationLevel optimization,
+        bool configured,
+        string attributes,
+        long upper = 1000000
+    )
     {
         ArgumentNullException.ThrowIfNull(attributes);
         ArgumentOutOfRangeException.ThrowIfNegative(upper);
         var initial = TestCompilation.Create("TaskRuntimePremises", [("Subject.cs", Source(attributes, configured, upper))]);
-        var compilation = initial.WithReferences(ReviewedRuntimeReferences.Net8)
+        var compilation = initial
+            .WithReferences(ReviewedRuntimeReferences.Net8)
             .WithOptions(initial.Options.WithPlatform(Platform.X64).WithOptimizationLevel(optimization));
         TestCompilation.AssertNoErrors(compilation);
         var cancellation = TestContext.CurrentContext.CancellationToken;
         var discovery = new ClaimManifestBuilder(compilation, WorkerFeatureSet.All, cancellation).Build();
-        var artifact = CompilerManifestArtifactProducer.Create(compilation, "/project", "net8.0", WorkerFeatureSet.All,
-            discovery, WorkerBudgets.DefaultMaximumExpressionDepth, cancellation);
+        var artifact = CompilerManifestArtifactProducer.Create(
+            compilation,
+            "/project",
+            "net8.0",
+            WorkerFeatureSet.All,
+            discovery,
+            WorkerBudgets.DefaultMaximumExpressionDepth,
+            cancellation
+        );
         var json = CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellation);
         CompilerManifestArtifactJson.DeserializePrepared(json, out var preparations, cancellation);
         var target = preparations.Single();
@@ -556,36 +735,55 @@ internal sealed class NativeTaskRuntimePremiseTests
     {
         ArgumentNullException.ThrowIfNull(attributes);
         ArgumentOutOfRangeException.ThrowIfNegative(upper);
-        return "using SharpProof.Attributes;using System.Threading.Tasks;public static class C{" + attributes +
-            "[ResourceUpperBound(ResourceMetric.AllocatedBytes," + upper.ToString(CultureInfo.InvariantCulture) +
-            "L)]public static " + (configured ? "async " : "") + "Task Target(int n)=>" + (configured ? "await " : "") +
-            "Task.WhenAll(Task.Run(()=>Child(n)),Task.Run(()=>Child(n)))" + (configured ? ".ConfigureAwait(false)" : "") +
-            ";static void Child(int n){var values=new int[3];}}";
+        return "using SharpProof.Attributes;using System.Threading.Tasks;public static class C{"
+            + attributes
+            + "[ResourceUpperBound(ResourceMetric.AllocatedBytes,"
+            + upper.ToString(CultureInfo.InvariantCulture)
+            + "L)]public static "
+            + (configured ? "async " : "")
+            + "Task Target(int n)=>"
+            + (configured ? "await " : "")
+            + "Task.WhenAll(Task.Run(()=>Child(n)),Task.Run(()=>Child(n)))"
+            + (configured ? ".ConfigureAwait(false)" : "")
+            + ";static void Child(int n){var values=new int[3];}}";
     }
 
     private static string Attributes(string mutation)
     {
         ArgumentNullException.ThrowIfNull(mutation);
         if (mutation == "none")
-        { return string.Empty; }
+        {
+            return string.Empty;
+        }
         var attributes = new StringBuilder();
         if (mutation != "missing-deployment")
         {
             attributes.Append("[ResourceTaskDeployment(");
-            attributes.Append(mutation == "unsupported-profile" ? "(ResourceTaskDeploymentProfile)999" :
-                "ResourceTaskDeploymentProfile.CoreClr8032LinuxX64OrdinaryJitStockClosed");
-            attributes.Append(",\"").Append(mutation == "invalid-deployment-hash" ? "bad" : DeploymentHash)
-                .Append("\",\"").Append(DeploymentEvidence).Append("\")]");
+            attributes.Append(
+                mutation == "unsupported-profile"
+                    ? "(ResourceTaskDeploymentProfile)999"
+                    : "ResourceTaskDeploymentProfile.CoreClr8032LinuxX64OrdinaryJitStockClosed"
+            );
+            attributes
+                .Append(",\"")
+                .Append(mutation == "invalid-deployment-hash" ? "bad" : DeploymentHash)
+                .Append("\",\"")
+                .Append(DeploymentEvidence)
+                .Append("\")]");
         }
         // Source order is deliberately reversed; transport must restore the typed canonical order.
         for (var index = QuantityNames.Length - 1; index >= 0; index--)
         {
             if (mutation == "missing-quantity" && index == 10)
-            { continue; }
+            {
+                continue;
+            }
             AppendQuantity(attributes, index, mutation == "negative" && index == 0 ? -1 : QuantityValues[index]);
         }
         if (mutation == "duplicate-quantity")
-        { AppendQuantity(attributes, 0, QuantityValues[0]); }
+        {
+            AppendQuantity(attributes, 0, QuantityValues[0]);
+        }
         return attributes.ToString();
     }
 
@@ -593,16 +791,25 @@ internal sealed class NativeTaskRuntimePremiseTests
     {
         ArgumentNullException.ThrowIfNull(attributes);
         if ((uint)index >= (uint)QuantityNames.Length)
-        { throw new ArgumentOutOfRangeException(nameof(index)); }
-        attributes.Append("[ResourceTaskRuntimeUpperBound(ResourceTaskRuntimeQuantity.").Append(QuantityNames[index])
-            .Append(',').Append(upper.ToString(CultureInfo.InvariantCulture)).Append("L,\"")
-            .Append(QuantityEvidence(index)).Append("\")]");
+        {
+            throw new ArgumentOutOfRangeException(nameof(index));
+        }
+        attributes
+            .Append("[ResourceTaskRuntimeUpperBound(ResourceTaskRuntimeQuantity.")
+            .Append(QuantityNames[index])
+            .Append(',')
+            .Append(upper.ToString(CultureInfo.InvariantCulture))
+            .Append("L,\"")
+            .Append(QuantityEvidence(index))
+            .Append("\")]");
     }
 
     private static string QuantityEvidence(int index)
     {
         if ((uint)index >= (uint)QuantityNames.Length)
-        { throw new ArgumentOutOfRangeException(nameof(index)); }
+        {
+            throw new ArgumentOutOfRangeException(nameof(index));
+        }
         return "quantity-evidence-" + (index + 1).ToString(CultureInfo.InvariantCulture);
     }
 
@@ -612,9 +819,13 @@ internal sealed class NativeTaskRuntimePremiseTests
         var shapes = projection.Carriers!.Shapes!;
         BigInteger compiler = 40 + 64 * new BigInteger(shapes.MatchedCallbacks);
         foreach (var frame in shapes.CallbackFrames)
-        { compiler += BigInteger.Max(24, 16 + 8 * new BigInteger(frame.Fields.Length)); }
+        {
+            compiler += BigInteger.Max(24, 16 + 8 * new BigInteger(frame.Fields.Length));
+        }
         if (shapes.StateMachine is { IsValueType: false } machine)
-        { compiler += BigInteger.Max(24, 16 + 8 * new BigInteger(machine.Fields.Length)); }
+        {
+            compiler += BigInteger.Max(24, 16 + 8 * new BigInteger(machine.Fields.Length));
+        }
         // Two int[3] arrays cost 40 each. Raw byte[5] costs 32; seven reference slots cost 80.
         return 80 + compiler + 2 * 17 + 19 + (projection.ConfiguredAwait ? 23 : 0) + 31 * (2 * 32 + 3 * 80 + 11 + 13) + 29;
     }

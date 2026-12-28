@@ -23,6 +23,7 @@ public sealed class ElementwiseArrayInitializerTests
     {
         using var subject = TypedProgramSubject.Create(member);
         var lowering = subject.Lower();
+
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
         foreach (var (a, b) in Inputs)
         {
@@ -30,7 +31,9 @@ public sealed class ElementwiseArrayInitializerTests
             var replay = subject.Execute(lowering, [a, b]);
             Assert.That(replay.ConsumedApproximation, Is.False);
             if (expected is DivideByZeroException)
-            { Assert.That(replay.Exception!.Kind, Is.EqualTo(IrExceptionKind.DivideByZero)); }
+            {
+                Assert.That(replay.Exception!.Kind, Is.EqualTo(IrExceptionKind.DivideByZero));
+            }
             else
             {
                 Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
@@ -45,6 +48,7 @@ public sealed class ElementwiseArrayInitializerTests
     public void SpreadsStayIncomplete(string member)
     {
         using var subject = TypedProgramSubject.Create(member);
+
         Assert.That(subject.Lower().IsExact, Is.False);
     }
 }

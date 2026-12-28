@@ -15,15 +15,27 @@ internal sealed class Wave8ExceptionInitializationContainingTypeTests
     public async Task NoFaultInitializationAndExistingCalleeBoundariesStayDistinct(string scenario, WorkerClaimOutcome expected)
     {
         System.ArgumentNullException.ThrowIfNull(scenario);
+
         var artifact = CreateAndRun(scenario);
         var preparation = Prepare(artifact);
-        var result = await NativeExceptionEffectVerifier.VerifyAsync(preparation, new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
-        await TestContext.Out.WriteLineAsync($"{scenario}: entryComplete={preparation.Total?.EffectsCompleteAtEntry}; native={result.Outcome?.GetType().Name}/{result.Reason}");
+        var result = await NativeExceptionEffectVerifier.VerifyAsync(
+            preparation,
+            new WorkerBudgets(),
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+        await TestContext.Out.WriteLineAsync(
+            $"{scenario}: entryComplete={preparation.Total?.EffectsCompleteAtEntry}; native={result.Outcome?.GetType().Name}/{result.Reason}"
+        );
+
         Assert.That(await Publish(artifact), Is.EqualTo(expected));
         if (expected == WorkerClaimOutcome.Proven)
-        { Assert.That(result.Outcome, Is.TypeOf<ProvenOutcome>(), result.Reason.ToString()); }
+        {
+            Assert.That(result.Outcome, Is.TypeOf<ProvenOutcome>(), result.Reason.ToString());
+        }
         else
-        { Assert.That(result.Outcome, Is.Null); }
+        {
+            Assert.That(result.Outcome, Is.Null);
+        }
     }
 
     private static string Source(string scenario)
@@ -32,6 +44,7 @@ internal sealed class Wave8ExceptionInitializationContainingTypeTests
         Assert.That(scenario, Is.EqualTo("unused-containing-initializer"));
         return "using SharpProof.Attributes; public class Outer { static Outer() { throw new System.InvalidOperationException(\"unused outer\"); } public static class Subject { [DoesNotThrow] public static int Target() { return 7; } } }";
     }
+
     private static CompilerManifestArtifact CreateAndRun(string scenario)
     {
         System.ArgumentNullException.ThrowIfNull(scenario);
@@ -51,7 +64,9 @@ internal sealed class Wave8ExceptionInitializationContainingTypeTests
             object? Invoke()
             {
                 if (scenario is "constructor-fault" or "base-constructor-fault")
-                { return type.GetConstructor(Type.EmptyTypes)!.Invoke(null); }
+                {
+                    return type.GetConstructor(Type.EmptyTypes)!.Invoke(null);
+                }
                 var receiver = scenario == "instance-safe-initializer" ? Activator.CreateInstance(type) : null;
                 return type.GetMethod("Target")!.Invoke(receiver, null);
             }
@@ -61,25 +76,46 @@ internal sealed class Wave8ExceptionInitializationContainingTypeTests
                 Exception? fault = error!.InnerException;
                 Assert.That(fault, Is.TypeOf<TypeInitializationException>());
                 while (fault is TypeInitializationException initialization)
-                { fault = initialization.InnerException; }
+                {
+                    fault = initialization.InnerException;
+                }
                 Assert.That(fault, Is.TypeOf<InvalidOperationException>());
             }
             else
             {
                 Assert.That(Invoke(), Is.EqualTo(7));
                 if (scenario is "module-constant-write" or "instance-safe-initializer")
-                { Assert.That(type.GetField("State")!.GetValue(null), Is.EqualTo(1)); }
+                {
+                    Assert.That(type.GetField("State")!.GetValue(null), Is.EqualTo(1));
+                }
             }
         }
-        finally { context.Unload(); }
-        return CompilerManifestArtifactProducer.Create(compilation, "/project", "net9.0", WorkerFeatureSet.All,
-            new ClaimManifestBuilder(compilation).Build(), WorkerBudgets.DefaultMaximumExpressionDepth, TestContext.CurrentContext.CancellationToken);
+        finally
+        {
+            context.Unload();
+        }
+        return CompilerManifestArtifactProducer.Create(
+            compilation,
+            "/project",
+            "net9.0",
+            WorkerFeatureSet.All,
+            new ClaimManifestBuilder(compilation).Build(),
+            WorkerBudgets.DefaultMaximumExpressionDepth,
+            TestContext.CurrentContext.CancellationToken
+        );
     }
 
     private static CompilerCallablePreparation Prepare(CompilerManifestArtifact artifact)
     {
         System.ArgumentNullException.ThrowIfNull(artifact);
-        CompilerManifestArtifactJson.DeserializePrepared(CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken), out var preparations, cancellationToken: TestContext.CurrentContext.CancellationToken);
+        CompilerManifestArtifactJson.DeserializePrepared(
+            CompilerManifestArtifactJson.SerializeProducerValidated(
+                artifact,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            ),
+            out var preparations,
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
         return preparations.Single(item => item.EffectClaims.Length != 0);
     }
 

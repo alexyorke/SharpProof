@@ -43,18 +43,24 @@ public sealed class ReferenceParameterBranchingStoreLoweringTests
     {
         ArgumentNullException.ThrowIfNull(member);
         ArgumentNullException.ThrowIfNull(arguments);
+
         using var subject = TypedProgramSubject.Create(member);
         subject.Context.AdmitsReferenceParameters = true;
         subject.Context.AdmitsOutParameters = true;
         var lowered = subject.Lower();
+
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+
         var values = Parse(arguments);
         var expected = subject.Invoke([.. values]);
         var execution = subject.Execute(lowered, [.. values]);
+
         Assert.That(execution.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
         Assert.That(execution.ConsumedApproximation, Is.False);
-        Assert.That(execution.ReturnValue!.IntegerNumericValue,
-            Is.EqualTo(new BigInteger(Convert.ToInt64(expected, CultureInfo.InvariantCulture))));
+        Assert.That(
+            execution.ReturnValue!.IntegerNumericValue,
+            Is.EqualTo(new BigInteger(Convert.ToInt64(expected, CultureInfo.InvariantCulture)))
+        );
     }
 
     // A fault in the operator or the right-hand side is the fault the compiled code has.
@@ -66,18 +72,24 @@ public sealed class ReferenceParameterBranchingStoreLoweringTests
     {
         ArgumentNullException.ThrowIfNull(member);
         ArgumentNullException.ThrowIfNull(arguments);
+
         using var subject = TypedProgramSubject.Create(member);
         subject.Context.AdmitsReferenceParameters = true;
         subject.Context.AdmitsOutParameters = true;
         var lowered = subject.Lower();
+
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+
         var values = Parse(arguments);
         var expected = subject.Invoke([.. values]);
         var execution = subject.Execute(lowered, [.. values]);
         if (expected is Exception exception)
         {
             Assert.That(execution.Status, Is.EqualTo(IrProgramExecutionStatus.Exception));
-            Assert.That(execution.Exception!.Kind, Is.EqualTo(exception is DivideByZeroException ? IrExceptionKind.DivideByZero : IrExceptionKind.Overflow));
+            Assert.That(
+                execution.Exception!.Kind,
+                Is.EqualTo(exception is DivideByZeroException ? IrExceptionKind.DivideByZero : IrExceptionKind.Overflow)
+            );
         }
         else
         {
@@ -93,21 +105,35 @@ public sealed class ReferenceParameterBranchingStoreLoweringTests
         using var subject = TypedProgramSubject.Create("int Target(bool h, ref int a, ref int b) { a = h ? 1 : 2; return b; }");
         subject.Context.AdmitsReferenceParameters = true;
         var lowered = subject.Lower();
+
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+
         var instructions = lowered.Program.Blocks.SelectMany(block => block.Instructions).ToArray();
+
         Assert.That(instructions.OfType<IrWriteInstruction>().Count(write => write.Region == IrWriteRegion.Parameter), Is.EqualTo(1));
+
         var other = subject.Context.Parameters.Single(binding => binding.Parameter.Name == "b").Current;
-        var forgotten = instructions.OfType<IrHavocInstruction>()
+        var forgotten = instructions
+            .OfType<IrHavocInstruction>()
             .Where(havoc => havoc.Origin == IrHavocOrigin.Approximation)
-            .SelectMany(havoc => havoc.Variables).ToHashSet();
-        Assert.That(instructions.OfType<IrAssignInstruction>().Any(assign => assign.Target == other &&
-            assign.Value is IrVariableTerm variable && forgotten.Contains(variable.Variable)), Is.True);
+            .SelectMany(havoc => havoc.Variables)
+            .ToHashSet();
+
+        Assert.That(
+            instructions
+                .OfType<IrAssignInstruction>()
+                .Any(assign => assign.Target == other && assign.Value is IrVariableTerm variable && forgotten.Contains(variable.Variable)),
+            Is.True
+        );
     }
 
     [TestCase("void Target(bool h, out string s) { s = h ? \"a\" : \"b\"; }", true)]
     [TestCase("void Target(string? x, out string? s) { s = x?.Trim(); }", true)]
     [TestCase("void Target(string? x, out string s) { s = x ?? \"d\"; }", true)]
-    [TestCase("void Target(bool h, out System.Collections.Generic.List<string> v) { v = h ? new System.Collections.Generic.List<string>() : null!; }", true)]
+    [TestCase(
+        "void Target(bool h, out System.Collections.Generic.List<string> v) { v = h ? new System.Collections.Generic.List<string>() : null!; }",
+        true
+    )]
     [TestCase("void Target(bool h, out object o) { o = h ? \"x\" : new object(); }", true)]
     [TestCase("void Target(int n, out int a, out int b) { a = n > 0 ? n : -n; b = n > 5 && n < 10 ? 1 : 0; }", true)]
     [TestCase("void Target(bool h, ref int a, ref int b) { a = h ? 1 : 2; b = h ? 3 : 4; }", true)]
@@ -120,11 +146,23 @@ public sealed class ReferenceParameterBranchingStoreLoweringTests
     public void AReferenceParameterTakesABranchingStoreOnlyWhereTheOtherStoresAreAdmitted(string member, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(member);
+
         using var subject = TypedProgramSubject.Create(member);
         var context = new TotalLoweringContext(subject.Factory, subject.Context.Target)
-        { AdmitsUnknownInitializerCalls = true, AdmitsReferenceParameters = true, AdmitsOutParameters = true };
-        var lowered = RoslynProgramLowering.LowerCandidate(subject.Graph, context, static _ => true, null,
-            TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
+        {
+            AdmitsUnknownInitializerCalls = true,
+            AdmitsReferenceParameters = true,
+            AdmitsOutParameters = true,
+        };
+        var lowered = RoslynProgramLowering.LowerCandidate(
+            subject.Graph,
+            context,
+            static _ => true,
+            null,
+            TestContext.CurrentContext.CancellationToken,
+            opaqueCalls: true
+        );
+
         Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
     }
 
@@ -134,18 +172,27 @@ public sealed class ReferenceParameterBranchingStoreLoweringTests
     public void AReferenceParameterIsRefusedWhereTheRootDoesNotAdmitIt(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
+
         using var subject = TypedProgramSubject.Create(member);
+
         Assert.That(subject.Lower().IsExact, Is.False);
     }
 
     private static object[] Parse(string arguments)
     {
-        return [.. arguments.Split(' ').Select(static token => token switch
-        {
-            "true" => (object)true,
-            "false" => false,
-            _ when token.EndsWith('L') => long.Parse(token[..^1], CultureInfo.InvariantCulture),
-            _ => int.Parse(token, CultureInfo.InvariantCulture)
-        })];
+        return
+        [
+            .. arguments
+                .Split(' ')
+                .Select(static token =>
+                    token switch
+                    {
+                        "true" => (object)true,
+                        "false" => false,
+                        _ when token.EndsWith('L') => long.Parse(token[..^1], CultureInfo.InvariantCulture),
+                        _ => int.Parse(token, CultureInfo.InvariantCulture),
+                    }
+                ),
+        ];
     }
 }

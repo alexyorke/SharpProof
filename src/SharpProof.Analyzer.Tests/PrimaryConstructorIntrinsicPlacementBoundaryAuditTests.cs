@@ -21,8 +21,7 @@ public sealed class PrimaryConstructorIntrinsicPlacementBoundaryAuditTests
             public class Parent { public Parent(int value) { } }
             public sealed class Subject() : Parent(checked((Contract.Old(1)))) { }
             """;
-        await AssertMisuseAsync(source, "contracts", true, "Old",
-            "Contract.Old(...) is valid only inside Contract.Ensures(...).");
+        await AssertMisuseAsync(source, "contracts", true, "Old", "Contract.Old(...) is valid only inside Contract.Ensures(...).");
     }
 
     [Test]
@@ -33,8 +32,7 @@ public sealed class PrimaryConstructorIntrinsicPlacementBoundaryAuditTests
             public record Parent { public Parent(int value) { } }
             public sealed record Subject() : Parent(Contract.Result<int>());
             """;
-        await AssertMisuseAsync(source, "contracts", true, "Result",
-            "Contract.Result<T>() is valid only inside Contract.Ensures(...).");
+        await AssertMisuseAsync(source, "contracts", true, "Result", "Contract.Result<T>() is valid only inside Contract.Ensures(...).");
     }
 
     [Test]
@@ -48,6 +46,7 @@ public sealed class PrimaryConstructorIntrinsicPlacementBoundaryAuditTests
         var compilation = AnalyzerTestHost.CreateCompilation(source, []);
         AssertNoCompilationErrors(compilation);
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(compilation, "contracts");
+
         AnalyzerTestHost.AssertIds(diagnostics, []);
     }
 
@@ -69,9 +68,11 @@ public sealed class PrimaryConstructorIntrinsicPlacementBoundaryAuditTests
         var tree = compilation.SyntaxTrees.Single();
         var root = await tree.GetRootAsync();
         var model = compilation.GetSemanticModel(tree);
-        var intrinsicCalls = root.DescendantNodes().OfType<InvocationExpressionSyntax>()
-            .Where(invocation => model.GetSymbolInfo(invocation).Symbol is IMethodSymbol method &&
-                method.Name is "Result" or "Old").ToImmutableArray();
+        var intrinsicCalls = root.DescendantNodes()
+            .OfType<InvocationExpressionSyntax>()
+            .Where(invocation => model.GetSymbolInfo(invocation).Symbol is IMethodSymbol method && method.Name is "Result" or "Old")
+            .ToImmutableArray();
+
         Assert.That(intrinsicCalls, Has.Length.EqualTo(2));
         foreach (var invocation in intrinsicCalls)
         {
@@ -95,51 +96,60 @@ public sealed class PrimaryConstructorIntrinsicPlacementBoundaryAuditTests
         }
 
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(compilation, "contracts");
+
         AnalyzerTestHost.AssertIds(diagnostics, []);
     }
 
     [TestCase(false)]
     [TestCase(true)]
-    public async Task ValidSuppressionKeepsPlacementDiagnosticsForOrdinaryAndPrimaryMisuse(
-        bool primaryConstructor)
+    public async Task ValidSuppressionKeepsPlacementDiagnosticsForOrdinaryAndPrimaryMisuse(bool primaryConstructor)
     {
         var source = primaryConstructor
             ? """
-              using SharpProof.Attributes;
-              public class Parent { public Parent(int value) { } }
-              [method: SharpProofSuppress("reviewed elsewhere")]
-              public sealed class Subject() : Parent(Contract.Result<int>()) { }
-              """
+                using SharpProof.Attributes;
+                public class Parent { public Parent(int value) { } }
+                [method: SharpProofSuppress("reviewed elsewhere")]
+                public sealed class Subject() : Parent(Contract.Result<int>()) { }
+                """
             : """
-              using SharpProof.Attributes;
-              public static class Subject {
-                  [SharpProofSuppress("reviewed elsewhere")]
-                  public static int Read() => Contract.Result<int>();
-              }
-              """;
-        await AssertMisuseAsync(source, "contracts", primaryConstructor, "Result",
-            "Contract.Result<T>() is valid only inside Contract.Ensures(...).");
+                using SharpProof.Attributes;
+                public static class Subject {
+                    [SharpProofSuppress("reviewed elsewhere")]
+                    public static int Read() => Contract.Result<int>();
+                }
+                """;
+        await AssertMisuseAsync(
+            source,
+            "contracts",
+            primaryConstructor,
+            "Result",
+            "Contract.Result<T>() is valid only inside Contract.Ensures(...)."
+        );
     }
 
     [TestCase(false)]
     [TestCase(true)]
-    public async Task EffectsOnlyKeepsPlacementDiagnosticsForOrdinaryAndPrimaryMisuse(
-        bool primaryConstructor)
+    public async Task EffectsOnlyKeepsPlacementDiagnosticsForOrdinaryAndPrimaryMisuse(bool primaryConstructor)
     {
         var source = primaryConstructor
             ? """
-              using SharpProof.Attributes;
-              public class Parent { public Parent(int value) { } }
-              public sealed class Subject() : Parent(Contract.Result<int>()) { }
-              """
+                using SharpProof.Attributes;
+                public class Parent { public Parent(int value) { } }
+                public sealed class Subject() : Parent(Contract.Result<int>()) { }
+                """
             : """
-              using SharpProof.Attributes;
-              public static class Subject {
-                  public static int Read() => Contract.Result<int>();
-              }
-              """;
-        await AssertMisuseAsync(source, "effects", primaryConstructor, "Result",
-            "Contract.Result<T>() is valid only inside Contract.Ensures(...).");
+                using SharpProof.Attributes;
+                public static class Subject {
+                    public static int Read() => Contract.Result<int>();
+                }
+                """;
+        await AssertMisuseAsync(
+            source,
+            "effects",
+            primaryConstructor,
+            "Result",
+            "Contract.Result<T>() is valid only inside Contract.Ensures(...)."
+        );
     }
 
     [Test]
@@ -153,12 +163,17 @@ public sealed class PrimaryConstructorIntrinsicPlacementBoundaryAuditTests
         var compilation = AnalyzerTestHost.CreateCompilation(source, []);
         AssertNoCompilationErrors(compilation);
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(compilation, "effects");
+
         AnalyzerTestHost.AssertIds(diagnostics, []);
     }
 
     private static async Task AssertMisuseAsync(
-        string source, string mode, bool executeConstructor,
-        string intrinsicName, string expectedRuntimeFailure)
+        string source,
+        string mode,
+        bool executeConstructor,
+        string intrinsicName,
+        string expectedRuntimeFailure
+    )
     {
         System.ArgumentNullException.ThrowIfNull(expectedRuntimeFailure);
         System.ArgumentNullException.ThrowIfNull(intrinsicName);
@@ -170,29 +185,30 @@ public sealed class PrimaryConstructorIntrinsicPlacementBoundaryAuditTests
         var tree = compilation.SyntaxTrees.Single();
         var root = await tree.GetRootAsync();
         var model = compilation.GetSemanticModel(tree);
-        var invocation = root.DescendantNodes().OfType<InvocationExpressionSyntax>()
-            .Single(candidate => model.GetSymbolInfo(candidate).Symbol is IMethodSymbol method &&
-                method.Name == intrinsicName);
+        var invocation = root.DescendantNodes()
+            .OfType<InvocationExpressionSyntax>()
+            .Single(candidate => model.GetSymbolInfo(candidate).Symbol is IMethodSymbol method && method.Name == intrinsicName);
         var target = (IMethodSymbol)model.GetSymbolInfo(invocation).Symbol!;
-        Assert.That(SymbolEqualityComparer.Default.Equals(target.ContainingType,
-            compilation.GetTypeByMetadataName("SharpProof.Attributes.Contract")), Is.True);
+        Assert.That(
+            SymbolEqualityComparer.Default.Equals(
+                target.ContainingType,
+                compilation.GetTypeByMetadataName("SharpProof.Attributes.Contract")
+            ),
+            Is.True
+        );
         var owner = model.GetEnclosingSymbol(invocation.SpanStart);
-        var primaryBase = root.DescendantNodes()
-            .OfType<PrimaryConstructorBaseTypeSyntax>().SingleOrDefault();
+        var primaryBase = root.DescendantNodes().OfType<PrimaryConstructorBaseTypeSyntax>().SingleOrDefault();
         var argumentSyntax = primaryBase?.ArgumentList.Arguments.Single();
-        var argumentSyntaxKind = argumentSyntax == null
-            ? null : model.GetOperation(argumentSyntax)?.Kind;
+        var argumentSyntaxKind = argumentSyntax == null ? null : model.GetOperation(argumentSyntax)?.Kind;
         var argumentExpression = argumentSyntax?.Expression;
-        var originalExpressionKind = argumentExpression == null
-            ? null : model.GetOperation(argumentExpression)?.Kind;
+        var originalExpressionKind = argumentExpression == null ? null : model.GetOperation(argumentExpression)?.Kind;
         while (argumentExpression is ParenthesizedExpressionSyntax or CheckedExpressionSyntax)
         {
             argumentExpression = argumentExpression is ParenthesizedExpressionSyntax parenthesized
                 ? parenthesized.Expression
                 : ((CheckedExpressionSyntax)argumentExpression).Expression;
         }
-        var unwrappedExpressionKind = argumentExpression == null
-            ? null : model.GetOperation(argumentExpression)?.Kind;
+        var unwrappedExpressionKind = argumentExpression == null ? null : model.GetOperation(argumentExpression)?.Kind;
 
         var runtimeFailure = "No CLR construction for ordinary method policy control";
         if (executeConstructor)
@@ -202,8 +218,7 @@ public sealed class PrimaryConstructorIntrinsicPlacementBoundaryAuditTests
             {
                 using var stream = new MemoryStream((image).ToArray(), writable: false);
                 var subject = runtime.LoadFromStream(stream).GetType("Subject")!;
-                var exception = Assert.Throws<TargetInvocationException>(
-                    (Action)(() => Activator.CreateInstance(subject)))!;
+                var exception = Assert.Throws<TargetInvocationException>((Action)(() => Activator.CreateInstance(subject)))!;
                 Assert.That(exception.InnerException, Is.TypeOf<InvalidOperationException>());
                 runtimeFailure = exception.InnerException!.Message;
                 Assert.That(runtimeFailure, Is.EqualTo(expectedRuntimeFailure));
@@ -215,28 +230,33 @@ public sealed class PrimaryConstructorIntrinsicPlacementBoundaryAuditTests
         }
 
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(compilation, mode);
-        var observed = string.Join("\n", diagnostics.Select(diagnostic =>
-            $"{diagnostic.Id}@{diagnostic.Location.SourceSpan}:" +
-            diagnostic.GetMessage(CultureInfo.InvariantCulture)));
-        Assert.That(diagnostics.Select(diagnostic => diagnostic.Id),
+        var observed = string.Join(
+            "\n",
+            diagnostics.Select(diagnostic =>
+                $"{diagnostic.Id}@{diagnostic.Location.SourceSpan}:" + diagnostic.GetMessage(CultureInfo.InvariantCulture)
+            )
+        );
+        Assert.That(
+            diagnostics.Select(diagnostic => diagnostic.Id),
             Is.EqualTo(ExpectedDiagnosticIds),
-            $"Emit succeeded; CLR={runtimeFailure};mode={mode};owner={owner};" +
-            $"span={invocation.Span};argumentSyntaxOperation={argumentSyntaxKind};" +
-            $"argumentExpressionOperation={originalExpressionKind};" +
-            $"unwrappedOperation={unwrappedExpressionKind}\nActual diagnostics: {observed}");
+            $"Emit succeeded; CLR={runtimeFailure};mode={mode};owner={owner};"
+                + $"span={invocation.Span};argumentSyntaxOperation={argumentSyntaxKind};"
+                + $"argumentExpressionOperation={originalExpressionKind};"
+                + $"unwrappedOperation={unwrappedExpressionKind}\nActual diagnostics: {observed}"
+        );
         using (Assert.EnterMultipleScope())
         {
             Assert.That(diagnostics[0].Location.SourceSpan, Is.EqualTo(invocation.Span));
-            Assert.That(diagnostics[0].GetMessage(CultureInfo.InvariantCulture),
-                Does.Contain("Contract." + intrinsicName).And.Contain("<placement>")
-                    .And.Contain("expected use inside Contract.Ensures"));
+            Assert.That(
+                diagnostics[0].GetMessage(CultureInfo.InvariantCulture),
+                Does.Contain("Contract." + intrinsicName).And.Contain("<placement>").And.Contain("expected use inside Contract.Ensures")
+            );
         }
     }
 
     private static void AssertNoCompilationErrors(Microsoft.CodeAnalysis.CSharp.CSharpCompilation compilation)
     {
         System.ArgumentNullException.ThrowIfNull(compilation);
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic =>
-            diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
     }
 }

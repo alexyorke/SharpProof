@@ -8,8 +8,7 @@ namespace SharpProof.Worker.Test;
 [TestFixture]
 internal sealed class WorkerVcHeapTests
 {
-    private const string Source =
-        """
+    private const string Source = """
         using SharpProof.Attributes;
         public static class Subject {
             public static int StoreThenRead([NonNull] int[] values) {
@@ -88,7 +87,9 @@ internal sealed class WorkerVcHeapTests
     public void StoresAreModeled(string method, WorkerClaimOutcome expected)
     {
         System.ArgumentNullException.ThrowIfNull(method);
+
         var claim = Claim(method);
+
         Assert.That(claim.Outcome, Is.EqualTo(expected), claim.Reason.ToString());
     }
 
@@ -105,7 +106,8 @@ internal sealed class WorkerVcHeapTests
         System.ArgumentNullException.ThrowIfNull(method);
         var response = s_response!;
         var callable = response.Manifest.Callables.Single(callable =>
-            callable.CallableId.Contains("." + method + "(", StringComparison.Ordinal));
+            callable.CallableId.Contains("." + method + "(", StringComparison.Ordinal)
+        );
         return response.ClaimResults.Single(result => callable.ClaimIds.Contains(result.ClaimId));
     }
 }

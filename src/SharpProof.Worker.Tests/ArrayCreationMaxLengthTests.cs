@@ -25,37 +25,66 @@ internal sealed class ArrayCreationMaxLengthTests
     public async Task LengthBeyondTheRuntimeMaximumMayThrow(string declaration)
     {
         System.ArgumentNullException.ThrowIfNull(declaration);
+
         Assert.That(await Verify(declaration), Is.Not.EqualTo(WorkerClaimOutcome.Proven));
     }
 
-    [TestCase("public static byte[] Target(int n) { Contract.Requires(n >= 0 && n <= 1000); return new byte[n]; }", WorkerClaimOutcome.Proven)]
-    [TestCase("public static int Target(int n) { Contract.Requires(n >= 0 && n <= 2146435071); return new long[n].Length; }", WorkerClaimOutcome.Proven)]
+    [TestCase(
+        "public static byte[] Target(int n) { Contract.Requires(n >= 0 && n <= 1000); return new byte[n]; }",
+        WorkerClaimOutcome.Proven
+    )]
+    [TestCase(
+        "public static int Target(int n) { Contract.Requires(n >= 0 && n <= 2146435071); return new long[n].Length; }",
+        WorkerClaimOutcome.Proven
+    )]
     [TestCase("public static int Target(int z) { return new int[4].Length; }", WorkerClaimOutcome.Proven)]
     [TestCase("public static int[,] Target() => new[,] { { 1, 2 }, { 3, 4 } };", WorkerClaimOutcome.Proven)]
     [TestCase("public static double[,] Target() => new double[,] { { 1, 2 }, { 3, 4 } };", WorkerClaimOutcome.Proven)]
-    [TestCase("public static int[,] Target(int n) { Contract.Requires(n == 0); return new[,] { { 1, n }, { 3, 4 / n } }; }", WorkerClaimOutcome.Refuted)]
-    [TestCase("public static int[,] Target(int n) { Contract.Requires(n == 2); return new[,] { { 1, n }, { 3, 4 / n } }; }", WorkerClaimOutcome.Proven)]
+    [TestCase(
+        "public static int[,] Target(int n) { Contract.Requires(n == 0); return new[,] { { 1, n }, { 3, 4 / n } }; }",
+        WorkerClaimOutcome.Refuted
+    )]
+    [TestCase(
+        "public static int[,] Target(int n) { Contract.Requires(n == 2); return new[,] { { 1, n }, { 3, 4 / n } }; }",
+        WorkerClaimOutcome.Proven
+    )]
     [TestCase("public static long Target(int[] a) { Contract.Requires(a != null); return a.LongLength; }", WorkerClaimOutcome.Proven)]
     [TestCase("public static long Target(int[] a) { Contract.Requires(a == null); return a.LongLength; }", WorkerClaimOutcome.Refuted)]
     [TestCase("public static int Target(int z) { return new int[] { 1, 2 }.Length; }", WorkerClaimOutcome.Proven)]
     [TestCase("public static int Target(int n) { Contract.Requires(n == -1); return new int[n].Length; }", WorkerClaimOutcome.Refuted)]
-    [TestCase("public static int Target(int n) { Contract.Requires(n >= 0 && n <= 100); var a = new int[n, 2]; return n; }", WorkerClaimOutcome.Proven)]
-    [TestCase("public static int Target(int n) { Contract.Requires(n == -1); var a = new int[2, n]; return n; }", WorkerClaimOutcome.Refuted)]
-    [TestCase("public static int Target(int n) { Contract.Requires(n == -1); var a = new int[n, n = 2]; return n; }", WorkerClaimOutcome.Refuted)]
+    [TestCase(
+        "public static int Target(int n) { Contract.Requires(n >= 0 && n <= 100); var a = new int[n, 2]; return n; }",
+        WorkerClaimOutcome.Proven
+    )]
+    [TestCase(
+        "public static int Target(int n) { Contract.Requires(n == -1); var a = new int[2, n]; return n; }",
+        WorkerClaimOutcome.Refuted
+    )]
+    [TestCase(
+        "public static int Target(int n) { Contract.Requires(n == -1); var a = new int[n, n = 2]; return n; }",
+        WorkerClaimOutcome.Refuted
+    )]
     [TestCase("public static double[,] Target() => new double[15000, 10000];", WorkerClaimOutcome.Proven)]
     [TestCase("public static decimal[,] Target() => new decimal[100, 100];", WorkerClaimOutcome.Proven)]
     [TestCase("public static float[,] Target(int n) { Contract.Requires(n == -1); return new float[n, 2]; }", WorkerClaimOutcome.Refuted)]
     [TestCase("public static byte[,,] Target() => new byte[128, 256, 3];", WorkerClaimOutcome.Proven)]
     [TestCase("public static int[,,,] Target() => new int[2, 3, 4, 5];", WorkerClaimOutcome.Proven)]
-    [TestCase("public static int[,,] Target(int n) { Contract.Requires(n == -1); return new int[2, n, n = 3]; }", WorkerClaimOutcome.Refuted)]
+    [TestCase(
+        "public static int[,,] Target(int n) { Contract.Requires(n == -1); return new int[2, n, n = 3]; }",
+        WorkerClaimOutcome.Refuted
+    )]
     [TestCase("public static int[,,] Target(int n) { Contract.Requires(n == -1); return new int[2, 3, n]; }", WorkerClaimOutcome.Refuted)]
-    [TestCase("public static void Target(int n) { Contract.Requires(n == 0); try { _ = new int[n - 1, 2, 1 / n]; } catch (System.DivideByZeroException) { } }", WorkerClaimOutcome.Proven)]
+    [TestCase(
+        "public static void Target(int n) { Contract.Requires(n == 0); try { _ = new int[n - 1, 2, 1 / n]; } catch (System.DivideByZeroException) { } }",
+        WorkerClaimOutcome.Proven
+    )]
     [TestCase("public static double?[,] Target() => new double?[100, 100];", WorkerClaimOutcome.Proven)]
     [TestCase("public static int?[,] Target(int n) { Contract.Requires(n == -1); return new int?[n, 2]; }", WorkerClaimOutcome.Refuted)]
     [TestCase("public static double?[,,] Target() => new double?[4, 5, 6];", WorkerClaimOutcome.Proven)]
     public async Task BoundedLengthsKeepTheirOutcome(string declaration, WorkerClaimOutcome expected)
     {
         System.ArgumentNullException.ThrowIfNull(declaration);
+
         Assert.That(await Verify(declaration), Is.EqualTo(expected));
     }
 
@@ -63,6 +92,7 @@ internal sealed class ArrayCreationMaxLengthTests
     public void RuntimeRejectsLengthsBeyondItsMaximum()
     {
         const int length = int.MaxValue;
+
         Assert.Throws<OutOfMemoryException>(new Action(() => AllocateBytes(length)));
     }
 
@@ -74,8 +104,10 @@ internal sealed class ArrayCreationMaxLengthTests
     private static async Task<WorkerClaimOutcome> Verify(string declaration)
     {
         System.ArgumentNullException.ThrowIfNull(declaration);
-        using var project = await ShadowTestProject.CreateAsync("using SharpProof.Attributes; public static class Subject { [DoesNotThrow] " +
-            declaration + " }", cacheEnabled: false);
+        using var project = await ShadowTestProject.CreateAsync(
+            "using SharpProof.Attributes; public static class Subject { [DoesNotThrow] " + declaration + " }",
+            cacheEnabled: false
+        );
         using var worker = SharpProofWorker.Create(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.Errors, Is.Empty);

@@ -21,23 +21,43 @@ public sealed class OrdinaryNativeCancellationWorkflowTests
     [TestCase(true)]
     public async Task ActualWorkerCancellationKeepsTheCorpusFailureDiagnostic(bool cancel)
     {
-        const string source = "using SharpProof.Attributes; public static class OrdinaryCancellation { [EnforcePure] public static int Identity(int value) => value; }";
+        const string source =
+            "using SharpProof.Attributes; public static class OrdinaryCancellation { [EnforcePure] public static int Identity(int value) => value; }";
         var compilation = AnalyzerGateHost.CreateCompilation(source, "OrdinaryNativeCancellation", includeExternalEffectsFixture: false);
+
         Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+
         using var temporary = new TempDirectory("SharpProof-ordinary-native-cancellation-");
         var discovery = new ClaimManifestBuilder(compilation, WorkerFeatureSet.All).Build();
+
         Assert.That(discovery.Targets, Has.Count.EqualTo(1));
-        var artifact = CompilerManifestArtifactProducer.Create(compilation, temporary.FullName, "net9.0",
-            WorkerFeatureSet.All, discovery, WorkerBudgets.DefaultMaximumExpressionDepth, TestContext.CurrentContext.CancellationToken);
-        var bytes = Encoding.UTF8.GetBytes(CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken)).ToImmutableArray();
+
+        var artifact = CompilerManifestArtifactProducer.Create(
+            compilation,
+            temporary.FullName,
+            "net9.0",
+            WorkerFeatureSet.All,
+            discovery,
+            WorkerBudgets.DefaultMaximumExpressionDepth,
+            TestContext.CurrentContext.CancellationToken
+        );
+        var bytes = Encoding
+            .UTF8.GetBytes(
+                CompilerManifestArtifactJson.SerializeProducerValidated(
+                    artifact,
+                    cancellationToken: TestContext.CurrentContext.CancellationToken
+                )
+            )
+            .ToImmutableArray();
         var path = Path.Combine(temporary.FullName, "compiler-manifest.json");
         await File.WriteAllBytesAsync(path, bytes.AsMemory());
         var request = new WorkerVerifyRequest
         {
             CompilerManifest = new WorkerFileReference { Path = path, Sha256 = ComputeSha256(bytes.AsSpan()) },
             Cache = new WorkerCacheOptions { Enabled = false, Directory = Path.Combine(temporary.FullName, "cache") },
-            Budgets = new WorkerBudgets()
+            Budgets = new WorkerBudgets(),
         };
+
         Assert.That(WorkerProtocolJson.Validate(request).IsValid, Is.True);
         ContainerNativeLibrary.InstallZ3ResolverRequired(typeof(Microsoft.Z3.Context).Assembly);
         using var worker = SharpProofWorker.Create(request.Budgets);
@@ -60,12 +80,27 @@ public sealed class OrdinaryNativeCancellationWorkflowTests
 
         Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Canceled));
         Assert.That(response.Errors.Select(static error => error.Code), Does.Contain("worker.canceled"));
-        var failure = Assert.Throws<InvalidOperationException>((Action)(() => NativeCorpusVerifier.EnsureComplete(response, request.Budgets)));
-        Assert.That(failure!.Message, Is.EqualTo("The worker did not complete the corpus artifact (" + response.RunStatus + ", " +
-            response.FailureReason + "): " + string.Join("; ", response.Errors.Select(static error => error.Code + ": " + error.Message))));
+        var failure = Assert.Throws<InvalidOperationException>(
+            (Action)(() => NativeCorpusVerifier.EnsureComplete(response, request.Budgets))
+        );
+        Assert.That(
+            failure!.Message,
+            Is.EqualTo(
+                "The worker did not complete the corpus artifact ("
+                    + response.RunStatus
+                    + ", "
+                    + response.FailureReason
+                    + "): "
+                    + string.Join("; ", response.Errors.Select(static error => error.Code + ": " + error.Message))
+            )
+        );
+
         var captured = (string)failure.Data["SharpProof.Corpus.WorkerFailure"]!;
+
         Assert.That(captured, Is.EqualTo(NativeCorpusVerifier.CaptureWorkerDiagnostics(response, request.Budgets)));
+
         using var diagnostics = JsonDocument.Parse(captured);
+
         Assert.That(diagnostics.RootElement.GetProperty("RunStatus").GetString(), Is.EqualTo(response.RunStatus.ToString()));
         Assert.That(diagnostics.RootElement.GetProperty("Budgets").GetProperty("MethodWallTimeMilliseconds").GetInt32(), Is.EqualTo(10000));
         await TestContext.Out.WriteLineAsync("actual-native-cancellation source-sha256=" + ComputeSha256(Encoding.UTF8.GetBytes(source)));

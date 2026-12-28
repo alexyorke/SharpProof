@@ -23,25 +23,45 @@ public sealed class DeconstructMethodTests
 
         """;
 
-    [TestCase("public static int M((int, int)[] d, int x) { Contract.Ensures(Contract.Result<int>() == x); var t = 0; foreach (var (a, b) in d) { t += a; } return x; }")]
-    [TestCase("public static int M(Dictionary<int, int> d, int x) { Contract.Ensures(Contract.Result<int>() == x); var t = 0; foreach (var (a, b) in d) { t += a; } return x; }")]
+    [TestCase(
+        "public static int M((int, int)[] d, int x) { Contract.Ensures(Contract.Result<int>() == x); var t = 0; foreach (var (a, b) in d) { t += a; } return x; }"
+    )]
+    [TestCase(
+        "public static int M(Dictionary<int, int> d, int x) { Contract.Ensures(Contract.Result<int>() == x); var t = 0; foreach (var (a, b) in d) { t += a; } return x; }"
+    )]
     [TestCase("public static int M(Pt p, int x) { Contract.Ensures(Contract.Result<int>() == x); var (a, b) = p; return x; }")]
-    [TestCase("public static int M(System.Lazy<int> v, int x) { Contract.Ensures(Contract.Result<int>() == x); var (a, b) = v; return x; }")]
+    [TestCase(
+        "public static int M(System.Lazy<int> v, int x) { Contract.Ensures(Contract.Result<int>() == x); var (a, b) = v; return x; }"
+    )]
     public async Task AClaimThatDoesNotDependOnTheElementsIsProven(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
+
         var result = await ResultAsync(member);
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
     [TestCase("public static int M(Pt p) { Contract.Ensures(Contract.Result<int>() == 1); var (a, b) = p; return a; }")]
     [TestCase("public static int M(Pt p) { Contract.Ensures(Contract.Result<int>() == 5); int a = 5, b = 0; (a, b) = p; return a; }")]
-    [TestCase("public static int M(Pt p) { Contract.Ensures(Contract.Result<int>() == 0); var before = Globals.Count; var (a, b) = p; return Globals.Count - before; }")]
-    [TestCase("public static int M(Pt[] d) { Contract.Ensures(Contract.Result<int>() == 0); var before = Globals.Count; foreach (var (a, b) in d) { } return Globals.Count - before; }")]
-    [TestCase("public static int M(Dictionary<int, int> d) { Contract.Ensures(Contract.Result<int>() == 0); var t = 0; foreach (var (a, b) in d) { t = a; } return t; }")]
-    [TestCase("public static int M((int, int)[] d) { Contract.Ensures(Contract.Result<int>() == 7); var t = 7; foreach (var (a, b) in d) { t = b; } return t; }")]
-    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 0); var list = new List<int>(); var (a, b) = list; return list.Count; }")]
-    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 0); var array = new int[1]; var (a, b) = array; return array[0]; }")]
+    [TestCase(
+        "public static int M(Pt p) { Contract.Ensures(Contract.Result<int>() == 0); var before = Globals.Count; var (a, b) = p; return Globals.Count - before; }"
+    )]
+    [TestCase(
+        "public static int M(Pt[] d) { Contract.Ensures(Contract.Result<int>() == 0); var before = Globals.Count; foreach (var (a, b) in d) { } return Globals.Count - before; }"
+    )]
+    [TestCase(
+        "public static int M(Dictionary<int, int> d) { Contract.Ensures(Contract.Result<int>() == 0); var t = 0; foreach (var (a, b) in d) { t = a; } return t; }"
+    )]
+    [TestCase(
+        "public static int M((int, int)[] d) { Contract.Ensures(Contract.Result<int>() == 7); var t = 7; foreach (var (a, b) in d) { t = b; } return t; }"
+    )]
+    [TestCase(
+        "public static int M() { Contract.Ensures(Contract.Result<int>() == 0); var list = new List<int>(); var (a, b) = list; return list.Count; }"
+    )]
+    [TestCase(
+        "public static int M() { Contract.Ensures(Contract.Result<int>() == 0); var array = new int[1]; var (a, b) = array; return array[0]; }"
+    )]
     [TestCase("[DoesNotThrow] public static int M(Bad p) { Contract.Requires(p != null); var (a, b) = p; return 0; }")]
     [TestCase("[DoesNotThrow] public static int M(Pt p) { var (a, b) = p; return 0; }")]
     [TestCase("[EnforcePure] public static int M(Pt p) { var (a, b) = p; return 0; }")]
@@ -49,7 +69,9 @@ public sealed class DeconstructMethodTests
     public async Task TheDeconstructionProvesNothingAboutWhatItWritesOrRuns(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
+
         var result = await ResultAsync(member);
+
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
@@ -60,8 +82,10 @@ public sealed class DeconstructMethodTests
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete), string.Join("; ", response.Errors));
-        var claim = response.Manifest.Claims.Single(static claim => claim.CallableId.Contains("C.M", StringComparison.Ordinal) &&
-            claim.Kind is WorkerClaimKind.Postcondition or WorkerClaimKind.Effect);
+        var claim = response.Manifest.Claims.Single(static claim =>
+            claim.CallableId.Contains("C.M", StringComparison.Ordinal)
+            && claim.Kind is WorkerClaimKind.Postcondition or WorkerClaimKind.Effect
+        );
         return response.ClaimResults.Single(result => result.ClaimId == claim.ClaimId);
     }
 }

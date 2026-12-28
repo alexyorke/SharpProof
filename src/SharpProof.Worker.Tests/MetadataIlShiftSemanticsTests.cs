@@ -21,16 +21,21 @@ public sealed class MetadataIlShiftSemanticsTests
                     return Library.Target(value);
                 }
             }
-            """);
+            """
+        );
+
         Assert.That(subject.Invoke(-1), Is.EqualTo(int.MaxValue));
         Assert.That(subject.InvokeRoot(-1), Is.EqualTo(int.MaxValue));
 
         using var project = await ShadowTestProject.CreateAsync(subject.CreateArtifact(), cacheEnabled: false);
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+
         Assert.That(response.Errors, Is.Empty);
+
         var claim = response.ClaimResults.Single();
         TestContext.WriteLine($"Metadata shift claim: {claim.Outcome}, {claim.Reason}");
+
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());
     }
 
@@ -47,6 +52,7 @@ public sealed class MetadataIlShiftSemanticsTests
         System.ArgumentNullException.ThrowIfNull(expression);
         System.ArgumentNullException.ThrowIfNull(input);
         System.ArgumentNullException.ThrowIfNull(resultType);
+
         var library = $"public static class Library {{ public static {resultType} Target({resultType} value) => {expression}; }}";
         var source = $$"""
             #undef SHARPPROOF_CONTRACTS
@@ -59,13 +65,18 @@ public sealed class MetadataIlShiftSemanticsTests
             }
             """;
         using var subject = await MetadataTestSubject.CreateAsync(library, source);
+
         Assert.That(subject.Invoke(input), Is.EqualTo(expected));
         Assert.That(subject.InvokeRoot(input), Is.EqualTo(expected));
+
         using var project = await ShadowTestProject.CreateAsync(subject.CreateArtifact(), cacheEnabled: false);
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+
         Assert.That(response.Errors, Is.Empty);
+
         var claim = response.ClaimResults.Single();
+
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());
     }
 
@@ -83,14 +94,19 @@ public sealed class MetadataIlShiftSemanticsTests
                     return Library.Target(value);
                 }
             }
-            """);
+            """
+        );
+
         Assert.That(subject.InvokeRoot(-1), Is.Not.EqualTo(-1));
+
         using var project = await ShadowTestProject.CreateAsync(subject.CreateArtifact(), cacheEnabled: false);
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+
         Assert.That(response.Errors, Is.Empty);
+
         var claim = response.ClaimResults.Single();
+
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted), claim.Reason.ToString());
     }
-
 }

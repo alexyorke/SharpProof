@@ -31,8 +31,11 @@ public sealed class PerfBaselineTests
         using var temporary = new TempDirectory("SharpProof-perf-compare-");
         var reference = Path.Combine(temporary.FullName, PerfBaseline.ReferencePath);
         Directory.CreateDirectory(Path.GetDirectoryName(reference)!);
-        await File.WriteAllTextAsync(reference,
-            "{ \"totalRlimit\": 100, \"maximumIncreasePercent\": 25, \"enforced\": " + (enforced ? "true" : "false") + " }", TestContext.CurrentContext.CancellationToken);
+        await File.WriteAllTextAsync(
+            reference,
+            "{ \"totalRlimit\": 100, \"maximumIncreasePercent\": 25, \"enforced\": " + (enforced ? "true" : "false") + " }",
+            TestContext.CurrentContext.CancellationToken
+        );
 
         var (verdict, failed) = PerfBaseline.Compare(temporary.FullName, Report(total));
 
@@ -51,12 +54,7 @@ public sealed class PerfBaselineTests
             Callables = 3,
             TotalRlimit = 111,
             TotalElapsedMilliseconds = 6,
-            CallableCosts =
-            [
-                Cost("M:C.Small", 1, 1),
-                Cost("M:C.Large", 100, 3),
-                Cost("M:C.Medium", 10, 2)
-            ]
+            CallableCosts = [Cost("M:C.Small", 1, 1), Cost("M:C.Large", 100, 3), Cost("M:C.Medium", 10, 2)],
         };
 
         var summary = PerfBaseline.Summarize(report, "verdict line");
@@ -65,8 +63,10 @@ public sealed class PerfBaselineTests
         {
             Assert.That(summary, Does.Contain("verdict line"));
             Assert.That(summary, Does.Contain("| Solver work (rlimit) | 3 | 111 | 10 | 100 | 100 |"));
-            Assert.That(summary.IndexOf("M:C.Large", StringComparison.Ordinal),
-                Is.LessThan(summary.IndexOf("M:C.Medium", StringComparison.Ordinal)));
+            Assert.That(
+                summary.IndexOf("M:C.Large", StringComparison.Ordinal),
+                Is.LessThan(summary.IndexOf("M:C.Medium", StringComparison.Ordinal))
+            );
         }
     }
 
@@ -77,6 +77,11 @@ public sealed class PerfBaselineTests
 
     private static WorkerCallableCost Cost(string id, long rlimit, long milliseconds)
     {
-        return new() { CallableId = id, ConsumedRlimit = rlimit, ElapsedMilliseconds = milliseconds };
+        return new()
+        {
+            CallableId = id,
+            ConsumedRlimit = rlimit,
+            ElapsedMilliseconds = milliseconds,
+        };
     }
 }

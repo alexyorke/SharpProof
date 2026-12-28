@@ -23,45 +23,32 @@ public sealed class CompilerCallableLowererEdgeCaseRegressionTests
                     Contract.Requires(value > 0);
             }
             """,
-            "Verify");
+            "Verify"
+        );
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(
-                preparation.IsSuccess,
-                Is.True,
-                preparation.FailureReason.ToString());
-            Assert.That(
-                preparation.FailureReason,
-                Is.EqualTo(WorkerClaimReason.None));
+            Assert.That(preparation.IsSuccess, Is.True, preparation.FailureReason.ToString());
+            Assert.That(preparation.FailureReason, Is.EqualTo(WorkerClaimReason.None));
         }
     }
 
-    private static CompilerCallablePreparation Prepare(
-        string source,
-        string methodName)
+    private static CompilerCallablePreparation Prepare(string source, string methodName)
     {
         System.ArgumentNullException.ThrowIfNull(methodName);
         System.ArgumentNullException.ThrowIfNull(source);
         var (compilation, discovery) = CreateCompilation(source);
-        var target = discovery.Targets.Values.Single(candidate =>
-            candidate.Method.MetadataName == methodName);
-        return new CompilerCallableLowerer(compilation)
-            .Prepare(target, cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var target = discovery.Targets.Values.Single(candidate => candidate.Method.MetadataName == methodName);
+        return new CompilerCallableLowerer(compilation).Prepare(target, cancellationToken: TestContext.CurrentContext.CancellationToken);
     }
 
-    private static (
-        CSharpCompilation Compilation,
-        ClaimManifestBuildResult Discovery) CreateCompilation(
-        string source)
+    private static (CSharpCompilation Compilation, ClaimManifestBuildResult Discovery) CreateCompilation(string source)
     {
         System.ArgumentNullException.ThrowIfNull(source);
         var compilation = TestCompilation.CreateExact(
             "CompilerCallableLowererEdgeCaseRegressionTests",
-            [(Path.Combine(
-                    TestContext.CurrentContext.WorkDirectory,
-                    "CompilerCallableLowererEdgeCaseSubject.cs"),
-                source)]);
+            [(Path.Combine(TestContext.CurrentContext.WorkDirectory, "CompilerCallableLowererEdgeCaseSubject.cs"), source)]
+        );
 
         var discovery = new ClaimManifestBuilder(compilation).Build();
         return (compilation, discovery);

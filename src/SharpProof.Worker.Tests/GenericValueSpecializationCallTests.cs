@@ -50,7 +50,9 @@ public sealed class GenericValueSpecializationCallTests
     [TestCase("public static int[] M(int[] a) { Contract.Ensures(Contract.Result<int[]>() == a); return H.Id(a); }")]
     [TestCase("public static int M(int v) { Contract.Ensures(Contract.Result<int>() == v); return H.Id(new P(v)).V; }")]
     [TestCase("[DoesNotThrow] public static DateTime M(DateTime d) { return H.Id(d); }")]
-    [TestCase("public static string M(string a, string b) { Contract.Ensures(Contract.Result<string>() == b); return H.Pick(false, a, b); }")]
+    [TestCase(
+        "public static string M(string a, string b) { Contract.Ensures(Contract.Result<string>() == b); return H.Pick(false, a, b); }"
+    )]
     [TestCase("public static string M(string s) { Contract.Ensures(Contract.Result<string>() == s); return Holder<string>.Echo(s); }")]
     [TestCase("public static bool M(string s) { Contract.Ensures(Contract.Result<bool>() == (s == null)); return H.IsNull(s); }")]
     [TestCase("public static bool M() { Contract.Ensures(!Contract.Result<bool>()); return H.IsNull(default(P)); }")]
@@ -67,12 +69,16 @@ public sealed class GenericValueSpecializationCallTests
     public async Task SpecializedCalleesAreProven(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
+
         var result = await ResultAsync(member);
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
     [TestCase("[DoesNotThrow] public static string M(string s) { return H.Fail(s); }")]
-    [TestCase("public static string M(string a, string b) { Contract.Ensures(Contract.Result<string>() == a); return H.Pick(false, a, b); }")]
+    [TestCase(
+        "public static string M(string a, string b) { Contract.Ensures(Contract.Result<string>() == a); return H.Pick(false, a, b); }"
+    )]
     [TestCase("public static bool M() { Contract.Ensures(Contract.Result<bool>()); return H.IsNull(default(P)); }")]
     [TestCase("[DoesNotThrow] public static P M(P p) { return H.Fail(p); }")]
     [TestCase("public static object M() { Contract.Ensures(Contract.Result<object>() == null); return H.BoxDef<P>(); }")]
@@ -80,7 +86,9 @@ public sealed class GenericValueSpecializationCallTests
     public async Task SpecializedCalleesAreRefuted(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
+
         var result = await ResultAsync(member);
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted), result.Reason.ToString());
     }
 
@@ -90,11 +98,15 @@ public sealed class GenericValueSpecializationCallTests
     [TestCase("public static bool M(string a, string b) { Contract.Ensures(Contract.Result<bool>() == (a == b)); return H.Same(a, b); }")]
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 0); return H.Bumped(new Q()).V; }")]
     [TestCase("public static int? M(int? v) { Contract.Ensures(Contract.Result<int?>() == v); return H.Id(v); }")]
-    [TestCase("public static bool M(System.Collections.Generic.List<int?> xs) { Contract.Ensures(!Contract.Result<bool>()); return H.NullIn(xs, null); }")]
+    [TestCase(
+        "public static bool M(System.Collections.Generic.List<int?> xs) { Contract.Ensures(!Contract.Result<bool>()); return H.NullIn(xs, null); }"
+    )]
     public async Task UnsupportedSpecializationsAreNotProven(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
+
         var result = await ResultAsync(member);
+
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
@@ -105,7 +117,9 @@ public sealed class GenericValueSpecializationCallTests
     public async Task OpaqueEqualityIsNotRefuted(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
+
         var result = await ResultAsync(member);
+
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Refuted), result.Reason.ToString());
     }
 
@@ -116,8 +130,10 @@ public sealed class GenericValueSpecializationCallTests
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
-        var claim = response.Manifest.Claims.Single(static claim => claim.CallableId.Contains("C.M", StringComparison.Ordinal) &&
-            claim.Kind is WorkerClaimKind.Postcondition or WorkerClaimKind.Effect);
+        var claim = response.Manifest.Claims.Single(static claim =>
+            claim.CallableId.Contains("C.M", StringComparison.Ordinal)
+            && claim.Kind is WorkerClaimKind.Postcondition or WorkerClaimKind.Effect
+        );
         return response.ClaimResults.Single(result => result.ClaimId == claim.ClaimId);
     }
 }

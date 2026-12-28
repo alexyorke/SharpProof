@@ -15,14 +15,10 @@ internal sealed class TempDirectory : IDisposable
         System.ArgumentNullException.ThrowIfNull(parentDirectory);
         System.ArgumentNullException.ThrowIfNull(prefix);
         var parent = Directory.CreateDirectory(parentDirectory);
-        directory = parent.CreateSubdirectory(
-            prefix + Guid.NewGuid().ToString("N"));
+        directory = parent.CreateSubdirectory(prefix + Guid.NewGuid().ToString("N"));
     }
 
-    private TempDirectory(
-        DirectoryInfo directory,
-        string expectedRoot,
-        string errorMessage)
+    private TempDirectory(DirectoryInfo directory, string expectedRoot, string errorMessage)
     {
         System.ArgumentNullException.ThrowIfNull(directory);
         System.ArgumentNullException.ThrowIfNull(errorMessage);
@@ -35,32 +31,26 @@ internal sealed class TempDirectory : IDisposable
     internal static TempDirectory CreateOwned(
         string rootName,
         string prefix,
-        string errorMessage = "Refusing to remove an unexpected test directory.")
+        string errorMessage = "Refusing to remove an unexpected test directory."
+    )
     {
         System.ArgumentNullException.ThrowIfNull(errorMessage);
         System.ArgumentNullException.ThrowIfNull(prefix);
-        if (string.IsNullOrWhiteSpace(rootName) ||
-            Path.IsPathRooted(rootName) ||
-            rootName is "." or ".." ||
-            rootName.Contains(
-                Path.DirectorySeparatorChar.ToString(),
-                StringComparison.Ordinal) ||
-            rootName.Contains(
-                Path.AltDirectorySeparatorChar.ToString(),
-                StringComparison.Ordinal))
+        if (
+            string.IsNullOrWhiteSpace(rootName)
+            || Path.IsPathRooted(rootName)
+            || rootName is "." or ".."
+            || rootName.Contains(Path.DirectorySeparatorChar.ToString(), StringComparison.Ordinal)
+            || rootName.Contains(Path.AltDirectorySeparatorChar.ToString(), StringComparison.Ordinal)
+        )
         {
-            throw new ArgumentException(
-                "The temporary root name must be one relative directory segment.",
-                nameof(rootName));
+            throw new ArgumentException("The temporary root name must be one relative directory segment.", nameof(rootName));
         }
 
-        var expectedRoot = Path.GetFullPath(Path.Combine(
-            Path.GetTempPath(),
-            rootName));
+        var expectedRoot = Path.GetFullPath(Path.Combine(Path.GetTempPath(), rootName));
         var parent = Directory.CreateDirectory(Path.GetTempPath());
         var root = parent.CreateSubdirectory(rootName);
-        var directory = root.CreateSubdirectory(
-            prefix + Guid.NewGuid().ToString("N"));
+        var directory = root.CreateSubdirectory(prefix + Guid.NewGuid().ToString("N"));
         return new TempDirectory(directory, expectedRoot, errorMessage);
     }
 
@@ -74,20 +64,17 @@ internal sealed class TempDirectory : IDisposable
             {
                 var resolved = Path.GetFullPath(directory.FullName);
                 var relative = Path.GetRelativePath(expectedRoot, resolved);
-                if (Path.IsPathRooted(relative) ||
-                    relative == "." ||
-                    relative == ".." ||
-                    relative.StartsWith(
-                        ".." + Path.DirectorySeparatorChar,
-                        StringComparison.Ordinal))
+                if (
+                    Path.IsPathRooted(relative)
+                    || relative == "."
+                    || relative == ".."
+                    || relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal)
+                )
                 {
                     throw new InvalidOperationException(errorMessage);
                 }
 
-                foreach (var file in Directory.EnumerateFiles(
-                             resolved,
-                             "*",
-                             SearchOption.AllDirectories))
+                foreach (var file in Directory.EnumerateFiles(resolved, "*", SearchOption.AllDirectories))
                 {
                     File.SetAttributes(file, FileAttributes.Normal);
                 }

@@ -28,7 +28,8 @@ public sealed class UnmodeledStructReadTests
             }
             """,
             "contracts",
-            ["SP0027"]);
+            ["SP0027"]
+        );
 
         AnalyzerTestHost.AssertIds(diagnostics, ["SP0027"]);
     }

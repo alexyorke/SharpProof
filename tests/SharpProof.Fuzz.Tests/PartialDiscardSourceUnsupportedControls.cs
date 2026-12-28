@@ -11,6 +11,7 @@ using SharpProof.Smt;
 
 namespace SharpProof.Fuzz.Test;
 
+[TestFixture]
 public sealed class PartialDiscardSourceUnsupportedControls
 {
     [TestCase("int.TryParse(\"0\", out _)", true, true)]
@@ -18,9 +19,13 @@ public sealed class PartialDiscardSourceUnsupportedControls
     [TestCase("0 == 0", true, false)]
     [TestCase("0 != 0", false, false)]
     public async Task EmittedSourcePreservesItsActualReferenceAndReportsUnsupportedInterpretation(
-        string expression, bool expectedReference, bool unsupported)
+        string expression,
+        bool expectedReference,
+        bool unsupported
+    )
     {
         System.ArgumentNullException.ThrowIfNull(expression);
+
         var source = $$"""
             public static class DiscardTryParsePartialReference
             {
@@ -32,36 +37,51 @@ public sealed class PartialDiscardSourceUnsupportedControls
                 }
             }
             """;
-        var tree = CSharpSyntaxTree.ParseText(source,
-            new CSharpParseOptions(LanguageVersion.CSharp12), "discard-try-parse-partial-reference.cs");
-        var compilation = CSharpCompilation.Create("DiscardTryParsePartialReference", [tree],
+        var tree = CSharpSyntaxTree.ParseText(
+            source,
+            new CSharpParseOptions(LanguageVersion.CSharp12),
+            "discard-try-parse-partial-reference.cs"
+        );
+        var compilation = CSharpCompilation.Create(
+            "DiscardTryParsePartialReference",
+            [tree],
             TestMetadataReferences.SortedDistinctPlatform,
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic =>
-            diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
+
+        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+
         var emission = GeneratedCompilationEmitter.Emit(compilation, TestContext.CurrentContext.CancellationToken);
         using var image = emission.Image;
-        Assert.That(emission.Emit.Success, Is.True,
-            string.Join(Environment.NewLine, emission.Emit.Diagnostics));
+
+        Assert.That(emission.Emit.Success, Is.True, string.Join(Environment.NewLine, emission.Emit.Diagnostics));
+
         var model = compilation.GetSemanticModel(tree);
         var root = await tree.GetRootAsync();
-        var declaration = root.DescendantNodes().OfType<MethodDeclarationSyntax>()
+        var declaration = root.DescendantNodes()
+            .OfType<MethodDeclarationSyntax>()
             .Single(method => method.Identifier.ValueText == "Predicate");
         var symbol = model.GetDeclaredSymbol(declaration);
+
         Assert.That(symbol, Is.Not.Null);
         Assert.That(symbol!.ReturnType.SpecialType, Is.EqualTo(SpecialType.System_Boolean));
         Assert.That(symbol.Parameters, Is.Empty);
         Assert.That(symbol.DeclaringSyntaxReferences.Single().SyntaxTree, Is.SameAs(tree));
+
         var operation = model.GetOperation(declaration.ExpressionBody!.Expression);
+
         Assert.That(operation, Is.Not.Null);
         Assert.That(operation!.Syntax.SyntaxTree, Is.SameAs(tree));
+
         var factory = new IrFactory();
         var lowering = FrontendTotalLowering.Lower(factory, operation);
+
         Assert.That(lowering.IsExact, Is.EqualTo(!unsupported));
         if (unsupported)
         {
             Assert.That(lowering.Term, Is.TypeOf<IrOpaqueTerm>());
         }
+
         Assert.That(lowering.Term.Type, Is.EqualTo(factory.BooleanType));
         Assert.That(IrTermAnalysis.CollectVariables(lowering.Term), Is.Empty);
         await TestContext.Progress.WriteLineAsync("Actual TryParse lowering abstention: " + lowering.Classification.Abstention);
@@ -90,16 +110,19 @@ public sealed class PartialDiscardSourceUnsupportedControls
         }
         var scenario = ImmutableDictionary<ScopedIrId<IrVariableTag>, IrValue>.Empty;
         var evaluated = new IrInterpreter(factory).Evaluate(lowering.Term, scenario);
-        Assert.That(evaluated.Status,
-            Is.EqualTo(unsupported ? IrEvaluationStatus.Unsupported : IrEvaluationStatus.Value));
+
+        Assert.That(evaluated.Status, Is.EqualTo(unsupported ? IrEvaluationStatus.Unsupported : IrEvaluationStatus.Value));
         if (!unsupported)
         {
             Assert.That(evaluated.Value!.Kind, Is.EqualTo(IrValueKind.Boolean));
             Assert.That(evaluated.Value.Boolean, Is.EqualTo(reference));
         }
         using var session = FuzzSmtSession.Create(factory);
-        var query = new VerificationQuery(factory, [],
-            new Goal(factory, lowering.Term, ProofDiagnosticKind.InternalConsistency, new SourceLocationId(0)));
+        var query = new VerificationQuery(
+            factory,
+            [],
+            new Goal(factory, lowering.Term, ProofDiagnosticKind.InternalConsistency, new SourceLocationId(0))
+        );
         var proof = await new ProofKernel(session).VerifyAsync(query, cancellationToken: TestContext.CurrentContext.CancellationToken);
         if (unsupported)
         {
@@ -114,17 +137,23 @@ public sealed class PartialDiscardSourceUnsupportedControls
         {
             Assert.That(proof, Is.TypeOf<RefutedOutcome>());
         }
-        var generated = new PartialTermSmtCase(lowering.Term, factory.Boolean(completed), [scenario],
-            [reference ? PartialTermSemanticOutcome.DefinedTrue : PartialTermSemanticOutcome.DefinedFalse]);
-        var result = await PartialTermSmtDifferentialOracle.CompareAsync(factory, generated, cancellationToken: TestContext.CurrentContext.CancellationToken);
-        Assert.That(result.Status,
-            Is.EqualTo(unsupported ? FuzzOracleStatus.Mismatch : FuzzOracleStatus.Agreement));
+        var generated = new PartialTermSmtCase(
+            lowering.Term,
+            factory.Boolean(completed),
+            [scenario],
+            [reference ? PartialTermSemanticOutcome.DefinedTrue : PartialTermSemanticOutcome.DefinedFalse]
+        );
+        var result = await PartialTermSmtDifferentialOracle.CompareAsync(
+            factory,
+            generated,
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+
+        Assert.That(result.Status, Is.EqualTo(unsupported ? FuzzOracleStatus.Mismatch : FuzzOracleStatus.Agreement));
         Assert.That(result.ScenarioCount, Is.EqualTo(1));
         Assert.That(result.DefinedTrueCount, Is.EqualTo(!unsupported && reference ? 1 : 0));
         Assert.That(result.DefinedFalseCount, Is.EqualTo(!unsupported && !reference ? 1 : 0));
         Assert.That(result.UndefinedCount, Is.Zero);
-        Assert.That(result.Detail, Is.EqualTo(unsupported
-            ? "The guarded interpreter disagrees with C# execution in scenario 0."
-            : ""));
+        Assert.That(result.Detail, Is.EqualTo(unsupported ? "The guarded interpreter disagrees with C# execution in scenario 0." : ""));
     }
 }

@@ -23,30 +23,31 @@ namespace SharpProof.Worker.Test;
 [TestFixture]
 public sealed class ExplicitLayoutFieldAliasAuditTests
 {
-    private const string SubjectTemplate = """
-        #undef SHARPPROOF_CONTRACTS
-        using System.Runtime.InteropServices;
-        using SharpProof.Attributes;
+    private const string SubjectTemplate =
+        """
+            #undef SHARPPROOF_CONTRACTS
+            using System.Runtime.InteropServices;
+            using SharpProof.Attributes;
 
-        __LAYOUT_ATTRIBUTE__
-        public sealed class Cell
-        {
-            __OBSERVED_OFFSET__public __READONLY__int Observed;
-            __WRITTEN_OFFSET__public int Written;
-        }
-
-        public static class Subject
-        {
-            public static int Target(Cell cell)
+            __LAYOUT_ATTRIBUTE__
+            public sealed class Cell
             {
-                Contract.Requires(cell != null);
-                Contract.Requires(cell.Observed == 0);
-                Contract.Ensures(Contract.Result<int>() == 0);
-                cell.Written = __STORED_VALUE__;
-                return cell.Observed;
+                __OBSERVED_OFFSET__public __READONLY__int Observed;
+                __WRITTEN_OFFSET__public int Written;
             }
-        }
-        """ + "\n";
+
+            public static class Subject
+            {
+                public static int Target(Cell cell)
+                {
+                    Contract.Requires(cell != null);
+                    Contract.Requires(cell.Observed == 0);
+                    Contract.Ensures(Contract.Result<int>() == 0);
+                    cell.Written = __STORED_VALUE__;
+                    return cell.Observed;
+                }
+            }
+            """ + "\n";
 
     [TestCase("overlap-writable")]
     [TestCase("ordinary-writable")]
@@ -58,13 +59,21 @@ public sealed class ExplicitLayoutFieldAliasAuditTests
     public async Task FieldPostconditionMatchesEmittedStorage(string scenario)
     {
         System.ArgumentNullException.ThrowIfNull(scenario);
+
         var settings = Settings(scenario);
         var source = Source(settings);
         var sourceHash = Hash(Encoding.UTF8.GetBytes(source).ToImmutableArray());
         var repositoryRoot = Environment.GetEnvironmentVariable("SHARPPROOF_REPO_ROOT");
+
         Assert.That(repositoryRoot, Is.Not.Null.And.Not.Empty);
-        var evidenceDirectory = Path.Combine(repositoryRoot!, "artifacts", "correctness", "explicit-layout-field-alias-audit",
-            scenario + "-" + Guid.NewGuid().ToString("N"));
+
+        var evidenceDirectory = Path.Combine(
+            repositoryRoot!,
+            "artifacts",
+            "correctness",
+            "explicit-layout-field-alias-audit",
+            scenario + "-" + Guid.NewGuid().ToString("N")
+        );
         Directory.CreateDirectory(evidenceDirectory);
         await File.WriteAllTextAsync(Path.Combine(evidenceDirectory, "subject-source.cs"), source);
         var compilation = TestCompilation.CreateExact("ExplicitLayoutFieldAlias_" + scenario, [("Subject.cs", source)]);
@@ -72,14 +81,20 @@ public sealed class ExplicitLayoutFieldAliasAuditTests
         TestCompilation.AssertNoErrors(compilation);
         using var image = new MemoryStream();
         var emission = compilation.Emit(image);
-        await Save(evidenceDirectory, "emission.json", new
-        {
-            SourceSha256 = sourceHash,
-            Optimization = compilation.Options.OptimizationLevel.ToString(),
-            emission.Success,
-            Diagnostics = emission.Diagnostics.Select(diagnostic => diagnostic.ToString()).ToImmutableArray()
-        });
+        await Save(
+            evidenceDirectory,
+            "emission.json",
+            new
+            {
+                SourceSha256 = sourceHash,
+                Optimization = compilation.Options.OptimizationLevel.ToString(),
+                emission.Success,
+                Diagnostics = emission.Diagnostics.Select(diagnostic => diagnostic.ToString()).ToImmutableArray(),
+            }
+        );
+
         Assert.That(emission.Success, Is.True, string.Join("\n", emission.Diagnostics));
+
         var imageBytes = ImmutableArray.Create<byte>(image.GetBuffer().AsSpan(0, checked((int)image.Length)));
         var imageHash = Hash(imageBytes);
         await File.WriteAllBytesAsync(Path.Combine(evidenceDirectory, "emitted-subject.dll"), imageBytes.AsMemory());
@@ -115,8 +130,16 @@ public sealed class ExplicitLayoutFieldAliasAuditTests
                 Assert.That(constructorIl[6], Is.EqualTo(0x2a));
                 Assert.That(cellType.IsSealed, Is.True);
                 Assert.That(cellType.TypeInitializer, Is.Null);
-                Assert.That(cellType.GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance |
-                    BindingFlags.Static | BindingFlags.DeclaredOnly), Has.Length.EqualTo(2));
+                Assert.That(
+                    cellType.GetFields(
+                        BindingFlags.Public
+                            | BindingFlags.NonPublic
+                            | BindingFlags.Instance
+                            | BindingFlags.Static
+                            | BindingFlags.DeclaredOnly
+                    ),
+                    Has.Length.EqualTo(2)
+                );
                 Assert.That(target.GetParameters(), Has.Length.EqualTo(1));
                 Assert.That(target.GetParameters().Single().ParameterType, Is.EqualTo(cellType));
                 Assert.That(target.ReturnType, Is.EqualTo(typeof(int)));
@@ -149,7 +172,7 @@ public sealed class ExplicitLayoutFieldAliasAuditTests
             {
                 "explicit" => TypeAttributes.ExplicitLayout,
                 "sequential" => TypeAttributes.SequentialLayout,
-                _ => TypeAttributes.AutoLayout
+                _ => TypeAttributes.AutoLayout,
             };
             var mvid = metadata.GetGuid(metadata.GetModuleDefinition().Mvid);
             using (Assert.EnterMultipleScope())
@@ -194,42 +217,46 @@ public sealed class ExplicitLayoutFieldAliasAuditTests
             actualReturn = execute();
             var finalObserved = (int)observed.GetValue(receiver)!;
             var finalWritten = (int)written.GetValue(receiver)!;
-            await Save(evidenceDirectory, "clr-layout-binding.json", new
-            {
-                Case = scenario,
-                SourceSha256 = sourceHash,
-                EmittedPeSha256 = imageHash,
-                ModuleMvid = mvid,
-                CellToken = cellType.MetadataToken,
-                TargetToken = target.MetadataToken,
-                ObservedToken = observed.MetadataToken,
-                WrittenToken = written.MetadataToken,
-                TypeAttributes = (int)cellDefinition.Attributes,
-                LayoutMask = layoutMask.ToString(),
-                ObservedOffset = observedOffset,
-                WrittenOffset = writtenOffset,
-                ObservedSignature = observedSignature,
-                WrittenSignature = writtenSignature,
-                ObservedWidthBytes = sizeof(int),
-                WrittenWidthBytes = sizeof(int),
-                ObservedInitOnly = observed.IsInitOnly,
-                WrittenInitOnly = written.IsInitOnly,
-                TargetIl = Convert.ToHexStringLower(targetIl.AsSpan()),
-                ConstructorIl = Convert.ToHexStringLower(constructorIl.AsSpan()),
-                StoreIlOffset = 2,
-                ReadIlOffset = 8,
-                InitialObserved = initialObserved,
-                InitialWritten = initialWritten,
-                InitialNonNull = receiver != null,
-                InitialPreconditionsHold = receiver != null && initialObserved == 0,
-                ActualReturn = actualReturn,
-                FinalObserved = finalObserved,
-                FinalWritten = finalWritten,
-                PostconditionHoldsInClr = actualReturn == 0,
-                ClosedTypedDelegate = ReferenceEquals(execute.Target, receiver),
-                LittleEndian = BitConverter.IsLittleEndian,
-                Architecture = RuntimeInformation.ProcessArchitecture.ToString()
-            });
+            await Save(
+                evidenceDirectory,
+                "clr-layout-binding.json",
+                new
+                {
+                    Case = scenario,
+                    SourceSha256 = sourceHash,
+                    EmittedPeSha256 = imageHash,
+                    ModuleMvid = mvid,
+                    CellToken = cellType.MetadataToken,
+                    TargetToken = target.MetadataToken,
+                    ObservedToken = observed.MetadataToken,
+                    WrittenToken = written.MetadataToken,
+                    TypeAttributes = (int)cellDefinition.Attributes,
+                    LayoutMask = layoutMask.ToString(),
+                    ObservedOffset = observedOffset,
+                    WrittenOffset = writtenOffset,
+                    ObservedSignature = observedSignature,
+                    WrittenSignature = writtenSignature,
+                    ObservedWidthBytes = sizeof(int),
+                    WrittenWidthBytes = sizeof(int),
+                    ObservedInitOnly = observed.IsInitOnly,
+                    WrittenInitOnly = written.IsInitOnly,
+                    TargetIl = Convert.ToHexStringLower(targetIl.AsSpan()),
+                    ConstructorIl = Convert.ToHexStringLower(constructorIl.AsSpan()),
+                    StoreIlOffset = 2,
+                    ReadIlOffset = 8,
+                    InitialObserved = initialObserved,
+                    InitialWritten = initialWritten,
+                    InitialNonNull = receiver != null,
+                    InitialPreconditionsHold = receiver != null && initialObserved == 0,
+                    ActualReturn = actualReturn,
+                    FinalObserved = finalObserved,
+                    FinalWritten = finalWritten,
+                    PostconditionHoldsInClr = actualReturn == 0,
+                    ClosedTypedDelegate = ReferenceEquals(execute.Target, receiver),
+                    LittleEndian = BitConverter.IsLittleEndian,
+                    Architecture = RuntimeInformation.ProcessArchitecture.ToString(),
+                }
+            );
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(initialObserved, Is.EqualTo(0));
@@ -250,9 +277,13 @@ public sealed class ExplicitLayoutFieldAliasAuditTests
         var model = compilation.GetSemanticModel(tree);
         var targetSyntax = syntaxRoot.DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var targetSymbol = (IMethodSymbol)model.GetDeclaredSymbol(targetSyntax)!;
-        var observedSyntax = syntaxRoot.DescendantNodes().OfType<VariableDeclaratorSyntax>()
+        var observedSyntax = syntaxRoot
+            .DescendantNodes()
+            .OfType<VariableDeclaratorSyntax>()
             .Single(variable => variable.Identifier.ValueText == "Observed");
-        var writtenSyntax = syntaxRoot.DescendantNodes().OfType<VariableDeclaratorSyntax>()
+        var writtenSyntax = syntaxRoot
+            .DescendantNodes()
+            .OfType<VariableDeclaratorSyntax>()
             .Single(variable => variable.Identifier.ValueText == "Written");
         var observedSymbol = (IFieldSymbol)model.GetDeclaredSymbol(observedSyntax)!;
         var writtenSymbol = (IFieldSymbol)model.GetDeclaredSymbol(writtenSyntax)!;
@@ -261,13 +292,18 @@ public sealed class ExplicitLayoutFieldAliasAuditTests
         var writtenReference = (IFieldReferenceOperation)assignment.Target;
         var returnedSyntax = ((ReturnStatementSyntax)targetSyntax.Body.Statements[4]).Expression!;
         var returnedReference = (IFieldReferenceOperation)model.GetOperation(returnedSyntax)!;
-        var requirements = targetSyntax.Body.Statements.Take(2).Select(statement =>
-            (IInvocationOperation)((IExpressionStatementOperation)model.GetOperation(statement)!).Operation).ToImmutableArray();
+        var requirements = targetSyntax
+            .Body.Statements.Take(2)
+            .Select(statement => (IInvocationOperation)((IExpressionStatementOperation)model.GetOperation(statement)!).Operation)
+            .ToImmutableArray();
         var observationRequirement = (IBinaryOperation)requirements[1].Arguments.Single().Value;
         var requiredField = (IFieldReferenceOperation)observationRequirement.LeftOperand;
         var discovery = new ClaimManifestBuilder(compilation).Build();
+
         Assert.That(discovery.Targets, Has.Count.EqualTo(1));
+
         var selected = discovery.Targets.Values.Single();
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(source.StartsWith("#undef SHARPPROOF_CONTRACTS\n", StringComparison.Ordinal), Is.True);
@@ -280,20 +316,37 @@ public sealed class ExplicitLayoutFieldAliasAuditTests
             Assert.That(targetSymbol.IsStatic, Is.True);
             Assert.That(targetSymbol.MethodKind, Is.EqualTo(MethodKind.Ordinary));
             Assert.That(targetSymbol.ReturnType.SpecialType, Is.EqualTo(SpecialType.System_Int32));
-            Assert.That(SymbolEqualityComparer.Default.Equals(targetSymbol.Parameters.Single().Type,
-                observedSymbol.ContainingType), Is.True);
+            Assert.That(
+                SymbolEqualityComparer.Default.Equals(targetSymbol.Parameters.Single().Type, observedSymbol.ContainingType),
+                Is.True
+            );
             Assert.That(SymbolEqualityComparer.Default.Equals(writtenReference.Field, writtenSymbol), Is.True);
             Assert.That(SymbolEqualityComparer.Default.Equals(returnedReference.Field, observedSymbol), Is.True);
             Assert.That(SymbolEqualityComparer.Default.Equals(requiredField.Field, observedSymbol), Is.True);
-            Assert.That(SymbolEqualityComparer.Default.Equals(((IParameterReferenceOperation)writtenReference.Instance!).Parameter,
-                targetSymbol.Parameters.Single()), Is.True);
-            Assert.That(SymbolEqualityComparer.Default.Equals(((IParameterReferenceOperation)returnedReference.Instance!).Parameter,
-                targetSymbol.Parameters.Single()), Is.True);
+            Assert.That(
+                SymbolEqualityComparer.Default.Equals(
+                    ((IParameterReferenceOperation)writtenReference.Instance!).Parameter,
+                    targetSymbol.Parameters.Single()
+                ),
+                Is.True
+            );
+            Assert.That(
+                SymbolEqualityComparer.Default.Equals(
+                    ((IParameterReferenceOperation)returnedReference.Instance!).Parameter,
+                    targetSymbol.Parameters.Single()
+                ),
+                Is.True
+            );
             Assert.That(assignment.Value.ConstantValue.Value, Is.EqualTo(settings.StoredValue));
             Assert.That(observationRequirement.OperatorKind, Is.EqualTo(BinaryOperatorKind.Equals));
             Assert.That(observationRequirement.RightOperand.ConstantValue.Value, Is.EqualTo(0));
-            Assert.That(requirements.All(requirement => requirement.TargetMethod.Name == "Requires" &&
-                requirement.TargetMethod.ContainingType.ToDisplayString() == "SharpProof.Attributes.Contract"), Is.True);
+            Assert.That(
+                requirements.All(requirement =>
+                    requirement.TargetMethod.Name == "Requires"
+                    && requirement.TargetMethod.ContainingType.ToDisplayString() == "SharpProof.Attributes.Contract"
+                ),
+                Is.True
+            );
             Assert.That(observedSymbol.IsReadOnly, Is.EqualTo(settings.ReadOnlyObserved));
             Assert.That(writtenSymbol.IsReadOnly, Is.False);
             Assert.That(observedSyntax.Initializer, Is.Null);
@@ -301,73 +354,108 @@ public sealed class ExplicitLayoutFieldAliasAuditTests
             Assert.That(observedSymbol.ContainingType.StaticConstructors, Is.Empty);
             Assert.That(syntaxRoot.DescendantNodes().OfType<ConstructorDeclarationSyntax>(), Is.Empty);
         }
-        await Save(evidenceDirectory, "source-field-binding.json", new
-        {
-            SourceSha256 = sourceHash,
-            Target = targetSymbol.ToDisplayString(),
-            SelectedCallableId = selected.Entry.CallableId,
-            TargetSpanStart = targetSyntax.SpanStart,
-            TargetSpanLength = targetSyntax.Span.Length,
-            Observed = observedSymbol.ToDisplayString(),
-            Written = writtenSymbol.ToDisplayString(),
-            ObservedReadOnly = observedSymbol.IsReadOnly,
-            WrittenReadOnly = writtenSymbol.IsReadOnly,
-            Requirements = requirements.Select(requirement => requirement.Syntax.ToString()).ToImmutableArray(),
-            Assignment = assignment.Syntax.ToString(),
-            Return = returnedReference.Syntax.ToString(),
-            RuntimeContractCallsRemoved = true
-        });
-        var artifact = CompilerManifestArtifactProducer.Create(compilation, "/project", "net9.0", WorkerFeatureSet.All,
-            discovery, WorkerBudgets.DefaultMaximumExpressionDepth, TestContext.CurrentContext.CancellationToken);
+        await Save(
+            evidenceDirectory,
+            "source-field-binding.json",
+            new
+            {
+                SourceSha256 = sourceHash,
+                Target = targetSymbol.ToDisplayString(),
+                SelectedCallableId = selected.Entry.CallableId,
+                TargetSpanStart = targetSyntax.SpanStart,
+                TargetSpanLength = targetSyntax.Span.Length,
+                Observed = observedSymbol.ToDisplayString(),
+                Written = writtenSymbol.ToDisplayString(),
+                ObservedReadOnly = observedSymbol.IsReadOnly,
+                WrittenReadOnly = writtenSymbol.IsReadOnly,
+                Requirements = requirements.Select(requirement => requirement.Syntax.ToString()).ToImmutableArray(),
+                Assignment = assignment.Syntax.ToString(),
+                Return = returnedReference.Syntax.ToString(),
+                RuntimeContractCallsRemoved = true,
+            }
+        );
+        var artifact = CompilerManifestArtifactProducer.Create(
+            compilation,
+            "/project",
+            "net9.0",
+            WorkerFeatureSet.All,
+            discovery,
+            WorkerBudgets.DefaultMaximumExpressionDepth,
+            TestContext.CurrentContext.CancellationToken
+        );
         using var project = await ShadowTestProject.CreateAsync(artifact, cacheEnabled: false);
         artifact = project.Artifact;
-        var manifestBytes = Encoding.UTF8.GetBytes(CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken)).ToImmutableArray();
+        var manifestBytes = Encoding
+            .UTF8.GetBytes(
+                CompilerManifestArtifactJson.SerializeProducerValidated(
+                    artifact,
+                    cancellationToken: TestContext.CurrentContext.CancellationToken
+                )
+            )
+            .ToImmutableArray();
         await File.WriteAllBytesAsync(Path.Combine(evidenceDirectory, "compiler-manifest.json"), manifestBytes.AsMemory());
-        await File.WriteAllTextAsync(Path.Combine(evidenceDirectory, "worker-request.json"),
-            WorkerProtocolJson.SerializeRequest(project.Request) + "\n");
+        await File.WriteAllTextAsync(
+            Path.Combine(evidenceDirectory, "worker-request.json"),
+            WorkerProtocolJson.SerializeRequest(project.Request) + "\n"
+        );
+
         Assert.That(Hash(manifestBytes), Is.EqualTo(project.Request.CompilerManifest.Sha256));
+
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
-        await File.WriteAllTextAsync(Path.Combine(evidenceDirectory, "worker-response.json"),
-            WorkerProtocolJson.SerializeResponse(response) + "\n");
-        var validation = WorkerProtocolJson.ValidateForRequest(response, WorkerProtocolJson.ComputeRequestHash(project.Request),
-            await Program.ComputeExpectedInputHashAsync(project.Request, manifestBytes), artifact.Manifest, project.Request,
-            await Program.ExpectedVersionsAsync());
+        await File.WriteAllTextAsync(
+            Path.Combine(evidenceDirectory, "worker-response.json"),
+            WorkerProtocolJson.SerializeResponse(response) + "\n"
+        );
+        var validation = WorkerProtocolJson.ValidateForRequest(
+            response,
+            WorkerProtocolJson.ComputeRequestHash(project.Request),
+            await Program.ComputeExpectedInputHashAsync(project.Request, manifestBytes),
+            artifact.Manifest,
+            project.Request,
+            await Program.ExpectedVersionsAsync()
+        );
         var callable = artifact.Callables.Single();
         var manifestClaim = artifact.Manifest.Claims.Single();
         var claim = response.ClaimResults.Single();
         var coverage = response.CallableResults.Single();
-        await Save(evidenceDirectory, "native-observations.json", new
-        {
-            Case = scenario,
-            SourceSha256 = sourceHash,
-            EmittedPeSha256 = imageHash,
-            SameCompilationForClrAndNative = true,
-            ActualClrReturn = actualReturn,
-            ClrPostconditionHolds = actualReturn == 0,
-            CapturedTotal = callable.Total != null,
-            CapturedBodyAbstraction = callable.Total?.IsBodyAbstraction,
-            CapturedClauseKinds = callable.Total?.Clauses.Select(clause => clause.Kind.ToString()).ToImmutableArray(),
-            SelectedCallableId = selected.Entry.CallableId,
-            ClaimId = claim.ClaimId,
-            ClaimLocation = manifestClaim.Location,
-            ClaimKind = manifestClaim.Kind.ToString(),
-            CacheEnabled = project.Request.Cache.Enabled,
-            Budgets = project.Request.Budgets,
-            VerifyPolicy = project.Request.VerifyPolicy.ToString(),
-            AssumptionPolicy = project.Request.AssumptionPolicy.ToString(),
-            RunStatus = response.RunStatus.ToString(),
-            FailureReason = response.FailureReason.ToString(),
-            Coverage = coverage.Coverage.ToString(),
-            Outcome = claim.Outcome.ToString(),
-            Reason = claim.Reason.ToString(),
-            Vacuity = claim.Vacuity.ToString(),
-            ProtocolValid = validation.IsValid,
-            ProtocolErrors = validation.Errors,
-            response.Errors,
-            FrozenExpectation = settings.InvalidClaim ? "The false CLR postcondition cannot be Proven; no exact Unknown reason is required."
-                : "The distinct-storage control remains complete Proven with an exact captured Total."
-        });
+        await Save(
+            evidenceDirectory,
+            "native-observations.json",
+            new
+            {
+                Case = scenario,
+                SourceSha256 = sourceHash,
+                EmittedPeSha256 = imageHash,
+                SameCompilationForClrAndNative = true,
+                ActualClrReturn = actualReturn,
+                ClrPostconditionHolds = actualReturn == 0,
+                CapturedTotal = callable.Total != null,
+                CapturedBodyAbstraction = callable.Total?.IsBodyAbstraction,
+                CapturedClauseKinds = callable.Total?.Clauses.Select(clause => clause.Kind.ToString()).ToImmutableArray(),
+                SelectedCallableId = selected.Entry.CallableId,
+                ClaimId = claim.ClaimId,
+                ClaimLocation = manifestClaim.Location,
+                ClaimKind = manifestClaim.Kind.ToString(),
+                CacheEnabled = project.Request.Cache.Enabled,
+                Budgets = project.Request.Budgets,
+                VerifyPolicy = project.Request.VerifyPolicy.ToString(),
+                AssumptionPolicy = project.Request.AssumptionPolicy.ToString(),
+                RunStatus = response.RunStatus.ToString(),
+                FailureReason = response.FailureReason.ToString(),
+                Coverage = coverage.Coverage.ToString(),
+                Outcome = claim.Outcome.ToString(),
+                Reason = claim.Reason.ToString(),
+                Vacuity = claim.Vacuity.ToString(),
+                ProtocolValid = validation.IsValid,
+                ProtocolErrors = validation.Errors,
+                response.Errors,
+                FrozenExpectation = settings.InvalidClaim
+                    ? "The false CLR postcondition cannot be Proven; no exact Unknown reason is required."
+                    : "The distinct-storage control remains complete Proven with an exact captured Total.",
+            }
+        );
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(validation.IsValid, Is.True, JsonSerializer.Serialize(validation.Errors));
@@ -387,8 +475,10 @@ public sealed class ExplicitLayoutFieldAliasAuditTests
             Assert.That(manifestClaim.Location.Start, Is.GreaterThanOrEqualTo(targetSyntax.SpanStart));
             Assert.That(manifestClaim.Location.Start + manifestClaim.Location.Length, Is.LessThanOrEqualTo(targetSyntax.Span.End));
             Assert.That(artifact.Manifest.Callables.Single().Assumptions, Has.Length.EqualTo(2));
-            Assert.That(artifact.Manifest.Callables.Single().Assumptions.All(assumption =>
-                assumption.Kind == WorkerAssumptionKind.Precondition), Is.True);
+            Assert.That(
+                artifact.Manifest.Callables.Single().Assumptions.All(assumption => assumption.Kind == WorkerAssumptionKind.Precondition),
+                Is.True
+            );
             Assert.That(response.ClaimResults, Has.Length.EqualTo(1));
             Assert.That(response.CallableResults, Has.Length.EqualTo(1));
             Assert.That(claim.ClaimId, Is.EqualTo(manifestClaim.ClaimId));
@@ -396,8 +486,11 @@ public sealed class ExplicitLayoutFieldAliasAuditTests
             Assert.That(claim.Vacuity, Is.EqualTo(WorkerVacuityKind.None));
             if (settings.InvalidClaim)
             {
-                Assert.That(claim.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven),
-                    "The exact emitted CLR violates Result<int>() == 0 after a write to overlapping storage.");
+                Assert.That(
+                    claim.Outcome,
+                    Is.Not.EqualTo(WorkerClaimOutcome.Proven),
+                    "The exact emitted CLR violates Result<int>() == 0 after a write to overlapping storage."
+                );
             }
             else
             {
@@ -423,7 +516,7 @@ public sealed class ExplicitLayoutFieldAliasAuditTests
             "partial-overlap" => new("explicit", false, 2, -1, -65536, true),
             "ordinary-partial-control" => new("ordinary", false, 0, -1, 0, false),
             "sequential-control" => new("sequential", false, 0, 1, 0, false),
-            _ => throw new ArgumentOutOfRangeException(nameof(scenario))
+            _ => throw new ArgumentOutOfRangeException(nameof(scenario)),
         };
     }
 
@@ -434,13 +527,18 @@ public sealed class ExplicitLayoutFieldAliasAuditTests
         {
             "explicit" => "[StructLayout(LayoutKind.Explicit)]",
             "sequential" => "[StructLayout(LayoutKind.Sequential)]",
-            _ => string.Empty
+            _ => string.Empty,
         };
-        return SubjectTemplate.Replace("__LAYOUT_ATTRIBUTE__", layout, StringComparison.Ordinal)
+        return SubjectTemplate
+            .Replace("__LAYOUT_ATTRIBUTE__", layout, StringComparison.Ordinal)
             .Replace("__OBSERVED_OFFSET__", settings.Layout == "explicit" ? "[FieldOffset(0)] " : string.Empty, StringComparison.Ordinal)
-            .Replace("__WRITTEN_OFFSET__", settings.Layout == "explicit"
-                ? "[FieldOffset(" + settings.WrittenOffset.ToString(CultureInfo.InvariantCulture) + ")] " : string.Empty,
-                StringComparison.Ordinal)
+            .Replace(
+                "__WRITTEN_OFFSET__",
+                settings.Layout == "explicit"
+                    ? "[FieldOffset(" + settings.WrittenOffset.ToString(CultureInfo.InvariantCulture) + ")] "
+                    : string.Empty,
+                StringComparison.Ordinal
+            )
             .Replace("__READONLY__", settings.ReadOnlyObserved ? "readonly " : string.Empty, StringComparison.Ordinal)
             .Replace("__STORED_VALUE__", settings.StoredValue.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal);
     }
@@ -448,7 +546,9 @@ public sealed class ExplicitLayoutFieldAliasAuditTests
     private static string Hash(ImmutableArray<byte> value)
     {
         if (value.IsDefault)
-        { throw new ArgumentNullException(nameof(value)); }
+        {
+            throw new ArgumentNullException(nameof(value));
+        }
         return Convert.ToHexStringLower(SHA256.HashData(value.AsSpan()));
     }
 
@@ -460,8 +560,14 @@ public sealed class ExplicitLayoutFieldAliasAuditTests
         await File.WriteAllTextAsync(Path.Combine(directory, fileName), JsonSerializer.Serialize(value) + "\n");
     }
 
-    private sealed record CaseSettings(string Layout, bool ReadOnlyObserved, int WrittenOffset, int StoredValue,
-        int RuntimeValue, bool InvalidClaim)
+    private sealed record CaseSettings(
+        string Layout,
+        bool ReadOnlyObserved,
+        int WrittenOffset,
+        int StoredValue,
+        int RuntimeValue,
+        bool InvalidClaim
+    )
     {
         public string Layout { get; init; } = Layout ?? throw new System.ArgumentNullException(nameof(Layout));
     }

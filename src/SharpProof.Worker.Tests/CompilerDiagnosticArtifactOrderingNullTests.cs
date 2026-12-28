@@ -11,8 +11,8 @@ public sealed class CompilerDiagnosticArtifactOrderingNullTests
     public void CompareRejectsNullLeftDiagnostic()
     {
         var right = Diagnostic();
-        var exception = Assert.Throws<ArgumentNullException>((Action)(() =>
-            CompilerDiagnosticArtifactOrdering.Compare(null!, right)));
+
+        var exception = Assert.Throws<ArgumentNullException>((Action)(() => CompilerDiagnosticArtifactOrdering.Compare(null!, right)));
         Assert.That(exception!.ParamName, Is.EqualTo("left"));
     }
 
@@ -20,8 +20,8 @@ public sealed class CompilerDiagnosticArtifactOrderingNullTests
     public void CompareRejectsNullRightDiagnostic()
     {
         var left = Diagnostic();
-        var exception = Assert.Throws<ArgumentNullException>((Action)(() =>
-            CompilerDiagnosticArtifactOrdering.Compare(left, null!)));
+
+        var exception = Assert.Throws<ArgumentNullException>((Action)(() => CompilerDiagnosticArtifactOrdering.Compare(left, null!)));
         Assert.That(exception!.ParamName, Is.EqualTo("right"));
     }
 
@@ -29,18 +29,22 @@ public sealed class CompilerDiagnosticArtifactOrderingNullTests
     public void CompareRejectsLeftDiagnosticWithoutLocation()
     {
         var left = Diagnostic();
-        { left = left with { Location = null! }; }
-        Assert.Throws<InvalidDataException>((Action)(() =>
-            CompilerDiagnosticArtifactOrdering.Compare(left, Diagnostic())));
+        {
+            left = left with { Location = null! };
+        }
+
+        Assert.Throws<InvalidDataException>((Action)(() => CompilerDiagnosticArtifactOrdering.Compare(left, Diagnostic())));
     }
 
     [Test]
     public void CompareRejectsRightDiagnosticWithoutLocation()
     {
         var right = Diagnostic();
-        { right = right with { Location = null! }; }
-        Assert.Throws<InvalidDataException>((Action)(() =>
-            CompilerDiagnosticArtifactOrdering.Compare(Diagnostic(), right)));
+        {
+            right = right with { Location = null! };
+        }
+
+        Assert.Throws<InvalidDataException>((Action)(() => CompilerDiagnosticArtifactOrdering.Compare(Diagnostic(), right)));
     }
 
     private static CompilerDiagnosticArtifact Diagnostic()
@@ -55,8 +59,8 @@ public sealed class CompilerDiagnosticArtifactOrderingNullTests
                 Start = 3,
                 Length = 1,
                 Line = 11,
-                Column = 5
-            }
+                Column = 5,
+            },
         };
     }
 }

@@ -18,7 +18,8 @@ public sealed class ContractsCoverageBoundaryTests
     [TestCase(true)]
     public async Task ConstructedSignatureMatchingRetainsDistinctCallerTypeOwnership(bool distinctCaller)
     {
-        var compilation = TestCompilation.Create("ContractsCallerTypeOwnerLookupBoundary",
+        var compilation = TestCompilation.Create(
+            "ContractsCallerTypeOwnerLookupBoundary",
             """
             using SharpProof.Attributes;
             public interface ITarget { T Echo<T>(T value); }
@@ -40,23 +41,27 @@ public sealed class ContractsCoverageBoundaryTests
                     _ = TargetContracts.Echo<TOuter>(target, value);
                 }
             }
-            """);
+            """
+        );
         TestCompilation.AssertNoErrors(compilation);
         var tree = compilation.SyntaxTrees.Single();
         var root = await tree.GetRootAsync();
         var model = compilation.GetSemanticModel(tree);
-        var invocations = root.DescendantNodes().OfType<InvocationExpressionSyntax>()
+        var invocations = root.DescendantNodes()
+            .OfType<InvocationExpressionSyntax>()
             .Select(syntax => (Microsoft.CodeAnalysis.Operations.IInvocationOperation)model.GetOperation(syntax)!)
             .ToImmutableArray();
-        var target = invocations.Single(invocation => invocation.TargetMethod.ContainingType.Name == "ITarget")
-            .TargetMethod;
+        var target = invocations.Single(invocation => invocation.TargetMethod.ContainingType.Name == "ITarget").TargetMethod;
         var callerName = distinctCaller ? "CallerRight" : "CallerLeft";
-        var companion = invocations.Single(invocation =>
-                invocation.TargetMethod.ContainingType.Name == "TargetContracts" &&
-                invocation.Syntax.Ancestors().OfType<ClassDeclarationSyntax>().Single().Identifier.ValueText == callerName)
+        var companion = invocations
+            .Single(invocation =>
+                invocation.TargetMethod.ContainingType.Name == "TargetContracts"
+                && invocation.Syntax.Ancestors().OfType<ClassDeclarationSyntax>().Single().Identifier.ValueText == callerName
+            )
             .TargetMethod;
         var targetArgument = (ITypeParameterSymbol)target.TypeArguments.Single();
         var companionArgument = (ITypeParameterSymbol)companion.TypeArguments.Single();
+
         Assert.That(targetArgument.TypeParameterKind, Is.EqualTo(TypeParameterKind.Type));
         Assert.That(companionArgument.TypeParameterKind, Is.EqualTo(TypeParameterKind.Type));
         Assert.That(targetArgument.ContainingSymbol, Is.InstanceOf<INamedTypeSymbol>());
@@ -71,7 +76,8 @@ public sealed class ContractsCoverageBoundaryTests
     [TestCase(true)]
     public async Task ConstructedSignatureMatchingRetainsDistinctCallerOwnership(bool distinctCaller)
     {
-        var compilation = TestCompilation.Create("ContractsCallerOwnerLookupBoundary",
+        var compilation = TestCompilation.Create(
+            "ContractsCallerOwnerLookupBoundary",
             """
             using SharpProof.Attributes;
             public interface ITarget { T Echo<T>(T value); }
@@ -93,23 +99,27 @@ public sealed class ContractsCoverageBoundaryTests
                     _ = TargetContracts.Echo<TCall>(target, value);
                 }
             }
-            """);
+            """
+        );
         TestCompilation.AssertNoErrors(compilation);
         var tree = compilation.SyntaxTrees.Single();
         var root = await tree.GetRootAsync();
         var model = compilation.GetSemanticModel(tree);
-        var invocations = root.DescendantNodes().OfType<InvocationExpressionSyntax>()
+        var invocations = root.DescendantNodes()
+            .OfType<InvocationExpressionSyntax>()
             .Select(syntax => (Microsoft.CodeAnalysis.Operations.IInvocationOperation)model.GetOperation(syntax)!)
             .ToImmutableArray();
-        var target = invocations.Single(invocation => invocation.TargetMethod.ContainingType.Name == "ITarget")
-            .TargetMethod;
+        var target = invocations.Single(invocation => invocation.TargetMethod.ContainingType.Name == "ITarget").TargetMethod;
         var callerName = distinctCaller ? "CallerRight" : "CallerLeft";
-        var companion = invocations.Single(invocation =>
-                invocation.TargetMethod.ContainingType.Name == "TargetContracts" &&
-                invocation.Syntax.Ancestors().OfType<ClassDeclarationSyntax>().Single().Identifier.ValueText == callerName)
+        var companion = invocations
+            .Single(invocation =>
+                invocation.TargetMethod.ContainingType.Name == "TargetContracts"
+                && invocation.Syntax.Ancestors().OfType<ClassDeclarationSyntax>().Single().Identifier.ValueText == callerName
+            )
             .TargetMethod;
         var targetArgument = (ITypeParameterSymbol)target.TypeArguments.Single();
         var companionArgument = (ITypeParameterSymbol)companion.TypeArguments.Single();
+
         Assert.That(targetArgument.TypeParameterKind, Is.EqualTo(TypeParameterKind.Method));
         Assert.That(companionArgument.TypeParameterKind, Is.EqualTo(TypeParameterKind.Method));
         Assert.That(targetArgument.Ordinal, Is.EqualTo(companionArgument.Ordinal));
@@ -121,7 +131,8 @@ public sealed class ContractsCoverageBoundaryTests
     [Test]
     public void CompanionResolutionDoesNotTreatPropertyAccessorsAsOrdinaryMethods()
     {
-        var compilation = TestCompilation.Create("ContractsAccessorResolutionBoundary",
+        var compilation = TestCompilation.Create(
+            "ContractsAccessorResolutionBoundary",
             """
             using SharpProof.Attributes;
             public interface Target {
@@ -139,24 +150,32 @@ public sealed class ContractsCoverageBoundaryTests
                     return 1;
                 }
             }
-            """);
+            """
+        );
         TestCompilation.AssertNoErrors(compilation);
         var target = compilation.GetTypeByMetadataName("Target")!;
         var getter = target.GetMembers("Value").OfType<IPropertySymbol>().Single().GetMethod!;
+
         Assert.That(getter.MethodKind, Is.EqualTo(MethodKind.PropertyGet));
+
         var index = ContractForSymbolMatcher.BuildCompanionTargetIndex(
-            ContractForSymbolMatcher.DiscoverCompanions(compilation, cancellationToken: TestContext.CurrentContext.CancellationToken));
+            ContractForSymbolMatcher.DiscoverCompanions(compilation, cancellationToken: TestContext.CurrentContext.CancellationToken)
+        );
         var accessorResolution = ContractForSymbolMatcher.ResolveCompanion(getter, index);
+
         Assert.That(accessorResolution.Method, Is.Null);
         Assert.That(accessorResolution.Failure, Is.EqualTo(ContractBindingFailure.None));
 
         var method = target.GetMembers("Read").OfType<IMethodSymbol>().Single();
         var ordinaryResolution = ContractForSymbolMatcher.ResolveCompanion(method, index);
+
         Assert.That(ordinaryResolution.Failure, Is.EqualTo(ContractBindingFailure.None));
         Assert.That(ordinaryResolution.Method, Is.Not.Null);
         Assert.That(ordinaryResolution.Method!.ContainingType.Name, Is.EqualTo("TargetContracts"));
         Assert.That(ordinaryResolution.Method.Name, Is.EqualTo("Read"));
+
         var result = new ContractBinder(compilation).Bind(method);
+
         Assert.That(result.IsSuccess, Is.True, result.Failure.ToString());
         Assert.That(result.Contracts!.UsesCompanion, Is.True);
         Assert.That(result.Contracts.Clauses, Has.Length.EqualTo(1));
@@ -165,35 +184,47 @@ public sealed class ContractsCoverageBoundaryTests
     [Test]
     public void UnrecognizedCompilerAttributesKeepTheExactNameAccessFailure()
     {
-        var compilation = TestCompilation.Create("ContractsAttributeRecognitionBoundary",
+        var compilation = TestCompilation.Create(
+            "ContractsAttributeRecognitionBoundary",
             """
             using SharpProof.Attributes;
             public static class Subject {
                 [System.Obsolete]
                 public static int Read([Positive] int value) => value;
             }
-            """);
+            """
+        );
         TestCompilation.AssertNoErrors(compilation);
-        var method = compilation.GetTypeByMetadataName("Subject")!
-            .GetMembers("Read").OfType<IMethodSymbol>().Single();
+        var method = compilation.GetTypeByMetadataName("Subject")!.GetMembers("Read").OfType<IMethodSymbol>().Single();
         var parameter = method.Parameters.Single();
         var selections = ContractSelectionInventory.ForCompilation(compilation);
         var unrecognized = ClosedContractAttributeValidator.Validate(
-            method.GetAttributes().Single(), parameter.Type, parameter.RefKind, selections);
+            method.GetAttributes().Single(),
+            parameter.Type,
+            parameter.RefKind,
+            selections
+        );
+
         Assert.That(unrecognized.IsRecognized, Is.False);
         Assert.That(unrecognized.IsValid, Is.False);
         Assert.That(unrecognized.Kind, Is.EqualTo(ClosedContractAttributeKind.None));
-        var exception = Assert.Throws<InvalidOperationException>(new Action(() =>
-            _ = unrecognized.AttributeName));
+        var exception = Assert.Throws<InvalidOperationException>(new Action(() => _ = unrecognized.AttributeName));
         Assert.That(exception!.Message, Is.EqualTo("The attribute is not a closed contract."));
 
         var recognized = ClosedContractAttributeValidator.Validate(
-            parameter.GetAttributes().Single(), parameter.Type, parameter.RefKind, selections);
+            parameter.GetAttributes().Single(),
+            parameter.Type,
+            parameter.RefKind,
+            selections
+        );
+
         Assert.That(recognized.IsRecognized, Is.True);
         Assert.That(recognized.IsValid, Is.True);
         Assert.That(recognized.Kind, Is.EqualTo(ClosedContractAttributeKind.Positive));
         Assert.That(recognized.AttributeName, Is.EqualTo("[Positive]"));
+
         var result = new ContractBinder(compilation).Bind(method);
+
         Assert.That(result.IsSuccess, Is.True, result.Failure.ToString());
         Assert.That(result.Contracts!.Clauses, Has.Length.EqualTo(1));
         Assert.That(result.Contracts.Clauses[0].Evidence, Is.EqualTo(BoundContractEvidence.ClosedAttribute));
@@ -203,13 +234,15 @@ public sealed class ContractsCoverageBoundaryTests
     [TestCase(true)]
     public async Task ExpressionBodiedPropertyDeclarationsRetainTheirCompilerExpression(bool indexer)
     {
-        var compilation = TestCompilation.Create("ContractsExpressionBodyBoundary",
+        var compilation = TestCompilation.Create(
+            "ContractsExpressionBodyBoundary",
             """
             public sealed class Subject {
                 public int Value => 42;
                 public int this[int index] => index;
             }
-            """);
+            """
+        );
         TestCompilation.AssertNoErrors(compilation);
         var tree = compilation.SyntaxTrees.Single();
         var root = await tree.GetRootAsync();
@@ -220,15 +253,18 @@ public sealed class ContractsCoverageBoundaryTests
             ? ((IndexerDeclarationSyntax)declaration).ExpressionBody!.Expression
             : ((PropertyDeclarationSyntax)declaration).ExpressionBody!.Expression;
         var body = ContractClauseInventoryBuilder.GetBody(declaration);
+
         Assert.That(body, Is.SameAs(expression));
+
         var model = compilation.GetSemanticModel(tree);
         var operation = model.GetOperation(body!);
+
         Assert.That(operation, Is.Not.Null);
-        Assert.That(operation!.Kind, Is.EqualTo(indexer
-            ? OperationKind.ParameterReference
-            : OperationKind.Literal));
+        Assert.That(operation!.Kind, Is.EqualTo(indexer ? OperationKind.ParameterReference : OperationKind.Literal));
+
         var property = (IPropertySymbol)model.GetDeclaredSymbol(declaration)!;
         var inventory = new ContractClauseInventoryBuilder(compilation).Create(property.GetMethod!);
+
         Assert.That(inventory.ImplementationBody, Is.Not.Null);
         Assert.That(inventory.ContractApiAvailable, Is.True);
         Assert.That(inventory.HasRejectedContractApiUsage, Is.False);
@@ -238,7 +274,8 @@ public sealed class ContractsCoverageBoundaryTests
     [Test]
     public void CompanionResolutionRejectsAnAbsentIndexAndTheBinderSuppliesItsRealIndex()
     {
-        var compilation = TestCompilation.Create("ContractsRequiredIndexBoundary",
+        var compilation = TestCompilation.Create(
+            "ContractsRequiredIndexBoundary",
             """
             using SharpProof.Attributes;
             public interface Target { int Read(int value); }
@@ -249,14 +286,15 @@ public sealed class ContractsCoverageBoundaryTests
                     return value;
                 }
             }
-            """);
-        var target = compilation.GetTypeByMetadataName("Target")!
-            .GetMembers("Read").OfType<IMethodSymbol>().Single();
-        var exception = Assert.Throws<ArgumentNullException>(new Action(() =>
-            ContractForSymbolMatcher.ResolveCompanion(target, null!)));
+            """
+        );
+        var target = compilation.GetTypeByMetadataName("Target")!.GetMembers("Read").OfType<IMethodSymbol>().Single();
+
+        var exception = Assert.Throws<ArgumentNullException>(new Action(() => ContractForSymbolMatcher.ResolveCompanion(target, null!)));
         Assert.That(exception!.ParamName, Is.EqualTo("targetIndex"));
 
         var result = new ContractBinder(compilation).Bind(target);
+
         Assert.That(result.IsSuccess, Is.True, result.Failure.ToString());
         Assert.That(result.Contracts!.UsesCompanion, Is.True);
         Assert.That(result.Contracts.Clauses, Has.Length.EqualTo(1));
@@ -266,21 +304,24 @@ public sealed class ContractsCoverageBoundaryTests
     [TestCase(false, false)]
     [TestCase(true, false)]
     [TestCase(true, true)]
-    public async Task FieldAndPropertyInitializersUseOnlyAvailableContractIntrinsics(
-        bool includeContractApi, bool resultIntrinsic)
+    public async Task FieldAndPropertyInitializersUseOnlyAvailableContractIntrinsics(bool includeContractApi, bool resultIntrinsic)
     {
         var initializer = resultIntrinsic ? "SharpProof.Attributes.Contract.Result<int>()" : "0";
-        var compilation = TestCompilation.Create("ContractsInitializerBoundary",
+        var compilation = TestCompilation.Create(
+            "ContractsInitializerBoundary",
             $$"""
             public sealed class Subject {
                 public int Field = {{initializer}};
                 public int Value { get; } = {{initializer}};
             }
-            """);
+            """
+        );
         var tree = compilation.SyntaxTrees.Single();
         var ordinaryOptions = ((CSharpParseOptions)tree.Options).WithPreprocessorSymbols(ImmutableArray<string>.Empty);
-        compilation = compilation.RemoveAllSyntaxTrees()
+        compilation = compilation
+            .RemoveAllSyntaxTrees()
             .AddSyntaxTrees(tree.WithRootAndOptions(await tree.GetRootAsync(), ordinaryOptions));
+
         Assert.That(ordinaryOptions.PreprocessorSymbolNames, Is.Empty);
         if (!includeContractApi)
         {
@@ -289,20 +330,30 @@ public sealed class ContractsCoverageBoundaryTests
         }
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
-        Assert.That(emitted.Success, Is.True, string.Join("\n", emitted.Diagnostics));
-        var options = new AnalyzerOptions([], new ContractOptionsProvider());
-        var diagnostics = await compilation.WithAnalyzers([new SharpProofAnalyzer()], options)
-            .GetAnalyzerDiagnosticsAsync();
 
-        Assert.That(diagnostics, Has.Length.EqualTo(resultIntrinsic ? 2 : 0),
-            string.Join("\n", diagnostics.Select(diagnostic => diagnostic.Id + ": " +
-                diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture))));
+        Assert.That(emitted.Success, Is.True, string.Join("\n", emitted.Diagnostics));
+
+        var options = new AnalyzerOptions([], new ContractOptionsProvider());
+        var diagnostics = await compilation.WithAnalyzers([new SharpProofAnalyzer()], options).GetAnalyzerDiagnosticsAsync();
+
+        Assert.That(
+            diagnostics,
+            Has.Length.EqualTo(resultIntrinsic ? 2 : 0),
+            string.Join(
+                "\n",
+                diagnostics.Select(diagnostic =>
+                    diagnostic.Id + ": " + diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture)
+                )
+            )
+        );
         foreach (var diagnostic in diagnostics)
         {
             Assert.That(diagnostic.Id, Is.EqualTo("SP0024"));
             Assert.That(diagnostic.Severity, Is.EqualTo(DiagnosticSeverity.Error));
-            Assert.That(diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture), Is.EqualTo(
-                "SharpProof contract 'Contract.Result' has invalid argument '<placement>': expected use inside Contract.Ensures"));
+            Assert.That(
+                diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture),
+                Is.EqualTo("SharpProof contract 'Contract.Result' has invalid argument '<placement>': expected use inside Contract.Ensures")
+            );
         }
     }
 
@@ -312,12 +363,14 @@ public sealed class ContractsCoverageBoundaryTests
     {
         var compilation = CreateMetadataConsumer(
             "public static class Library { public static int Target(int value) => value; }",
-            includeContractApi);
+            includeContractApi
+        );
         var result = Bind(compilation);
 
-        Assert.That(result.Failure, Is.EqualTo(includeContractApi
-            ? ContractBindingFailure.None
-            : ContractBindingFailure.ContractApiUnavailable));
+        Assert.That(
+            result.Failure,
+            Is.EqualTo(includeContractApi ? ContractBindingFailure.None : ContractBindingFailure.ContractApiUnavailable)
+        );
         Assert.That(result.Clauses, Is.Empty);
     }
 
@@ -325,15 +378,14 @@ public sealed class ContractsCoverageBoundaryTests
     [TestCase(true)]
     public void MetadataBindingDoesNotBorrowSourceAttributeEvidence(bool metadata)
     {
-        const string source = "using SharpProof.Attributes; public static class Library { public static int Target([Positive] int value) => value; }";
+        const string source =
+            "using SharpProof.Attributes; public static class Library { public static int Target([Positive] int value) => value; }";
         var compilation = metadata
             ? CreateMetadataConsumer(source, includeContractApi: true)
             : TestCompilation.Create("ContractsSourceBoundary", source);
         var result = Bind(compilation);
 
-        Assert.That(result.Failure, Is.EqualTo(metadata
-            ? ContractBindingFailure.None
-            : ContractBindingFailure.UnsupportedTarget));
+        Assert.That(result.Failure, Is.EqualTo(metadata ? ContractBindingFailure.None : ContractBindingFailure.UnsupportedTarget));
         Assert.That(result.Clauses, Has.Length.EqualTo(metadata ? 1 : 0));
         if (metadata)
         {
@@ -347,29 +399,31 @@ public sealed class ContractsCoverageBoundaryTests
     public void MetadataBindingRejectsReferencesWithoutSourceWriteEvidence(string parameterType, bool byValue)
     {
         System.ArgumentNullException.ThrowIfNull(parameterType);
+
         var compilation = CreateMetadataConsumer(
             $"public static class Library {{ public static int Target({parameterType} value) => 0; }}",
-            includeContractApi: true);
-        var method = compilation.GetTypeByMetadataName("Library")!
-            .GetMembers("Target").OfType<IMethodSymbol>().Single();
+            includeContractApi: true
+        );
+        var method = compilation.GetTypeByMetadataName("Library")!.GetMembers("Target").OfType<IMethodSymbol>().Single();
+
         Assert.That(method.DeclaringSyntaxReferences, Is.Empty);
         Assert.That(method.Parameters[0].RefKind, Is.EqualTo(byValue ? RefKind.None : RefKind.Ref));
+
         var result = Bind(compilation);
 
-        Assert.That(result.Failure, Is.EqualTo(byValue
-            ? ContractBindingFailure.None
-            : ContractBindingFailure.UnsupportedTarget));
+        Assert.That(result.Failure, Is.EqualTo(byValue ? ContractBindingFailure.None : ContractBindingFailure.UnsupportedTarget));
         Assert.That(result.Clauses, Is.Empty);
     }
 
     private static TotalMetadataRequiresBindingResult Bind(CSharpCompilation compilation)
     {
         System.ArgumentNullException.ThrowIfNull(compilation);
-        var method = compilation.GetTypeByMetadataName("Library")!
-            .GetMembers("Target").OfType<IMethodSymbol>().Single();
+        var method = compilation.GetTypeByMetadataName("Library")!.GetMembers("Target").OfType<IMethodSymbol>().Single();
         var factory = new IrFactory();
-        return new TotalContractBinder(compilation, factory)
-            .BindTotalMetadataRequires(new TotalLoweringContext(factory, method), cancellationToken: TestContext.CurrentContext.CancellationToken);
+        return new TotalContractBinder(compilation, factory).BindTotalMetadataRequires(
+            new TotalLoweringContext(factory, method),
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
     }
 
     private static CSharpCompilation CreateMetadataConsumer(string source, bool includeContractApi)
@@ -379,13 +433,15 @@ public sealed class ContractsCoverageBoundaryTests
         using var image = new MemoryStream();
         var emitted = library.Emit(image);
         Assert.That(emitted.Success, Is.True, string.Join("\n", emitted.Diagnostics));
-        var references = includeContractApi
-            ? TestMetadataReferences.WithSharpProof
-            : TestMetadataReferences.WithoutSharpProof;
-        var compilation = CSharpCompilation.Create("ContractsMetadataBoundaryConsumer",
+        var references = includeContractApi ? TestMetadataReferences.WithSharpProof : TestMetadataReferences.WithoutSharpProof;
+        var compilation = CSharpCompilation.Create(
+            "ContractsMetadataBoundaryConsumer",
             [CSharpSyntaxTree.ParseText("public static class Consumer { }")],
-            references.Add(MetadataReference.CreateFromImage(ImmutableArray.Create<byte>(image.GetBuffer().AsSpan(0, checked((int)image.Length))))),
-            TestCompilation.CreateOptions(OutputKind.DynamicallyLinkedLibrary));
+            references.Add(
+                MetadataReference.CreateFromImage(ImmutableArray.Create<byte>(image.GetBuffer().AsSpan(0, checked((int)image.Length))))
+            ),
+            TestCompilation.CreateOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
         TestCompilation.AssertNoErrors(compilation);
         return compilation;
     }
@@ -394,11 +450,13 @@ public sealed class ContractsCoverageBoundaryTests
     {
         private readonly AnalyzerConfigOptions _options = new ContractOptions();
         public override AnalyzerConfigOptions GlobalOptions => _options;
+
         public override AnalyzerConfigOptions GetOptions(SyntaxTree tree)
         {
             System.ArgumentNullException.ThrowIfNull(tree);
             return _options;
         }
+
         public override AnalyzerConfigOptions GetOptions(AdditionalText textFile)
         {
             System.ArgumentNullException.ThrowIfNull(textFile);
@@ -415,7 +473,7 @@ public sealed class ContractsCoverageBoundaryTests
             {
                 "sharpproof_profile" => "strict",
                 "sharpproof_features" => "contracts",
-                _ => string.Empty
+                _ => string.Empty,
             };
             return value.Length != 0;
         }

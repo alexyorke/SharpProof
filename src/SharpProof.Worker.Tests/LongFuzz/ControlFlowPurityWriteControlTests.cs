@@ -18,6 +18,7 @@ public sealed class ControlFlowPurityWriteControlTests
         await (Task)runCase.Invoke(null, [session, 3_250_105, "pure-int", body])!;
 
         var counts = session.Counts;
+
         Assert.That(counts.GetValueOrDefault("outcome:Refuted"), Is.EqualTo(1));
         Assert.That(counts.GetValueOrDefault("refuted-unwitnessed"), Is.Zero);
         Assert.That(session.Hits, Is.Zero);

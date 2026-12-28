@@ -9,8 +9,7 @@ namespace SharpProof.Worker.Test;
 [TestFixture]
 internal sealed class WorkerVcThisFieldTests
 {
-    private const string Source =
-        """
+    private const string Source = """
         using SharpProof.Attributes;
         public sealed class Counter {
             private int count;
@@ -125,7 +124,9 @@ internal sealed class WorkerVcThisFieldTests
     public void FieldsOfThisAreModeled(string method, WorkerClaimOutcome expected)
     {
         System.ArgumentNullException.ThrowIfNull(method);
+
         var claim = Claim(method);
+
         Assert.That(claim.Outcome, Is.EqualTo(expected), claim.Reason.ToString());
     }
 
@@ -133,6 +134,7 @@ internal sealed class WorkerVcThisFieldTests
     public void CounterexampleNamesTheReceiver()
     {
         var claim = Claim("EntryValueIsUnknown");
+
         Assert.That(claim.Model.Select(value => value.Variable), Does.Contain("this"));
     }
 
@@ -141,9 +143,11 @@ internal sealed class WorkerVcThisFieldTests
         System.ArgumentNullException.ThrowIfNull(method);
         var response = s_response!;
         var name = "M:Counter." + method;
-        var callable = response.Manifest.Callables.Single(callable => callable.CallableId == name ||
-            callable.CallableId.StartsWith(name + "(", StringComparison.Ordinal) ||
-            callable.CallableId.StartsWith(name + "~", StringComparison.Ordinal));
+        var callable = response.Manifest.Callables.Single(callable =>
+            callable.CallableId == name
+            || callable.CallableId.StartsWith(name + "(", StringComparison.Ordinal)
+            || callable.CallableId.StartsWith(name + "~", StringComparison.Ordinal)
+        );
         return response.ClaimResults.Single(result => callable.ClaimIds.Contains(result.ClaimId));
     }
 }

@@ -4,9 +4,7 @@ namespace SharpProof.Testing;
 
 internal static class ApiSpecTestFacets
 {
-    internal static ApiSpecFacets NeutralFacets(
-        SpecEvidence evidence,
-        bool includeTermination = false)
+    internal static ApiSpecFacets NeutralFacets(SpecEvidence evidence, bool includeTermination = false)
     {
         System.ArgumentNullException.ThrowIfNull(evidence);
         return new(
@@ -14,14 +12,8 @@ internal static class ApiSpecTestFacets
             new SpecAllocationFacet(SpecAllocationBehavior.None, evidence),
             new SpecThrowFacet(SpecThrowBehavior.DoesNotThrow, [], evidence),
             new SpecNullnessFacet(SpecNullness.NotApplicable, evidence),
-            new SpecCardinalityFacet(
-                SpecCardinality.NotApplicable,
-                null,
-                evidence),
-            includeTermination
-                ? new SpecTerminationFacet(
-                    SpecTerminationBehavior.Terminates,
-                    evidence)
-                : null);
+            new SpecCardinalityFacet(SpecCardinality.NotApplicable, null, evidence),
+            includeTermination ? new SpecTerminationFacet(SpecTerminationBehavior.Terminates, evidence) : null
+        );
     }
 }

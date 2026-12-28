@@ -26,9 +26,19 @@ public sealed class TargetTypedInitializerCreationLoweringTests
     [TestCase(Fields, "return Make(x).B + Make(x).A;", 3, 4, "static P Make(int x) => new() { B = x + 1 };")]
     [TestCase(Constructed, "return Make(x).B + Make(x).A;", 3, 7, "static P Make(int x) => new(x) { B = x + 1 };")]
     // A setter that runs code runs it on the captured object.
-    [TestCase("public sealed class P { int a; public int A { get => a; set => a = value + 1; } }", "P q = new() { A = x }; return q.A;", 3, 4)]
+    [TestCase(
+        "public sealed class P { int a; public int A { get => a; set => a = value + 1; } }",
+        "P q = new() { A = x }; return q.A;",
+        3,
+        4
+    )]
     // A field of a source base class.
-    [TestCase("public class Base { public int X; } public sealed class P : Base { public int A; }", "P q = new() { X = x, A = 1 }; return q.X * 10 + q.A;", 3, 31)]
+    [TestCase(
+        "public class Base { public int X; } public sealed class P : Base { public int A; }",
+        "P q = new() { X = x, A = 1 }; return q.X * 10 + q.A;",
+        3,
+        31
+    )]
     // Two objects stay apart.
     [TestCase(Fields, "P q = new() { A = x }; P r = new() { A = x + 1 }; q.B = 5; return q.A * 100 + r.A * 10 + r.B;", 3, 340)]
     public void TheCapturedObjectKeepsTheCompiledFieldValues(string declaration, string body, int input, int expected, string members = "")
@@ -36,11 +46,17 @@ public sealed class TargetTypedInitializerCreationLoweringTests
         ArgumentNullException.ThrowIfNull(declaration);
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(members);
+
         using var subject = TypedProgramSubject.Create("int Target(int x) { " + body + " } " + members, declaration);
+
         Assert.That(subject.Invoke([input]), Is.EqualTo(expected));
+
         var lowering = subject.LowerSourceCalls();
+
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+
         var execution = subject.Execute(lowering, [input]);
+
         Assert.That(execution.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
         Assert.That(execution.ConsumedApproximation, Is.False);
         Assert.That(execution.ReturnValue!.IntegerNumericValue, Is.EqualTo(new System.Numerics.BigInteger(expected)));
@@ -54,9 +70,13 @@ public sealed class TargetTypedInitializerCreationLoweringTests
     {
         ArgumentNullException.ThrowIfNull(declaration);
         ArgumentNullException.ThrowIfNull(body);
+
         using var subject = TypedProgramSubject.Create("int Target(int x) { " + body + " }", declaration);
+
         Assert.That(subject.Invoke([0]), Is.TypeOf<DivideByZeroException>());
+
         var lowering = subject.LowerSourceCalls();
+
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
         Assert.That(subject.Execute(lowering, [0]).Status, Is.EqualTo(IrProgramExecutionStatus.Exception));
     }
@@ -67,9 +87,12 @@ public sealed class TargetTypedInitializerCreationLoweringTests
     {
         using var subject = TypedProgramSubject.Create("int Target(int x) { P q = new() { A = x, B = x }; return q.A; }", Fields);
         var lowering = subject.LowerSourceCalls();
+
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
-        Assert.That(lowering.Program.Blocks.SelectMany(static block => block.Instructions)
-            .OfType<IrAllocationInstruction>().Count(), Is.EqualTo(1));
+        Assert.That(
+            lowering.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrAllocationInstruction>().Count(),
+            Is.EqualTo(1)
+        );
     }
 
     // A callee holding the target-typed creation is expanded.
@@ -77,13 +100,21 @@ public sealed class TargetTypedInitializerCreationLoweringTests
     public void ACalleesTargetTypedCreationBinds()
     {
         const string member = "int Target(Box box, int x) { return box.Run(x); }";
-        const string types = "public sealed class P { public int A; } " +
-            "public sealed class Box { public int Run(int x) { P q = new() { A = x }; return q.A; } }";
+        const string types =
+            "public sealed class P { public int A; } "
+            + "public sealed class Box { public int Run(int x) { P q = new() { A = x }; return q.A; } }";
         using var subject = TypedProgramSubject.Create(member, types);
-        var session = TotalSourceCallSession.CreatePrepared(subject.Compilation, static _ => true, null,
-            TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
-        var lowered = new RoslynTotalProgramLowerer(subject.Context, TestContext.CurrentContext.CancellationToken, session)
-            .Lower(subject.Graph);
+        var session = TotalSourceCallSession.CreatePrepared(
+            subject.Compilation,
+            static _ => true,
+            null,
+            TestContext.CurrentContext.CancellationToken,
+            opaqueCalls: true
+        );
+        var lowered = new RoslynTotalProgramLowerer(subject.Context, TestContext.CurrentContext.CancellationToken, session).Lower(
+            subject.Graph
+        );
+
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
     }
 
@@ -95,12 +126,22 @@ public sealed class TargetTypedInitializerCreationLoweringTests
         var statements = string.Concat(Enumerable.Repeat("x++; ", 400));
         var calls = string.Join(" + ", Enumerable.Repeat("box.Run(x)", 40));
         var member = "int Target(Box box, int x) { return " + calls + "; }";
-        var types = "public sealed class P { public int A; } " +
-            "public sealed class Box { public int Run(int x) { P q = new() { A = x }; " + statements + "return q.A + x; } }";
+        var types =
+            "public sealed class P { public int A; } "
+            + "public sealed class Box { public int Run(int x) { P q = new() { A = x }; "
+            + statements
+            + "return q.A + x; } }";
         using var subject = TypedProgramSubject.Create(member, types);
         using var retried = TypedProgramSubject.Create(member, types);
-        var lowering = RoslynProgramLowering.LowerCandidate(retried.Graph, retried.Context, static _ => true, null,
-            TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
+        var lowering = RoslynProgramLowering.LowerCandidate(
+            retried.Graph,
+            retried.Context,
+            static _ => true,
+            null,
+            TestContext.CurrentContext.CancellationToken,
+            opaqueCalls: true
+        );
+
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
     }
 }

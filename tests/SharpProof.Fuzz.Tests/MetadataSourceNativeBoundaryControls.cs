@@ -4,6 +4,7 @@ using SharpProof.Fuzz;
 
 namespace SharpProof.Fuzz.Test;
 
+[TestFixture]
 public sealed class MetadataSourceNativeBoundaryControls
 {
     private const string Library = "public static long M0(long value) => value;";
@@ -19,13 +20,16 @@ public sealed class MetadataSourceNativeBoundaryControls
             "identity" => "return value;",
             "static-read" => "return State;",
             "countdown" => "while (value > 0) value = unchecked(value - 1); return value;",
-            "two-entry-cycle" => "if (value > 3) goto A; goto B; " +
-                "A: value = unchecked(value - 1); if (value > 0) goto B; return value; " +
-                "B: value = unchecked(value - 1); if (value > 0) goto A; return value;",
-            _ => throw new ArgumentOutOfRangeException(nameof(family))
+            "two-entry-cycle" => "if (value > 3) goto A; goto B; "
+                + "A: value = unchecked(value - 1); if (value > 0) goto B; return value; "
+                + "B: value = unchecked(value - 1); if (value > 0) goto A; return value;",
+            _ => throw new ArgumentOutOfRangeException(nameof(family)),
         };
-        var subject = (family == "static-read" ? "public static long State = 7; " : "") +
-            "public static long Target0(long value) { Contract.Ensures(true); " + body + " }";
+        var subject =
+            (family == "static-read" ? "public static long State = 7; " : "")
+            + "public static long Target0(long value) { Contract.Ensures(true); "
+            + body
+            + " }";
         ImmutableArray<MetadataProgramSourceCase> cases = [new(Library, subject, 7L)];
         using (var actual = new MetadataSourceCompilation(cases))
         {
@@ -44,9 +48,19 @@ public sealed class MetadataSourceNativeBoundaryControls
         var replay = new MetadataProgramSourceReplay(12370);
         await replay.CompareBatchAsync(cases, 0, cancellationToken: TestContext.CurrentContext.CancellationToken);
         var result = replay.Result;
-        await TestContext.Out.WriteLineAsync("family=" + family + "; agreements=" + result.Agreements +
-            "; nativeProofs=" + result.NativeProofs + "; nativeRefutations=" + result.NativeRefutations +
-            "; details=" + string.Join(" | ", result.Failures.Select(failure => failure.Detail)));
+        await TestContext.Out.WriteLineAsync(
+            "family="
+                + family
+                + "; agreements="
+                + result.Agreements
+                + "; nativeProofs="
+                + result.NativeProofs
+                + "; nativeRefutations="
+                + result.NativeRefutations
+                + "; details="
+                + string.Join(" | ", result.Failures.Select(failure => failure.Detail))
+        );
+
         Assert.That(result.Cases, Is.EqualTo(1));
         if (family == "identity")
         {

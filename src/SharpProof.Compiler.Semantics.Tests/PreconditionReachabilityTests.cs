@@ -16,17 +16,23 @@ public sealed class PreconditionReachabilityTests
             "PreconditionReachabilitySubject",
             [tree],
             TestMetadataReferences.WithSharpProof,
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
         Assert.That(compilation.GetDiagnostics().Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
         var session = new CompilerSemanticSession(compilation, TestContext.CurrentContext.CancellationToken);
         return (compilation, tree, session);
     }
 
     private static async Task<(IMethodSymbol Symbol, MethodDeclarationSyntax Syntax)> FindMethodAsync(
-        CSharpCompilation compilation, SyntaxTree tree, string name)
+        CSharpCompilation compilation,
+        SyntaxTree tree,
+        string name
+    )
     {
         var model = compilation.GetSemanticModel(tree);
-        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>()
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+            .DescendantNodes()
+            .OfType<MethodDeclarationSyntax>()
             .First(m => m.Identifier.ValueText == name);
         return ((IMethodSymbol)model.GetDeclaredSymbol(syntax)!, syntax);
     }
@@ -34,7 +40,8 @@ public sealed class PreconditionReachabilityTests
     [Test]
     public async Task SharedTreesUseTheRootCompilationForPreconditionsAndCalls()
     {
-        var (original, tree, _) = CreateSession("""
+        var (original, tree, _) = CreateSession(
+            """
             using SharpProof.Attributes;
             public static class Subject
             {
@@ -42,13 +49,15 @@ public sealed class PreconditionReachabilityTests
                 public static int Caller() => Checked(1);
                 public static int Plain() => 1;
             }
-            """);
+            """
+        );
         var reference = original.WithAssemblyName("Library").ToMetadataReference(aliases: ["other"]);
         var compilation = original.AddReferences(reference);
         var token = TestContext.CurrentContext.CancellationToken;
         var session = new CompilerSemanticSession(compilation, token);
         var (caller, call) = await FindMethodAsync(compilation, tree, "Caller");
         var (plain, body) = await FindMethodAsync(compilation, tree, "Plain");
+
         Assert.That(session.MayReachCallPrecondition(caller, call, token), Is.True);
         Assert.That(session.MayReachCallPrecondition(plain, body, token), Is.False);
     }
@@ -138,22 +147,40 @@ public sealed class PreconditionReachabilityTests
         var (compilation, tree, session) = CreateSession(source);
         var token = TestContext.CurrentContext.CancellationToken;
 
-        foreach (var name in new[] { "CallsVirtualOverride", "CallsBinaryOp", "CallsUnaryOp", "CallsIncrementOp", "CallsConversionOp", "CallsCompoundOp", "CallsFieldInit", "CallsPropInit" })
+        foreach (
+            var name in new[]
+            {
+                "CallsVirtualOverride",
+                "CallsBinaryOp",
+                "CallsUnaryOp",
+                "CallsIncrementOp",
+                "CallsConversionOp",
+                "CallsCompoundOp",
+                "CallsFieldInit",
+                "CallsPropInit",
+            }
+        )
         {
             var (method, syntax) = await FindMethodAsync(compilation, tree, name);
             Assert.That(session.MayReachCallPrecondition(method, syntax, token), Is.True, name);
         }
 
         var (cycleA, cycleASyntax) = await FindMethodAsync(compilation, tree, "CycleA");
+
         Assert.That(session.MayReachCallPrecondition(cycleA, cycleASyntax, token), Is.False);
 
         var (plain, plainSyntax) = await FindMethodAsync(compilation, tree, "Plain");
+
         Assert.That(session.MayReachCallPrecondition(plain, plainSyntax, token), Is.False);
 
         // A syntax node from another syntax tree outside the compilation returns false.
         var (uncached, _) = await FindMethodAsync(compilation, tree, "UncachedForForeign");
         var foreignTree = CSharpSyntaxTree.ParseText("public static class Foreign { public static int M() => 1; }");
-        var foreignSyntax = (await foreignTree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var foreignSyntax = (await foreignTree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+            .DescendantNodes()
+            .OfType<MethodDeclarationSyntax>()
+            .Single();
+
         Assert.That(session.MayReachCallPrecondition(uncached, foreignSyntax, token), Is.False);
     }
 
@@ -199,28 +226,36 @@ public sealed class PreconditionReachabilityTests
         var token = TestContext.CurrentContext.CancellationToken;
 
         var (caller1, caller1Syntax) = await FindMethodAsync(compilation, tree, "Caller1");
+
         Assert.That(session.MayReachCallPrecondition(caller1, caller1Syntax, token), Is.True);
 
         var (caller2, caller2Syntax) = await FindMethodAsync(compilation, tree, "Caller2");
+
         Assert.That(session.MayReachCallPrecondition(caller2, caller2Syntax, token), Is.True);
 
         var (plainThenLeaf, plainThenLeafSyntax) = await FindMethodAsync(compilation, tree, "CallerWithPlainThenLeaf");
+
         Assert.That(session.MayReachCallPrecondition(plainThenLeaf, plainThenLeafSyntax, token), Is.True);
 
         var (plainOnly, plainOnlySyntax) = await FindMethodAsync(compilation, tree, "CallerOfPlainOnly");
+
         Assert.That(session.MayReachCallPrecondition(plainOnly, plainOnlySyntax, token), Is.False);
 
         var (callsDelegate, callsDelegateSyntax) = await FindMethodAsync(compilation, tree, "CallsDelegate");
+
         Assert.That(session.MayReachCallPrecondition(callsDelegate, callsDelegateSyntax, token), Is.False);
 
         var (create1, create1Syntax) = await FindMethodAsync(compilation, tree, "CreateFirst");
+
         Assert.That(session.MayReachCallPrecondition(create1, create1Syntax, token), Is.True);
 
         var (create2, create2Syntax) = await FindMethodAsync(compilation, tree, "CreateSecond");
+
         Assert.That(session.MayReachCallPrecondition(create2, create2Syntax, token), Is.True);
 
         var model = compilation.GetSemanticModel(tree);
         var methodOp = model.GetOperation(caller1Syntax, token)!;
+
         Assert.That(session.GetMemberInitializerContractIntrinsicViolations(methodOp), Is.Empty);
     }
 
@@ -229,7 +264,9 @@ public sealed class PreconditionReachabilityTests
     {
         var token = TestContext.CurrentContext.CancellationToken;
         var minimalRefs = TestMetadataReferences.ForFileNames(
-            ["System.Runtime.dll", "System.Private.CoreLib.dll", "netstandard.dll"], sort: false);
+            ["System.Runtime.dll", "System.Private.CoreLib.dll", "netstandard.dll"],
+            sort: false
+        );
 
         (CSharpCompilation Compilation, SyntaxTree Tree, CompilerSemanticSession Session) CreateMinimal(string source)
         {
@@ -238,24 +275,29 @@ public sealed class PreconditionReachabilityTests
                 "MinimalPreconditionSubject",
                 [tree],
                 minimalRefs,
-                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+            );
             Assert.That(comp.GetDiagnostics().Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
             return (comp, tree, new CompilerSemanticSession(comp, token));
         }
 
         // 1. Compilation with zero preconditions: candidateNames == null fast path.
-        var (emptyComp, emptyTree, emptySession) = CreateMinimal("""
+        var (emptyComp, emptyTree, emptySession) = CreateMinimal(
+            """
             public static class NoContracts
             {
                 public static int A(int x) => B(x);
                 public static int B(int x) => x + 1;
             }
-            """);
+            """
+        );
         var (emptyA, emptyASyntax) = await FindMethodAsync(emptyComp, emptyTree, "A");
+
         Assert.That(emptySession.MayReachCallPrecondition(emptyA, emptyASyntax, token), Is.False);
 
         // 2. Compilation with an uncalled Requires method: token scan fast path returns false.
-        var (uncalledComp, uncalledTree, uncalledSession) = CreateMinimal("""
+        var (uncalledComp, uncalledTree, uncalledSession) = CreateMinimal(
+            """
             using SharpProof.Attributes;
             public static class UncalledSubject
             {
@@ -267,12 +309,15 @@ public sealed class PreconditionReachabilityTests
                 public static int Caller(int x) => Helper(x);
                 public static int Helper(int x) => x + 1;
             }
-            """);
+            """
+        );
         var (uncalledCaller, uncalledCallerSyntax) = await FindMethodAsync(uncalledComp, uncalledTree, "Caller");
+
         Assert.That(uncalledSession.MayReachCallPrecondition(uncalledCaller, uncalledCallerSyntax, token), Is.False);
 
         // 3. Compilation with a called Requires method: token scan finds caller and falls back to exact graph walk.
-        var (calledComp, calledTree, calledSession) = CreateMinimal("""
+        var (calledComp, calledTree, calledSession) = CreateMinimal(
+            """
             using SharpProof.Attributes;
             public static class CalledSubject
             {
@@ -284,14 +329,17 @@ public sealed class PreconditionReachabilityTests
                 public static int Caller(int x) => Trigger(x);
                 public static int Unrelated(int x) => x + 1;
             }
-            """);
+            """
+        );
         var (calledCaller, calledCallerSyntax) = await FindMethodAsync(calledComp, calledTree, "Caller");
         var (calledUnrelated, calledUnrelatedSyntax) = await FindMethodAsync(calledComp, calledTree, "Unrelated");
+
         Assert.That(calledSession.MayReachCallPrecondition(calledCaller, calledCallerSyntax, token), Is.True);
         Assert.That(calledSession.MayReachCallPrecondition(calledUnrelated, calledUnrelatedSyntax, token), Is.False);
 
         // 4. Using alias + global:: attribute + property with attributes on both property and accessor.
-        var (aliasComp, aliasTree, aliasSession) = CreateMinimal("""
+        var (aliasComp, aliasTree, aliasSession) = CreateMinimal(
+            """
             using NN = SharpProof.Attributes.NonNullAttribute;
             using SharpProof.Attributes;
             public sealed class AliasSubject
@@ -307,61 +355,83 @@ public sealed class PreconditionReachabilityTests
                     get => 42;
                 }
             }
-            """);
+            """
+        );
         var (callsGlobal, callsGlobalSyntax) = await FindMethodAsync(aliasComp, aliasTree, "CallsGlobal");
         var (callsAlias, callsAliasSyntax) = await FindMethodAsync(aliasComp, aliasTree, "CallsAlias");
+
         Assert.That(aliasSession.MayReachCallPrecondition(callsGlobal, callsGlobalSyntax, token), Is.True);
         Assert.That(aliasSession.MayReachCallPrecondition(callsAlias, callsAliasSyntax, token), Is.True);
+
         var propSymbol = aliasComp.GetTypeByMetadataName("AliasSubject")!.GetMembers("Prop").OfType<IPropertySymbol>().Single();
+
         Assert.That(aliasSession.Attributes.Select(propSymbol.GetMethod!), Is.EqualTo(ContractSelectionFeatures.Effects));
 
         // 5. Top-level statement calling Contract.Requires (owner == null fallback).
-        var topLevelTree = CSharpSyntaxTree.ParseText("""
+        var topLevelTree = CSharpSyntaxTree.ParseText(
+            """
             using SharpProof.Attributes;
             Contract.Requires(args.Length >= 0);
             static int Plain(int x) => x + 1;
-            """, new CSharpParseOptions(LanguageVersion.CSharp12));
+            """,
+            new CSharpParseOptions(LanguageVersion.CSharp12)
+        );
         var topLevelComp = CSharpCompilation.Create(
             "TopLevelPreconditionSubject",
             [topLevelTree],
             minimalRefs,
-            new CSharpCompilationOptions(OutputKind.ConsoleApplication));
+            new CSharpCompilationOptions(OutputKind.ConsoleApplication)
+        );
         var topLevelSession = new CompilerSemanticSession(topLevelComp, token);
-        var topLevelLocal = (await topLevelTree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<LocalFunctionStatementSyntax>().Single();
+        var topLevelLocal = (await topLevelTree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+            .DescendantNodes()
+            .OfType<LocalFunctionStatementSyntax>()
+            .Single();
         var topLevelLocalSymbol = (IMethodSymbol)topLevelComp.GetSemanticModel(topLevelTree).GetDeclaredSymbol(topLevelLocal)!;
+
         Assert.That(topLevelSession.MayReachCallPrecondition(topLevelLocalSymbol, topLevelLocal, token), Is.False);
 
         // 6. Referenced assembly that itself references SharpProof.Attributes (HasMetadataClosedContractCandidate).
-        var depTree = CSharpSyntaxTree.ParseText("""
+        var depTree = CSharpSyntaxTree.ParseText(
+            """
             using SharpProof.Attributes;
             public static class DepLib
             {
                 public static int Checked([NonNull] string s) => s.Length;
             }
-            """, new CSharpParseOptions(LanguageVersion.CSharp12));
+            """,
+            new CSharpParseOptions(LanguageVersion.CSharp12)
+        );
         var depComp = CSharpCompilation.Create(
             "DepLibWithContracts",
             [depTree],
             minimalRefs,
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
         using var peStream = new MemoryStream();
+
         Assert.That(depComp.Emit(peStream).Success, Is.True);
         peStream.Position = 0;
         var depRef = MetadataReference.CreateFromStream(peStream);
 
-        var consumerTree = CSharpSyntaxTree.ParseText("""
+        var consumerTree = CSharpSyntaxTree.ParseText(
+            """
             public static class Consumer
             {
                 public static int CallDep(string s) => DepLib.Checked(s);
             }
-            """, new CSharpParseOptions(LanguageVersion.CSharp12));
+            """,
+            new CSharpParseOptions(LanguageVersion.CSharp12)
+        );
         var consumerComp = CSharpCompilation.Create(
             "ConsumerOfDepLib",
             [consumerTree],
             [.. minimalRefs, depRef],
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
         var consumerSession = new CompilerSemanticSession(consumerComp, token);
         var (callDep, callDepSyntax) = await FindMethodAsync(consumerComp, consumerTree, "CallDep");
+
         Assert.That(consumerSession.MayReachCallPrecondition(callDep, callDepSyntax, token), Is.True);
     }
 }

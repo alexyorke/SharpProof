@@ -20,8 +20,10 @@ public sealed class GatesCommandWorkflowTests : IDisposable
         var builtDirectory = Path.GetDirectoryName(typeof(CorpusGate).Assembly.Location)!;
         CopyDirectory(builtDirectory, runtimeDirectory);
         var root = RepositoryLayout.FindRoot();
-        CopyDirectory(Path.Combine(root, "tests/SharpProof.Gates", "Corpus"),
-            Path.Combine(repository.FullName, "tests/SharpProof.Gates", "Corpus"));
+        CopyDirectory(
+            Path.Combine(root, "tests/SharpProof.Gates", "Corpus"),
+            Path.Combine(repository.FullName, "tests/SharpProof.Gates", "Corpus")
+        );
         File.Copy(Path.Combine(root, "SharpProof.slnx"), Path.Combine(repository.FullName, "SharpProof.slnx"));
         File.Copy(Path.Combine(root, "global.json"), Path.Combine(repository.FullName, "global.json"));
     }
@@ -38,6 +40,7 @@ public sealed class GatesCommandWorkflowTests : IDisposable
     public async Task UnknownCommandReturnsTheDocumentedUsageStatus()
     {
         var result = await RunAsync(["ordinary-unknown-command"]);
+
         Assert.That(result.ExitCode, Is.EqualTo(2));
         Assert.That(result.Output, Is.Empty);
         Assert.That(result.Error, Does.StartWith("Usage: SharpProof.Gates [corpus|corpus-update|"));
@@ -47,6 +50,7 @@ public sealed class GatesCommandWorkflowTests : IDisposable
     public async Task UnsupportedOracleArgumentsReturnAnActionableError()
     {
         var result = await RunAsync(["exception-oracle", "--unknown", "1"]);
+
         Assert.That(result.ExitCode, Is.EqualTo(1));
         Assert.That(result.Output, Is.Empty);
         Assert.That(result.Error, Does.Contain("Use exception-oracle, allocation-oracle, purity-oracle, capability-oracle or"));
@@ -56,6 +60,7 @@ public sealed class GatesCommandWorkflowTests : IDisposable
     public async Task NonNumericOracleLimitReturnsAConversionError()
     {
         var result = await RunAsync(["exception-oracle", "--limit", "ordinary-text"]);
+
         Assert.That(result.ExitCode, Is.EqualTo(1));
         Assert.That(result.Output, Is.Empty);
         Assert.That(result.Error, Does.StartWith("System.FormatException:"));
@@ -71,11 +76,15 @@ public sealed class GatesCommandWorkflowTests : IDisposable
     {
         System.ArgumentNullException.ThrowIfNull(command);
         System.ArgumentNullException.ThrowIfNull(contract);
+
         var result = await RunAsync([command, "--limit", "1"]);
+
         Assert.That(result.ExitCode, Is.Zero, result.Error);
         Assert.That(result.Error, Is.Empty);
+
         using var document = JsonDocument.Parse(result.Output);
         var report = document.RootElement;
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(report.GetProperty("ContractKind").GetString(), Is.EqualTo(contract));
@@ -92,10 +101,13 @@ public sealed class GatesCommandWorkflowTests : IDisposable
     public async Task DefaultCorpusCommandVerifiesTheReviewedCorpus()
     {
         var result = await RunAsync([]);
+
         Assert.That(result.ExitCode, Is.Zero, result.Error);
         Assert.That(result.Error, Does.StartWith("Corpus gate wall time: "));
         Assert.That(result.Error, Does.Contain("Corpus source nodatime: 100 methods, "));
+
         using var document = JsonDocument.Parse(result.Output);
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(document.RootElement.GetProperty("Passed").GetBoolean(), Is.True);
@@ -120,7 +132,9 @@ public sealed class GatesCommandWorkflowTests : IDisposable
     private Task<GateProcessResult> RunAsync(ImmutableArray<string> arguments)
     {
         if (arguments.IsDefault)
-        { throw new System.ArgumentNullException(nameof(arguments)); }
+        {
+            throw new System.ArgumentNullException(nameof(arguments));
+        }
         var start = GateProcess.CreateCaptured("dotnet", repository!.FullName);
         start.ArgumentList.Add("exec");
         start.ArgumentList.Add("--runtimeconfig");

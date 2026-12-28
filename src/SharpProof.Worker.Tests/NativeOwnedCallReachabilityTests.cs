@@ -15,6 +15,7 @@ public sealed class NativeOwnedCallReachabilityTests
     public async Task OwnedCallObligationsFollowActualOriginalMarkerReach(string topology, bool reached)
     {
         System.ArgumentNullException.ThrowIfNull(topology);
+
         var factory = new IrFactory();
         var builder = new IrProgramBuilder(factory);
         var entry = builder.CreateBlock("entry");
@@ -42,9 +43,17 @@ public sealed class NativeOwnedCallReachabilityTests
         }
         // This maintained internal module contract owns its actual guarded
         // assignment. It carries no compiler claim or publication identity.
-        var candidate = new PassiveCallableCandidate("owned-call-reachability", builder.Build(), [], null, [], [],
-            callPreconditions: [new(marker.Id, value, safe)]);
+        var candidate = new PassiveCallableCandidate(
+            "owned-call-reachability",
+            builder.Build(),
+            [],
+            null,
+            [],
+            [],
+            callPreconditions: [new(marker.Id, value, safe)]
+        );
         var execution = new IrProgramInterpreter(factory).Execute(candidate.Program);
+
         Assert.That(execution.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
         Assert.That(execution.ConsumedApproximation, Is.False);
         Assert.That(execution.Unsupported, Is.Null);
@@ -53,18 +62,39 @@ public sealed class NativeOwnedCallReachabilityTests
         // interpreted value exists precisely when the original marker ran.
         Assert.That(execution.GetCurrentValue(target) == null, Is.EqualTo(!reached));
         if (reached)
-        { Assert.That(execution.GetCurrentValue(target)!.Boolean, Is.False); }
-        Assert.That(PassiveCallableVcBuilder.TryBuild(candidate, out var plan, out var reason, cancellationToken: TestContext.CurrentContext.CancellationToken), Is.True);
+        {
+            Assert.That(execution.GetCurrentValue(target)!.Boolean, Is.False);
+        }
+
+        Assert.That(
+            PassiveCallableVcBuilder.TryBuild(
+                candidate,
+                out var plan,
+                out var reason,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            ),
+            Is.True
+        );
         Assert.That(reason, Is.EqualTo(WorkerClaimReason.None));
         Assert.That(plan!.CallPreconditionCount, Is.EqualTo(1));
         Assert.That(plan.CallPreconditionQueries(0), Has.Length.EqualTo(1));
+
         using var solver = new PassiveCallableSolver(plan);
-        Assert.That((await solver.VerifyFeasibilityAsync(cancellationToken: TestContext.CurrentContext.CancellationToken)).Kind, Is.EqualTo(PassiveCallableFeasibilityKind.Feasible));
+
+        Assert.That(
+            (await solver.VerifyFeasibilityAsync(cancellationToken: TestContext.CurrentContext.CancellationToken)).Kind,
+            Is.EqualTo(PassiveCallableFeasibilityKind.Feasible)
+        );
+
         var proof = await solver.VerifyCallPreconditionAsync(0, cancellationToken: TestContext.CurrentContext.CancellationToken);
+
         Assert.That(proof.Outcome, reached ? Is.TypeOf<RefutedOutcome>() : Is.TypeOf<ProvenOutcome>());
         Assert.That(proof.Reason, Is.EqualTo(WorkerClaimReason.None));
         Assert.That(proof.CallPreconditionWitness, reached ? Is.EqualTo(site) : Is.Null);
-        Assert.That(plan.ReplayCallPrecondition(0, proof.EntryModel, TestContext.CurrentContext.CancellationToken), reached ? Is.EqualTo(site) : Is.Null);
+        Assert.That(
+            plan.ReplayCallPrecondition(0, proof.EntryModel, TestContext.CurrentContext.CancellationToken),
+            reached ? Is.EqualTo(site) : Is.Null
+        );
         Assert.That(solver.ConsumedResourceCount, Is.GreaterThan(0));
     }
 }

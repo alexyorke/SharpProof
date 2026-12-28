@@ -8,28 +8,22 @@ public sealed class ArgumentNullGuardBoundaryTests
 {
     private enum GuardProbe
     {
-        Value
+        Value,
     }
 
     [Test]
     public void DefinedEnumGuardRejectsUnknownValuesWithTheOriginalParameterName()
     {
-        var error = Assert.Throws<ArgumentOutOfRangeException>(
-            (Action)(() => ArgumentNullGuard.RequireDefined(
-                (GuardProbe)99,
-                "probe")));
+        var error = Assert.Throws<ArgumentOutOfRangeException>((Action)(() => ArgumentNullGuard.RequireDefined((GuardProbe)99, "probe")));
 
         Assert.That(error!.ParamName, Is.EqualTo("probe"));
-        Assert.That(
-            ArgumentNullGuard.RequireDefined(GuardProbe.Value, "probe"),
-            Is.EqualTo(GuardProbe.Value));
+        Assert.That(ArgumentNullGuard.RequireDefined(GuardProbe.Value, "probe"), Is.EqualTo(GuardProbe.Value));
     }
 
     [Test]
     public void GuardHelpersRejectMissingParameterNames()
     {
-        var error = Assert.Throws<ArgumentException>(
-            (Action)(static () => ArgumentNullGuard.RequirePositive(1L, "")));
+        var error = Assert.Throws<ArgumentException>((Action)(static () => ArgumentNullGuard.RequirePositive(1L, "")));
 
         Assert.That(error!.ParamName, Is.EqualTo("parameterName"));
     }
@@ -38,16 +32,13 @@ public sealed class ArgumentNullGuardBoundaryTests
     public void PublicGuardsPreserveParameterNamesAndGenericIdentitySupport()
     {
         var factory = new IrFactory();
-        var identityError = Assert.Throws<ArgumentNullException>(
-            (Action)(() => factory.InternExternalIdentity<object>(
-                null!,
-                EqualityComparer<object>.Default)));
-        var valueError = Assert.Throws<ArgumentNullException>(
-            (Action)(() => factory.InternString(null!)));
 
-        var valueIdentity = factory.InternExternalIdentity(
-            42,
-            EqualityComparer<int>.Default);
+        var identityError = Assert.Throws<ArgumentNullException>(
+            (Action)(() => factory.InternExternalIdentity<object>(null!, EqualityComparer<object>.Default))
+        );
+        var valueError = Assert.Throws<ArgumentNullException>((Action)(() => factory.InternString(null!)));
+
+        var valueIdentity = factory.InternExternalIdentity(42, EqualityComparer<int>.Default);
 
         Assert.That(identityError!.ParamName, Is.EqualTo("identity"));
         Assert.That(valueError!.ParamName, Is.EqualTo("value"));
@@ -58,23 +49,13 @@ public sealed class ArgumentNullGuardBoundaryTests
     public void OpaqueInstanceReceiverGuardPreservesParameterNameAndDetail()
     {
         var factory = new IrFactory();
-        var receiverType = factory.GetOrCreateReferenceType(
-            factory.CreateIdentity(),
-            "Receiver");
-        var member = factory.GetOrCreateMember(
-            factory.CreateIdentity(),
-            receiverType,
-            "Read",
-            factory.IntegerType,
-            isStatic: false);
+        var receiverType = factory.GetOrCreateReferenceType(factory.CreateIdentity(), "Receiver");
+        var member = factory.GetOrCreateMember(factory.CreateIdentity(), receiverType, "Read", factory.IntegerType, isStatic: false);
 
-        var error = Assert.Throws<ArgumentNullException>(
-            (Action)(() => factory.PureOpaque(member, receiver: null)));
+        var error = Assert.Throws<ArgumentNullException>((Action)(() => factory.PureOpaque(member, receiver: null)));
 
         Assert.That(error!.ParamName, Is.EqualTo("receiver"));
-        Assert.That(
-            error.Message,
-            Does.Contain("An instance member requires a receiver."));
+        Assert.That(error.Message, Does.Contain("An instance member requires a receiver."));
     }
 
     [Test]
@@ -87,17 +68,12 @@ public sealed class ArgumentNullGuardBoundaryTests
             "Read",
             factory.IntegerType,
             isStatic: true,
-            factory.IntegerType);
+            factory.IntegerType
+        );
 
-        var error = Assert.Throws<ArgumentException>(
-            (Action)(() => factory.PureOpaque(
-                member,
-                receiver: null,
-                arguments: [null!])));
+        var error = Assert.Throws<ArgumentException>((Action)(() => factory.PureOpaque(member, receiver: null, arguments: [null!])));
 
         Assert.That(error!.ParamName, Is.EqualTo("arguments"));
-        Assert.That(
-            error.Message,
-            Does.Contain("Opaque arguments cannot contain null."));
+        Assert.That(error.Message, Does.Contain("Opaque arguments cannot contain null."));
     }
 }

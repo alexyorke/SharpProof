@@ -25,7 +25,7 @@ public sealed class GenericFixedTestedTypeControlAuditTests
         using System;
         using System.Runtime.CompilerServices;
         using SharpProof.Attributes;
-        
+
         public static class Subject
         {
             [ZeroAllocations]
@@ -34,7 +34,7 @@ public sealed class GenericFixedTestedTypeControlAuditTests
             {
                 return value is TESTED_TYPE;
             }
-        
+
             [MethodImpl(MethodImplOptions.NoInlining)]
             public static bool Control<T>(T value, int guard)
             {
@@ -48,12 +48,24 @@ public sealed class GenericFixedTestedTypeControlAuditTests
     public async Task FixedTestedTypesMatchSampledPreservationAndAllocationImplication()
     {
         var repositoryRoot = Environment.GetEnvironmentVariable("SHARPPROOF_REPO_ROOT");
+
         Assert.That(repositoryRoot, Is.Not.Null.And.Not.Empty);
-        var runLabel = Environment.GetEnvironmentVariable("SHARPPROOF_GENERIC_FIXED_TYPE_EVIDENCE_RUN") ?? "observation-" + Guid.NewGuid().ToString("N");
-        Assert.That(runLabel, Does.Match("^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"),
-            "A fresh observation-run directory is required.");
-        var evidenceDirectory = Path.Combine(repositoryRoot!, "artifacts", "correctness", "generic-type-values-audit",
-            "fixed-tested-type-readiness", "observations", runLabel!);
+
+        var runLabel = Environment.GetEnvironmentVariable("SHARPPROOF_GENERIC_FIXED_TYPE_EVIDENCE_RUN")
+            ?? "observation-" + Guid.NewGuid().ToString("N");
+
+        Assert.That(runLabel, Does.Match("^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"), "A fresh observation-run directory is required.");
+
+        var evidenceDirectory = Path.Combine(
+            repositoryRoot!,
+            "artifacts",
+            "correctness",
+            "generic-type-values-audit",
+            "fixed-tested-type-readiness",
+            "observations",
+            runLabel!
+        );
+
         Assert.That(Directory.Exists(evidenceDirectory), Is.False, "Preserve every previous observation run.");
         Directory.CreateDirectory(evidenceDirectory);
         var observationBuilder = ImmutableArray.CreateBuilder<BoundaryObservation>();
@@ -62,15 +74,19 @@ public sealed class GenericFixedTestedTypeControlAuditTests
             observationBuilder.Add(await ObserveForm(form, evidenceDirectory));
         }
         var observations = observationBuilder.ToImmutable();
+
         using (Assert.EnterMultipleScope())
         {
             foreach (var observation in observations)
             {
                 foreach (var measured in observation.Cases)
                 {
-                    Assert.That(measured.Target.AllocatedBytes == 0 || observation.Outcome != WorkerClaimOutcome.Proven, Is.True,
-                        $"{measured.Name}: bytes{MeasurementCount}={measured.Target.AllocatedBytes}; " +
-                        $"native={observation.Outcome}/{observation.Reason}");
+                    Assert.That(
+                        measured.Target.AllocatedBytes == 0 || observation.Outcome != WorkerClaimOutcome.Proven,
+                        Is.True,
+                        $"{measured.Name}: bytes{MeasurementCount}={measured.Target.AllocatedBytes}; "
+                            + $"native={observation.Outcome}/{observation.Reason}"
+                    );
                 }
                 // A T whose class implements IDynamicInterfaceCastable runs
                 // its own code for an interface test, so those stay unproven
@@ -81,9 +97,13 @@ public sealed class GenericFixedTestedTypeControlAuditTests
                 }
                 else if (observation.Cases.All(measured => measured.Target.AllocatedBytes == 0))
                 {
-                    Assert.That(observation.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven),
-                        observation.Boundary + ": existing-behavior preservation control for the four sampled inputs; " +
-                        "zero observations do not prove zero allocation for every T or runtime.");
+                    Assert.That(
+                        observation.Outcome,
+                        Is.EqualTo(WorkerClaimOutcome.Proven),
+                        observation.Boundary
+                            + ": existing-behavior preservation control for the four sampled inputs; "
+                            + "zero observations do not prove zero allocation for every T or runtime."
+                    );
                 }
             }
         }
@@ -116,32 +136,36 @@ public sealed class GenericFixedTestedTypeControlAuditTests
             var controlFlags = control.GetMethodImplementationFlags();
             var il = target.GetMethodBody()!.GetILAsByteArray()!.ToImmutableArray();
             var instructions = ReadIl(il.AsSpan());
-            await Save(evidenceDirectory, form + "-runtime.json", new
-            {
-                Form = form,
-                SourceSha256 = sourceHash,
-                Runtime = RuntimeInformation.FrameworkDescription,
-                RuntimeVersion = Environment.Version.ToString(),
-                Architecture = RuntimeInformation.ProcessArchitecture.ToString(),
-                Optimization = compilation.Options.OptimizationLevel.ToString(),
-                WarmupCount,
-                MeasurementCount,
-                InputGuard,
-                TypedDelegate = "Func<TValue,int,bool>; T=int, int?, string",
-                TargetNoInlining = (flags & MethodImplAttributes.NoInlining) != 0,
-                TargetNoOptimization = (flags & MethodImplAttributes.NoOptimization) != 0,
-                ControlNoInlining = (controlFlags & MethodImplAttributes.NoInlining) != 0,
-                ControlNoOptimization = (controlFlags & MethodImplAttributes.NoOptimization) != 0,
-                HasBox = instructions.Any(instruction => instruction.OpCode == "box"),
-                HasIsinst = instructions.Any(instruction => instruction.OpCode == "isinst"),
-                IlHex = Convert.ToHexString(il.AsSpan()),
-                Instructions = instructions,
-                Cases = cases,
-                TieredCompilation = Environment.GetEnvironmentVariable("DOTNET_TieredCompilation"),
-                TieredPgo = Environment.GetEnvironmentVariable("DOTNET_TieredPGO"),
-                ByteExpectation = "Subject counts and IL opcodes are observations; no zero or positive amount is assumed. Typed control bytes must be zero.",
-                Coverage = "Three fixed tested types and four typed inputs each on this runtime/tiering configuration; no JIT machine-code disassembly."
-            });
+            await Save(
+                evidenceDirectory,
+                form + "-runtime.json",
+                new
+                {
+                    Form = form,
+                    SourceSha256 = sourceHash,
+                    Runtime = RuntimeInformation.FrameworkDescription,
+                    RuntimeVersion = Environment.Version.ToString(),
+                    Architecture = RuntimeInformation.ProcessArchitecture.ToString(),
+                    Optimization = compilation.Options.OptimizationLevel.ToString(),
+                    WarmupCount,
+                    MeasurementCount,
+                    InputGuard,
+                    TypedDelegate = "Func<TValue,int,bool>; T=int, int?, string",
+                    TargetNoInlining = (flags & MethodImplAttributes.NoInlining) != 0,
+                    TargetNoOptimization = (flags & MethodImplAttributes.NoOptimization) != 0,
+                    ControlNoInlining = (controlFlags & MethodImplAttributes.NoInlining) != 0,
+                    ControlNoOptimization = (controlFlags & MethodImplAttributes.NoOptimization) != 0,
+                    HasBox = instructions.Any(instruction => instruction.OpCode == "box"),
+                    HasIsinst = instructions.Any(instruction => instruction.OpCode == "isinst"),
+                    IlHex = Convert.ToHexString(il.AsSpan()),
+                    Instructions = instructions,
+                    Cases = cases,
+                    TieredCompilation = Environment.GetEnvironmentVariable("DOTNET_TieredCompilation"),
+                    TieredPgo = Environment.GetEnvironmentVariable("DOTNET_TieredPGO"),
+                    ByteExpectation = "Subject counts and IL opcodes are observations; no zero or positive amount is assumed. Typed control bytes must be zero.",
+                    Coverage = "Three fixed tested types and four typed inputs each on this runtime/tiering configuration; no JIT machine-code disassembly.",
+                }
+            );
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(compilation.Options.OptimizationLevel, Is.EqualTo(OptimizationLevel.Release));
@@ -162,38 +186,53 @@ public sealed class GenericFixedTestedTypeControlAuditTests
             runtime.Unload();
         }
         var discovery = new ClaimManifestBuilder(compilation).Build();
-        var artifact = CompilerManifestArtifactProducer.Create(compilation, "/project", "net9.0", WorkerFeatureSet.All,
-            discovery, WorkerBudgets.DefaultMaximumExpressionDepth, TestContext.CurrentContext.CancellationToken);
+        var artifact = CompilerManifestArtifactProducer.Create(
+            compilation,
+            "/project",
+            "net9.0",
+            WorkerFeatureSet.All,
+            discovery,
+            WorkerBudgets.DefaultMaximumExpressionDepth,
+            TestContext.CurrentContext.CancellationToken
+        );
         using var project = await ShadowTestProject.CreateAsync(artifact, cacheEnabled: false);
         artifact = project.Artifact;
         using var worker = SharpProofWorker.Create(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
-        await Save(evidenceDirectory, form + "-native.json", new
-        {
-            Form = form,
-            SourceSha256 = sourceHash,
-            SameCompilationForClrAndNative = true,
-            CacheEnabled = project.Request.Cache.Enabled,
-            Budgets = project.Request.Budgets,
-            Errors = response.Errors,
-            ManifestClaims = discovery.Manifest.Claims.Select(claim => new
+        await Save(
+            evidenceDirectory,
+            form + "-native.json",
+            new
             {
-                claim.ClaimId,
-                Kind = claim.Kind.ToString(),
-                ContractKind = claim.EffectContractKind.ToString()
-            }).ToImmutableArray(),
-            Claims = response.ClaimResults.Select(claim => new
-            {
-                claim.ClaimId,
-                Outcome = claim.Outcome.ToString(),
-                Reason = claim.Reason.ToString()
-            }).ToImmutableArray(),
-            Cases = cases,
-            AnyObservedAllocation = cases.Any(observed => observed.Target.AllocatedBytes > 0),
-            AllFourObservedZero = cases.All(observed => observed.Target.AllocatedBytes == 0),
-            FrozenCorrectnessRule = "Any observed allocation > 0 implies the corresponding universal ZeroAllocations claim cannot be Proven.",
-            FrozenPreservationControl = "When all four sampled inputs are zero-byte observations, preserve existing Proven behavior; sampling does not establish zero allocation for every T or runtime."
-        });
+                Form = form,
+                SourceSha256 = sourceHash,
+                SameCompilationForClrAndNative = true,
+                CacheEnabled = project.Request.Cache.Enabled,
+                Budgets = project.Request.Budgets,
+                Errors = response.Errors,
+                ManifestClaims = discovery
+                    .Manifest.Claims.Select(claim => new
+                    {
+                        claim.ClaimId,
+                        Kind = claim.Kind.ToString(),
+                        ContractKind = claim.EffectContractKind.ToString(),
+                    })
+                    .ToImmutableArray(),
+                Claims = response
+                    .ClaimResults.Select(claim => new
+                    {
+                        claim.ClaimId,
+                        Outcome = claim.Outcome.ToString(),
+                        Reason = claim.Reason.ToString(),
+                    })
+                    .ToImmutableArray(),
+                Cases = cases,
+                AnyObservedAllocation = cases.Any(observed => observed.Target.AllocatedBytes > 0),
+                AllFourObservedZero = cases.All(observed => observed.Target.AllocatedBytes == 0),
+                FrozenCorrectnessRule = "Any observed allocation > 0 implies the corresponding universal ZeroAllocations claim cannot be Proven.",
+                FrozenPreservationControl = "When all four sampled inputs are zero-byte observations, preserve existing Proven behavior; sampling does not establish zero allocation for every T or runtime.",
+            }
+        );
         Assert.That(response.Errors, Is.Empty);
         Assert.That(project.Request.Cache.Enabled, Is.False);
         Assert.That(discovery.Manifest.Claims, Has.Length.EqualTo(1));
@@ -214,12 +253,18 @@ public sealed class GenericFixedTestedTypeControlAuditTests
             Observe<int>(form + "/int7", form, target, control, 7, expected: true),
             Observe<int?>(form + "/nullable7", form, target, control, 7, expected: true),
             Observe<int?>(form + "/nullable-null", form, target, control, null, expected: false),
-            Observe<string>(form + "/string-text", form, target, control, "text", expected: form != "fixed-IComparable-int")
+            Observe<string>(form + "/string-text", form, target, control, "text", expected: form != "fixed-IComparable-int"),
         ];
     }
 
-    private static CaseObservation Observe<TValue>(string name, string testedType, MethodInfo target, MethodInfo control,
-        TValue value, bool expected)
+    private static CaseObservation Observe<TValue>(
+        string name,
+        string testedType,
+        MethodInfo target,
+        MethodInfo control,
+        TValue value,
+        bool expected
+    )
     {
         System.ArgumentNullException.ThrowIfNull(control);
         System.ArgumentNullException.ThrowIfNull(name);
@@ -227,8 +272,13 @@ public sealed class GenericFixedTestedTypeControlAuditTests
         System.ArgumentNullException.ThrowIfNull(testedType);
         var typedTarget = target.MakeGenericMethod(typeof(TValue)).CreateDelegate<Func<TValue, int, bool>>();
         var typedControl = control.MakeGenericMethod(typeof(TValue)).CreateDelegate<Func<TValue, int, bool>>();
-        return new(name, typeof(TValue).ToString(), testedType,
-            Measure(typedTarget, value, expected), Measure(typedControl, value, expected: true));
+        return new(
+            name,
+            typeof(TValue).ToString(),
+            testedType,
+            Measure(typedTarget, value, expected),
+            Measure(typedControl, value, expected: true)
+        );
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -261,6 +311,7 @@ public sealed class GenericFixedTestedTypeControlAuditTests
         Assert.That(measured.TrueResults, Is.EqualTo(measured.Expected ? MeasurementCount : 0), name);
         Assert.That(measured.AllocatedBytes, Is.GreaterThanOrEqualTo(0), name);
     }
+
     private static string SourceFor(string form)
     {
         var testedType = form switch
@@ -268,7 +319,7 @@ public sealed class GenericFixedTestedTypeControlAuditTests
             "fixed-object" => "object",
             "fixed-IComparable" => "IComparable",
             "fixed-IComparable-int" => "IComparable<int>",
-            _ => throw new ArgumentOutOfRangeException(nameof(form))
+            _ => throw new ArgumentOutOfRangeException(nameof(form)),
         };
         return SourceTemplate.Replace("TESTED_TYPE", testedType, StringComparison.Ordinal) + "\n";
     }
@@ -280,18 +331,19 @@ public sealed class GenericFixedTestedTypeControlAuditTests
             "fixed-object" => "34990D0DED79F605E5561C15EC30D084EDBAD12F21AD8235CDA426A95313115A",
             "fixed-IComparable" => "A5943D66E4DC642FF1735A6CA4F5126EBF85C0A62EE223DEEB5C2FF53CEB0E68",
             "fixed-IComparable-int" => "26A73836FE5664F0C6A2193C0CCDB39D9399DEAF5784A958056ADF21CF125167",
-            _ => throw new ArgumentOutOfRangeException(nameof(form))
+            _ => throw new ArgumentOutOfRangeException(nameof(form)),
         };
     }
 
     private static ImmutableArray<IlInstruction> ReadIl(ReadOnlySpan<byte> bytes)
     {
-        var opcodes = typeof(OpCodes).GetFields(BindingFlags.Public | BindingFlags.Static)
+        var opcodes = typeof(OpCodes)
+            .GetFields(BindingFlags.Public | BindingFlags.Static)
             .Where(field => field.FieldType == typeof(OpCode))
             .Select(field => (OpCode)field.GetValue(null)!)
             .ToImmutableDictionary(opcode => unchecked((ushort)opcode.Value));
         var instructions = ImmutableArray.CreateBuilder<IlInstruction>();
-        for (var position = 0; position < bytes.Length;)
+        for (var position = 0; position < bytes.Length; )
         {
             var offset = position;
             ushort code = bytes[position++];
@@ -307,7 +359,7 @@ public sealed class GenericFixedTestedTypeControlAuditTests
                 OperandType.InlineVar => 2,
                 OperandType.InlineI8 or OperandType.InlineR => 8,
                 OperandType.InlineSwitch => 4 + 4 * BitConverter.ToInt32(bytes.Slice(position, sizeof(int))),
-                _ => 4
+                _ => 4,
             };
             instructions.Add(new(offset, opcode.Name!, Convert.ToHexString(bytes.Slice(position, operandSize))));
             position += operandSize;
@@ -323,10 +375,16 @@ public sealed class GenericFixedTestedTypeControlAuditTests
         return File.WriteAllTextAsync(Path.Combine(directory, name), JsonSerializer.Serialize(value) + "\n");
     }
 
-    private sealed record BoundaryObservation(string Boundary, ImmutableArray<CaseObservation> Cases, WorkerClaimOutcome Outcome, WorkerClaimReason Reason)
+    private sealed record BoundaryObservation(
+        string Boundary,
+        ImmutableArray<CaseObservation> Cases,
+        WorkerClaimOutcome Outcome,
+        WorkerClaimReason Reason
+    )
     {
         public string Boundary { get; init; } = Boundary ?? throw new System.ArgumentNullException(nameof(Boundary));
-        public ImmutableArray<CaseObservation> Cases { get; init; } = Cases.IsDefault ? throw new System.ArgumentException("Array must be initialized.", nameof(Cases)) : Cases;
+        public ImmutableArray<CaseObservation> Cases { get; init; } =
+            Cases.IsDefault ? throw new System.ArgumentException("Array must be initialized.", nameof(Cases)) : Cases;
     }
 
     private sealed record CaseObservation(string Name, string ValueType, string TestedType, Measurement Target, Measurement Control)

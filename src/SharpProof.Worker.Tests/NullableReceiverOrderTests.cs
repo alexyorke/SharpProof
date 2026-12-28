@@ -53,12 +53,36 @@ public sealed class NullableReceiverOrderTests
     [TestCase(1, "", "var a = new int?[1]; a[0] = 1; return a[0].GetValueOrDefault(Writers.Overwrite(a));")]
     [TestCase(1, "", "var w = new Wrapper(); w.Inner = 1; return w.Inner.GetValueOrDefault((w = default).Inner ?? 0);")]
     [TestCase(false, "", "var h = new Holder(); h.Field = 1; return h.Field.Equals(Writers.Boxed(h.Field = null));")]
-    [TestCase(true, "", "var h = new Holder(); h.Field = 1; var before = h.Field.GetValueOrDefault(); return before == h.Field.GetValueOrDefault(h.Clear());")]
-    [TestCase(true, "", "Holder.Shared = 1; var before = Holder.Shared.GetValueOrDefault(); return before == Holder.Shared.GetValueOrDefault(Holder.ClearShared());")]
-    [TestCase(true, "", "var a = new int?[1]; a[0] = 1; var before = a[0].GetValueOrDefault(); return before == a[0].GetValueOrDefault(Writers.Overwrite(a));")]
-    [TestCase(true, "", "var w = new Wrapper(); w.Inner = 1; var before = w.Inner.GetValueOrDefault(); return before == w.Inner.GetValueOrDefault((w = default).Inner ?? 0);")]
-    [TestCase(true, "", "var w = new Wrapper(); w.Inner = 1; var before = w.Inner.GetValueOrDefault(); return before == w.Inner.GetValueOrDefault(Writers.Nothing((w = default).Inner));")]
-    [TestCase(true, "", "var w = new Wrapper(); w.Inner = 1; ref int? r = ref w.Inner; var before = r.GetValueOrDefault(); return before == r.GetValueOrDefault(Writers.Nothing((w = default).Inner));")]
+    [TestCase(
+        true,
+        "",
+        "var h = new Holder(); h.Field = 1; var before = h.Field.GetValueOrDefault(); return before == h.Field.GetValueOrDefault(h.Clear());"
+    )]
+    [TestCase(
+        true,
+        "",
+        "Holder.Shared = 1; var before = Holder.Shared.GetValueOrDefault(); return before == Holder.Shared.GetValueOrDefault(Holder.ClearShared());"
+    )]
+    [TestCase(
+        true,
+        "",
+        "var a = new int?[1]; a[0] = 1; var before = a[0].GetValueOrDefault(); return before == a[0].GetValueOrDefault(Writers.Overwrite(a));"
+    )]
+    [TestCase(
+        true,
+        "",
+        "var w = new Wrapper(); w.Inner = 1; var before = w.Inner.GetValueOrDefault(); return before == w.Inner.GetValueOrDefault((w = default).Inner ?? 0);"
+    )]
+    [TestCase(
+        true,
+        "",
+        "var w = new Wrapper(); w.Inner = 1; var before = w.Inner.GetValueOrDefault(); return before == w.Inner.GetValueOrDefault(Writers.Nothing((w = default).Inner));"
+    )]
+    [TestCase(
+        true,
+        "",
+        "var w = new Wrapper(); w.Inner = 1; ref int? r = ref w.Inner; var before = r.GetValueOrDefault(); return before == r.GetValueOrDefault(Writers.Nothing((w = default).Inner));"
+    )]
     // A receiver passed by reference that is not a local or by-value
     // parameter.
     [TestCase(1, "", "int? n = 1; ref int? r = ref n; return r.GetValueOrDefault(Writers.Nothing(n = null));")]
@@ -76,8 +100,11 @@ public sealed class NullableReceiverOrderTests
     public async Task AReceiverTheArgumentsStoreIntoIsNotProven(object claimed, string parameters, string body)
     {
         var member = Member(claimed, parameters, body);
+
         Assert.That(Execute(member), Is.Not.EqualTo(claimed));
+
         var result = await ResultAsync(member);
+
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
@@ -95,8 +122,11 @@ public sealed class NullableReceiverOrderTests
     public async Task TheValueTheMemberReadsIsProven(object claimed, string parameters, string body)
     {
         var member = Member(claimed, parameters, body);
+
         Assert.That(Execute(member), Is.EqualTo(claimed));
+
         var result = await ResultAsync(member);
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
@@ -124,18 +154,26 @@ public sealed class NullableReceiverOrderTests
         System.ArgumentNullException.ThrowIfNull(member);
         var source = Source(member);
         using var image = new MemoryStream();
-        var emission = TestCompilation.Create("NullableReceiverOracle", source).RemoveAllSyntaxTrees()
-            .AddSyntaxTrees(CSharpSyntaxTree.ParseText(source)).Emit(image);
+        var emission = TestCompilation
+            .Create("NullableReceiverOracle", source)
+            .RemoveAllSyntaxTrees()
+            .AddSyntaxTrees(CSharpSyntaxTree.ParseText(source))
+            .Emit(image);
         Assert.That(emission.Success, Is.True, string.Join("\n", emission.Diagnostics));
         image.Position = 0;
         var context = new System.Runtime.Loader.AssemblyLoadContext("NullableReceiverOracle", isCollectible: true);
         try
         {
             var method = context.LoadFromStream(image).GetType("C")!.GetMethod("M")!;
-            return method.Invoke(null, [.. method.GetParameters().Select(static parameter =>
-                parameter.ParameterType == typeof(bool) ? (object)true : null)]);
+            return method.Invoke(
+                null,
+                [.. method.GetParameters().Select(static parameter => parameter.ParameterType == typeof(bool) ? (object)true : null)]
+            );
         }
-        finally { context.Unload(); }
+        finally
+        {
+            context.Unload();
+        }
     }
 
     private static async Task<WorkerClaimResult> ResultAsync(string member)
@@ -144,10 +182,14 @@ public sealed class NullableReceiverOrderTests
         using var project = await ShadowTestProject.CreateAsync(Source(member));
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
-        Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete),
-            response.FailureReason + ": " + string.Join("; ", response.Errors.Select(static error => error.ToString())));
-        var claim = response.Manifest.Claims.Single(claim => claim.CallableId.Contains("C.M", StringComparison.Ordinal) &&
-            claim.Kind == WorkerClaimKind.Postcondition);
+        Assert.That(
+            response.RunStatus,
+            Is.EqualTo(WorkerRunStatus.Complete),
+            response.FailureReason + ": " + string.Join("; ", response.Errors.Select(static error => error.ToString()))
+        );
+        var claim = response.Manifest.Claims.Single(claim =>
+            claim.CallableId.Contains("C.M", StringComparison.Ordinal) && claim.Kind == WorkerClaimKind.Postcondition
+        );
         return response.ClaimResults.Single(result => result.ClaimId == claim.ClaimId);
     }
 }

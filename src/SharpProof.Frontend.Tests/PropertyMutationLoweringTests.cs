@@ -9,15 +9,16 @@ namespace SharpProof.Frontend.Test;
 [TestFixture]
 public sealed class PropertyMutationLoweringTests
 {
-    private const string Types = "public sealed class Acc { int v; int calls; byte sm; bool flag; " +
-        "public int Plain { get { calls++; return v; } set { calls += 10; v = value; } } " +
-        "public byte Small { get { return sm; } set { sm = value; } } " +
-        "public bool Flag { get { return flag; } set { flag = value; } } " +
-        "public int Calls => calls; " +
-        "public int Bump() { Plain += 2; Plain++; return Plain; } " +
-        "public int Down() { Plain -= 1; --Plain; return Plain; } } " +
-        "public sealed class Hold { public Acc Inner { get; set; } = null!; } " +
-        "public static class H { public static Acc Pick(Acc a, Acc b, int i) { return i == 0 ? a : b; } }";
+    private const string Types =
+        "public sealed class Acc { int v; int calls; byte sm; bool flag; "
+        + "public int Plain { get { calls++; return v; } set { calls += 10; v = value; } } "
+        + "public byte Small { get { return sm; } set { sm = value; } } "
+        + "public bool Flag { get { return flag; } set { flag = value; } } "
+        + "public int Calls => calls; "
+        + "public int Bump() { Plain += 2; Plain++; return Plain; } "
+        + "public int Down() { Plain -= 1; --Plain; return Plain; } } "
+        + "public sealed class Hold { public Acc Inner { get; set; } = null!; } "
+        + "public static class H { public static Acc Pick(Acc a, Acc b, int i) { return i == 0 ? a : b; } }";
 
     // The compiled result is the truth.
     [TestCase("var a = new Acc(); a.Plain += 5; return a.Plain;")]
@@ -46,13 +47,17 @@ public sealed class PropertyMutationLoweringTests
     [TestCase("int i = 0; var a = new Acc(); var b = new Acc(); H.Pick(a, b, i++).Plain += 5; return i * 100 + a.Plain * 10 + b.Plain;")]
     [TestCase("int i = 1; var a = new Acc(); var b = new Acc(); H.Pick(a, b, i--).Plain++; return i * 100 + a.Plain * 10 + b.Plain;")]
     // The receiver is the object the variable named when the statement began.
-    [TestCase("var a = new Acc(); var c = new Acc(); a.Plain = 1; c.Plain = 100; var p = a; p.Plain += (p = c).Plain; return a.Plain * 1000 + c.Plain;")]
+    [TestCase(
+        "var a = new Acc(); var c = new Acc(); a.Plain = 1; c.Plain = 100; var p = a; p.Plain += (p = c).Plain; return a.Plain * 1000 + c.Plain;"
+    )]
     // A null receiver faults at the getter, before the right-hand side runs.
     [TestCase("int i = 0; Acc? a = null; try { a!.Plain += i++; } catch (System.NullReferenceException) { } return i;")]
     [TestCase("int i = 0; Acc? a = null; try { a!.Plain++; } catch (System.NullReferenceException) { i = 5; } return i;")]
     // The result wraps, or faults before the setter runs.
     [TestCase("var a = new Acc(); a.Plain = int.MaxValue; a.Plain++; return a.Plain == int.MinValue ? 1 : 0;")]
-    [TestCase("var a = new Acc(); a.Plain = int.MaxValue; int r = 0; try { checked { a.Plain++; } } catch (System.OverflowException) { r = 1; } return r * 10 + (a.Plain == int.MaxValue ? 1 : 0);")]
+    [TestCase(
+        "var a = new Acc(); a.Plain = int.MaxValue; int r = 0; try { checked { a.Plain++; } } catch (System.OverflowException) { r = 1; } return r * 10 + (a.Plain == int.MaxValue ? 1 : 0);"
+    )]
     // A narrower property converts the result back.
     [TestCase("var a = new Acc(); a.Small = 200; a.Small += 100; return a.Small;")]
     [TestCase("var a = new Acc(); a.Small = 255; a.Small++; return a.Small;")]
@@ -63,14 +68,21 @@ public sealed class PropertyMutationLoweringTests
     public void AMutatedPropertyRunsLikeTheCompiledCode(string body)
     {
         ArgumentNullException.ThrowIfNull(body);
+
         using var subject = TypedProgramSubject.Create("int Target() { " + body + " }", Types);
         var expected = subject.Invoke([]);
         var lowering = subject.LowerSourceCalls();
+
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+
         var execution = subject.Execute(lowering, []);
+
         Assert.That(execution.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
         Assert.That(execution.ConsumedApproximation, Is.False);
-        Assert.That(execution.ReturnValue!.IntegerNumericValue, Is.EqualTo(new BigInteger(System.Convert.ToInt32(expected, System.Globalization.CultureInfo.InvariantCulture))));
+        Assert.That(
+            execution.ReturnValue!.IntegerNumericValue,
+            Is.EqualTo(new BigInteger(System.Convert.ToInt32(expected, System.Globalization.CultureInfo.InvariantCulture)))
+        );
     }
 
     // A callee that holds the mutation is not expanded. It stays an unknown call, as it was, so expanding it spends no work.
@@ -79,22 +91,25 @@ public sealed class PropertyMutationLoweringTests
     public void ACalleeHoldingAMutatedPropertyIsNotExpanded(string body)
     {
         ArgumentNullException.ThrowIfNull(body);
+
         using var subject = TypedProgramSubject.Create("int Target() { " + body + " }", Types);
         var lowering = subject.LowerSourceCalls();
+
         Assert.That(lowering.IsExact, Is.False);
         Assert.That(lowering.Classification.Abstention, Is.EqualTo(FrontendAbstention.UnsupportedOperationKind));
     }
 
-    private const string Shapes = "public class Virt { public virtual int V { get; set; } } " +
-        "public struct Sv { public int P { get { return 1; } set { } } } " +
-        "public sealed class Other { public static int S { get { return 1; } set { } } public double D { get { return 1; } set { } } " +
-        "public int this[int i] { get { return i; } set { } } public int? N { get { return 1; } set { } } public int Auto { get; set; } " +
-        "public int Explicit { get { return Auto; } set { Auto = value; } } " +
-        "public int Lam { get { return Util.First(new Other[] { this }).Auto; } set { } } " +
-        "public Mode State { get { return Mode.A; } set { } } } " +
-        "public enum Mode { A, B } " +
-        "public static class Util { public static Other First(Other[] os) { return os[0]; } } " +
-        "public sealed class Hold { public Other Inner { get; set; } = null!; }";
+    private const string Shapes =
+        "public class Virt { public virtual int V { get; set; } } "
+        + "public struct Sv { public int P { get { return 1; } set { } } } "
+        + "public sealed class Other { public static int S { get { return 1; } set { } } public double D { get { return 1; } set { } } "
+        + "public int this[int i] { get { return i; } set { } } public int? N { get { return 1; } set { } } public int Auto { get; set; } "
+        + "public int Explicit { get { return Auto; } set { Auto = value; } } "
+        + "public int Lam { get { return Util.First(new Other[] { this }).Auto; } set { } } "
+        + "public Mode State { get { return Mode.A; } set { } } } "
+        + "public enum Mode { A, B } "
+        + "public static class Util { public static Other First(Other[] os) { return os[0]; } } "
+        + "public sealed class Hold { public Other Inner { get; set; } = null!; }";
 
     [TestCase("void Target(Other o) { o.Explicit += 1; }", true)]
     [TestCase("void Target(Other o) { o.Explicit++; }", true)]
@@ -124,11 +139,22 @@ public sealed class PropertyMutationLoweringTests
     public void APropertyIsMutatedOnlyThroughAReferenceReceiver(string member, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(member);
+
         using var subject = TypedProgramSubject.Create(member, Shapes);
         var context = new TotalLoweringContext(subject.Factory, subject.Context.Target)
-        { AdmitsUnknownInitializerCalls = true, AdmitsReferenceParameters = true };
-        var lowered = RoslynProgramLowering.LowerCandidate(subject.Graph, context, static _ => true, null,
-            TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
+        {
+            AdmitsUnknownInitializerCalls = true,
+            AdmitsReferenceParameters = true,
+        };
+        var lowered = RoslynProgramLowering.LowerCandidate(
+            subject.Graph,
+            context,
+            static _ => true,
+            null,
+            TestContext.CurrentContext.CancellationToken,
+            opaqueCalls: true
+        );
+
         Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
     }
 
@@ -138,11 +164,22 @@ public sealed class PropertyMutationLoweringTests
     public void APropertyOfAnUnknownCallIsNotMutatedWithoutUnknownCalls(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
+
         using var subject = TypedProgramSubject.Create(member, Shapes);
         var context = new TotalLoweringContext(subject.Factory, subject.Context.Target)
-        { AdmitsUnknownInitializerCalls = true, AdmitsReferenceParameters = true };
-        var lowered = RoslynProgramLowering.LowerCandidate(subject.Graph, context, static _ => true, null,
-            TestContext.CurrentContext.CancellationToken, opaqueCalls: false);
+        {
+            AdmitsUnknownInitializerCalls = true,
+            AdmitsReferenceParameters = true,
+        };
+        var lowered = RoslynProgramLowering.LowerCandidate(
+            subject.Graph,
+            context,
+            static _ => true,
+            null,
+            TestContext.CurrentContext.CancellationToken,
+            opaqueCalls: false
+        );
+
         Assert.That(lowered.IsExact, Is.False);
     }
 }

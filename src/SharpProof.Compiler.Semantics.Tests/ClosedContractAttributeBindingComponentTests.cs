@@ -11,6 +11,7 @@ public sealed class ClosedContractAttributeBindingComponentTests
 {
     private static readonly ImmutableArray<string> ExpectedDiagnostics = ["[Positive] count", "[InRange(1L, 3L)] count"];
     private static readonly ImmutableArray<long> Inputs = [-1L, 2L, 4L];
+
     [Test]
     public void ValidCompilerAttributesProjectInSourceOrderAndKeepPredicateMeaning()
     {
@@ -41,13 +42,13 @@ public sealed class ClosedContractAttributeBindingComponentTests
             {
                 operationSiteBuilder.Add(syntax);
                 return factory.CreateOperation("held-attribute");
-            });
+            }
+        );
         var operationSites = operationSiteBuilder.ToImmutable();
 
         Assert.That(result.Failure, Is.EqualTo(ContractBindingFailure.None));
         Assert.That(result.Clauses, Has.Length.EqualTo(2));
-        Assert.That(result.Clauses.Select(static clause => clause.DiagnosticText),
-            Is.EqualTo(ExpectedDiagnostics));
+        Assert.That(result.Clauses.Select(static clause => clause.DiagnosticText), Is.EqualTo(ExpectedDiagnostics));
         Assert.That(result.Clauses.All(static clause => clause.Kind == BoundContractKind.Requires), Is.True);
         Assert.That(result.Clauses.All(static clause => clause.SourceSyntax is not null), Is.True);
         Assert.That(valueRequests, Is.EqualTo(2));
@@ -57,20 +58,22 @@ public sealed class ClosedContractAttributeBindingComponentTests
         var interpreter = new IrInterpreter(factory);
         foreach (var input in Inputs)
         {
-            var values = global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(variable, factory.CreateIntegerValue(factory.IntegerType, input));
-            Assert.That(interpreter.Evaluate(result.Clauses[0].Condition, values).Value!.Boolean,
-                Is.EqualTo(input > 0));
-            Assert.That(interpreter.Evaluate(result.Clauses[1].Condition, values).Value!.Boolean,
-                Is.EqualTo(input is >= 1 and <= 3));
+            var values = global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(
+                variable,
+                factory.CreateIntegerValue(factory.IntegerType, input)
+            );
+            Assert.That(interpreter.Evaluate(result.Clauses[0].Condition, values).Value!.Boolean, Is.EqualTo(input > 0));
+            Assert.That(interpreter.Evaluate(result.Clauses[1].Condition, values).Value!.Boolean, Is.EqualTo(input is >= 1 and <= 3));
         }
 
         Assert.That(result.Clauses.All(clause => clause.SafeCondition is not null), Is.True);
-        Assert.That(result.Clauses.All(clause =>
-            interpreter.Evaluate(clause.SafeCondition!).Value!.Boolean), Is.True);
+        Assert.That(result.Clauses.All(clause => interpreter.Evaluate(clause.SafeCondition!).Value!.Boolean), Is.True);
 
         var returnMethod = GetMethod(compilation, "Name");
         var returnSite = returnMethod.GetReturnTypeAttributes();
+
         Assert.That(returnSite, Has.Length.EqualTo(1));
+
         var returnFactory = new IrFactory();
         var returnVariable = returnFactory.CreateVariable("result", returnFactory.StringType);
         var returnValue = returnFactory.Variable(returnVariable);
@@ -83,20 +86,41 @@ public sealed class ClosedContractAttributeBindingComponentTests
             () => returnValue,
             "result",
             BoundContractKind.Ensures,
-            syntax => returnFactory.CreateOperation("held-return-attribute"));
+            syntax => returnFactory.CreateOperation("held-return-attribute")
+        );
 
         Assert.That(returnResult.Failure, Is.EqualTo(ContractBindingFailure.None));
         Assert.That(returnResult.Clauses, Has.Length.EqualTo(1));
         Assert.That(returnResult.Clauses[0].Kind, Is.EqualTo(BoundContractKind.Ensures));
         Assert.That(returnResult.Clauses[0].DiagnosticText, Does.Contain("NonNull"));
         Assert.That(returnResult.Clauses[0].SourceSyntax, Is.Not.Null);
+
         var returnInterpreter = new IrInterpreter(returnFactory);
-        Assert.That(returnInterpreter.Evaluate(returnResult.Clauses[0].Condition,
-            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(returnVariable, returnFactory.CreateNullValue(returnFactory.StringType))).Value!.Boolean,
-            Is.False);
-        Assert.That(returnInterpreter.Evaluate(returnResult.Clauses[0].Condition,
-            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(returnVariable, returnFactory.CreateStringValue("present"))).Value!.Boolean,
-            Is.True);
+
+        Assert.That(
+            returnInterpreter
+                .Evaluate(
+                    returnResult.Clauses[0].Condition,
+                    global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(
+                        returnVariable,
+                        returnFactory.CreateNullValue(returnFactory.StringType)
+                    )
+                )
+                .Value!.Boolean,
+            Is.False
+        );
+        Assert.That(
+            returnInterpreter
+                .Evaluate(
+                    returnResult.Clauses[0].Condition,
+                    global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(
+                        returnVariable,
+                        returnFactory.CreateStringValue("present")
+                    )
+                )
+                .Value!.Boolean,
+            Is.True
+        );
     }
 
     [Test]
@@ -129,7 +153,8 @@ public sealed class ClosedContractAttributeBindingComponentTests
             {
                 operationCalls++;
                 return factory.CreateOperation("held-incompatible");
-            });
+            }
+        );
 
         Assert.That(factory.GetTypeInfo(value.Type).Kind, Is.EqualTo(IrTypeKind.Boolean));
         Assert.That(result.Failure, Is.EqualTo(ContractBindingFailure.UnsupportedExpression));
@@ -158,7 +183,8 @@ public sealed class ClosedContractAttributeBindingComponentTests
             () => value,
             parameter.Name,
             BoundContractKind.Requires,
-            syntax => factory.CreateOperation("held-prefix"));
+            syntax => factory.CreateOperation("held-prefix")
+        );
 
         Assert.That(result.Failure, Is.EqualTo(ContractBindingFailure.InvalidClosedAttribute));
         Assert.That(result.Clauses, Is.Empty);
@@ -166,7 +192,9 @@ public sealed class ClosedContractAttributeBindingComponentTests
 
     private static CSharpCompilation CreateCompilation()
     {
-        var compilation = TestCompilation.Create("ClosedAttributeBindingHeldProbe", """
+        var compilation = TestCompilation.Create(
+            "ClosedAttributeBindingHeldProbe",
+            """
             #nullable enable
             using SharpProof.Attributes;
             public static class Target {
@@ -176,11 +204,18 @@ public sealed class ClosedContractAttributeBindingComponentTests
                 public static void TypeMismatch([Positive] int value) { }
                 public static void InvalidAfterPrefix([Positive, NonNull] int value) { }
             }
-            """);
+            """
+        );
         using var image = new MemoryStream();
         var emit = compilation.Emit(image);
-        Assert.That(emit.Success, Is.True, string.Join(System.Environment.NewLine,
-            emit.Diagnostics.Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)));
+        Assert.That(
+            emit.Success,
+            Is.True,
+            string.Join(
+                System.Environment.NewLine,
+                emit.Diagnostics.Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
+            )
+        );
         return compilation;
     }
 
@@ -188,7 +223,6 @@ public sealed class ClosedContractAttributeBindingComponentTests
     {
         System.ArgumentNullException.ThrowIfNull(compilation);
         System.ArgumentNullException.ThrowIfNull(name);
-        return compilation.GetTypeByMetadataName("Target")!
-            .GetMembers(name).OfType<IMethodSymbol>().Single();
+        return compilation.GetTypeByMetadataName("Target")!.GetMembers(name).OfType<IMethodSymbol>().Single();
     }
 }

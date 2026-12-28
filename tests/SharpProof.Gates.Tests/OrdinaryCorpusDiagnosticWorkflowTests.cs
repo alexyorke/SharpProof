@@ -29,27 +29,43 @@ public sealed class OrdinaryCorpusDiagnosticWorkflowTests
         var root = CSharpSyntaxTree.ParseText(source).GetCompilationUnitRoot();
         var declaration = root.DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var span = declaration.GetLocation().GetLineSpan();
-        var file = new OpenSourceCorpusFile("fixture", "ordinary-two-diagnostics.cs",
-            OpenSourceCorpusCatalog.ComputeNormalizedSha256(source), source);
-        var method = new OpenSourceCorpusMethod("ordinary-two-diagnostics", file.SourceId, file.Path,
-            span.StartLinePosition.Line + 1, span.EndLinePosition.Line + 1,
+        var file = new OpenSourceCorpusFile(
+            "fixture",
+            "ordinary-two-diagnostics.cs",
+            OpenSourceCorpusCatalog.ComputeNormalizedSha256(source),
+            source
+        );
+        var method = new OpenSourceCorpusMethod(
+            "ordinary-two-diagnostics",
+            file.SourceId,
+            file.Path,
+            span.StartLinePosition.Line + 1,
+            span.EndLinePosition.Line + 1,
             OpenSourceCorpusCatalog.ComputeNormalizedSha256(OpenSourceCorpusCatalog.GetDeclaration(declaration)),
-            declaration.Identifier.ValueText, "effects", CorpusVerdict.Refuted, CorpusSupport.Supported);
+            declaration.Identifier.ValueText,
+            "effects",
+            CorpusVerdict.Refuted,
+            CorpusSupport.Supported
+        );
 
         var observations = await OpenSourceCorpusRunner.ObserveAsync(
-            new OpenSourceCorpusDocument(2, [], [file], [method]), TestContext.CurrentContext.CancellationToken);
+            new OpenSourceCorpusDocument(2, [], [file], [method]),
+            TestContext.CurrentContext.CancellationToken
+        );
 
         var observation = observations.Single();
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(observation.CaseId, Is.EqualTo("ordinary-two-diagnostics.baseline"));
             Assert.That(observation.Verdict, Is.EqualTo(CorpusVerdict.Refuted));
             Assert.That(observation.SemanticOutcome, Is.EqualTo(AnalyzerSemanticOutcome.Unknown));
             Assert.That(observation.Diagnostics, Has.Length.EqualTo(2));
-            Assert.That(observation.Diagnostics.Select(static diagnostic => diagnostic.Split('@')[0]),
-                Is.EqualTo(ExpectedDiagnosticIds));
-            Assert.That(observation.Diagnostics,
-                Is.EqualTo(observation.Diagnostics.OrderBy(static diagnostic => diagnostic, StringComparer.Ordinal)));
+            Assert.That(observation.Diagnostics.Select(static diagnostic => diagnostic.Split('@')[0]), Is.EqualTo(ExpectedDiagnosticIds));
+            Assert.That(
+                observation.Diagnostics,
+                Is.EqualTo(observation.Diagnostics.OrderBy(static diagnostic => diagnostic, StringComparer.Ordinal))
+            );
             foreach (var diagnostic in observation.Diagnostics)
             {
                 var fields = diagnostic.Split('@').ToImmutableArray();

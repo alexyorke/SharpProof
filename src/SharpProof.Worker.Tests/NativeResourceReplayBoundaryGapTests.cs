@@ -18,17 +18,33 @@ internal sealed partial class NativeResourceContractTests
         if (unsupported)
         {
             if (zeroTrue)
-            { trueBody = "System.Console.WriteLine(0);" + trueBody; }
+            {
+                trueBody = "System.Console.WriteLine(0);" + trueBody;
+            }
             else
-            { falseBody = "System.Console.WriteLine(0);" + falseBody; }
+            {
+                falseBody = "System.Console.WriteLine(0);" + falseBody;
+            }
         }
-        var source = "using SharpProof.Attributes; public static class C { " +
-            "[ResourceUpperBound(ResourceMetric.AllocatedElements,7)] public static void Target(" +
-            $"[ResourceBooleanInput({yes},{no})] bool selected) " +
-            "{if(selected) {" + trueBody + "} else {" + falseBody + "}} }";
+        var source =
+            "using SharpProof.Attributes; public static class C { "
+            + "[ResourceUpperBound(ResourceMetric.AllocatedElements,7)] public static void Target("
+            + $"[ResourceBooleanInput({yes},{no})] bool selected) "
+            + "{if(selected) {"
+            + trueBody
+            + "} else {"
+            + falseBody
+            + "}} }";
         var target = Read(CreateArtifact(source));
-        var result = (await NativeEffectClaims.VerifyAsync(target, CallableEntryFeasibility.Feasible,
-            new WorkerBudgets(), TestContext.CurrentContext.CancellationToken)).Single();
+        var result = (
+            await NativeEffectClaims.VerifyAsync(
+                target,
+                CallableEntryFeasibility.Feasible,
+                new WorkerBudgets(),
+                TestContext.CurrentContext.CancellationToken
+            )
+        ).Single();
+
         Assert.That(result.Outcome, Is.EqualTo(unsupported ? WorkerClaimOutcome.Unknown : WorkerClaimOutcome.Proven));
         Assert.That(result.ResourceBound!.ObservedLowerBound, Is.Null);
         Assert.That(result.ResourceBound.EvaluatedUpperBound, Is.Null);

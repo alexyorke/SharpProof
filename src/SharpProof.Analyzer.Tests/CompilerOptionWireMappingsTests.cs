@@ -13,25 +13,18 @@ public sealed class CompilerOptionWireMappingsTests
     [Test]
     public void EveryCurrentRoslynCompilerOptionHasAClosedWireMapping()
     {
-        AssertClosedMapping<OutputKind>(
-            value => CompilerOptionWireMappings.Map(value));
-        AssertClosedMapping<OptimizationLevel>(
-            value => CompilerOptionWireMappings.Map(value));
-        AssertClosedMapping<Platform>(
-            value => CompilerOptionWireMappings.Map(value));
-        AssertClosedMapping<NullableContextOptions>(
-            value => CompilerOptionWireMappings.Map(value));
-        AssertClosedMapping<MetadataImportOptions>(
-            value => CompilerOptionWireMappings.Map(value));
-        AssertClosedMapping<ReportDiagnostic>(
-            value => CompilerOptionWireMappings.Map(value));
+        AssertClosedMapping<OutputKind>(value => CompilerOptionWireMappings.Map(value));
+        AssertClosedMapping<OptimizationLevel>(value => CompilerOptionWireMappings.Map(value));
+        AssertClosedMapping<Platform>(value => CompilerOptionWireMappings.Map(value));
+        AssertClosedMapping<NullableContextOptions>(value => CompilerOptionWireMappings.Map(value));
+        AssertClosedMapping<MetadataImportOptions>(value => CompilerOptionWireMappings.Map(value));
+        AssertClosedMapping<ReportDiagnostic>(value => CompilerOptionWireMappings.Map(value));
+
+        Assert.That(CompilerOptionWireMappings.Map(AssemblyIdentityComparer.Default), Is.EqualTo(CompilerAssemblyIdentityComparer.Default));
         Assert.That(
-            CompilerOptionWireMappings.Map(AssemblyIdentityComparer.Default),
-            Is.EqualTo(CompilerAssemblyIdentityComparer.Default));
-        Assert.That(
-            CompilerOptionWireMappings.Map(
-                DesktopAssemblyIdentityComparer.Default),
-            Is.EqualTo(CompilerAssemblyIdentityComparer.Desktop));
+            CompilerOptionWireMappings.Map(DesktopAssemblyIdentityComparer.Default),
+            Is.EqualTo(CompilerAssemblyIdentityComparer.Desktop)
+        );
     }
 
     [Test]
@@ -41,8 +34,7 @@ public sealed class CompilerOptionWireMappingsTests
         AssertInvalid(() => CompilerOptionWireMappings.Map((OptimizationLevel)int.MaxValue));
         AssertInvalid(() => CompilerOptionWireMappings.Map((Platform)int.MaxValue));
         AssertInvalid(() => CompilerOptionWireMappings.Map((NullableContextOptions)int.MaxValue));
-        AssertInvalid(() => CompilerOptionWireMappings.Map(
-            unchecked((MetadataImportOptions)byte.MaxValue)));
+        AssertInvalid(() => CompilerOptionWireMappings.Map(unchecked((MetadataImportOptions)byte.MaxValue)));
         AssertInvalid(() => CompilerOptionWireMappings.Map((ReportDiagnostic)int.MaxValue));
         AssertInvalid(() => CompilerOptionWireMappings.Map(null!));
     }
@@ -52,15 +44,10 @@ public sealed class CompilerOptionWireMappingsTests
     {
         var options = new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary);
 
-        Assert.That(
-            CompilerOptionWireMappings.ReadInternalBoolean(
-                options,
-                "ReferencesSupersedeLowerVersions"),
-            Is.False);
+        Assert.That(CompilerOptionWireMappings.ReadInternalBoolean(options, "ReferencesSupersedeLowerVersions"), Is.False);
         Assert.Throws<InvalidOperationException>(
-            (Action)(() => CompilerOptionWireMappings.ReadInternalBoolean(
-                options,
-                "MissingCompilerOption")));
+            (Action)(() => CompilerOptionWireMappings.ReadInternalBoolean(options, "MissingCompilerOption"))
+        );
     }
 
     private static void AssertClosedMapping<TEnum>(Func<TEnum, object> map)
@@ -68,9 +55,7 @@ public sealed class CompilerOptionWireMappingsTests
     {
         System.ArgumentNullException.ThrowIfNull(map);
         var values = Enum.GetValues<TEnum>().ToImmutableArray();
-        Assert.That(
-            values.Select(value => map(value).ToString()),
-            Is.EqualTo(values.Select(static value => value.ToString())));
+        Assert.That(values.Select(value => map(value).ToString()), Is.EqualTo(values.Select(static value => value.ToString())));
     }
 
     private static void AssertInvalid(Action action)

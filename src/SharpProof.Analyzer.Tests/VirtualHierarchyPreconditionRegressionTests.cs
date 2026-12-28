@@ -16,6 +16,7 @@ public sealed class VirtualHierarchyPreconditionRegressionTests
     {
         System.ArgumentNullException.ThrowIfNull(cast);
         System.ArgumentNullException.ThrowIfNull(type);
+
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
             $$"""
             using SharpProof.Attributes;
@@ -26,7 +27,11 @@ public sealed class VirtualHierarchyPreconditionRegressionTests
             public class Derived : Target {
                 public override void Read({{type}} x) { Contract.Requires(checked({{cast}}) == 0); }
             }
-            """, "contracts", ["SP0024"]);
+            """,
+            "contracts",
+            ["SP0024"]
+        );
+
         AnalyzerTestHost.AssertIds(diagnostics, "SP0024", expected);
     }
 
@@ -39,6 +44,7 @@ public sealed class VirtualHierarchyPreconditionRegressionTests
         System.ArgumentNullException.ThrowIfNull(type);
         System.ArgumentNullException.ThrowIfNull(inherited);
         System.ArgumentNullException.ThrowIfNull(local);
+
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
             $$"""
             using SharpProof.Attributes;
@@ -48,7 +54,11 @@ public sealed class VirtualHierarchyPreconditionRegressionTests
             public class Derived : Target {
                 public override void Read({{type}}[] xs) { Contract.Requires(System.Array.TrueForAll(xs, v => {{local}} > 0)); }
             }
-            """, "contracts", ["SP0024"]);
+            """,
+            "contracts",
+            ["SP0024"]
+        );
+
         AnalyzerTestHost.AssertIds(diagnostics, "SP0024", 1);
     }
 
@@ -72,7 +82,11 @@ public sealed class VirtualHierarchyPreconditionRegressionTests
                     Contract.Requires(((System.Func<bool>)(() => { var b = new Bag(); b.E -= () => {}; return b.Active; }))());
                 }
             }
-            """, "contracts", ["SP0024"]);
+            """,
+            "contracts",
+            ["SP0024"]
+        );
+
         AnalyzerTestHost.AssertIds(diagnostics, "SP0024", 1);
     }
 
@@ -90,7 +104,11 @@ public sealed class VirtualHierarchyPreconditionRegressionTests
                 public sealed override event System.Action Changed;
                 public override void Read() { Contract.Requires(Changed != null); }
             }
-            """, "contracts", ["SP0024"]);
+            """,
+            "contracts",
+            ["SP0024"]
+        );
+
         AnalyzerTestHost.AssertIds(diagnostics, "SP0024", 1);
     }
 
@@ -108,7 +126,11 @@ public sealed class VirtualHierarchyPreconditionRegressionTests
             public class Derived : Target {
                 public override void Read() { Contract.Requires(base.Ok); }
             }
-            """, "contracts", ["SP0024"]);
+            """,
+            "contracts",
+            ["SP0024"]
+        );
+
         AnalyzerTestHost.AssertIds(diagnostics, "SP0024", 0);
     }
 
@@ -126,7 +148,11 @@ public sealed class VirtualHierarchyPreconditionRegressionTests
                 public override string Name() => new string('a', 1);
                 public override void Read() { Contract.Requires(Name() != Name()); }
             }
-            """, "contracts", ["SP0024"]);
+            """,
+            "contracts",
+            ["SP0024"]
+        );
+
         AnalyzerTestHost.AssertIds(diagnostics, "SP0024", 1);
     }
 
@@ -142,7 +168,11 @@ public sealed class VirtualHierarchyPreconditionRegressionTests
             public class Derived : Target<string> {
                 public override void Read() { Contract.Requires(default(string) is null); }
             }
-            """, "contracts", ["SP0024"]);
+            """,
+            "contracts",
+            ["SP0024"]
+        );
+
         AnalyzerTestHost.AssertIds(diagnostics, "SP0024", 0);
     }
 
@@ -156,6 +186,7 @@ public sealed class VirtualHierarchyPreconditionRegressionTests
     {
         System.ArgumentNullException.ThrowIfNull(inherited);
         System.ArgumentNullException.ThrowIfNull(local);
+
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
             $$"""
             using SharpProof.Attributes;
@@ -171,7 +202,11 @@ public sealed class VirtualHierarchyPreconditionRegressionTests
                 public override bool Enabled => true;
                 public override void Read(int x) { Contract.Requires({{local}}); }
             }
-            """, "contracts", ["SP0024"]);
+            """,
+            "contracts",
+            ["SP0024"]
+        );
+
         AnalyzerTestHost.AssertIds(diagnostics, "SP0024", expected);
     }
 
@@ -180,6 +215,7 @@ public sealed class VirtualHierarchyPreconditionRegressionTests
     public async Task GenericDefaultValuePreservesItsType(string local, int expected)
     {
         System.ArgumentNullException.ThrowIfNull(local);
+
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
             $$"""
             using SharpProof.Attributes;
@@ -189,7 +225,11 @@ public sealed class VirtualHierarchyPreconditionRegressionTests
             public class Derived : Target {
                 public override void Read<V,W>() { Contract.Requires(default({{local}}) is null); }
             }
-            """, "contracts", ["SP0024"]);
+            """,
+            "contracts",
+            ["SP0024"]
+        );
+
         AnalyzerTestHost.AssertIds(diagnostics, "SP0024", expected);
     }
 
@@ -198,6 +238,7 @@ public sealed class VirtualHierarchyPreconditionRegressionTests
     public async Task LambdaParametersAreDistinctFromCapturedMethodParameters(string right, int expected)
     {
         System.ArgumentNullException.ThrowIfNull(right);
+
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
             $$"""
             using SharpProof.Attributes;
@@ -207,7 +248,11 @@ public sealed class VirtualHierarchyPreconditionRegressionTests
             public class Derived : Target {
                 public override void Read(int x, int[] xs) { Contract.Requires(System.Array.TrueForAll(xs, other => {{right}} > 0)); }
             }
-            """, "contracts", ["SP0024"]);
+            """,
+            "contracts",
+            ["SP0024"]
+        );
+
         AnalyzerTestHost.AssertIds(diagnostics, "SP0024", expected);
     }
 
@@ -228,6 +273,7 @@ public sealed class VirtualHierarchyPreconditionRegressionTests
     {
         System.ArgumentNullException.ThrowIfNull(inherited);
         System.ArgumentNullException.ThrowIfNull(local);
+
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
             $$"""
             using SharpProof.Attributes;
@@ -248,7 +294,11 @@ public sealed class VirtualHierarchyPreconditionRegressionTests
             public class Derived : Target<string> {
                 public override void Read(int x, int y) { Contract.Requires({{local}}); }
             }
-            """, "contracts", ["SP0024"]);
+            """,
+            "contracts",
+            ["SP0024"]
+        );
+
         AnalyzerTestHost.AssertIds(diagnostics, "SP0024", expected);
     }
 
@@ -265,6 +315,7 @@ public sealed class VirtualHierarchyPreconditionRegressionTests
     {
         System.ArgumentNullException.ThrowIfNull(inherited);
         System.ArgumentNullException.ThrowIfNull(local);
+
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
             $$"""
             using SharpProof.Attributes;
@@ -278,7 +329,11 @@ public sealed class VirtualHierarchyPreconditionRegressionTests
                     Contract.Requires(number is {{local}});
                 }
             }
-            """, "contracts", ["SP0024"]);
+            """,
+            "contracts",
+            ["SP0024"]
+        );
+
         AnalyzerTestHost.AssertIds(diagnostics, "SP0024", expected);
     }
 
@@ -287,6 +342,7 @@ public sealed class VirtualHierarchyPreconditionRegressionTests
     public async Task OverridePreservesOpenContainingTypeArguments(string local, int expected)
     {
         System.ArgumentNullException.ThrowIfNull(local);
+
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
             $$"""
             using SharpProof.Attributes;
@@ -296,7 +352,11 @@ public sealed class VirtualHierarchyPreconditionRegressionTests
             public class Derived<V, U> : Target<U> {
                 public override void Read(object value) { Contract.Requires(value is {{local}}); }
             }
-            """, "contracts", ["SP0024"]);
+            """,
+            "contracts",
+            ["SP0024"]
+        );
+
         AnalyzerTestHost.AssertIds(diagnostics, "SP0024", expected);
     }
 
@@ -308,6 +368,7 @@ public sealed class VirtualHierarchyPreconditionRegressionTests
     {
         System.ArgumentNullException.ThrowIfNull(inherited);
         System.ArgumentNullException.ThrowIfNull(local);
+
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
             $$"""
             using SharpProof.Attributes;
@@ -317,7 +378,11 @@ public sealed class VirtualHierarchyPreconditionRegressionTests
             public class Derived : Target<string> {
                 public override void Read(object value) { Contract.Requires(value is {{local}}); }
             }
-            """, "contracts", ["SP0024"]);
+            """,
+            "contracts",
+            ["SP0024"]
+        );
+
         AnalyzerTestHost.AssertIds(diagnostics, "SP0024", expected);
     }
 
@@ -333,11 +398,16 @@ public sealed class VirtualHierarchyPreconditionRegressionTests
     [TestCase("(value as System.Collections.Generic.List<T>) == null", "(value as System.Collections.Generic.List<string>) == null", 1)]
     [TestCase("value is string { } a && a == null", "value is string { } b && b == null", 0)]
     [TestCase("value is int[] a && a is [..] b && b == null", "value is int[] x && x is [..] y && y == null", 0)]
-    [TestCase("((System.Func<bool>)(() => { int n = 0; return n > 0; }))()", "((System.Func<bool>)(() => { int n = 0; return n > 0; }))()", 0)]
+    [TestCase(
+        "((System.Func<bool>)(() => { int n = 0; return n > 0; }))()",
+        "((System.Func<bool>)(() => { int n = 0; return n > 0; }))()",
+        0
+    )]
     public async Task OverrideTypeOperandsUseGenericParameterPositions(string inherited, string local, int expected)
     {
         System.ArgumentNullException.ThrowIfNull(inherited);
         System.ArgumentNullException.ThrowIfNull(local);
+
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
             $$"""
             using SharpProof.Attributes;
@@ -347,7 +417,11 @@ public sealed class VirtualHierarchyPreconditionRegressionTests
             public class Derived : Target {
                 public override void Read<U>(object value) { Contract.Requires({{local}}); }
             }
-            """, "contracts", ["SP0024"]);
+            """,
+            "contracts",
+            ["SP0024"]
+        );
+
         AnalyzerTestHost.AssertIds(diagnostics, "SP0024", expected);
     }
 
@@ -359,6 +433,7 @@ public sealed class VirtualHierarchyPreconditionRegressionTests
     {
         System.ArgumentNullException.ThrowIfNull(inherited);
         System.ArgumentNullException.ThrowIfNull(local);
+
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
             $$"""
             using SharpProof.Attributes;
@@ -368,7 +443,11 @@ public sealed class VirtualHierarchyPreconditionRegressionTests
             public class Derived : Target {
                 public override void Read((int, int) value) { Contract.Requires({{local}}); }
             }
-            """, "contracts", ["SP0024"]);
+            """,
+            "contracts",
+            ["SP0024"]
+        );
+
         AnalyzerTestHost.AssertIds(diagnostics, "SP0024", expected);
     }
 
@@ -377,6 +456,7 @@ public sealed class VirtualHierarchyPreconditionRegressionTests
     public async Task InterfaceCompanionRequiresUseTheTargetParameterPositions(string operand, int expected)
     {
         System.ArgumentNullException.ThrowIfNull(operand);
+
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
             $$"""
             using SharpProof.Attributes;
@@ -392,7 +472,11 @@ public sealed class VirtualHierarchyPreconditionRegressionTests
                     Contract.Requires({{operand}} > 0);
                 }
             }
-            """, "contracts", ["SP0024"]);
+            """,
+            "contracts",
+            ["SP0024"]
+        );
+
         AnalyzerTestHost.AssertIds(diagnostics, "SP0024", expected);
         if (expected != 0)
         {
@@ -411,12 +495,19 @@ public sealed class VirtualHierarchyPreconditionRegressionTests
             ? "public class Open { public virtual void Run(" + open + "int value) {} }"
             : "public interface Open { void Run(" + open + "int value); }";
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
-            "using SharpProof.Attributes; " + ancestor + """
-            public interface Strict { void Run([Positive] int value); }
-            public class Service : Open, Strict {
-                public
-            """ + (useBase ? " override " : " ") + "void Run([Positive] int value) {} }",
-            "contracts", []);
+            "using SharpProof.Attributes; "
+                + ancestor
+                + """
+                public interface Strict { void Run([Positive] int value); }
+                public class Service : Open, Strict {
+                    public
+                """
+                + (useBase ? " override " : " ")
+                + "void Run([Positive] int value) {} }",
+            "contracts",
+            []
+        );
+
         Assert.That(diagnostics.Count(diagnostic => diagnostic.Id == "SP0024"), Is.EqualTo(expected));
         Assert.That(diagnostics.Any(diagnostic => diagnostic.Id == "AD0001"), Is.False);
     }
@@ -428,12 +519,20 @@ public sealed class VirtualHierarchyPreconditionRegressionTests
     {
         System.ArgumentNullException.ThrowIfNull(inherited);
         System.ArgumentNullException.ThrowIfNull(local);
+
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
-            "using SharpProof.Attributes; public class Base { public virtual void Run(string original) { " +
-            "Contract.Requires(original != \"" + inherited + "\"); } } " +
-            "public class Derived : Base { public override void Run(string renamed) { " +
-            "Contract.Requires(renamed != \"" + local + "\"); } }",
-            "contracts", []);
+            "using SharpProof.Attributes; public class Base { public virtual void Run(string original) { "
+                + "Contract.Requires(original != \""
+                + inherited
+                + "\"); } } "
+                + "public class Derived : Base { public override void Run(string renamed) { "
+                + "Contract.Requires(renamed != \""
+                + local
+                + "\"); } }",
+            "contracts",
+            []
+        );
+
         Assert.That(diagnostics.Any(diagnostic => diagnostic.Id == "AD0001"), Is.False);
         Assert.That(diagnostics.Count(diagnostic => diagnostic.Id == "SP0024"), Is.EqualTo(expected));
     }

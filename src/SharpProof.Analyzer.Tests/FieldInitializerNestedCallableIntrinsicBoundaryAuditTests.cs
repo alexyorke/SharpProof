@@ -55,7 +55,8 @@ public sealed class FieldInitializerNestedCallableIntrinsicBoundaryAuditTests
             "Result",
             "[101..123)",
             "SP0024|Error|nested-field-lambda-result.cs|[101..123)|SharpProof contract 'Contract.Result' has invalid argument '<placement>': expected use inside Contract.Ensures",
-            "Contract.Result<T>() is valid only inside Contract.Ensures(...).");
+            "Contract.Result<T>() is valid only inside Contract.Ensures(...)."
+        );
     }
 
     [Test]
@@ -68,48 +69,46 @@ public sealed class FieldInitializerNestedCallableIntrinsicBoundaryAuditTests
             "Old",
             "[125..140)",
             "SP0024|Error|nested-field-local-old.cs|[125..140)|SharpProof contract 'Contract.Old' has invalid argument '<placement>': expected use inside Contract.Ensures",
-            "Contract.Old(...) is valid only inside Contract.Ensures(...).");
+            "Contract.Old(...) is valid only inside Contract.Ensures(...)."
+        );
     }
 
     [Test]
     public async Task InitializerLambdaAndLocalFunctionKeepTheirOwnValidEnsures()
     {
-        var compilation = AnalyzerTestHost.CreateCompilation(
-            ValidOwnContractsSource, [], filePath: "nested-field-valid-contracts.cs");
+        var compilation = AnalyzerTestHost.CreateCompilation(ValidOwnContractsSource, [], filePath: "nested-field-valid-contracts.cs");
         AssertNoCompilationErrors(compilation);
         var tree = compilation.SyntaxTrees.Single();
         var root = await tree.GetRootAsync();
         var model = compilation.GetSemanticModel(tree);
         var invocations = GetIntrinsicInvocations(root, model, compilation);
+
         Assert.That(invocations, Has.Length.EqualTo(4));
+
         var ownersBuilder = ImmutableArray.CreateBuilder<IMethodSymbol>();
         foreach (var invocation in invocations)
         {
             var operation = GetInvocationFromFieldInitializer(invocation, model);
-            var owner = AssertIntrinsicCallableAndFieldOwner(
-                invocation, operation!, model, compilation);
+            var owner = AssertIntrinsicCallableAndFieldOwner(invocation, operation!, model, compilation);
             ownersBuilder.Add(owner);
-            Assert.That(GetOwnEnsuresContexts(operation!, owner, model, compilation),
-                Has.Length.EqualTo(1));
+            Assert.That(GetOwnEnsuresContexts(operation!, owner, model, compilation), Has.Length.EqualTo(1));
             var callable = GetNearestCallable(operation!);
             var body = callable switch
             {
                 IAnonymousFunctionOperation anonymous => anonymous.Body,
                 ILocalFunctionOperation local => local.Body,
-                _ => null
+                _ => null,
             };
             Assert.That(body, Is.Not.Null);
             AssertDirectEnsuresPrologue(body!, owner, model, compilation);
         }
         var owners = ownersBuilder.ToImmutable();
+
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(owners.Count(static owner =>
-                owner.MethodKind == MethodKind.AnonymousFunction), Is.EqualTo(2));
-            Assert.That(owners.Count(static owner =>
-                owner.MethodKind == MethodKind.LocalFunction), Is.EqualTo(2));
-            Assert.That(owners.Distinct<IMethodSymbol>(
-                SymbolEqualityComparer.Default).Count(), Is.EqualTo(2));
+            Assert.That(owners.Count(static owner => owner.MethodKind == MethodKind.AnonymousFunction), Is.EqualTo(2));
+            Assert.That(owners.Count(static owner => owner.MethodKind == MethodKind.LocalFunction), Is.EqualTo(2));
+            Assert.That(owners.Distinct<IMethodSymbol>(SymbolEqualityComparer.Default).Count(), Is.EqualTo(2));
         }
 
         var image = AnalyzerTestHost.EmitImage(compilation);
@@ -131,9 +130,13 @@ public sealed class FieldInitializerNestedCallableIntrinsicBoundaryAuditTests
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(compilation, "contracts");
         var actual = DescribeDiagnostics(diagnostics);
         await TestContext.Out.WriteLineAsync(
-            "Valid control: four real intrinsics have their own anonymous/local callable " +
-            "and direct Ensures prologues; same-compilation CLR construction and delegate " +
-            "invocation returned 1; complete diagnostics=[" + actual + "]");
+            "Valid control: four real intrinsics have their own anonymous/local callable "
+                + "and direct Ensures prologues; same-compilation CLR construction and delegate "
+                + "invocation returned 1; complete diagnostics=["
+                + actual
+                + "]"
+        );
+
         Assert.That(actual, Is.Empty);
     }
 
@@ -144,7 +147,8 @@ public sealed class FieldInitializerNestedCallableIntrinsicBoundaryAuditTests
         string expectedIntrinsicName,
         string expectedSpan,
         string expectedDiagnostics,
-        string expectedRuntimeMessage)
+        string expectedRuntimeMessage
+    )
     {
         System.ArgumentNullException.ThrowIfNull(expectedDiagnostics);
         System.ArgumentNullException.ThrowIfNull(expectedIntrinsicName);
@@ -159,8 +163,7 @@ public sealed class FieldInitializerNestedCallableIntrinsicBoundaryAuditTests
         var model = compilation.GetSemanticModel(tree);
         var invocation = GetIntrinsicInvocations(root, model, compilation).Single();
         var operation = GetInvocationFromFieldInitializer(invocation, model);
-        var owner = AssertIntrinsicCallableAndFieldOwner(
-            invocation, operation!, model, compilation);
+        var owner = AssertIntrinsicCallableAndFieldOwner(invocation, operation!, model, compilation);
         using (Assert.EnterMultipleScope())
         {
             Assert.That(owner.MethodKind, Is.EqualTo(expectedOwnerKind));
@@ -170,8 +173,7 @@ public sealed class FieldInitializerNestedCallableIntrinsicBoundaryAuditTests
         }
 
         var image = AnalyzerTestHost.EmitImage(compilation);
-        var runtime = new AssemblyLoadContext(
-            "NestedFieldMisuse-" + expectedIntrinsicName, isCollectible: true);
+        var runtime = new AssemblyLoadContext("NestedFieldMisuse-" + expectedIntrinsicName, isCollectible: true);
         string runtimeFailure;
         try
         {
@@ -182,10 +184,14 @@ public sealed class FieldInitializerNestedCallableIntrinsicBoundaryAuditTests
             var field = subject.GetField("Value")!.GetValue(instance);
             Assert.That(field, Is.TypeOf<Func<int>>());
             var value = (Func<int>)field!;
-            var exception = Assert.Throws<InvalidOperationException>((Action)(() =>
-            {
-                _ = value();
-            }))!;
+            var exception = Assert.Throws<InvalidOperationException>(
+                (Action)(
+                    () =>
+                    {
+                        _ = value();
+                    }
+                )
+            )!;
             runtimeFailure = exception.Message;
             Assert.That(runtimeFailure, Is.EqualTo(expectedRuntimeMessage));
         }
@@ -195,53 +201,68 @@ public sealed class FieldInitializerNestedCallableIntrinsicBoundaryAuditTests
         }
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(compilation, "contracts");
         var actual = DescribeDiagnostics(diagnostics);
-        var observation = "Compiler emit and construction succeeded; typed CLR delegate " +
-            "invocation threw exact InvalidOperationException: " + runtimeFailure + "\n" +
-            $"root=FieldInitializer;field=Subject.Value;callable={owner};" +
-            $"callableKind={owner.MethodKind};returnType={owner.ReturnType};" +
-            $"apiAssembly={operation!.TargetMethod.ContainingAssembly.Identity};" +
-            $"tree={tree.FilePath};span={invocation.Span};ownEnsuresContexts=0\n" +
-            "Expected complete diagnostics: " + expectedDiagnostics + "\n" +
-            "Actual complete diagnostics: [" + actual + "]";
+        var observation =
+            "Compiler emit and construction succeeded; typed CLR delegate "
+            + "invocation threw exact InvalidOperationException: "
+            + runtimeFailure
+            + "\n"
+            + $"root=FieldInitializer;field=Subject.Value;callable={owner};"
+            + $"callableKind={owner.MethodKind};returnType={owner.ReturnType};"
+            + $"apiAssembly={operation!.TargetMethod.ContainingAssembly.Identity};"
+            + $"tree={tree.FilePath};span={invocation.Span};ownEnsuresContexts=0\n"
+            + "Expected complete diagnostics: "
+            + expectedDiagnostics
+            + "\n"
+            + "Actual complete diagnostics: ["
+            + actual
+            + "]";
         await TestContext.Out.WriteLineAsync(observation);
         Assert.That(actual, Is.EqualTo(expectedDiagnostics), observation);
     }
 
     private static ImmutableArray<InvocationExpressionSyntax> GetIntrinsicInvocations(
-        SyntaxNode root, SemanticModel model, CSharpCompilation compilation)
+        SyntaxNode root,
+        SemanticModel model,
+        CSharpCompilation compilation
+    )
     {
         System.ArgumentNullException.ThrowIfNull(compilation);
         System.ArgumentNullException.ThrowIfNull(model);
         System.ArgumentNullException.ThrowIfNull(root);
         var api = compilation.GetTypeByMetadataName("SharpProof.Attributes.Contract");
         Assert.That(api, Is.Not.Null);
-        return root.DescendantNodes().OfType<InvocationExpressionSyntax>()
-            .Where(invocation => model.GetSymbolInfo(invocation).Symbol is IMethodSymbol method &&
-                (method.Name == "Result" || method.Name == "Old") &&
-                SymbolEqualityComparer.Default.Equals(method.ContainingType, api))
+        return root.DescendantNodes()
+            .OfType<InvocationExpressionSyntax>()
+            .Where(invocation =>
+                model.GetSymbolInfo(invocation).Symbol is IMethodSymbol method
+                && (method.Name == "Result" || method.Name == "Old")
+                && SymbolEqualityComparer.Default.Equals(method.ContainingType, api)
+            )
             .ToImmutableArray();
     }
 
-    private static IInvocationOperation GetInvocationFromFieldInitializer(
-        InvocationExpressionSyntax invocation, SemanticModel model)
+    private static IInvocationOperation GetInvocationFromFieldInitializer(InvocationExpressionSyntax invocation, SemanticModel model)
     {
         System.ArgumentNullException.ThrowIfNull(invocation);
         System.ArgumentNullException.ThrowIfNull(model);
-        var fieldDeclaration = invocation.Ancestors().OfType<VariableDeclaratorSyntax>()
+        var fieldDeclaration = invocation
+            .Ancestors()
+            .OfType<VariableDeclaratorSyntax>()
             .Single(variable => variable.Parent?.Parent is FieldDeclarationSyntax);
-        var initializer = model.GetOperation(fieldDeclaration.Initializer!) as
-            IFieldInitializerOperation;
+        var initializer = model.GetOperation(fieldDeclaration.Initializer!) as IFieldInitializerOperation;
         Assert.That(initializer, Is.Not.Null);
-        return initializer!.DescendantsAndSelf().OfType<IInvocationOperation>()
-            .Single(candidate => candidate.Syntax.SyntaxTree == invocation.SyntaxTree &&
-                candidate.Syntax.Span == invocation.Span);
+        return initializer!
+            .DescendantsAndSelf()
+            .OfType<IInvocationOperation>()
+            .Single(candidate => candidate.Syntax.SyntaxTree == invocation.SyntaxTree && candidate.Syntax.Span == invocation.Span);
     }
 
     private static IMethodSymbol AssertIntrinsicCallableAndFieldOwner(
         InvocationExpressionSyntax invocation,
         IInvocationOperation operation,
         SemanticModel model,
-        CSharpCompilation compilation)
+        CSharpCompilation compilation
+    )
     {
         System.ArgumentNullException.ThrowIfNull(compilation);
         System.ArgumentNullException.ThrowIfNull(invocation);
@@ -254,9 +275,11 @@ public sealed class FieldInitializerNestedCallableIntrinsicBoundaryAuditTests
         {
             IAnonymousFunctionOperation anonymous => anonymous.Symbol,
             ILocalFunctionOperation local => local.Symbol,
-            _ => null
+            _ => null,
         };
-        var fieldDeclaration = invocation.Ancestors().OfType<VariableDeclaratorSyntax>()
+        var fieldDeclaration = invocation
+            .Ancestors()
+            .OfType<VariableDeclaratorSyntax>()
             .Single(variable => variable.Parent?.Parent is FieldDeclarationSyntax);
         var field = model.GetDeclaredSymbol(fieldDeclaration) as IFieldSymbol;
         IOperation operationRoot = operation;
@@ -269,18 +292,20 @@ public sealed class FieldInitializerNestedCallableIntrinsicBoundaryAuditTests
         {
             Assert.That(field, Is.Not.Null);
             Assert.That(field!.IsImplicitlyDeclared, Is.False);
-            Assert.That(owner!.MethodKind, Is.AnyOf(
-                MethodKind.AnonymousFunction, MethodKind.LocalFunction));
+            Assert.That(owner!.MethodKind, Is.AnyOf(MethodKind.AnonymousFunction, MethodKind.LocalFunction));
             Assert.That(owner.ReturnType.SpecialType, Is.EqualTo(SpecialType.System_Int32));
             Assert.That(SymbolEqualityComparer.Default.Equals(owner, callableOwner), Is.True);
-            Assert.That(SymbolEqualityComparer.Default.Equals(
-                operation.TargetMethod.ContainingType,
-                compilation.GetTypeByMetadataName("SharpProof.Attributes.Contract")), Is.True);
+            Assert.That(
+                SymbolEqualityComparer.Default.Equals(
+                    operation.TargetMethod.ContainingType,
+                    compilation.GetTypeByMetadataName("SharpProof.Attributes.Contract")
+                ),
+                Is.True
+            );
             Assert.That(initializer, Is.Not.Null);
         }
         Assert.That(initializer!.InitializedFields, Has.Length.EqualTo(1));
-        Assert.That(SymbolEqualityComparer.Default.Equals(
-            initializer.InitializedFields.Single(), field), Is.True);
+        Assert.That(SymbolEqualityComparer.Default.Equals(initializer.InitializedFields.Single(), field), Is.True);
         return owner!;
     }
 
@@ -288,8 +313,7 @@ public sealed class FieldInitializerNestedCallableIntrinsicBoundaryAuditTests
     {
         System.ArgumentNullException.ThrowIfNull(operation);
         var current = operation.Parent;
-        while (current != null &&
-               current is not (IAnonymousFunctionOperation or ILocalFunctionOperation))
+        while (current != null && current is not (IAnonymousFunctionOperation or ILocalFunctionOperation))
         {
             current = current.Parent;
         }
@@ -301,7 +325,8 @@ public sealed class FieldInitializerNestedCallableIntrinsicBoundaryAuditTests
         IOperation operation,
         IMethodSymbol owner,
         SemanticModel model,
-        CSharpCompilation compilation)
+        CSharpCompilation compilation
+    )
     {
         System.ArgumentNullException.ThrowIfNull(compilation);
         System.ArgumentNullException.ThrowIfNull(model);
@@ -315,11 +340,12 @@ public sealed class FieldInitializerNestedCallableIntrinsicBoundaryAuditTests
             {
                 break;
             }
-            if (current is IInvocationOperation invocation &&
-                invocation.TargetMethod.Name == "Ensures" &&
-                SymbolEqualityComparer.Default.Equals(invocation.TargetMethod.ContainingType, api) &&
-                SymbolEqualityComparer.Default.Equals(
-                    model.GetEnclosingSymbol(invocation.Syntax.SpanStart), owner))
+            if (
+                current is IInvocationOperation invocation
+                && invocation.TargetMethod.Name == "Ensures"
+                && SymbolEqualityComparer.Default.Equals(invocation.TargetMethod.ContainingType, api)
+                && SymbolEqualityComparer.Default.Equals(model.GetEnclosingSymbol(invocation.Syntax.SpanStart), owner)
+            )
             {
                 contexts.Add(invocation);
             }
@@ -331,7 +357,8 @@ public sealed class FieldInitializerNestedCallableIntrinsicBoundaryAuditTests
         IBlockOperation body,
         IMethodSymbol owner,
         SemanticModel model,
-        CSharpCompilation compilation)
+        CSharpCompilation compilation
+    )
     {
         System.ArgumentNullException.ThrowIfNull(body);
         System.ArgumentNullException.ThrowIfNull(compilation);
@@ -346,11 +373,14 @@ public sealed class FieldInitializerNestedCallableIntrinsicBoundaryAuditTests
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(clause!.TargetMethod.Name, Is.EqualTo("Ensures"));
-                Assert.That(SymbolEqualityComparer.Default.Equals(
-                    clause.TargetMethod.ContainingType,
-                    compilation.GetTypeByMetadataName("SharpProof.Attributes.Contract")), Is.True);
-                Assert.That(SymbolEqualityComparer.Default.Equals(
-                    model.GetEnclosingSymbol(clause.Syntax.SpanStart), owner), Is.True);
+                Assert.That(
+                    SymbolEqualityComparer.Default.Equals(
+                        clause.TargetMethod.ContainingType,
+                        compilation.GetTypeByMetadataName("SharpProof.Attributes.Contract")
+                    ),
+                    Is.True
+                );
+                Assert.That(SymbolEqualityComparer.Default.Equals(model.GetEnclosingSymbol(clause.Syntax.SpanStart), owner), Is.True);
             }
         }
     }
@@ -358,18 +388,23 @@ public sealed class FieldInitializerNestedCallableIntrinsicBoundaryAuditTests
     private static void AssertNoCompilationErrors(CSharpCompilation compilation)
     {
         System.ArgumentNullException.ThrowIfNull(compilation);
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic =>
-            diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
-        Assert.That(((CSharpParseOptions)compilation.SyntaxTrees.Single().Options)
-            .PreprocessorSymbolNames, Does.Not.Contain("SHARPPROOF_CONTRACTS"));
+        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        Assert.That(
+            ((CSharpParseOptions)compilation.SyntaxTrees.Single().Options).PreprocessorSymbolNames,
+            Does.Not.Contain("SHARPPROOF_CONTRACTS")
+        );
     }
 
     private static string DescribeDiagnostics(IEnumerable<Diagnostic> diagnostics)
     {
         System.ArgumentNullException.ThrowIfNull(diagnostics);
-        return string.Join("\n", diagnostics.Select(diagnostic =>
-            $"{diagnostic.Id}|{diagnostic.Severity}|{diagnostic.Location.SourceTree?.FilePath}|" +
-            $"{diagnostic.Location.SourceSpan}|" +
-            diagnostic.GetMessage(CultureInfo.InvariantCulture)));
+        return string.Join(
+            "\n",
+            diagnostics.Select(diagnostic =>
+                $"{diagnostic.Id}|{diagnostic.Severity}|{diagnostic.Location.SourceTree?.FilePath}|"
+                + $"{diagnostic.Location.SourceSpan}|"
+                + diagnostic.GetMessage(CultureInfo.InvariantCulture)
+            )
+        );
     }
 }

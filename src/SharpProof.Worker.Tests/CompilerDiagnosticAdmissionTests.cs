@@ -17,8 +17,12 @@ public sealed class CompilerDiagnosticAdmissionTests
     public void MalformedDiagnosticArraysRejectAsJsonErrors(string diagnostics)
     {
         System.ArgumentNullException.ThrowIfNull(diagnostics);
+
         var json = MalformedArtifact(diagnostics);
-        Assert.Throws<JsonException>((Action)(() => CompilerManifestArtifactJson.Deserialize(json, cancellationToken: TestContext.CurrentContext.CancellationToken)));
+
+        Assert.Throws<JsonException>(
+            (Action)(() => CompilerManifestArtifactJson.Deserialize(json, cancellationToken: TestContext.CurrentContext.CancellationToken))
+        );
     }
 
     [TestCase("null")]
@@ -27,22 +31,20 @@ public sealed class CompilerDiagnosticAdmissionTests
     public async Task MalformedDiagnosticArraysReturnManifestMismatch(string diagnostics)
     {
         System.ArgumentNullException.ThrowIfNull(diagnostics);
+
         using var directory = new TempDirectory("SharpProof.DiagnosticAdmission-");
         var path = Path.Combine(directory.FullName, "manifest.json");
         var bytes = Encoding.UTF8.GetBytes(MalformedArtifact(diagnostics)).ToImmutableArray();
         await File.WriteAllBytesAsync(path, bytes.AsMemory());
         var request = new WorkerVerifyRequest
         {
-            CompilerManifest = new WorkerFileReference
-            {
-                Path = path,
-                Sha256 = WorkerProtocolJson.ComputeSha256(bytes)
-            },
+            CompilerManifest = new WorkerFileReference { Path = path, Sha256 = WorkerProtocolJson.ComputeSha256(bytes) },
             Cache = new WorkerCacheOptions { Enabled = false },
-            Budgets = new WorkerBudgets()
+            Budgets = new WorkerBudgets(),
         };
         using var worker = SharpProofWorker.Create(request.Budgets);
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Failed));
@@ -56,7 +58,9 @@ public sealed class CompilerDiagnosticAdmissionTests
     {
         System.ArgumentNullException.ThrowIfNull(diagnostics);
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact("public static class Subject { }");
-        var document = JsonNode.Parse(CompilerManifestArtifactJson.Serialize(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken))!;
+        var document = JsonNode.Parse(
+            CompilerManifestArtifactJson.Serialize(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken)
+        )!;
         document["compilerDiagnostics"] = JsonNode.Parse(diagnostics);
         return document.ToJsonString();
     }

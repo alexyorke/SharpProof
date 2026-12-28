@@ -18,12 +18,20 @@ public sealed class FiniteDomainResourceLimitTests
         var variable = factory.Variable(v0);
         var divisor = factory.Conditional(
             factory.Binary(IrBinaryOperator.Equal, variable, factory.Integer(-2147483648)),
-            factory.Integer(-2), variable);
-        var formula = factory.Binary(IrBinaryOperator.Equal,
-            factory.Binary(IrBinaryOperator.Remainder, factory.Integer(-2147483647), divisor), factory.Integer(0));
+            factory.Integer(-2),
+            variable
+        );
+        var formula = factory.Binary(
+            IrBinaryOperator.Equal,
+            factory.Binary(IrBinaryOperator.Remainder, factory.Integer(-2147483647), divisor),
+            factory.Integer(0)
+        );
 
-        var result = await FiniteDomainSmtDifferentialOracle.CompareAsync(factory, formula,
-            cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var result = await FiniteDomainSmtDifferentialOracle.CompareAsync(
+            factory,
+            formula,
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
 
         Assert.That(result.Status, Is.EqualTo(FuzzOracleStatus.Agreement), result.Detail);
     }

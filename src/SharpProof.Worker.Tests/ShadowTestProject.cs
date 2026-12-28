@@ -21,8 +21,12 @@ internal sealed class ShadowTestProject : IDisposable
     internal WorkerVerifyRequest Request { get; }
     internal WorkerInputSnapshot Snapshot { get; }
 
-    private ShadowTestProject(TempDirectory directory, CompilerManifestArtifact artifact,
-        WorkerVerifyRequest request, WorkerInputSnapshot snapshot)
+    private ShadowTestProject(
+        TempDirectory directory,
+        CompilerManifestArtifact artifact,
+        WorkerVerifyRequest request,
+        WorkerInputSnapshot snapshot
+    )
     {
         _directory = directory;
         Artifact = artifact;
@@ -44,15 +48,16 @@ internal sealed class ShadowTestProject : IDisposable
         {
             var token = TestContext.CurrentContext.CancellationToken;
             artifact = artifact with { Compilation = artifact.Compilation with { ProjectDirectory = directory.FullName } };
-            var bytes = Encoding.UTF8.GetBytes(CompilerManifestArtifactJson.SerializeProducerValidated(
-                artifact, cancellationToken: token)).ToImmutableArray();
+            var bytes = Encoding
+                .UTF8.GetBytes(CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: token))
+                .ToImmutableArray();
             var path = Path.Combine(directory.FullName, "compiler-manifest.json");
             await File.WriteAllBytesAsync(path, bytes.AsMemory(), token);
             var request = new WorkerVerifyRequest
             {
                 CompilerManifest = new WorkerFileReference { Path = path, Sha256 = WorkerProtocolJson.ComputeSha256(bytes) },
                 Cache = new WorkerCacheOptions { Enabled = cacheEnabled, Directory = Path.Combine(directory.FullName, "cache") },
-                Budgets = new WorkerBudgets()
+                Budgets = new WorkerBudgets(),
             };
             var snapshot = await WorkerInputSnapshot.LoadAsync(request, await WorkerCacheIdentity.GetCurrentAsync(), token);
             // Verification must reuse the immutable snapshot even after a cache hit.
@@ -67,11 +72,16 @@ internal sealed class ShadowTestProject : IDisposable
     }
 
     public void Dispose()
-    { _directory.Dispose(); }
+    {
+        _directory.Dispose();
+    }
 
     internal WorkerInputSnapshot Bind()
     {
-        return ArtifactValidator.Bind(Request,
-            new ValidatedArtifact(Snapshot.CompilerManifest, Snapshot.Callables, Snapshot.ArtifactDigest), Snapshot.Identity);
+        return ArtifactValidator.Bind(
+            Request,
+            new ValidatedArtifact(Snapshot.CompilerManifest, Snapshot.Callables, Snapshot.ArtifactDigest),
+            Snapshot.Identity
+        );
     }
 }

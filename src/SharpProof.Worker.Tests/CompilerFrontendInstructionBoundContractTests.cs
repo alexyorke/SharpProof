@@ -47,35 +47,47 @@ public sealed class CompilerFrontendInstructionBoundContractTests
     {
         using (Assert.EnterMultipleScope())
         {
-            Assert.That((long)CompilerArtifactLimits.MaximumInstructions,
-                Is.GreaterThanOrEqualTo((long)RoslynTotalProgramLowerer.MaximumRegionSteps));
-            Assert.That((long)CompilerArtifactLimits.MaximumInstructions,
-                Is.GreaterThanOrEqualTo(AccessorInstructionCeiling));
-            Assert.That((long)CompilerArtifactLimits.MaximumInstructions,
-                Is.LessThanOrEqualTo((int.MaxValue - 2L) / 2));
+            Assert.That(
+                (long)CompilerArtifactLimits.MaximumInstructions,
+                Is.GreaterThanOrEqualTo((long)RoslynTotalProgramLowerer.MaximumRegionSteps)
+            );
+            Assert.That((long)CompilerArtifactLimits.MaximumInstructions, Is.GreaterThanOrEqualTo(AccessorInstructionCeiling));
+            Assert.That((long)CompilerArtifactLimits.MaximumInstructions, Is.LessThanOrEqualTo((int.MaxValue - 2L) / 2));
         }
     }
 
     [Test]
     public void AdmittedOrdinaryProgramRetainsTheFrontendInstructionBound()
     {
-        const string source = "#undef SHARPPROOF_CONTRACTS\nusing SharpProof.Attributes;" +
-            "public static class Subject { [DoesNotThrow] public static int Root(int value) {" +
-            "var result=value;result+=1;result+=1;result+=1;return result;} }";
+        const string source =
+            "#undef SHARPPROOF_CONTRACTS\nusing SharpProof.Attributes;"
+            + "public static class Subject { [DoesNotThrow] public static int Root(int value) {"
+            + "var result=value;result+=1;result+=1;result+=1;return result;} }";
         var compilation = Compile(source);
-        Assert.That(Invoke(compilation, "Subject", static type => type.GetMethod("Root")!.Invoke(null, [1])),
-            Is.EqualTo(4));
+
+        Assert.That(Invoke(compilation, "Subject", static type => type.GetMethod("Root")!.Invoke(null, [1])), Is.EqualTo(4));
+
         var method = (IMethodSymbol)compilation.GetTypeByMetadataName("Subject")!.GetMembers("Root").Single();
         var preparation = Prepare(compilation, method);
         var total = preparation.Total;
+
         Assert.That(total, Is.Not.Null);
         Assert.That(total!.IsBodyAbstraction, Is.False);
+
         var count = Count(total.Program);
+
         Assert.That(count, Is.InRange(1L, (long)RoslynTotalProgramLowerer.MaximumRegionSteps));
+
         var parameter = total.Parameters.Single();
         var factory = total.Program.Factory;
-        var execution = new IrProgramInterpreter(factory).Execute(total.Program,
-            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(parameter.Entry, factory.CreateIntegerValue(factory.GetVariableInfo(parameter.Entry).Type, 1)));
+        var execution = new IrProgramInterpreter(factory).Execute(
+            total.Program,
+            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(
+                parameter.Entry,
+                factory.CreateIntegerValue(factory.GetVariableInfo(parameter.Entry).Type, 1)
+            )
+        );
+
         Assert.That(execution.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
         Assert.That(execution.ConsumedApproximation, Is.False);
         Assert.That(execution.ReturnValue!.IntegerNumericValue, Is.EqualTo(new BigInteger(4)));
@@ -94,20 +106,33 @@ public sealed class CompilerFrontendInstructionBoundContractTests
             }
             """;
         var compilation = Compile(source);
-        Assert.That(Invoke(compilation, "Subject", static type => type.GetMethod("Root")!.Invoke(null, null)),
-            Is.EqualTo(0));
+
+        Assert.That(Invoke(compilation, "Subject", static type => type.GetMethod("Root")!.Invoke(null, null)), Is.EqualTo(0));
+
         var method = (IMethodSymbol)compilation.GetTypeByMetadataName("Subject")!.GetMembers("Root").Single();
         var identity = SemanticClaimIdentity.CreateCallableId(method);
-        var batch = CompilerTotalCallableLowerer.PrepareShadowCallers(compilation, WorkerFeatureSet.All,
-            CompilerCompilationCapture.CaptureTrees(compilation, TestContext.CurrentContext.CancellationToken).ToImmutableArray(), null,
-            CompilerSpecificationPackProvider.ResolveConfiguration([]), TestContext.CurrentContext.CancellationToken);
+        var batch = CompilerTotalCallableLowerer.PrepareShadowCallers(
+            compilation,
+            WorkerFeatureSet.All,
+            CompilerCompilationCapture.CaptureTrees(compilation, TestContext.CurrentContext.CancellationToken).ToImmutableArray(),
+            null,
+            CompilerSpecificationPackProvider.ResolveConfiguration([]),
+            TestContext.CurrentContext.CancellationToken
+        );
+
         Assert.That(batch.Gaps, Is.Empty);
+
         var body = batch.Callers.Single(caller => caller.Body.CallableId == identity).Body;
+
         Assert.That(body.IsBodyAbstraction, Is.False);
         Assert.That(body.CallPreconditions, Has.Length.EqualTo(1));
+
         var count = Count(body.Program);
+
         Assert.That(count, Is.InRange(1L, (long)RoslynTotalProgramLowerer.MaximumRegionSteps));
+
         var execution = new IrProgramInterpreter(body.Program.Factory).Execute(body.Program);
+
         Assert.That(execution.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
         Assert.That(execution.ConsumedApproximation, Is.False);
         Assert.That(execution.ReturnValue!.IntegerNumericValue, Is.EqualTo(BigInteger.Zero));
@@ -116,24 +141,33 @@ public sealed class CompilerFrontendInstructionBoundContractTests
 
     [Test]
     public void AdmittedScalarAbstractionUsesTheParameterInstructionFormula()
-    { CheckAbstraction(ScalarAbstractionSource); }
+    {
+        CheckAbstraction(ScalarAbstractionSource);
+    }
 
     [Test]
     public void AdmittedVoidAbstractionUsesTheParameterInstructionFormula()
-    { CheckAbstraction(VoidAbstractionSource); }
+    {
+        CheckAbstraction(VoidAbstractionSource);
+    }
 
     [Test]
     public void AdmittedGetterRetainsTheReviewedAccessorCeiling()
     {
-        CheckAccessor("using SharpProof.Attributes; public sealed class C { public int Value { " +
-            "[EnforcePure, ZeroAllocations, DoesNotThrow] get; set; } }", getter: true);
+        CheckAccessor(
+            "using SharpProof.Attributes; public sealed class C { public int Value { "
+                + "[EnforcePure, ZeroAllocations, DoesNotThrow] get; set; } }",
+            getter: true
+        );
     }
 
     [Test]
     public void AdmittedSetterRetainsTheReviewedAccessorCeiling()
     {
-        CheckAccessor("using SharpProof.Attributes; public sealed class C { public int Value { " +
-            "get; [EnforcePure] set; } }", getter: false);
+        CheckAccessor(
+            "using SharpProof.Attributes; public sealed class C { public int Value { " + "get; [EnforcePure] set; } }",
+            getter: false
+        );
     }
 
     private static void CheckAbstraction(string source)
@@ -158,13 +192,13 @@ public sealed class CompilerFrontendInstructionBoundContractTests
         System.ArgumentNullException.ThrowIfNull(source);
         var compilation = Compile(source);
         Assert.That(Invoke(compilation, "C", static type =>
-        {
-            System.ArgumentNullException.ThrowIfNull(type);
-            var instance = Activator.CreateInstance(type);
-            var property = type.GetProperty("Value")!;
-            property.SetValue(instance, 12);
-            return property.GetValue(instance);
-        }), Is.EqualTo(12));
+            {
+                System.ArgumentNullException.ThrowIfNull(type);
+                var instance = Activator.CreateInstance(type);
+                var property = type.GetProperty("Value")!;
+                property.SetValue(instance, 12);
+                return property.GetValue(instance);
+            }), Is.EqualTo(12));
         var property = (IPropertySymbol)compilation.GetTypeByMetadataName("C")!.GetMembers("Value").Single();
         var method = getter ? property.GetMethod! : property.SetMethod!;
         var preparation = Prepare(compilation, method);
@@ -191,10 +225,20 @@ public sealed class CompilerFrontendInstructionBoundContractTests
     {
         System.ArgumentNullException.ThrowIfNull(method);
         System.ArgumentNullException.ThrowIfNull(compilation);
-        var artifact = CompilerManifestArtifactProducer.Create(compilation, "/project", "net9.0", WorkerFeatureSet.All,
-            new ClaimManifestBuilder(compilation).Build(), WorkerBudgets.DefaultMaximumExpressionDepth, TestContext.CurrentContext.CancellationToken);
+        var artifact = CompilerManifestArtifactProducer.Create(
+            compilation,
+            "/project",
+            "net9.0",
+            WorkerFeatureSet.All,
+            new ClaimManifestBuilder(compilation).Build(),
+            WorkerBudgets.DefaultMaximumExpressionDepth,
+            TestContext.CurrentContext.CancellationToken
+        );
         CompilerManifestArtifactJson.DeserializePrepared(
-            CompilerManifestArtifactJson.SerializeProducerValidated(artifact, TestContext.CurrentContext.CancellationToken), out var preparations, TestContext.CurrentContext.CancellationToken);
+            CompilerManifestArtifactJson.SerializeProducerValidated(artifact, TestContext.CurrentContext.CancellationToken),
+            out var preparations,
+            TestContext.CurrentContext.CancellationToken
+        );
         var identity = SemanticClaimIdentity.CreateCallableId(method);
         return preparations.Single(preparation => preparation.Entry.CallableId == identity);
     }
@@ -209,16 +253,20 @@ public sealed class CompilerFrontendInstructionBoundContractTests
     {
         System.ArgumentNullException.ThrowIfNull(total);
         System.ArgumentNullException.ThrowIfNull(source);
-        TestContext.WriteLine(JsonSerializer.Serialize(new
-        {
-            SourceSha256 = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(source))),
-            total.CallableId,
-            total.IsBodyAbstraction,
-            Instructions = count,
-            ArtifactMaximum = CompilerArtifactLimits.MaximumInstructions,
-            FrontendMaximum = RoslynTotalProgramLowerer.MaximumRegionSteps,
-            AccessorMaximum = AccessorInstructionCeiling
-        }));
+        TestContext.WriteLine(
+            JsonSerializer.Serialize(
+                new
+                {
+                    SourceSha256 = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(source))),
+                    total.CallableId,
+                    total.IsBodyAbstraction,
+                    Instructions = count,
+                    ArtifactMaximum = CompilerArtifactLimits.MaximumInstructions,
+                    FrontendMaximum = RoslynTotalProgramLowerer.MaximumRegionSteps,
+                    AccessorMaximum = AccessorInstructionCeiling,
+                }
+            )
+        );
     }
 
     private static void AssertEmits(CSharpCompilation compilation)
@@ -240,8 +288,12 @@ public sealed class CompilerFrontendInstructionBoundContractTests
         image.Position = 0;
         var runtime = new AssemblyLoadContext("InstructionBoundContract", isCollectible: true);
         try
-        { return action(runtime.LoadFromStream(image).GetType(typeName)!); }
+        {
+            return action(runtime.LoadFromStream(image).GetType(typeName)!);
+        }
         finally
-        { runtime.Unload(); }
+        {
+            runtime.Unload();
+        }
     }
 }

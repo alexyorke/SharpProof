@@ -18,12 +18,16 @@ public sealed class OrdinaryDirectoryAccessWorkflowTests
         const string source = "public static class OrdinarySource { public static int Value() => 37; }\n";
         await File.WriteAllTextAsync(path, source, TestContext.CurrentContext.CancellationToken);
         var fullPath = Path.GetFullPath(path);
+
         Assert.That(OpenSourceCorpusCatalog.ResolvePath(path), Is.EqualTo(fullPath));
+
         var originalMode = File.GetUnixFileMode(directory);
         try
         {
-            File.SetUnixFileMode(directory,
-                originalMode & ~(UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute));
+            File.SetUnixFileMode(
+                directory,
+                originalMode & ~(UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute)
+            );
             Assert.Throws<UnauthorizedAccessException>((Action)(() => File.ReadAllText(path)));
 
             Assert.That(OpenSourceCorpusCatalog.ResolvePath(path), Is.EqualTo(fullPath));
@@ -33,6 +37,7 @@ public sealed class OrdinaryDirectoryAccessWorkflowTests
         {
             File.SetUnixFileMode(directory, originalMode);
         }
+
         Assert.That(await File.ReadAllTextAsync(path, TestContext.CurrentContext.CancellationToken), Is.EqualTo(source));
         Assert.That(OpenSourceCorpusCatalog.ResolvePath(path), Is.EqualTo(fullPath));
     }

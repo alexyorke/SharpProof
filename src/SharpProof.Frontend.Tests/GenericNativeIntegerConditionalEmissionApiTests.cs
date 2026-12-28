@@ -66,26 +66,45 @@ public sealed class GenericNativeIntegerConditionalEmissionApiTests
         const string source = "public static class Subject { public static int Target() { " + call + " return 7; } }";
         var coreTree = CSharpSyntaxTree.ParseText(core, options, "source-native-core.cs");
         var callerTree = CSharpSyntaxTree.ParseText(source, options, "source-native-caller.cs");
-        var compilation = CSharpCompilation.Create("GenericNativeConditional", [coreTree, callerTree], [],
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release));
+        var compilation = CSharpCompilation.Create(
+            "GenericNativeConditional",
+            [coreTree, callerTree],
+            [],
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release)
+        );
+
         Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image, options: new EmitOptions(runtimeMetadataVersion: "v4.0.30319"));
+
         Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+
         var model = compilation.GetSemanticModel(callerTree);
-        var targetSyntax = (await callerTree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var targetSyntax = (await callerTree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+            .DescendantNodes()
+            .OfType<MethodDeclarationSyntax>()
+            .Single();
         var invocationSyntax = targetSyntax.DescendantNodes().OfType<InvocationExpressionSyntax>().Single();
         var invocation = (IInvocationOperation)model.GetOperation(invocationSyntax)!;
         var method = invocation.TargetMethod;
-        var candidates = compilation.GetSpecialType(SpecialType.System_IntPtr).GetMembers("Trace").OfType<IMethodSymbol>().ToImmutableArray();
+        var candidates = compilation
+            .GetSpecialType(SpecialType.System_IntPtr)
+            .GetMembers("Trace")
+            .OfType<IMethodSymbol>()
+            .ToImmutableArray();
         var raw = candidates.Single(candidate => candidate.Arity == 0);
         var generic = candidates.Single(candidate => candidate.Arity == 1);
         var attribute = raw.GetAttributes().Single();
+
         Assert.That(candidates, Has.Length.EqualTo(2));
         Assert.That(candidates.Select(candidate => candidate.Arity), Is.EquivalentTo(UnderlyingArities));
         Assert.That(method.Arity, Is.Zero);
         Assert.That(method.IsGenericMethod, Is.False);
-        Assert.That(method.ContainingType.GetMembers("Trace").OfType<IMethodSymbol>().Select(candidate => candidate.Arity), Is.EqualTo(NativeArities));
+        Assert.That(
+            method.ContainingType.GetMembers("Trace").OfType<IMethodSymbol>().Select(candidate => candidate.Arity),
+            Is.EqualTo(NativeArities)
+        );
         Assert.That(generic.GetAttributes().Single().ConstructorArguments[0].Value, Is.EqualTo("OTHER"));
         Assert.That(method.IsConditional, Is.True);
         Assert.That(method.ContainingType.IsNativeIntegerType, Is.True);
@@ -99,38 +118,54 @@ public sealed class GenericNativeIntegerConditionalEmissionApiTests
         image.Position = 0;
         using var pe = new PEReader(image, PEStreamOptions.LeaveOpen);
         var reader = pe.GetMetadataReader();
-        var targetDefinition = reader.MethodDefinitions.Select(reader.GetMethodDefinition)
+        var targetDefinition = reader
+            .MethodDefinitions.Select(reader.GetMethodDefinition)
             .Single(candidate => reader.GetString(candidate.Name) == "Target");
         var targetIl = (pe.GetMethodBody(targetDefinition.RelativeVirtualAddress).GetILBytes()!).ToImmutableArray();
-        Assert.That(TraceCalls(ImmutableArray.Create<byte>(image.GetBuffer().AsSpan(0, checked((int)image.Length)))), Has.Length.EqualTo(enabled ? 1 : 0));
+
+        Assert.That(
+            TraceCalls(ImmutableArray.Create<byte>(image.GetBuffer().AsSpan(0, checked((int)image.Length)))),
+            Has.Length.EqualTo(enabled ? 1 : 0)
+        );
         if (!enabled)
-        { Assert.That(targetIl, Is.EqualTo(OmittedTargetIl)); }
-        TestContext.WriteLine(JsonSerializer.Serialize(new
         {
-            Bug = "SP-NATIVE-CONDITIONAL-001",
-            MatcherRejectionControl = true,
-            enabled,
-            SourceBacked = true,
-            method.IsConditional,
-            SourceReferences = method.DeclaringSyntaxReferences.Length,
-            WrapperAttributes = method.GetAttributes().Length,
-            CandidateCount = candidates.Length,
-            Attribute = attribute.ToString(),
-            TargetIl = Convert.ToHexString(targetIl.AsSpan()),
-            CoreSource = core,
-            CallerSource = source
-        }));
+            Assert.That(targetIl, Is.EqualTo(OmittedTargetIl));
+        }
+        TestContext.WriteLine(
+            JsonSerializer.Serialize(
+                new
+                {
+                    Bug = "SP-NATIVE-CONDITIONAL-001",
+                    MatcherRejectionControl = true,
+                    enabled,
+                    SourceBacked = true,
+                    method.IsConditional,
+                    SourceReferences = method.DeclaringSyntaxReferences.Length,
+                    WrapperAttributes = method.GetAttributes().Length,
+                    CandidateCount = candidates.Length,
+                    Attribute = attribute.ToString(),
+                    TargetIl = Convert.ToHexString(targetIl.AsSpan()),
+                    CoreSource = core,
+                    CallerSource = source,
+                }
+            )
+        );
 
         var policy = new CSharpInvocationEmissionPolicy(compilation);
         bool elided = false;
+
         Assert.DoesNotThrow((Action)(() => elided = policy.IsElided(invocation)));
         Assert.That(elided, Is.EqualTo(!enabled));
+
         var graph = ControlFlowGraph.Create(targetSyntax, model)!;
         var factory = new IrFactory();
         var context = new TotalLoweringContext(factory, (IMethodSymbol)model.GetDeclaredSymbol(targetSyntax)!);
+
         Assert.That(context.OwnsBody(graph.OriginalOperation), Is.True);
         Assert.That(context.HasScalarSignature, Is.True);
+
         FrontendProgramLoweringResult? lowered = null;
+
         Assert.DoesNotThrow((Action)(() => lowered = RoslynProgramLowering.LowerCandidate(graph, context)));
         Assert.That(lowered, Is.Not.Null);
         Assert.That(lowered!.ConstructionLimitExceeded, Is.False);
@@ -147,18 +182,23 @@ public sealed class GenericNativeIntegerConditionalEmissionApiTests
     private static ImmutableArray<string> TraceCalls(ImmutableArray<byte> bytes)
     {
         if (bytes.IsDefault)
-        { throw new ArgumentNullException(nameof(bytes)); }
+        {
+            throw new ArgumentNullException(nameof(bytes));
+        }
         using var pe = new PEReader(bytes);
         var metadata = pe.GetMetadataReader();
-        var target = metadata.MethodDefinitions.Select(metadata.GetMethodDefinition)
+        var target = metadata
+            .MethodDefinitions.Select(metadata.GetMethodDefinition)
             .Single(method => metadata.GetString(method.Name) == "Target");
         var il = (pe.GetMethodBody(target.RelativeVirtualAddress).GetILBytes()!).ToImmutableArray();
         var calls = ImmutableArray.CreateBuilder<string>();
-        for (var offset = 0; offset < il.Length;)
+        for (var offset = 0; offset < il.Length; )
         {
             ushort value = il[offset++];
             if (value == 0xfe)
-            { value = (ushort)(0xfe00 | il[offset++]); }
+            {
+                value = (ushort)(0xfe00 | il[offset++]);
+            }
             var opcode = OpCodesByValue[value];
             var size = opcode.OperandType switch
             {
@@ -167,15 +207,16 @@ public sealed class GenericNativeIntegerConditionalEmissionApiTests
                 OperandType.InlineVar => 2,
                 OperandType.InlineI8 or OperandType.InlineR => 8,
                 OperandType.InlineSwitch => 4 + 4 * BitConverter.ToInt32(il.AsSpan(offset..)),
-                _ => 4
+                _ => 4,
             };
             Assert.That(offset + size, Is.LessThanOrEqualTo(il.Length));
             if (opcode == OpCodes.Call || opcode == OpCodes.Callvirt)
             {
                 var handle = MetadataTokens.EntityHandle(BitConverter.ToInt32(il.AsSpan(offset..)));
-                var name = handle.Kind == HandleKind.MethodDefinition
-                    ? metadata.GetString(metadata.GetMethodDefinition((MethodDefinitionHandle)handle).Name)
-                    : metadata.GetString(metadata.GetMemberReference((MemberReferenceHandle)handle).Name);
+                var name =
+                    handle.Kind == HandleKind.MethodDefinition
+                        ? metadata.GetString(metadata.GetMethodDefinition((MethodDefinitionHandle)handle).Name)
+                        : metadata.GetString(metadata.GetMemberReference((MemberReferenceHandle)handle).Name);
                 if (name == "Trace")
                 {
                     Assert.That(handle.Kind, Is.EqualTo(HandleKind.MethodDefinition));

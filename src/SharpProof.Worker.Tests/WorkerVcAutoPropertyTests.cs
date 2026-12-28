@@ -11,8 +11,7 @@ namespace SharpProof.Worker.Test;
 [TestFixture]
 public sealed class WorkerVcAutoPropertyTests
 {
-    private const string Source =
-        """
+    private const string Source = """
         using SharpProof.Attributes;
         public sealed class Bag : System.Collections.Generic.IEnumerable<int> {
             public System.Collections.Generic.IEnumerator<int> GetEnumerator() { yield return 1; }
@@ -172,7 +171,9 @@ public sealed class WorkerVcAutoPropertyTests
     public void PostconditionIsProven(string method)
     {
         System.ArgumentNullException.ThrowIfNull(method);
+
         var claim = Claim(method);
+
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());
     }
 
@@ -205,9 +206,13 @@ public sealed class WorkerVcAutoPropertyTests
     [Test]
     public async Task RepeatedSourceCallsProveWithinSharedConstructionLimit()
     {
-        var source = new System.Text.StringBuilder("using SharpProof.Attributes; public static class Subject { public static int Target(int x) { Contract.Requires(x == 0); Contract.Ensures(Contract.Result<int>() == 32); var value = x; ");
+        var source = new System.Text.StringBuilder(
+            "using SharpProof.Attributes; public static class Subject { public static int Target(int x) { Contract.Requires(x == 0); Contract.Ensures(Contract.Result<int>() == 32); var value = x; "
+        );
         for (var index = 0; index < 32; index++)
-        { source.Append("value = Increment(value); "); }
+        {
+            source.Append("value = Increment(value); ");
+        }
         source.Append("return value; } private static int Increment(int value) => unchecked(value + 1);");
         for (var index = 0; index < 64; index++)
         {
@@ -219,8 +224,11 @@ public sealed class WorkerVcAutoPropertyTests
         using var project = await ShadowTestProject.CreateAsync(source.ToString());
         using var worker = SharpProofWorker.Create(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+
         Assert.That(response.Errors, Is.Empty);
+
         var claim = response.ClaimResults.Single();
+
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());
     }
 
@@ -233,8 +241,10 @@ public sealed class WorkerVcAutoPropertyTests
     public async Task UnknownCallKeepsItsPrecondition(string method)
     {
         System.ArgumentNullException.ThrowIfNull(method);
+
         using var project = await ShadowTestProject.CreateAsync(Source);
         var caller = project.Snapshot.Callables.Single(callable => callable.Entry.CallableId.Contains(method, StringComparison.Ordinal));
+
         Assert.That(caller.Total, Is.Not.Null);
         Assert.That(caller.Total!.CallPreconditions, Is.Not.Empty);
     }
@@ -244,9 +254,11 @@ public sealed class WorkerVcAutoPropertyTests
         System.ArgumentNullException.ThrowIfNull(method);
         var response = s_response!;
         var name = "M:Holder." + method;
-        var callable = response.Manifest.Callables.Single(callable => callable.CallableId == name ||
-            callable.CallableId.StartsWith(name + "(", StringComparison.Ordinal) ||
-            callable.CallableId.StartsWith(name + "~", StringComparison.Ordinal));
+        var callable = response.Manifest.Callables.Single(callable =>
+            callable.CallableId == name
+            || callable.CallableId.StartsWith(name + "(", StringComparison.Ordinal)
+            || callable.CallableId.StartsWith(name + "~", StringComparison.Ordinal)
+        );
         return response.DeclaredClaims().Single(result => callable.ClaimIds.Contains(result.ClaimId));
     }
 }

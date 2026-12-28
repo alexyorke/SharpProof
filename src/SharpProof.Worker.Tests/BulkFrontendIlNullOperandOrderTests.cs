@@ -27,18 +27,19 @@ public sealed class BulkFrontendIlNullOperandOrderTests
     public async Task FixedPersistedNullComparisonMatchesClrAndWholeIr(bool nullOnLeft)
     {
         using var directory = new TempDirectory("sharpproof-persisted-null-");
-        var runtime = new AssemblyLoadContext("persisted-null-" + Guid.NewGuid().ToString("N"),
-            isCollectible: true);
+        var runtime = new AssemblyLoadContext("persisted-null-" + Guid.NewGuid().ToString("N"), isCollectible: true);
         try
         {
             var assemblyName = new AssemblyName("PersistedNull_" + Guid.NewGuid().ToString("N"));
             var builder = new PersistedAssemblyBuilder(assemblyName, typeof(object).Assembly);
             var module = builder.DefineDynamicModule(assemblyName.Name!);
-            var type = module.DefineType("Library",
-                TypeAttributes.Public | TypeAttributes.Abstract | TypeAttributes.Sealed);
-            var methodBuilder = type.DefineMethod("IsNull",
+            var type = module.DefineType("Library", TypeAttributes.Public | TypeAttributes.Abstract | TypeAttributes.Sealed);
+            var methodBuilder = type.DefineMethod(
+                "IsNull",
                 MethodAttributes.Public | MethodAttributes.Static | MethodAttributes.HideBySig,
-                typeof(bool), [typeof(string)]);
+                typeof(bool),
+                [typeof(string)]
+            );
             var il = methodBuilder.GetILGenerator();
             il.Emit(nullOnLeft ? OpCodes.Ldnull : OpCodes.Ldarg_0);
             il.Emit(nullOnLeft ? OpCodes.Ldarg_0 : OpCodes.Ldnull);
@@ -68,11 +69,18 @@ public sealed class BulkFrontendIlNullOperandOrderTests
                 }
                 """;
             var imageReference = MetadataReference.CreateFromFile(imagePath);
-            var compilation = CSharpCompilation.Create("PersistedNullSubject_" + Guid.NewGuid().ToString("N"),
-                [CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp12),
-                    Path.Combine(directory.FullName, "Subject.cs"))],
+            var compilation = CSharpCompilation.Create(
+                "PersistedNullSubject_" + Guid.NewGuid().ToString("N"),
+                [
+                    CSharpSyntaxTree.ParseText(
+                        source,
+                        new CSharpParseOptions(LanguageVersion.CSharp12),
+                        Path.Combine(directory.FullName, "Subject.cs")
+                    ),
+                ],
                 TestMetadataReferences.WithSharpProof.Add(imageReference),
-                TestCompilation.CreateOptions(OutputKind.DynamicallyLinkedLibrary, NullableContextOptions.Enable));
+                TestCompilation.CreateOptions(OutputKind.DynamicallyLinkedLibrary, NullableContextOptions.Enable)
+            );
             TestCompilation.AssertNoErrors(compilation);
             var library = compilation.GetTypeByMetadataName("Library")!;
             var metadataMethod = library.GetMembers("IsNull").OfType<IMethodSymbol>().Single();
@@ -82,10 +90,14 @@ public sealed class BulkFrontendIlNullOperandOrderTests
             Assert.That(metadataMethod.DeclaringSyntaxReferences, Is.Empty);
             Assert.That(metadataMethod.MetadataToken, Is.EqualTo(runtimeMethod.MetadataToken));
 
-            var references = CompilerCompilationCapture.CaptureReferences(compilation.References,
-                CompilerCompilationCapture.ReferenceCaptureLimits.Default, TestContext.CurrentContext.CancellationToken);
-            var captured = references.SelectMany(reference => reference.Modules).Single(reference =>
-                Path.GetFullPath(reference.Path) == Path.GetFullPath(imagePath));
+            var references = CompilerCompilationCapture.CaptureReferences(
+                compilation.References,
+                CompilerCompilationCapture.ReferenceCaptureLimits.Default,
+                TestContext.CurrentContext.CancellationToken
+            );
+            var captured = references
+                .SelectMany(reference => reference.Modules)
+                .Single(reference => Path.GetFullPath(reference.Path) == Path.GetFullPath(imagePath));
             Assert.That(captured.SizeBytes, Is.EqualTo((long)image.Length));
             Assert.That(captured.Sha256, Is.EqualTo(Convert.ToHexStringLower(SHA256.HashData(image.AsSpan()))));
             Assert.That(captured.Mvid, Is.EqualTo(runtimeAssembly.ManifestModule.ModuleVersionId.ToString("D")));
@@ -99,8 +111,10 @@ public sealed class BulkFrontendIlNullOperandOrderTests
             Assert.That(body.ImageSha256, Is.EqualTo(captured.Sha256));
             Assert.That(body.ModuleMvid, Is.EqualTo(captured.Mvid));
             Assert.That(body.Module, Is.EqualTo(captured.Name));
-            Assert.That(body.Instructions.Select(instruction => instruction.Code).ToImmutableArray(),
-                Is.EqualTo(nullOnLeft ? ExpectedLeft : ExpectedRight));
+            Assert.That(
+                body.Instructions.Select(instruction => instruction.Code).ToImmutableArray(),
+                Is.EqualTo(nullOnLeft ? ExpectedLeft : ExpectedRight)
+            );
             Assert.That(body.Instructions.Single(instruction => instruction.Code == "Ldarg").Operand, Is.Zero);
             bool PrepareSourceCallee(TotalLoweringContext frame)
             {
@@ -110,18 +124,32 @@ public sealed class BulkFrontendIlNullOperandOrderTests
                 Assert.That(sourceDeclaration, Is.InstanceOf<MethodDeclarationSyntax>());
                 Assert.That(compilation.ContainsSyntaxTree(sourceDeclaration.SyntaxTree), Is.True);
                 var sourceModel = compilation.GetSemanticModel(sourceDeclaration.SyntaxTree);
-                Assert.That(SymbolEqualityComparer.Default.Equals(
-                    sourceModel.GetDeclaredSymbol((MethodDeclarationSyntax)sourceDeclaration), frame.Target), Is.True);
+                Assert.That(
+                    SymbolEqualityComparer.Default.Equals(
+                        sourceModel.GetDeclaredSymbol((MethodDeclarationSyntax)sourceDeclaration),
+                        frame.Target
+                    ),
+                    Is.True
+                );
                 var sourceGraph = ControlFlowGraph.Create(sourceDeclaration, sourceModel)!;
                 Assert.That(sourceGraph.OriginalOperation.SemanticModel!.Compilation, Is.SameAs(compilation));
                 Assert.That(frame.OwnsBody(sourceGraph.OriginalOperation), Is.True);
-                var prepared = TotalBodyLowering.Lower(compilation, sourceGraph, frame, TestContext.CurrentContext.CancellationToken,
-                    resolveIl: provider.Resolve);
+                var prepared = TotalBodyLowering.Lower(
+                    compilation,
+                    sourceGraph,
+                    frame,
+                    TestContext.CurrentContext.CancellationToken,
+                    resolveIl: provider.Resolve
+                );
                 Assert.That(frame.Compilation, Is.SameAs(compilation));
                 return prepared.IsExact;
             }
-            var validationSession = new TotalSourceCallSession(compilation, PrepareSourceCallee,
-                provider.Resolve, TestContext.CurrentContext.CancellationToken);
+            var validationSession = new TotalSourceCallSession(
+                compilation,
+                PrepareSourceCallee,
+                provider.Resolve,
+                TestContext.CurrentContext.CancellationToken
+            );
             Assert.That(TotalIlStack.TryValidate(body, validationSession.Spend, out _), Is.True);
             Assert.That(validationSession.ConstructionLimitExceeded, Is.False);
 
@@ -137,7 +165,10 @@ public sealed class BulkFrontendIlNullOperandOrderTests
 
             var tree = compilation.SyntaxTrees.Single();
             var model = compilation.GetSemanticModel(tree);
-            var declaration = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+            var declaration = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+                .DescendantNodes()
+                .OfType<MethodDeclarationSyntax>()
+                .Single();
             var target = (IMethodSymbol)model.GetDeclaredSymbol(declaration)!;
             var graph = ControlFlowGraph.Create(declaration, model)!;
             var factory = new IrFactory();
@@ -145,8 +176,13 @@ public sealed class BulkFrontendIlNullOperandOrderTests
             Assert.That(context.OwnsBody(graph.OriginalOperation), Is.True);
             Assert.That(context.HasScalarSignature, Is.True);
             var loweringProvider = new CompilerTotalIlBodyProvider(compilation, references);
-            var lowered = TotalBodyLowering.Lower(compilation, graph, context, TestContext.CurrentContext.CancellationToken,
-                resolveIl: loweringProvider.Resolve);
+            var lowered = TotalBodyLowering.Lower(
+                compilation,
+                graph,
+                context,
+                TestContext.CurrentContext.CancellationToken,
+                resolveIl: loweringProvider.Resolve
+            );
             Assert.That(lowered.IsExact, Is.True);
             Assert.That(lowered.ConstructionLimitExceeded, Is.False);
             Assert.That(lowered.Classification.Abstention, Is.EqualTo(FrontendAbstention.None));
@@ -156,8 +192,10 @@ public sealed class BulkFrontendIlNullOperandOrderTests
             {
                 var expected = input == null;
                 var value = input == null ? factory.CreateNullValue(entryType) : factory.CreateStringValue(input);
-                var replay = new IrProgramInterpreter(factory).Execute(lowered.Program,
-                    global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(entry, value));
+                var replay = new IrProgramInterpreter(factory).Execute(
+                    lowered.Program,
+                    global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(entry, value)
+                );
                 Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
                 Assert.That(replay.ReturnValue!.Boolean, Is.EqualTo(expected));
                 Assert.That(replay.ConsumedApproximation, Is.False);

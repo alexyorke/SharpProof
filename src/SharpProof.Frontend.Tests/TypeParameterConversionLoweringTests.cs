@@ -33,24 +33,35 @@ public sealed class TypeParameterConversionLoweringTests
     public void AConversionBoxesOrUnboxes(string members, int allocations, string[] thrown, bool asks)
     {
         ArgumentNullException.ThrowIfNull(members);
+
         using var subject = TypedProgramSubject.Create(members);
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+
         var all = lowering.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
         // Where the target may be an interface, the value is asked for it: an
         // unknown call that may write and throw.
-        var asked = all.OfType<IrCallInstruction>().Where(call =>
-            IrOpaqueCallSite.Effects(subject.Factory, call.Operation) == IrOpaqueCallEffects.All).ToArray();
+        var asked = all.OfType<IrCallInstruction>()
+            .Where(call => IrOpaqueCallSite.Effects(subject.Factory, call.Operation) == IrOpaqueCallEffects.All)
+            .ToArray();
         var instructions = all.Except(asked).ToArray();
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(asked, asks ? Is.Not.Empty : Is.Empty);
             Assert.That(instructions.OfType<IrCallInstruction>().Count(), Is.EqualTo(allocations));
-            Assert.That(instructions.OfType<IrCallInstruction>().Select(call => IrOpaqueCallSite.Effects(subject.Factory, call.Operation)),
-                Is.All.EqualTo(IrOpaqueCallEffects.Allocates));
-            Assert.That(instructions.OfType<IrThrowInstruction>().Where(instruction => !asks || instruction.ExceptionKind != IrExceptionKind.Unknown)
-                .Select(static instruction => instruction.ExceptionKind.ToString()),
-                Is.EquivalentTo(thrown));
+            Assert.That(
+                instructions.OfType<IrCallInstruction>().Select(call => IrOpaqueCallSite.Effects(subject.Factory, call.Operation)),
+                Is.All.EqualTo(IrOpaqueCallEffects.Allocates)
+            );
+            Assert.That(
+                instructions
+                    .OfType<IrThrowInstruction>()
+                    .Where(instruction => !asks || instruction.ExceptionKind != IrExceptionKind.Unknown)
+                    .Select(static instruction => instruction.ExceptionKind.ToString()),
+                Is.EquivalentTo(thrown)
+            );
         }
     }
 
@@ -62,8 +73,10 @@ public sealed class TypeParameterConversionLoweringTests
     public void ANullTestLowers(string members)
     {
         ArgumentNullException.ThrowIfNull(members);
+
         using var subject = TypedProgramSubject.Create(members);
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
     }
 
@@ -74,9 +87,12 @@ public sealed class TypeParameterConversionLoweringTests
     {
         using var subject = TypedProgramSubject.Create("T Target<T>(T v, T w) { return v ?? w; }", optimization: optimization);
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
-        Assert.That(lowering.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Count(),
-            Is.EqualTo(allocations));
+        Assert.That(
+            lowering.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Count(),
+            Is.EqualTo(allocations)
+        );
     }
 
     // An operand that does not lower still blocks the conversion.
@@ -85,7 +101,9 @@ public sealed class TypeParameterConversionLoweringTests
     public void OtherConversionsStayUnlowered(string members)
     {
         ArgumentNullException.ThrowIfNull(members);
+
         using var subject = TypedProgramSubject.Create(members);
+
         Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
     }
 
@@ -93,6 +111,7 @@ public sealed class TypeParameterConversionLoweringTests
     public void WithoutOpaqueCallsTheConversionIsNotLowered()
     {
         using var subject = TypedProgramSubject.Create("T Target<T>(object o) { return (T)o; }");
+
         Assert.That(subject.LowerSourceCalls(false, opaqueCalls: false).IsExact, Is.False);
     }
 }

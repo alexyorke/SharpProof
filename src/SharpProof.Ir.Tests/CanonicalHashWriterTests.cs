@@ -6,19 +6,13 @@ namespace SharpProof.Ir.Test;
 [TestFixture]
 public sealed class CanonicalHashWriterTests
 {
-    private const string GoldenHash =
-        "f11c5f9ada1e3d32677b90b80baee7ffe826e1abb68161e4c3474fd57a103c17";
+    private const string GoldenHash = "f11c5f9ada1e3d32677b90b80baee7ffe826e1abb68161e4c3474fd57a103c17";
 
     [Test]
     public void TypedWritesPreserveTheCanonicalByteFormat()
     {
         using var typed = new CanonicalHashWriter();
-        typed.Add("domain")
-            .Add(true)
-            .Add(42)
-            .Add(uint.MaxValue)
-            .Add(long.MinValue)
-            .Add(ImmutableArray.Create<byte>(0, 1, 255));
+        typed.Add("domain").Add(true).Add(42).Add(uint.MaxValue).Add(long.MinValue).Add(ImmutableArray.Create<byte>(0, 1, 255));
 
         Assert.That(typed.Finish(), Is.EqualTo(GoldenHash));
     }
@@ -44,7 +38,8 @@ public sealed class CanonicalHashWriterTests
                 Hash(TestEnum.One),
                 Hash(new byte[] { 1 })
             ),
-            Is.Unique);
+            Is.Unique
+        );
     }
 
     [Test]
@@ -55,10 +50,8 @@ public sealed class CanonicalHashWriterTests
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.Throws<ArgumentException>(
-                (Action)(() => writer.Add(DateTime.UnixEpoch)));
-            Assert.Throws<ArgumentOutOfRangeException>(
-                (Action)(() => enumWriter.Add((TestEnum)2)));
+            Assert.Throws<ArgumentException>((Action)(() => writer.Add(DateTime.UnixEpoch)));
+            Assert.Throws<ArgumentOutOfRangeException>((Action)(() => enumWriter.Add((TestEnum)2)));
         }
     }
 
@@ -73,21 +66,16 @@ public sealed class CanonicalHashWriterTests
         }
 
         var replacementHash = Hash("probe\uFFFD");
-        var supplementaryHash = Hash(
-            "probe" + char.ConvertFromUtf32(0x1F642));
+        var supplementaryHash = Hash("probe" + char.ConvertFromUtf32(0x1F642));
         using var highSurrogateWriter = new CanonicalHashWriter();
         using var lowSurrogateWriter = new CanonicalHashWriter();
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(
-                replacementHash,
-                Is.EqualTo("75c18c4934601c4b284d7bfa1ab16e66d070aa831d488c5af9d66f0c591dcc25"));
+            Assert.That(replacementHash, Is.EqualTo("75c18c4934601c4b284d7bfa1ab16e66d070aa831d488c5af9d66f0c591dcc25"));
             Assert.That(supplementaryHash, Is.Not.EqualTo(replacementHash));
-            Assert.Throws<System.Text.EncoderFallbackException>(
-                (Action)(() => highSurrogateWriter.Add("probe" + (char)0xD800)));
-            Assert.Throws<System.Text.EncoderFallbackException>(
-                (Action)(() => lowSurrogateWriter.Add("probe" + (char)0xDC00)));
+            Assert.Throws<System.Text.EncoderFallbackException>((Action)(() => highSurrogateWriter.Add("probe" + (char)0xD800)));
+            Assert.Throws<System.Text.EncoderFallbackException>((Action)(() => lowSurrogateWriter.Add("probe" + (char)0xDC00)));
         }
     }
 
@@ -100,9 +88,7 @@ public sealed class CanonicalHashWriterTests
         using var stream = new MemoryStream(bytes.ToArray(), writable: false);
         var expected = arrayWriter.Add(bytes).Finish();
 
-        Assert.That(
-            streamWriter.Add(stream).Finish(),
-            Is.EqualTo(expected));
+        Assert.That(streamWriter.Add(stream).Finish(), Is.EqualTo(expected));
     }
 
     [Test]
@@ -120,13 +106,13 @@ public sealed class CanonicalHashWriterTests
     private static void AssertStreamGrowthFails(ImmutableArray<byte> initial)
     {
         if (initial.IsDefault)
-        { throw new ArgumentNullException(nameof(initial)); }
+        {
+            throw new ArgumentNullException(nameof(initial));
+        }
         using var writer = new CanonicalHashWriter();
         using var stream = new GrowingStream(initial);
 
-        Assert.That(
-            (Action)(() => writer.Add(stream)),
-            Throws.TypeOf<InvalidDataException>());
+        Assert.That((Action)(() => writer.Add(stream)), Throws.TypeOf<InvalidDataException>());
     }
 
     [Test]
@@ -138,10 +124,8 @@ public sealed class CanonicalHashWriterTests
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.Throws<ObjectDisposedException>(
-                (Action)(() => _ = writer.Add("late")));
-            Assert.Throws<ObjectDisposedException>(
-                (Action)(() => _ = writer.Finish()));
+            Assert.Throws<ObjectDisposedException>((Action)(() => _ = writer.Add("late")));
+            Assert.Throws<ObjectDisposedException>((Action)(() => _ = writer.Finish()));
         }
     }
 
@@ -149,13 +133,14 @@ public sealed class CanonicalHashWriterTests
     public void ImmutableByteFramesRejectDefaultAndRetainInitializedEmpty()
     {
         using var writer = new CanonicalHashWriter();
-        var failure = Assert.Throws<ArgumentNullException>(
-            (Action)(() => writer.Add(default(ImmutableArray<byte>))));
+
+        var failure = Assert.Throws<ArgumentNullException>((Action)(() => writer.Add(default(ImmutableArray<byte>))));
         Assert.That(failure!.ParamName, Is.EqualTo("bytes"));
+
         using var streamWriter = new CanonicalHashWriter();
         using var emptyStream = new MemoryStream();
-        Assert.That(writer.Add(ImmutableArray<byte>.Empty).Finish(),
-            Is.EqualTo(streamWriter.Add(emptyStream).Finish()));
+
+        Assert.That(writer.Add(ImmutableArray<byte>.Empty).Finish(), Is.EqualTo(streamWriter.Add(emptyStream).Finish()));
     }
 
     [Test]
@@ -163,13 +148,16 @@ public sealed class CanonicalHashWriterTests
     {
         using var immutableWriter = new CanonicalHashWriter();
         using var nativeWriter = new CanonicalHashWriter();
-        Assert.That(immutableWriter.Add((object)ImmutableArray.Create<byte>(0, 1, 255)).Finish(),
-            Is.EqualTo(nativeWriter.Add((object)new byte[] { 0, 1, 255 }).Finish()));
+
+        Assert.That(
+            immutableWriter.Add((object)ImmutableArray.Create<byte>(0, 1, 255)).Finish(),
+            Is.EqualTo(nativeWriter.Add((object)new byte[] { 0, 1, 255 }).Finish())
+        );
     }
 
     private enum TestEnum
     {
-        One = 1
+        One = 1,
     }
 
     private sealed class GrowingStream : MemoryStream
@@ -179,7 +167,9 @@ public sealed class CanonicalHashWriterTests
         internal GrowingStream(ImmutableArray<byte> initial)
         {
             if (initial.IsDefault)
-            { throw new ArgumentNullException(nameof(initial)); }
+            {
+                throw new ArgumentNullException(nameof(initial));
+            }
             Write(initial.AsSpan());
             Position = 0;
         }

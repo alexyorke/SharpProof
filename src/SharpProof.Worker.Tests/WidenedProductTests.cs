@@ -20,32 +20,47 @@ public sealed class WidenedProductTests
     {
         System.ArgumentNullException.ThrowIfNull(range);
         System.ArgumentNullException.ThrowIfNull(offset);
-        using var project = await ShadowTestProject.CreateAsync("""
+
+        using var project = await ShadowTestProject.CreateAsync(
+            """
             using SharpProof.Attributes;
             public static class TickArithmetic {
                 private const long TicksPerDay = 864000000000L;
                 public static long DaysAndTickOfDayToTicks(int days, long tickOfDay) {
                     Contract.Requires(
-            """ + range + """
-            );
-                    Contract.Requires(tickOfDay >= 0 && tickOfDay < 864000000000L);
-                    Contract.Ensures(Contract.Result<long>() == days * 864000000000L + tickOfDay
-            """ + offset + """
-            );
-                    return days >= (int) (long.MinValue / TicksPerDay)
-                        ? days * TicksPerDay + tickOfDay
-                        : (days + 1) * TicksPerDay + tickOfDay - TicksPerDay;
+            """
+                + range
+                + """
+                );
+                        Contract.Requires(tickOfDay >= 0 && tickOfDay < 864000000000L);
+                        Contract.Ensures(Contract.Result<long>() == days * 864000000000L + tickOfDay
+                """
+                + offset
+                + """
+                );
+                        return days >= (int) (long.MinValue / TicksPerDay)
+                            ? days * TicksPerDay + tickOfDay
+                            : (days + 1) * TicksPerDay + tickOfDay - TicksPerDay;
+                    }
                 }
-            }
-            """, cacheEnabled: false);
+                """,
+            cacheEnabled: false
+        );
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+
         Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
-        var postconditions = response.Manifest.Claims.Where(static claim => claim.Kind == WorkerClaimKind.Postcondition)
-            .Select(static claim => claim.ClaimId).ToHashSet(StringComparer.Ordinal);
+
+        var postconditions = response
+            .Manifest.Claims.Where(static claim => claim.Kind == WorkerClaimKind.Postcondition)
+            .Select(static claim => claim.ClaimId)
+            .ToHashSet(StringComparer.Ordinal);
         var results = response.ClaimResults.Where(result => postconditions.Contains(result.ClaimId)).ToArray();
-        Assert.That(results.Select(static result => result.Outcome),
+
+        Assert.That(
+            results.Select(static result => result.Outcome),
             Is.EqualTo(new[] { proven ? WorkerClaimOutcome.Proven : WorkerClaimOutcome.Refuted }),
-            () => string.Join("; ", results.Select(static result => result.Outcome + " " + result.Reason + " " + result.Diagnostic)));
+            () => string.Join("; ", results.Select(static result => result.Outcome + " " + result.Reason + " " + result.Diagnostic))
+        );
     }
 }

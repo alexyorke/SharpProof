@@ -37,7 +37,9 @@ public sealed class BitwiseOperatorSemanticsTests
     public async Task ClrBitwiseFactsAreProven(string body)
     {
         System.ArgumentNullException.ThrowIfNull(body);
+
         var (falses, claim) = await ObserveAndVerifyAsync(body);
+
         Assert.That(falses, Is.Zero, "The CLR must satisfy this bitwise fact.");
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());
     }
@@ -55,7 +57,9 @@ public sealed class BitwiseOperatorSemanticsTests
     public async Task FalseBitwiseFactsAreRefuted(string body)
     {
         System.ArgumentNullException.ThrowIfNull(body);
+
         var (falses, claim) = await ObserveAndVerifyAsync(body);
+
         Assert.That(falses, Is.Positive, "The CLR must falsify this bitwise fact.");
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted), claim.Reason.ToString());
     }
@@ -63,16 +67,17 @@ public sealed class BitwiseOperatorSemanticsTests
     private static async Task<(int ClrFalses, WorkerClaimResult Claim)> ObserveAndVerifyAsync(string body)
     {
         System.ArgumentNullException.ThrowIfNull(body);
-        var source = """
-            #undef SHARPPROOF_CONTRACTS
-            using SharpProof.Attributes;
-            public static class Subject {
-                public static bool Target(int a, int b, long c, uint d, byte e, ulong h, sbyte i, bool p, bool q) {
-                    Contract.Ensures(Contract.Result<bool>());
-                    __BODY__
+        var source =
+            """
+                #undef SHARPPROOF_CONTRACTS
+                using SharpProof.Attributes;
+                public static class Subject {
+                    public static bool Target(int a, int b, long c, uint d, byte e, ulong h, sbyte i, bool p, bool q) {
+                        Contract.Ensures(Contract.Result<bool>());
+                        __BODY__
+                    }
                 }
-            }
-            """.Replace("__BODY__", body, StringComparison.Ordinal) + "\n";
+                """.Replace("__BODY__", body, StringComparison.Ordinal) + "\n";
         var compilation = TestCompilation.CreateExact("BitwiseOperatorSemantics", [("Subject.cs", source)]);
         TestCompilation.AssertNoErrors(compilation);
         using var image = new MemoryStream();
@@ -87,14 +92,26 @@ public sealed class BitwiseOperatorSemanticsTests
             foreach (var input in Inputs())
             {
                 if (!(bool)method.Invoke(null, input)!)
-                { falses++; }
+                {
+                    falses++;
+                }
             }
         }
-        finally { context.Unload(); }
+        finally
+        {
+            context.Unload();
+        }
 
         var discovery = new ClaimManifestBuilder(compilation).Build();
-        var artifact = CompilerManifestArtifactProducer.Create(compilation, "/project", "net9.0", WorkerFeatureSet.All,
-            discovery, WorkerBudgets.DefaultMaximumExpressionDepth, TestContext.CurrentContext.CancellationToken);
+        var artifact = CompilerManifestArtifactProducer.Create(
+            compilation,
+            "/project",
+            "net9.0",
+            WorkerFeatureSet.All,
+            discovery,
+            WorkerBudgets.DefaultMaximumExpressionDepth,
+            TestContext.CurrentContext.CancellationToken
+        );
         Assert.That(artifact.Manifest.Claims, Has.Length.EqualTo(1));
         Assert.That(artifact.Callables.Single().Total, Is.Not.Null, "Expected admitted compiler-captured total body.");
         using var project = await ShadowTestProject.CreateAsync(artifact, cacheEnabled: false);
@@ -110,17 +127,56 @@ public sealed class BitwiseOperatorSemanticsTests
 
     private static IEnumerable<object[]> Inputs()
     {
-        ImmutableArray<long> edges = [0, 1, -1, 2, 7, 8, 15, 16, 127, 128, 255, 256, -127, -128, -129, 0x7FFF, 0x8000, 0xFFFF,
-            int.MaxValue, int.MinValue, uint.MaxValue, long.MaxValue, long.MinValue, 0x40000000, 0x55555555, unchecked((long)0xAAAAAAAAAAAAAAAAUL)];
+        ImmutableArray<long> edges =
+        [
+            0,
+            1,
+            -1,
+            2,
+            7,
+            8,
+            15,
+            16,
+            127,
+            128,
+            255,
+            256,
+            -127,
+            -128,
+            -129,
+            0x7FFF,
+            0x8000,
+            0xFFFF,
+            int.MaxValue,
+            int.MinValue,
+            uint.MaxValue,
+            long.MaxValue,
+            long.MinValue,
+            0x40000000,
+            0x55555555,
+            unchecked((long)0xAAAAAAAAAAAAAAAAUL),
+        ];
         var random = new Random(20261010);
         long Pick()
         {
-            return random.Next(3) == 0 ? random.NextInt64(long.MinValue, long.MaxValue) >> random.Next(64) : edges[random.Next(edges.Length)];
+            return random.Next(3) == 0
+                ? random.NextInt64(long.MinValue, long.MaxValue) >> random.Next(64)
+                : edges[random.Next(edges.Length)];
         }
         for (var index = 0; index < 4000; index++)
         {
-            yield return [unchecked((int)Pick()), unchecked((int)Pick()), Pick(), unchecked((uint)Pick()), unchecked((byte)Pick()),
-                unchecked((ulong)Pick()), unchecked((sbyte)Pick()), random.Next(2) == 0, random.Next(2) == 0];
+            yield return
+            [
+                unchecked((int)Pick()),
+                unchecked((int)Pick()),
+                Pick(),
+                unchecked((uint)Pick()),
+                unchecked((byte)Pick()),
+                unchecked((ulong)Pick()),
+                unchecked((sbyte)Pick()),
+                random.Next(2) == 0,
+                random.Next(2) == 0,
+            ];
         }
     }
 }

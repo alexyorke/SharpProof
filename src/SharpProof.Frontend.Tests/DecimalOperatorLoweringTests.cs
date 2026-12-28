@@ -15,11 +15,18 @@ public sealed class DecimalOperatorLoweringTests
     public void FloatingArrayInitializerKeepsLengthAndExpressionOrder(string declaration)
     {
         System.ArgumentNullException.ThrowIfNull(declaration);
+
         using var subject = TypedProgramSubject.Create("int Target(int n) { " + declaration + " return values.Length * 10 + n; }");
         var lowering = subject.Lower();
+
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
-        var stores = lowering.Program.Blocks.SelectMany(static block => block.Instructions)
-            .OfType<IrWriteInstruction>().Where(static store => store.Region == IrWriteRegion.Element).ToArray();
+
+        var stores = lowering
+            .Program.Blocks.SelectMany(static block => block.Instructions)
+            .OfType<IrWriteInstruction>()
+            .Where(static store => store.Region == IrWriteRegion.Element)
+            .ToArray();
+
         Assert.That(stores, Has.Length.EqualTo(3));
         foreach (var store in stores)
         {
@@ -28,13 +35,24 @@ public sealed class DecimalOperatorLoweringTests
         }
 
         Assert.That(subject.Invoke([5]), Is.EqualTo(37));
-        var inputs = ImmutableDictionaryCapture.Create(subject.Context.Parameters,
-            binding => binding.Entry, binding => subject.Value(binding.Entry, 5));
+
+        var inputs = ImmutableDictionaryCapture.Create(
+            subject.Context.Parameters,
+            binding => binding.Entry,
+            binding => subject.Value(binding.Entry, 5)
+        );
         var factory = subject.Factory;
         var options = new IrProgramReplayOptions(request =>
-            factory.GetTypeInfo(factory.GetVariableInfo(request.Variable).Type).CreateDefaultValue(factory));
-        var replay = new IrProgramInterpreter(factory).Execute(lowering.Program, inputs, 1000, options,
-            TestContext.CurrentContext.CancellationToken);
+            factory.GetTypeInfo(factory.GetVariableInfo(request.Variable).Type).CreateDefaultValue(factory)
+        );
+        var replay = new IrProgramInterpreter(factory).Execute(
+            lowering.Program,
+            inputs,
+            1000,
+            options,
+            TestContext.CurrentContext.CancellationToken
+        );
+
         Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
         Assert.That(replay.ReturnValue!.IntegerNumericValue, Is.EqualTo(new System.Numerics.BigInteger(37)));
         Assert.That(replay.ConsumedApproximation, Is.False);
@@ -46,13 +64,20 @@ public sealed class DecimalOperatorLoweringTests
     public void FloatingArrayInitializerPropagatesTheFirstElementFault(string elementType)
     {
         System.ArgumentNullException.ThrowIfNull(elementType);
+
         using var subject = TypedProgramSubject.Create(
-            "int Target(int n) { try { var values = new " + elementType + "[] { 10 / n, n++ }; return values.Length; } " +
-            "catch (System.DivideByZeroException) { return n; } }");
+            "int Target(int n) { try { var values = new "
+                + elementType
+                + "[] { 10 / n, n++ }; return values.Length; } "
+                + "catch (System.DivideByZeroException) { return n; } }"
+        );
         var lowering = subject.Lower();
+
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
         Assert.That(subject.Invoke([0]), Is.Zero);
+
         var replay = subject.Execute(lowering, [0]);
+
         Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
         Assert.That(replay.ReturnValue!.IntegerNumericValue, Is.EqualTo(System.Numerics.BigInteger.Zero));
     }
@@ -63,7 +88,9 @@ public sealed class DecimalOperatorLoweringTests
     [TestCase("decimal Target(decimal x, int n) { x += n; x -= 1; x *= x; x /= n; x %= 2; x++; --x; return x; }")]
     [TestCase("decimal Target(decimal[] a, int i) { a[i] += 2; ++a[i]; return a[i]++; }")]
     [TestCase("decimal Target(System.Span<decimal> s, int i) { s[i] *= 2; return s[i]--; }")]
-    [TestCase("decimal Target(Box b) { b.F += 1; b.F++; b.P -= 2; b.P--; return b.F + b.P; } public sealed class Box { public decimal F; public decimal P { get; set; } }")]
+    [TestCase(
+        "decimal Target(Box b) { b.F += 1; b.F++; b.P -= 2; b.P--; return b.F + b.P; } public sealed class Box { public decimal F; public decimal P { get; set; } }"
+    )]
     [TestCase("decimal Target(decimal? x) => (-x) ?? 0;")]
     [TestCase("bool Target(decimal? x) => x > 1;")]
     [TestCase("decimal Target(decimal? x) { x += 1; return x ?? 0; }")]
@@ -72,8 +99,10 @@ public sealed class DecimalOperatorLoweringTests
     public void DecimalOperatorsLower(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
+
         using var subject = TypedProgramSubject.Create(member);
         var result = subject.LowerSourceCalls(false, opaqueCalls: true);
+
         Assert.That(result.IsExact, Is.True, result.Classification.Abstention.ToString());
     }
 
@@ -81,8 +110,10 @@ public sealed class DecimalOperatorLoweringTests
     public void LiftedDecimalOperatorsStayUnsupported(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
+
         using var subject = TypedProgramSubject.Create(member);
         var result = subject.LowerSourceCalls(false, opaqueCalls: true);
+
         Assert.That(result.IsExact, Is.False);
     }
 }

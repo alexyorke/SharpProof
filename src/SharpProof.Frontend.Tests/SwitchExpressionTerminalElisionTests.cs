@@ -32,27 +32,45 @@ public sealed class SwitchExpressionTerminalElisionTests
     public async Task SwitchArgumentsPreserveOmissionAndEnabledFaults(string shape, bool enabled)
     {
         System.ArgumentNullException.ThrowIfNull(shape);
+
         var expression = Expression(shape);
         var body = "int result = 11; Log(" + expression + "); result += 6; return result;";
-        var targetSource = shape == "local"
-            ? "public static int Target(int value, int other) { static int Local(int value, int other) { " +
-                body + " } return Local(value, other); }"
-            : "public static int Target(int value, int other) { " + body + " }";
-        var source = "public static class Subject { " + targetSource +
-            " [System.Diagnostics.Conditional(\"ABSENT\")] private static void Log(bool argument) { } }";
+        var targetSource =
+            shape == "local"
+                ? "public static int Target(int value, int other) { static int Local(int value, int other) { "
+                    + body
+                    + " } return Local(value, other); }"
+                : "public static int Target(int value, int other) { " + body + " }";
+        var source =
+            "public static class Subject { "
+            + targetSource
+            + " [System.Diagnostics.Conditional(\"ABSENT\")] private static void Log(bool argument) { } }";
         var sourceHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(source)));
+
         Assert.That(sourceHash, Is.EqualTo(SourceHash(shape)).IgnoreCase);
-        var tree = CSharpSyntaxTree.ParseText(source,
+
+        var tree = CSharpSyntaxTree.ParseText(
+            source,
             new CSharpParseOptions(LanguageVersion.CSharp12, preprocessorSymbols: enabled ? EnabledSymbols : []),
-            "switch-terminal-elision.cs");
-        var compilation = CSharpCompilation.Create("SwitchTerminalElision", [tree], TestMetadataReferences.Platform,
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release));
+            "switch-terminal-elision.cs"
+        );
+        var compilation = CSharpCompilation.Create(
+            "SwitchTerminalElision",
+            [tree],
+            TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release)
+        );
+
         Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
+
         Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
 
-        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>()
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+            .DescendantNodes()
+            .OfType<MethodDeclarationSyntax>()
             .Single(method => method.Identifier.ValueText == "Target");
         var model = compilation.GetSemanticModel(tree);
         var parentGraph = ControlFlowGraph.Create(syntax, model)!;
@@ -60,22 +78,36 @@ public sealed class SwitchExpressionTerminalElisionTests
         var graph = shape == "local" ? parentGraph.GetLocalFunctionControlFlowGraph(method) : parentGraph;
         var factory = new IrFactory();
         var context = new TotalLoweringContext(factory, method);
+
         Assert.That(context.OwnsBody(graph.OriginalOperation), Is.True);
         Assert.That(context.HasScalarSignature, Is.True);
         Assert.That(graph.OriginalOperation.SemanticModel!.Compilation, Is.SameAs(compilation));
 
         var ownSyntax = graph.OriginalOperation.Syntax;
         var switches = ownSyntax.DescendantNodesAndSelf().OfType<SwitchExpressionSyntax>().ToImmutableArray();
+
         Assert.That(switches, Has.Length.EqualTo(shape == "nested" ? 2 : 1));
-        var owner = ownSyntax.DescendantNodes().OfType<InvocationExpressionSyntax>()
-            .Select(invocation => model.GetOperation(invocation)).OfType<IInvocationOperation>()
+
+        var owner = ownSyntax
+            .DescendantNodes()
+            .OfType<InvocationExpressionSyntax>()
+            .Select(invocation => model.GetOperation(invocation))
+            .OfType<IInvocationOperation>()
             .Single(invocation => invocation.TargetMethod.Name == "Log");
         var emission = new CSharpInvocationEmissionPolicy(compilation);
+
         Assert.That(emission.IsElided(owner, requireOwningInvocation: true), Is.EqualTo(!enabled));
-        var conditions = graph.Blocks.Where(block => block.ConditionKind != ControlFlowConditionKind.None &&
-            block.BranchValue is IIsPatternOperation).ToImmutableArray();
+
+        var conditions = graph
+            .Blocks.Where(block => block.ConditionKind != ControlFlowConditionKind.None && block.BranchValue is IIsPatternOperation)
+            .ToImmutableArray();
+
         Assert.That(conditions.Length, Is.GreaterThanOrEqualTo(switches.Length));
-        var throws = graph.Blocks.Where(block => block.FallThroughSuccessor?.Semantics == ControlFlowBranchSemantics.Throw).ToImmutableArray();
+
+        var throws = graph
+            .Blocks.Where(block => block.FallThroughSuccessor?.Semantics == ControlFlowBranchSemantics.Throw)
+            .ToImmutableArray();
+
         Assert.That(throws.Length, Is.GreaterThanOrEqualTo(2));
         foreach (var block in conditions.Concat(throws))
         {
@@ -83,15 +115,28 @@ public sealed class SwitchExpressionTerminalElisionTests
             Assert.That(emission.IsElided(block.BranchValue!), Is.EqualTo(!enabled));
             AssertSameOwner(emission.OwningInvocation(block.BranchValue!), owner);
         }
-        var ownerBlocks = graph.Blocks.Where(block => block.Operations.Any(operation =>
-            operation is null ? throw new System.ArgumentNullException(nameof(operation)) : ((operation is IExpressionStatementOperation statement ? statement.Operation : operation) is IInvocationOperation invocation &&
-            invocation.Syntax.SyntaxTree == owner.Syntax.SyntaxTree && invocation.Syntax.Span == owner.Syntax.Span))).ToImmutableArray();
+        var ownerBlocks = graph
+            .Blocks.Where(block =>
+                block.Operations.Any(operation =>
+                    operation is null
+                        ? throw new System.ArgumentNullException(nameof(operation))
+                        : (
+                            (operation is IExpressionStatementOperation statement ? statement.Operation : operation)
+                                is IInvocationOperation invocation
+                            && invocation.Syntax.SyntaxTree == owner.Syntax.SyntaxTree
+                            && invocation.Syntax.Span == owner.Syntax.Span
+                        )
+                )
+            )
+            .ToImmutableArray();
+
         Assert.That(ownerBlocks, Has.Length.EqualTo(1));
         Assert.That(ownerBlocks[0].IsReachable, Is.False);
         if (shape == "guarded")
         {
-            var implicitThrows = throws.Where(block => block.BranchValue is
-                IObjectCreationOperation { IsImplicit: true, Syntax: SwitchExpressionSyntax }).ToImmutableArray();
+            var implicitThrows = throws
+                .Where(block => block.BranchValue is IObjectCreationOperation { IsImplicit: true, Syntax: SwitchExpressionSyntax })
+                .ToImmutableArray();
             Assert.That(implicitThrows, Has.Length.EqualTo(1));
             Assert.That(implicitThrows[0].IsReachable, Is.True);
             var creation = (IObjectCreationOperation)implicitThrows[0].BranchValue!;
@@ -110,29 +155,43 @@ public sealed class SwitchExpressionTerminalElisionTests
             Assert.That(creation.Syntax.SyntaxTree, Is.SameAs(tree));
             Assert.That(creation.Syntax.Span, Is.EqualTo(switches.Single().Span));
             var guard = switches.Single().Arms[0].WhenClause!.Condition;
-            Assert.That(graph.Blocks.Any(block => block.ConditionKind != ControlFlowConditionKind.None &&
-                block.BranchValue?.Syntax.SyntaxTree == tree && block.BranchValue.Syntax.Span == guard.Span), Is.True);
+            Assert.That(
+                graph.Blocks.Any(block =>
+                    block.ConditionKind != ControlFlowConditionKind.None
+                    && block.BranchValue?.Syntax.SyntaxTree == tree
+                    && block.BranchValue.Syntax.Span == guard.Span
+                ),
+                Is.True
+            );
         }
-        TestContext.WriteLine(JsonSerializer.Serialize(new
-        {
-            shape,
-            enabled,
-            SourceSha256 = sourceHash,
-            Source = source,
-            OwnedMethod = method.ToDisplayString(),
-            OriginalKind = graph.OriginalOperation.Kind.ToString(),
-            Switches = switches.Length,
-            OwnerOrdinal = ownerBlocks[0].Ordinal,
-            OwnerReachable = ownerBlocks[0].IsReachable,
-            Conditions = conditions.Select(block => new { block.Ordinal, Syntax = block.BranchValue!.Syntax.ToString() }).ToImmutableArray(),
-            Throws = throws.Select(block => new
-            {
-                block.Ordinal,
-                block.IsReachable,
-                Implicit = block.BranchValue!.IsImplicit,
-                Syntax = block.BranchValue.Syntax.ToString()
-            }).ToImmutableArray()
-        }));
+        TestContext.WriteLine(
+            JsonSerializer.Serialize(
+                new
+                {
+                    shape,
+                    enabled,
+                    SourceSha256 = sourceHash,
+                    Source = source,
+                    OwnedMethod = method.ToDisplayString(),
+                    OriginalKind = graph.OriginalOperation.Kind.ToString(),
+                    Switches = switches.Length,
+                    OwnerOrdinal = ownerBlocks[0].Ordinal,
+                    OwnerReachable = ownerBlocks[0].IsReachable,
+                    Conditions = conditions
+                        .Select(block => new { block.Ordinal, Syntax = block.BranchValue!.Syntax.ToString() })
+                        .ToImmutableArray(),
+                    Throws = throws
+                        .Select(block => new
+                        {
+                            block.Ordinal,
+                            block.IsReachable,
+                            Implicit = block.BranchValue!.IsImplicit,
+                            Syntax = block.BranchValue.Syntax.ToString(),
+                        })
+                        .ToImmutableArray(),
+                }
+            )
+        );
 
         var runtime = new AssemblyLoadContext("SwitchTerminalElision", isCollectible: true);
         try
@@ -143,12 +202,17 @@ public sealed class SwitchExpressionTerminalElisionTests
             {
                 if (enabled)
                 {
-                    Action invoke = () => { _ = native.Invoke(null, [input.Value, input.Other]); };
+                    Action invoke = () =>
+                    {
+                        _ = native.Invoke(null, [input.Value, input.Other]);
+                    };
                     var fault = Assert.Throws<TargetInvocationException>(invoke);
                     Assert.That(fault!.InnerException, Is.TypeOf(ExpectedFault(shape, input.Value, input.Other)));
                 }
                 else
-                { Assert.That(native.Invoke(null, [input.Value, input.Other]), Is.EqualTo(17)); }
+                {
+                    Assert.That(native.Invoke(null, [input.Value, input.Other]), Is.EqualTo(17));
+                }
             }
 
             var lowered = RoslynProgramLowering.LowerCandidate(graph, context);
@@ -156,19 +220,31 @@ public sealed class SwitchExpressionTerminalElisionTests
             Assert.That(lowered.ConstructionLimitExceeded, Is.False);
             foreach (var input in Inputs)
             {
-                var environment = ImmutableDictionaryCapture.Create(context.Parameters, binding => binding.Entry,
-                    binding => factory.CreateIntegerValue(factory.GetVariableInfo(binding.Entry).Type,
-                        binding.Parameter.Ordinal == 0 ? input.Value : input.Other));
-                var replay = new IrProgramInterpreter(factory).Execute(lowered.Program, environment,
-                    maximumSteps: 10000, replayOptions: ExceptionConstructorNormalReplay.Options(factory));
+                var environment = ImmutableDictionaryCapture.Create(
+                    context.Parameters,
+                    binding => binding.Entry,
+                    binding =>
+                        factory.CreateIntegerValue(
+                            factory.GetVariableInfo(binding.Entry).Type,
+                            binding.Parameter.Ordinal == 0 ? input.Value : input.Other
+                        )
+                );
+                var replay = new IrProgramInterpreter(factory).Execute(
+                    lowered.Program,
+                    environment,
+                    maximumSteps: 10000,
+                    replayOptions: ExceptionConstructorNormalReplay.Options(factory)
+                );
                 ExceptionConstructorNormalReplay.AssertApproximation(replay, enabled);
                 if (enabled)
                 {
                     Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Exception));
                     Assert.That(replay.Exception!.Kind, Is.EqualTo(IrExceptionKind.Explicit));
                     var span = factory.GetOperationInfo(replay.Instruction!.Operation).SourceSpan!;
-                    Assert.That(source.Substring(span.Start, span.Length),
-                        Is.EqualTo(ExpectedThrowSource(shape, input.Value, input.Other)));
+                    Assert.That(
+                        source.Substring(span.Start, span.Length),
+                        Is.EqualTo(ExpectedThrowSource(shape, input.Value, input.Other))
+                    );
                 }
                 else
                 {
@@ -178,7 +254,9 @@ public sealed class SwitchExpressionTerminalElisionTests
             }
         }
         finally
-        { runtime.Unload(); }
+        {
+            runtime.Unload();
+        }
     }
 
     private static void AssertSameOwner(IInvocationOperation? actual, IInvocationOperation expected)
@@ -194,7 +272,12 @@ public sealed class SwitchExpressionTerminalElisionTests
     private static bool DerivesFrom(ITypeSymbol? type, INamedTypeSymbol expected)
     {
         for (var current = type as INamedTypeSymbol; current != null; current = current.BaseType)
-        { if (SymbolEqualityComparer.Default.Equals(current, expected)) { return true; } }
+        {
+            if (SymbolEqualityComparer.Default.Equals(current, expected))
+            {
+                return true;
+            }
+        }
         return false;
     }
 
@@ -208,7 +291,7 @@ public sealed class SwitchExpressionTerminalElisionTests
                 "value switch { 0 when other == 0 => throw new System.NullReferenceException(), 1 => throw new System.InvalidOperationException() }",
             "nested" =>
                 "value switch { 0 => other switch { 0 => throw new System.NullReferenceException(), _ => throw new System.InvalidOperationException() }, _ => throw new System.ArgumentException() }",
-            _ => throw new ArgumentOutOfRangeException(nameof(shape))
+            _ => throw new ArgumentOutOfRangeException(nameof(shape)),
         };
     }
 
@@ -220,7 +303,7 @@ public sealed class SwitchExpressionTerminalElisionTests
             "guarded" => "2363014d661a351919a2eb4d08b0238b4fb4fa0775129157b825b5e6302126bf",
             "nested" => "51270173b96f0ef7017bf4815a48af22552a99a8cdc7c013aa131b4fa8509b34",
             "local" => "2968ab1d0c08c10bbb899df9e392bc0a8c04a1c7e35638e9b1ba58e0f90586cc",
-            _ => throw new ArgumentOutOfRangeException(nameof(shape))
+            _ => throw new ArgumentOutOfRangeException(nameof(shape)),
         };
     }
 
@@ -229,11 +312,15 @@ public sealed class SwitchExpressionTerminalElisionTests
         if (shape == "guarded")
         {
             if (value == 0 && other == 0)
-            { return typeof(NullReferenceException); }
+            {
+                return typeof(NullReferenceException);
+            }
             return value == 1 ? typeof(InvalidOperationException) : typeof(System.Runtime.CompilerServices.SwitchExpressionException);
         }
         if (shape == "nested" && value != 0)
-        { return typeof(ArgumentException); }
+        {
+            return typeof(ArgumentException);
+        }
         return value == 0 && (shape != "nested" || other == 0) ? typeof(NullReferenceException) : typeof(InvalidOperationException);
     }
 
@@ -241,7 +328,9 @@ public sealed class SwitchExpressionTerminalElisionTests
     {
         var fault = ExpectedFault(shape, value, other);
         if (fault == typeof(System.Runtime.CompilerServices.SwitchExpressionException))
-        { return Expression(shape); }
+        {
+            return Expression(shape);
+        }
         return "new " + fault.FullName + "()";
     }
 }

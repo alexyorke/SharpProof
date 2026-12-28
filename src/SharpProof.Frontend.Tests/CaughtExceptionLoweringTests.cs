@@ -12,22 +12,42 @@ public sealed class CaughtExceptionLoweringTests
     [TestCase("int Target(int x) { try { return 10 / x; } catch (System.DivideByZeroException e) { return 1; } }")]
     [TestCase("int Target(int x) { try { return 10 / x; } catch (System.Exception e) { return 1; } }")]
     [TestCase("int Target(int x) { try { return 10 / x; } catch (System.Exception e) { throw e; } }")]
-    [TestCase("int Target(int x) { try { return 10 / x; } catch (System.Exception e) { throw new System.InvalidOperationException(\"x\", e); } }")]
+    [TestCase(
+        "int Target(int x) { try { return 10 / x; } catch (System.Exception e) { throw new System.InvalidOperationException(\"x\", e); } }"
+    )]
     [TestCase("int Target(int x) { try { return 10 / x; } catch (System.Exception e) { return e == null ? 1 : 2; } }")]
-    [TestCase("int Target(int x) { try { return 10 / x; } catch (System.Exception e) when (e is System.DivideByZeroException) { return 1; } }")]
+    [TestCase(
+        "int Target(int x) { try { return 10 / x; } catch (System.Exception e) when (e is System.DivideByZeroException) { return 1; } }"
+    )]
     [TestCase("int Target(int x) { try { return 10 / x; } catch (System.Exception e) when (e != null) { return 1; } }")]
-    [TestCase("int Target(int x) { try { return 10 / x; } catch (System.DivideByZeroException e) { try { throw; } catch (System.Exception inner) { return 3; } } }")]
-    [TestCase("int Target(int x) { try { return 10 / x; } catch (System.Exception e) { return Log(\"a\", e); } } static int Log(string text, System.Exception e) { return text.Length; }")]
-    [TestCase("void Target(Box b, int x) { b.Check(x); } public sealed class Box { public void Check(int x) { try { Step(x); } catch (System.Exception ex) { throw new System.ArgumentException(\"m\", ex); } } static void Step(int x) { if (x == 0) throw new System.InvalidOperationException(); } }")]
+    [TestCase(
+        "int Target(int x) { try { return 10 / x; } catch (System.DivideByZeroException e) { try { throw; } catch (System.Exception inner) { return 3; } } }"
+    )]
+    [TestCase(
+        "int Target(int x) { try { return 10 / x; } catch (System.Exception e) { return Log(\"a\", e); } } static int Log(string text, System.Exception e) { return text.Length; }"
+    )]
+    [TestCase(
+        "void Target(Box b, int x) { b.Check(x); } public sealed class Box { public void Check(int x) { try { Step(x); } catch (System.Exception ex) { throw new System.ArgumentException(\"m\", ex); } } static void Step(int x) { if (x == 0) throw new System.InvalidOperationException(); } }"
+    )]
     public void NamedCatchVariableLowersExactly(string members)
     {
         using var subject = TypedProgramSubject.Create(members);
         var lowered = subject.LowerSourceCalls();
+
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+
         var instructions = lowered.Program.Blocks.SelectMany(block => block.Instructions).ToImmutableArray();
-        Assert.That(instructions.OfType<IrHavocInstruction>().Any(havoc => havoc.Origin == IrHavocOrigin.Approximation &&
-            lowered.Program.Factory.GetTypeInfo(lowered.Program.Factory.GetVariableInfo(havoc.Variables.Single()).Type).Kind == IrTypeKind.Reference),
-            Is.True);
+
+        Assert.That(
+            instructions
+                .OfType<IrHavocInstruction>()
+                .Any(havoc =>
+                    havoc.Origin == IrHavocOrigin.Approximation
+                    && lowered.Program.Factory.GetTypeInfo(lowered.Program.Factory.GetVariableInfo(havoc.Variables.Single()).Type).Kind
+                        == IrTypeKind.Reference
+                ),
+            Is.True
+        );
         // An assumption in a lowered program belongs to the user, so none is added.
         Assert.That(instructions.OfType<IrAssumeInstruction>(), Is.Empty);
     }
@@ -40,6 +60,7 @@ public sealed class CaughtExceptionLoweringTests
     {
         using var subject = TypedProgramSubject.Create(members);
         var lowered = subject.Lower();
+
         Assert.That(lowered.IsExact, Is.False);
         Assert.That(lowered.Classification.Abstention, Is.EqualTo(FrontendAbstention.UnsupportedOperationKind));
     }
@@ -48,11 +69,17 @@ public sealed class CaughtExceptionLoweringTests
     public void PathThatAvoidsTheHandlerMatchesTheCompiledProgram()
     {
         using var subject = TypedProgramSubject.Create(
-            "int Target(int x) { try { return 10 / x; } catch (System.DivideByZeroException e) { return 1; } }");
+            "int Target(int x) { try { return 10 / x; } catch (System.DivideByZeroException e) { return 1; } }"
+        );
+
         Assert.That(subject.Invoke([2]), Is.EqualTo(5));
+
         var lowered = subject.Lower();
+
         Assert.That(lowered.IsExact, Is.True);
+
         var execution = subject.Execute(lowered, [2]);
+
         Assert.That(execution.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
         Assert.That(execution.ConsumedApproximation, Is.False);
         Assert.That(execution.ReturnValue!.IntegerNumericValue, Is.EqualTo(new System.Numerics.BigInteger(5)));
@@ -64,9 +91,13 @@ public sealed class CaughtExceptionLoweringTests
     public void PathThroughTheHandlerStopsAtTheUnconstrainedValue()
     {
         using var subject = TypedProgramSubject.Create(
-            "int Target(int x) { try { return 10 / x; } catch (System.DivideByZeroException e) { return 1; } }");
+            "int Target(int x) { try { return 10 / x; } catch (System.DivideByZeroException e) { return 1; } }"
+        );
+
         Assert.That(subject.Invoke([0]), Is.EqualTo(1));
+
         var execution = subject.Execute(subject.Lower(), [0]);
+
         Assert.That(execution.Status, Is.EqualTo(IrProgramExecutionStatus.Unsupported));
         Assert.That(execution.Instruction, Is.TypeOf<IrHavocInstruction>());
     }
@@ -80,10 +111,16 @@ public sealed class CaughtExceptionLoweringTests
     {
         var padding = string.Concat(Enumerable.Repeat("n = n + 1; ", 100));
         var calls = string.Concat(Enumerable.Repeat("b.C(n); ", 40));
-        var members = "void Target(Box b, int n) { b.A(n); " + calls + " } public sealed class Box { " +
-            "public void A(int n) { try { " + padding + " } catch (System.Exception e) { throw new System.ArgumentException(\"m\", e); } } " +
-            "public void C(int n) { n = n + 1; } }";
+        var members =
+            "void Target(Box b, int n) { b.A(n); "
+            + calls
+            + " } public sealed class Box { "
+            + "public void A(int n) { try { "
+            + padding
+            + " } catch (System.Exception e) { throw new System.ArgumentException(\"m\", e); } } "
+            + "public void C(int n) { n = n + 1; } }";
         using var retried = TypedProgramSubject.Create(members);
+
         Assert.That(retried.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.True);
     }
 }

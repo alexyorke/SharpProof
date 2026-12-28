@@ -3,6 +3,7 @@ using SharpProof.Ir;
 
 namespace SharpProof.Worker.Test;
 
+[TestFixture]
 internal sealed class DictionaryInitializationReplayTests
 {
     [TestCase("System_SByte")]
@@ -17,8 +18,10 @@ internal sealed class DictionaryInitializationReplayTests
     public void PrimitiveReadinessRequiresAnActualSuccessfulFrameworkObservation(string primitive)
     {
         ArgumentNullException.ThrowIfNull(primitive);
+
         var (factory, request) = Request(primitive, IrHavocOrigin.Approximation, wrongType: false);
         var result = PassiveCallableVcPlan.ObserveDictionaryInitialization(factory, request, PassiveCallableVcPlan.WarmDefaultDictionary);
+
         Assert.That(result, Is.Not.Null);
         Assert.That(result!.Boolean, Is.False);
     }
@@ -28,13 +31,16 @@ internal sealed class DictionaryInitializationReplayTests
     public void FailedInitializationNeverCertifiesNormalReplay(bool allocation)
     {
         var (factory, request) = Request("System_Int32", IrHavocOrigin.Approximation, wrongType: false);
+
         Assert.That(PassiveCallableVcPlan.ObserveDictionaryInitialization(factory, request, primitive =>
-        {
-            ArgumentNullException.ThrowIfNull(primitive);
-            if (allocation)
-            { throw new OutOfMemoryException(); }
-            throw new TypeInitializationException("FrameworkProbe", new InvalidOperationException());
-        }), Is.Null);
+            {
+                ArgumentNullException.ThrowIfNull(primitive);
+                if (allocation)
+                {
+                    throw new OutOfMemoryException();
+                }
+                throw new TypeInitializationException("FrameworkProbe", new InvalidOperationException());
+            }), Is.Null);
     }
 
     [TestCase(IrHavocOrigin.Input, false)]
@@ -44,12 +50,13 @@ internal sealed class DictionaryInitializationReplayTests
     {
         var (factory, request) = Request("System_Int32", origin, wrongType);
         var invoked = false;
+
         Assert.That(PassiveCallableVcPlan.ObserveDictionaryInitialization(factory, request, primitive =>
-        {
-            ArgumentNullException.ThrowIfNull(primitive);
-            invoked = true;
-            return true;
-        }), Is.Null);
+            {
+                ArgumentNullException.ThrowIfNull(primitive);
+                invoked = true;
+                return true;
+            }), Is.Null);
         Assert.That(invoked, Is.False);
     }
 
@@ -57,11 +64,12 @@ internal sealed class DictionaryInitializationReplayTests
     public void AnObservationThatDisagreesWithTheExpectedStateNeverCertifiesReplay()
     {
         var (factory, request) = Request("System_Int32", IrHavocOrigin.Approximation, wrongType: false);
+
         Assert.That(PassiveCallableVcPlan.ObserveDictionaryInitialization(factory, request, primitive =>
-        {
-            ArgumentNullException.ThrowIfNull(primitive);
-            return false;
-        }), Is.Null);
+            {
+                ArgumentNullException.ThrowIfNull(primitive);
+                return false;
+            }), Is.Null);
     }
 
     [Test]

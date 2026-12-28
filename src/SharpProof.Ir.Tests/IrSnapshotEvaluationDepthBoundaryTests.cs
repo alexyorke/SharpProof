@@ -16,11 +16,14 @@ public sealed class IrSnapshotEvaluationDepthBoundaryTests
         var old = factory.CreateVariable("old", factory.ObjectType);
         var flag = factory.CreateVariable("choose-old", factory.BooleanType);
         var descend = factory.CreateVariable("descend", factory.BooleanType);
-        var field = factory.GetOrCreateMember(factory.CreateIdentity(), factory.ObjectType,
-            "field:Value", factory.IntegerType, false);
+        var field = factory.GetOrCreateMember(factory.CreateIdentity(), factory.ObjectType, "field:Value", factory.IntegerType, false);
         var identity = new IrObjectState().WithField(field, factory.CreateIntegerValue(3));
         var value = factory.CreateReferenceValue(factory.ObjectType, identity);
-        var variables = global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(current, value).SetItem(old, value).SetItem(flag, factory.CreateBooleanValue(chooseOld)).SetItem(descend, factory.CreateBooleanValue(true));
+        var variables = global::System
+            .Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(current, value)
+            .SetItem(old, value)
+            .SetItem(flag, factory.CreateBooleanValue(chooseOld))
+            .SetItem(descend, factory.CreateBooleanValue(true));
         var heap = new IrHeap();
         heap.Fields.Add((identity, field), factory.CreateIntegerValue(7));
         var owner = factory.Conditional(factory.Variable(flag), factory.Variable(old), factory.Variable(current));

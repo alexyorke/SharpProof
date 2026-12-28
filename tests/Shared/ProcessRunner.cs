@@ -3,10 +3,7 @@ using System.Diagnostics;
 
 internal static class ProcessRunner
 {
-    internal static ProcessStartInfo CreateStartInfo(
-        string workingDirectory,
-        string fileName,
-        IEnumerable<string> arguments)
+    internal static ProcessStartInfo CreateStartInfo(string workingDirectory, string fileName, IEnumerable<string> arguments)
     {
         System.ArgumentNullException.ThrowIfNull(arguments);
         System.ArgumentNullException.ThrowIfNull(fileName);
@@ -18,7 +15,7 @@ internal static class ProcessRunner
             UseShellExecute = false,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
-            CreateNoWindow = true
+            CreateNoWindow = true,
         };
         foreach (var argument in arguments)
         {
@@ -31,45 +28,38 @@ internal static class ProcessRunner
         string workingDirectory,
         string fileName,
         ImmutableArray<string> arguments,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken
+    )
     {
         if (arguments.IsDefault)
-        { throw new ArgumentNullException(nameof(arguments)); }
+        {
+            throw new ArgumentNullException(nameof(arguments));
+        }
         System.ArgumentNullException.ThrowIfNull(fileName);
         System.ArgumentNullException.ThrowIfNull(workingDirectory);
-        return RunCapturedAsync(
-            CreateStartInfo(workingDirectory, fileName, arguments),
-            cancellationToken);
+        return RunCapturedAsync(CreateStartInfo(workingDirectory, fileName, arguments), cancellationToken);
     }
 
-    internal static async Task<ProcessRunnerResult> RunCapturedAsync(
-        ProcessStartInfo startInfo,
-        CancellationToken cancellationToken)
+    internal static async Task<ProcessRunnerResult> RunCapturedAsync(ProcessStartInfo startInfo, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        using var process = Process.Start(startInfo) ??
-            throw new InvalidOperationException(
-                "The process did not start: " + startInfo.FileName);
+        using var process = Process.Start(startInfo)
+            ?? throw new InvalidOperationException("The process did not start: " + startInfo.FileName);
         var output = process.StandardOutput.ReadToEndAsync(cancellationToken);
         var error = process.StandardError.ReadToEndAsync(cancellationToken);
         try
         {
-            await process.WaitForExitAsync(cancellationToken)
-                .ConfigureAwait(false);
+            await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
         }
         catch
         {
             KillTree(process);
             using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-            await process.WaitForExitAsync(cleanup.Token)
-                .ConfigureAwait(false);
+            await process.WaitForExitAsync(cleanup.Token).ConfigureAwait(false);
             throw;
         }
 
-        return new(
-            process.ExitCode,
-            await output.ConfigureAwait(false),
-            await error.ConfigureAwait(false));
+        return new(process.ExitCode, await output.ConfigureAwait(false), await error.ConfigureAwait(false));
     }
 
     private static void KillTree(Process process)
@@ -83,16 +73,11 @@ internal static class ProcessRunner
         {
             process.Kill(entireProcessTree: true);
         }
-        catch (InvalidOperationException)
-        {
-        }
+        catch (InvalidOperationException) { }
     }
 }
 
-internal readonly record struct ProcessRunnerResult(
-    int ExitCode,
-    string Output,
-    string Error)
+internal readonly record struct ProcessRunnerResult(int ExitCode, string Output, string Error)
 {
     internal string CombinedOutput => Output + Environment.NewLine + Error;
     public string Output { get; init; } = Output ?? throw new System.ArgumentNullException(nameof(Output));

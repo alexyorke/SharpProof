@@ -13,12 +13,19 @@ public sealed class TotalExpressionAdmissionCoverageTests
     public async Task UnsupportedPatternHalvesKeepTheCombinedPatternClosed(string source)
     {
         System.ArgumentNullException.ThrowIfNull(source);
+
         using var subject = TypedProgramSubject.Create(source);
+
         Assert.That(subject.Invoke([0]), Is.EqualTo(true));
+
         var tree = subject.Compilation.SyntaxTrees.Single();
-        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<IsPatternExpressionSyntax>().Single();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+            .DescendantNodes()
+            .OfType<IsPatternExpressionSyntax>()
+            .Single();
         var operation = subject.Compilation.GetSemanticModel(tree).GetOperation(syntax)!;
         var expression = new RoslynTotalExpressionLowerer(subject.Context).LowerClause(operation);
+
         Assert.That(expression.Classification.IsExact, Is.False);
         Assert.That(subject.Lower().IsExact, Is.False);
     }
@@ -28,11 +35,18 @@ public sealed class TotalExpressionAdmissionCoverageTests
     {
         var expressionText = string.Concat(Enumerable.Repeat("x + (", 270)) + "x" + new string(')', 270);
         using var subject = TypedProgramSubject.Create("int Target(int x) => " + expressionText + ";");
+
         Assert.That(subject.Invoke([1]), Is.EqualTo(271));
+
         var tree = subject.Compilation.SyntaxTrees.Single();
-        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single().ExpressionBody!.Expression;
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+            .DescendantNodes()
+            .OfType<MethodDeclarationSyntax>()
+            .Single()
+            .ExpressionBody!.Expression;
         var operation = subject.Compilation.GetSemanticModel(tree).GetOperation(syntax)!;
         var result = new RoslynTotalExpressionLowerer(subject.Context).LowerClause(operation);
+
         Assert.That(result.Classification.Abstention, Is.EqualTo(FrontendAbstention.ExpressionDepthLimit));
     }
 
@@ -42,9 +56,13 @@ public sealed class TotalExpressionAdmissionCoverageTests
     {
         System.ArgumentNullException.ThrowIfNull(expected);
         System.ArgumentNullException.ThrowIfNull(members);
+
         using var subject = TypedProgramSubject.Create(members);
+
         Assert.That(subject.Invoke(["proof"]), Is.EqualTo(expected));
+
         var lowered = subject.Lower();
+
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
     }
 }

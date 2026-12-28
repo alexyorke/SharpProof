@@ -13,22 +13,32 @@ public sealed class CompilerAssemblyDisplayCoverageTests
     public void CompilerTypeCertificatesDistinguishClosedClassesFromOtherDomains(string typeName, bool closed)
     {
         System.ArgumentNullException.ThrowIfNull(typeName);
+
         using var subject = TypedProgramSubject.Create(typeName + " Target(" + typeName + " value) => value;");
-        var target = (IMethodSymbol)subject.Compilation.GetTypeByMetadataName("Subject")!
-            .GetMembers("Target").Single();
-        Assert.That(CompilerIdentityBridge.IsClosedReferenceType(target.ReturnType, TestContext.CurrentContext.CancellationToken), Is.EqualTo(closed));
-        Assert.That(CompilerIdentityBridge.IsClosedSealedReferenceType(target.ReturnType, TestContext.CurrentContext.CancellationToken), Is.False);
+        var target = (IMethodSymbol)subject.Compilation.GetTypeByMetadataName("Subject")!.GetMembers("Target").Single();
+
+        Assert.That(
+            CompilerIdentityBridge.IsClosedReferenceType(target.ReturnType, TestContext.CurrentContext.CancellationToken),
+            Is.EqualTo(closed)
+        );
+        Assert.That(
+            CompilerIdentityBridge.IsClosedSealedReferenceType(target.ReturnType, TestContext.CurrentContext.CancellationToken),
+            Is.False
+        );
     }
 
     [Test]
     public void AssemblyAndModuleDisplaysRemainDistinctAndStable()
     {
         using var subject = TypedProgramSubject.Create("int Target() => 17;");
+
         Assert.That(subject.Invoke([]), Is.EqualTo(17));
+
         var assembly = subject.Compilation.Assembly;
         var module = subject.Compilation.SourceModule;
         var assemblyDisplay = CompilerIdentityBridge.CreateSymbolDisplay(assembly);
         var moduleDisplay = CompilerIdentityBridge.CreateSymbolDisplay(module);
+
         Assert.That(assemblyDisplay, Does.EndWith("/Assembly:TypedSubject"));
         Assert.That(moduleDisplay, Does.EndWith("/NetModule:TypedSubject.dll"));
         Assert.That(moduleDisplay, Does.StartWith(assembly.Identity + "::"));

@@ -17,6 +17,7 @@ public sealed class ConstructedGenericContractTests
     public async Task DynamicSignatureIdentityDoesNotCollapseIntoObject(string companionType, bool matches)
     {
         System.ArgumentNullException.ThrowIfNull(companionType);
+
         var source = $$"""
             using SharpProof.Attributes;
             public interface IReader { int Read(dynamic value, bool condition); }
@@ -49,6 +50,7 @@ public sealed class ConstructedGenericContractTests
     public async Task UnmappedTupleTypesInsideGenericClausesRemainUnsupported(string clauseType)
     {
         System.ArgumentNullException.ThrowIfNull(clauseType);
+
         await AssertFailureAsync(
             $$"""
             using SharpProof.Attributes;
@@ -63,7 +65,8 @@ public sealed class ConstructedGenericContractTests
                 public static int Call(int value) => Reader<string>.Read(value);
             }
             """,
-            ContractBindingFailure.UnsupportedExpression);
+            ContractBindingFailure.UnsupportedExpression
+        );
     }
 
     [TestCase("owner")]
@@ -77,7 +80,7 @@ public sealed class ConstructedGenericContractTests
             "owner" => "TRight",
             "nullable" => "TLeft",
             "typekind" => "int",
-            _ => throw new ArgumentOutOfRangeException(nameof(mismatch))
+            _ => throw new ArgumentOutOfRangeException(nameof(mismatch)),
         };
         await AssertFailureAsync(
             $$"""
@@ -99,7 +102,8 @@ public sealed class ConstructedGenericContractTests
                     where TLeft : class where TRight : class => reader.Read(value, other, condition);
             }
             """,
-            ContractBindingFailure.CompanionSignatureMismatch);
+            ContractBindingFailure.CompanionSignatureMismatch
+        );
     }
 
     [TestCase(false, false)]
@@ -132,7 +136,8 @@ public sealed class ConstructedGenericContractTests
             }
             public static class Caller { {{caller}} }
             """,
-            expectedClauses: 1);
+            expectedClauses: 1
+        );
     }
 
     [TestCase("T*")]
@@ -140,6 +145,7 @@ public sealed class ConstructedGenericContractTests
     public async Task CompoundPointerTypesInsideGenericClausesCannotBecomeProofEvidence(string type)
     {
         System.ArgumentNullException.ThrowIfNull(type);
+
         await AssertFailureAsync(
             $$"""
             using SharpProof.Attributes;
@@ -153,7 +159,8 @@ public sealed class ConstructedGenericContractTests
                 public static int Call(int value) => Reader<int>.Read(value);
             }
             """,
-            ContractBindingFailure.UnsupportedExpression);
+            ContractBindingFailure.UnsupportedExpression
+        );
     }
 
     [TestCase("Cdecl", "Cdecl, SuppressGCTransition")]
@@ -162,11 +169,11 @@ public sealed class ConstructedGenericContractTests
     [TestCase("Cdecl, SuppressGCTransition, MemberFunction", "Cdecl, SuppressGCTransition")]
     [TestCase("Cdecl, SuppressGCTransition", "Cdecl, MemberFunction")]
     [TestCase("Cdecl, MemberFunction", "Cdecl, SuppressGCTransition")]
-    public async Task FunctionPointerCompanionMustPreserveEveryCallingConvention(
-        string targetConventions, string companionConventions)
+    public async Task FunctionPointerCompanionMustPreserveEveryCallingConvention(string targetConventions, string companionConventions)
     {
         System.ArgumentNullException.ThrowIfNull(companionConventions);
         System.ArgumentNullException.ThrowIfNull(targetConventions);
+
         await AssertFailureAsync(
             $$"""
             using SharpProof.Attributes;
@@ -181,7 +188,8 @@ public sealed class ConstructedGenericContractTests
                 public static void Call(IReader reader, delegate* unmanaged[{{targetConventions}}]<int, int> callback) => reader.Read(callback);
             }
             """,
-            ContractBindingFailure.CompanionSignatureMismatch);
+            ContractBindingFailure.CompanionSignatureMismatch
+        );
     }
 
     [Test]
@@ -205,7 +213,8 @@ public sealed class ConstructedGenericContractTests
                 public static int Call<T>(IReader reader, T value) where T : IDisposable => reader.Read(value);
             }
             """,
-            ContractBindingFailure.CompanionSignatureMismatch);
+            ContractBindingFailure.CompanionSignatureMismatch
+        );
     }
 
     [Test]
@@ -229,7 +238,8 @@ public sealed class ConstructedGenericContractTests
                 public static int Call<T>(IReader reader, T value, bool condition) where T : class, IDisposable, ICloneable => reader.Read(value, condition);
             }
             """,
-            expectedClauses: 1);
+            expectedClauses: 1
+        );
     }
 
     [Test]
@@ -256,7 +266,8 @@ public sealed class ConstructedGenericContractTests
                     reader.Read(in value);
             }
             """,
-            expectedClauses: 1);
+            expectedClauses: 1
+        );
     }
 
     [Test]
@@ -283,7 +294,8 @@ public sealed class ConstructedGenericContractTests
                     reader.Read(in value);
             }
             """,
-            ContractBindingFailure.CompanionSignatureMismatch);
+            ContractBindingFailure.CompanionSignatureMismatch
+        );
     }
 
     [Test]
@@ -309,7 +321,8 @@ public sealed class ConstructedGenericContractTests
                     string value) => reader.Read(value);
             }
             """,
-            expectedClauses: 1);
+            expectedClauses: 1
+        );
     }
 
     [Test]
@@ -339,7 +352,8 @@ public sealed class ConstructedGenericContractTests
                     Outer<string>.Value value) => reader.Read(value);
             }
             """,
-            expectedClauses: 2);
+            expectedClauses: 2
+        );
     }
 
     [Test]
@@ -372,7 +386,8 @@ public sealed class ConstructedGenericContractTests
                     List<string> value) => repository.Read(value);
             }
             """,
-            expectedClauses: 2);
+            expectedClauses: 2
+        );
     }
 
     [Test]
@@ -403,7 +418,8 @@ public sealed class ConstructedGenericContractTests
                     string[] value) => repository.Read(value);
             }
             """,
-            expectedClauses: 2);
+            expectedClauses: 2
+        );
     }
 
     [Test]
@@ -433,7 +449,8 @@ public sealed class ConstructedGenericContractTests
                     int* value) => buffer.Read(value);
             }
             """,
-            ContractBindingFailure.UnsupportedExpression);
+            ContractBindingFailure.UnsupportedExpression
+        );
     }
 
     [Test]
@@ -464,7 +481,8 @@ public sealed class ConstructedGenericContractTests
                     delegate*<int, int> value) => transformer.Map(value);
             }
             """,
-            ContractBindingFailure.UnsupportedExpression);
+            ContractBindingFailure.UnsupportedExpression
+        );
     }
 
     [Test]
@@ -495,7 +513,8 @@ public sealed class ConstructedGenericContractTests
                     reader.Read(callback);
             }
             """,
-            ContractBindingFailure.UnsupportedExpression);
+            ContractBindingFailure.UnsupportedExpression
+        );
     }
 
     [Test]
@@ -518,7 +537,8 @@ public sealed class ConstructedGenericContractTests
                     Target<string>.Read(value);
             }
             """,
-            expectedClauses: 1);
+            expectedClauses: 1
+        );
     }
 
     [Test]
@@ -551,7 +571,8 @@ public sealed class ConstructedGenericContractTests
                     string value) => target.Read(value);
             }
             """,
-            expectedClauses: 1);
+            expectedClauses: 1
+        );
     }
 
     [Test]
@@ -575,7 +596,8 @@ public sealed class ConstructedGenericContractTests
                     Target.Read<string>(value);
             }
             """,
-            expectedClauses: 2);
+            expectedClauses: 2
+        );
     }
 
     [Test]
@@ -597,7 +619,8 @@ public sealed class ConstructedGenericContractTests
                     Target.Read<string>(value);
             }
             """,
-            expectedClauses: 1);
+            expectedClauses: 1
+        );
     }
 
     [Test]
@@ -614,17 +637,14 @@ public sealed class ConstructedGenericContractTests
             public static class Caller {
                 public static void Call() => Target.Read<int>(1);
             }
-            """);
-        var target = (await GetConstructedTargetsAsync(compilation, "Target.Read"))
-            .Single();
+            """
+        );
+        var target = (await GetConstructedTargetsAsync(compilation, "Target.Read")).Single();
 
-        var result = new ContractBinder(compilation)
-            .Bind(target);
+        var result = new ContractBinder(compilation).Bind(target);
 
         Assert.That(result.IsSuccess, Is.False);
-        Assert.That(
-            result.Failure,
-            Is.EqualTo(ContractBindingFailure.InvalidClosedAttribute));
+        Assert.That(result.Failure, Is.EqualTo(ContractBindingFailure.InvalidClosedAttribute));
     }
 
     [Test]
@@ -639,12 +659,8 @@ public sealed class ConstructedGenericContractTests
         {
             Assert.That(first.IsSuccess, Is.True, first.Failure.ToString());
             Assert.That(second.IsSuccess, Is.True, second.Failure.ToString());
-            Assert.That(
-                first.Contracts!.Target.TypeArguments[0].NullableAnnotation,
-                Is.EqualTo(NullableAnnotation.NotAnnotated));
-            Assert.That(
-                second.Contracts!.Target.TypeArguments[0].NullableAnnotation,
-                Is.EqualTo(NullableAnnotation.Annotated));
+            Assert.That(first.Contracts!.Target.TypeArguments[0].NullableAnnotation, Is.EqualTo(NullableAnnotation.NotAnnotated));
+            Assert.That(second.Contracts!.Target.TypeArguments[0].NullableAnnotation, Is.EqualTo(NullableAnnotation.Annotated));
         }
     }
 
@@ -658,12 +674,8 @@ public sealed class ConstructedGenericContractTests
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(
-                first.Callable.TypeArguments[0].NullableAnnotation,
-                Is.EqualTo(NullableAnnotation.NotAnnotated));
-            Assert.That(
-                second.Callable.TypeArguments[0].NullableAnnotation,
-                Is.EqualTo(NullableAnnotation.Annotated));
+            Assert.That(first.Callable.TypeArguments[0].NullableAnnotation, Is.EqualTo(NullableAnnotation.NotAnnotated));
+            Assert.That(second.Callable.TypeArguments[0].NullableAnnotation, Is.EqualTo(NullableAnnotation.Annotated));
         }
     }
 
@@ -686,11 +698,9 @@ public sealed class ConstructedGenericContractTests
                     _ = Target.Echo<string?>(null);
                 }
             }
-            """);
-        return new(
-            compilation,
-            await GetConstructedTargetsAsync(compilation, "Target.Echo"),
-            new ContractBinder(compilation));
+            """
+        );
+        return new(compilation, await GetConstructedTargetsAsync(compilation, "Target.Echo"), new ContractBinder(compilation));
     }
 
     [Test]
@@ -718,24 +728,19 @@ public sealed class ConstructedGenericContractTests
                     _ = target.Echo<string?>(null);
                 }
             }
-            """);
+            """
+        );
         var targets = await GetConstructedTargetsAsync(compilation, "target.Echo");
 
-        var first = new ContractBinder(compilation)
-            .Bind(targets[0]);
-        var second = new ContractBinder(compilation)
-            .Bind(targets[1]);
+        var first = new ContractBinder(compilation).Bind(targets[0]);
+        var second = new ContractBinder(compilation).Bind(targets[1]);
 
         using (Assert.EnterMultipleScope())
         {
             Assert.That(first.IsSuccess, Is.True, first.Failure.ToString());
             Assert.That(second.IsSuccess, Is.True, second.Failure.ToString());
-            Assert.That(
-                first.Contracts!.Source.TypeArguments[0].NullableAnnotation,
-                Is.EqualTo(NullableAnnotation.NotAnnotated));
-            Assert.That(
-                second.Contracts!.Source.TypeArguments[0].NullableAnnotation,
-                Is.EqualTo(NullableAnnotation.Annotated));
+            Assert.That(first.Contracts!.Source.TypeArguments[0].NullableAnnotation, Is.EqualTo(NullableAnnotation.NotAnnotated));
+            Assert.That(second.Contracts!.Source.TypeArguments[0].NullableAnnotation, Is.EqualTo(NullableAnnotation.Annotated));
         }
     }
 
@@ -769,7 +774,8 @@ public sealed class ConstructedGenericContractTests
                     target.Read<string>(value);
             }
             """,
-            expectedClauses: 2);
+            expectedClauses: 2
+        );
     }
 
     [Test]
@@ -792,7 +798,8 @@ public sealed class ConstructedGenericContractTests
                     Target<string>.Read(value);
             }
             """,
-            ContractBindingFailure.ResultOutsideEnsures);
+            ContractBindingFailure.ResultOutsideEnsures
+        );
     }
 
     [Test]
@@ -820,7 +827,8 @@ public sealed class ConstructedGenericContractTests
                     target.Read(value);
             }
             """,
-            ContractBindingFailure.ResultOutsideEnsures);
+            ContractBindingFailure.ResultOutsideEnsures
+        );
     }
 
     private static async Task AssertBindsAsync(string source, int expectedClauses)
@@ -832,23 +840,17 @@ public sealed class ConstructedGenericContractTests
             .DescendantNodes()
             .OfType<InvocationExpressionSyntax>()
             .Last();
-        var target = compilation.GetSemanticModel(tree)
-            .GetSymbolInfo(invocation)
-            .Symbol as IMethodSymbol ??
-            throw new InvalidOperationException(invocation.ToString());
+        var target =
+            compilation.GetSemanticModel(tree).GetSymbolInfo(invocation).Symbol as IMethodSymbol
+            ?? throw new InvalidOperationException(invocation.ToString());
 
-        var result = new ContractBinder(compilation)
-            .Bind(target);
+        var result = new ContractBinder(compilation).Bind(target);
 
         Assert.That(result.IsSuccess, Is.True, result.Failure.ToString());
-        Assert.That(
-            result.Contracts!.Clauses,
-            Has.Length.EqualTo(expectedClauses));
+        Assert.That(result.Contracts!.Clauses, Has.Length.EqualTo(expectedClauses));
     }
 
-    private static async Task AssertFailureAsync(
-        string source,
-        ContractBindingFailure expectedFailure)
+    private static async Task AssertFailureAsync(string source, ContractBindingFailure expectedFailure)
     {
         System.ArgumentNullException.ThrowIfNull(source);
         var compilation = CreateCompilation(source);
@@ -857,10 +859,9 @@ public sealed class ConstructedGenericContractTests
             .DescendantNodes()
             .OfType<InvocationExpressionSyntax>()
             .Last();
-        var target = compilation.GetSemanticModel(tree)
-            .GetSymbolInfo(invocation)
-            .Symbol as IMethodSymbol ??
-            throw new InvalidOperationException(invocation.ToString());
+        var target =
+            compilation.GetSemanticModel(tree).GetSymbolInfo(invocation).Symbol as IMethodSymbol
+            ?? throw new InvalidOperationException(invocation.ToString());
 
         // Expression failures belong to the Total binder, which may reject
         // the whole target before reaching the expression; either way the
@@ -868,14 +869,12 @@ public sealed class ConstructedGenericContractTests
         if (expectedFailure == ContractBindingFailure.UnsupportedExpression)
         {
             var factory = new IrFactory();
-            var total = new TotalContractBinder(compilation, factory)
-                .BindTotal(new TotalLoweringContext(factory, target));
+            var total = new TotalContractBinder(compilation, factory).BindTotal(new TotalLoweringContext(factory, target));
             Assert.That(total.IsSuccess, Is.False);
             return;
         }
 
-        var result = new ContractBinder(compilation)
-            .Bind(target);
+        var result = new ContractBinder(compilation).Bind(target);
 
         Assert.That(result.IsSuccess, Is.False);
         Assert.That(result.Failure, Is.EqualTo(expectedFailure));
@@ -883,38 +882,39 @@ public sealed class ConstructedGenericContractTests
 
     private static async Task<ImmutableArray<IMethodSymbol>> GetConstructedTargetsAsync(
         CSharpCompilation compilation,
-        string expressionPrefix)
+        string expressionPrefix
+    )
     {
         System.ArgumentNullException.ThrowIfNull(compilation);
         System.ArgumentNullException.ThrowIfNull(expressionPrefix);
         var tree = compilation.SyntaxTrees.Single();
         var semanticModel = compilation.GetSemanticModel(tree);
-        return [.. (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
-            .DescendantNodes()
-            .OfType<InvocationExpressionSyntax>()
-            .Where(invocation => invocation.Expression.ToString()
-                .StartsWith(expressionPrefix, StringComparison.Ordinal))
-            .Select(invocation => semanticModel.GetSymbolInfo(invocation).Symbol)
-            .OfType<IMethodSymbol>()];
+        return
+        [
+            .. (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+                .DescendantNodes()
+                .OfType<InvocationExpressionSyntax>()
+                .Where(invocation => invocation.Expression.ToString().StartsWith(expressionPrefix, StringComparison.Ordinal))
+                .Select(invocation => semanticModel.GetSymbolInfo(invocation).Symbol)
+                .OfType<IMethodSymbol>(),
+        ];
     }
 
     private static CSharpCompilation CreateCompilation(string source)
     {
         System.ArgumentNullException.ThrowIfNull(source);
-        return TestCompilation.Create(
-            "ConstructedContracts",
-            source,
-            allowUnsafe: true);
+        return TestCompilation.Create("ConstructedContracts", source, allowUnsafe: true);
     }
 
     private sealed record ConstructedMethodFixture(
         CSharpCompilation Compilation,
         ImmutableArray<IMethodSymbol> Targets,
-        ContractBinder Binder)
+        ContractBinder Binder
+    )
     {
         public CSharpCompilation Compilation { get; init; } = Compilation ?? throw new System.ArgumentNullException(nameof(Compilation));
         public ContractBinder Binder { get; init; } = Binder ?? throw new System.ArgumentNullException(nameof(Binder));
-        public ImmutableArray<IMethodSymbol> Targets { get; init; } = Targets.IsDefault ? throw new System.ArgumentException("Array must be initialized.", nameof(Targets)) : Targets;
+        public ImmutableArray<IMethodSymbol> Targets { get; init; } =
+            Targets.IsDefault ? throw new System.ArgumentException("Array must be initialized.", nameof(Targets)) : Targets;
     }
-
 }

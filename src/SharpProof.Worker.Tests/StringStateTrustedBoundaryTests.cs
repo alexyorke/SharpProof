@@ -38,45 +38,81 @@ internal sealed class StringStateTrustedBoundaryTests
     public async Task ContentEqualityAcrossTrustedWriterIsNotProven(bool throws, string read)
     {
         ArgumentNullException.ThrowIfNull(read);
+
         using var directory = new TempDirectory("sharpproof-string-writer");
         var external = TestCompilation.Create("StringWriter", WriterSource(throws));
         var path = Path.Combine(directory.FullName, "StringWriter.dll");
+
         Assert.That(external.Emit(path).Success, Is.True);
 
         // The declared effect is realizable: the boundary really rewrites a non-interned string's characters.
         var runtime = System.Reflection.Assembly.Load(await File.ReadAllBytesAsync(path));
         var text = new string(['a', 'b', 'c']);
+
         Assert.That(text == "abc", Is.True);
+
         var mutate = runtime.GetType("Boundary")!.GetMethod("Mutate")!.CreateDelegate<Func<string, bool>>();
         if (throws)
-        { Assert.Throws<InvalidOperationException>((Action)(() => mutate(text))); }
+        {
+            Assert.Throws<InvalidOperationException>((Action)(() => mutate(text)));
+        }
         else
-        { Assert.That(mutate(text), Is.True); }
+        {
+            Assert.That(mutate(text), Is.True);
+        }
+
         Assert.That(text == "abc", Is.False, "The declared writer must change the string for the claim to be unsound.");
 
         var body = "bool before = value == \"abc\"; " + read;
-        var source = "using SharpProof.Attributes; public static class Subject { public static bool Target(string value) { " +
-            "Contract.Ensures(Contract.Result<bool>()); " + body + " } }";
-        var compilation = CSharpCompilation.Create("StringStateTrustedCaller", [CSharpSyntaxTree.ParseText(source,
-            (CSharpParseOptions)external.SyntaxTrees.Single().Options, "Subject.cs")],
-            external.References.Append(MetadataReference.CreateFromFile(path)), external.Options);
+        var source =
+            "using SharpProof.Attributes; public static class Subject { public static bool Target(string value) { "
+            + "Contract.Ensures(Contract.Result<bool>()); "
+            + body
+            + " } }";
+        var compilation = CSharpCompilation.Create(
+            "StringStateTrustedCaller",
+            [CSharpSyntaxTree.ParseText(source, (CSharpParseOptions)external.SyntaxTrees.Single().Options, "Subject.cs")],
+            external.References.Append(MetadataReference.CreateFromFile(path)),
+            external.Options
+        );
         TestCompilation.AssertNoErrors(compilation);
-        var artifact = CompilerManifestArtifactProducer.Create(compilation, "/project", "net9.0", WorkerFeatureSet.All,
-            new ClaimManifestBuilder(compilation).Build(), WorkerBudgets.DefaultMaximumExpressionDepth, TestContext.CurrentContext.CancellationToken);
+        var artifact = CompilerManifestArtifactProducer.Create(
+            compilation,
+            "/project",
+            "net9.0",
+            WorkerFeatureSet.All,
+            new ClaimManifestBuilder(compilation).Build(),
+            WorkerBudgets.DefaultMaximumExpressionDepth,
+            TestContext.CurrentContext.CancellationToken
+        );
         using var project = await ShadowTestProject.CreateAsync(artifact);
         var preparation = project.Snapshot.Callables.Single();
+
         Assert.That(preparation.Total, Is.Not.Null, preparation.FailureReason.ToString());
+
         var candidate = PassiveCallableArtifactAdapter.Enroll(preparation)!;
         var call = candidate.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrCallInstruction>().Single();
         var description = candidate.Factory.GetString(candidate.Factory.GetOperationInfo(call.Operation).Description!.Value);
+
         Assert.That(description, Does.StartWith("opaque-call:"));
+
         var effects = int.Parse(description.Split(':')[1], System.Globalization.CultureInfo.InvariantCulture);
+
         Assert.That(effects & 4, Is.EqualTo(4), "The call must carry the Writes effect.");
 
         if (throws)
-        { Assert.That(effects & 1, Is.EqualTo(1), "The throwing writer must reach the handler."); }
+        {
+            Assert.That(effects & 1, Is.EqualTo(1), "The throwing writer must reach the handler.");
+        }
 
-        if (!PassiveCallableVcBuilder.TryBuild(candidate, out var plan, out var reason, cancellationToken: TestContext.CurrentContext.CancellationToken))
+        if (
+            !PassiveCallableVcBuilder.TryBuild(
+                candidate,
+                out var plan,
+                out var reason,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            )
+        )
         {
             // Declining the string observation after the write is sound: nothing is proven.
             Assert.That(reason, Is.EqualTo(WorkerClaimReason.UnsupportedBody));
@@ -84,6 +120,7 @@ internal sealed class StringStateTrustedBoundaryTests
         }
         using var solver = new PassiveCallableSolver(plan!);
         var result = await solver.VerifyEnsuresAsync(0, cancellationToken: TestContext.CurrentContext.CancellationToken);
+
         Assert.That(result.Outcome, Is.Not.TypeOf<ProvenOutcome>(), result.Reason.ToString());
     }
 }

@@ -17,8 +17,7 @@ internal sealed partial class WorkerTests
         {
             var marker = Environment.GetEnvironmentVariable(markerVariable)
                 ?? throw new AssertionException("Child marker path is missing.");
-            var token = Environment.GetEnvironmentVariable(tokenVariable)
-                ?? throw new AssertionException("Child marker token is missing.");
+            var token = Environment.GetEnvironmentVariable(tokenVariable) ?? throw new AssertionException("Child marker token is missing.");
             await VerifyTerminatedLauncherChildAsync(marker, token);
             await File.WriteAllTextAsync(marker + ".completed", token);
             return;
@@ -27,11 +26,18 @@ internal sealed partial class WorkerTests
         using var temporary = new TempDirectory("worker-termination-child-");
         var ready = Path.Combine(temporary.FullName, "ready");
         var identity = Guid.NewGuid().ToString("N");
-        var startInfo = ProcessRunner.CreateStartInfo(Environment.CurrentDirectory, "dotnet", [
-            "vstest", typeof(WorkerTests).Assembly.Location,
-            "/TestCaseFilter:FullyQualifiedName=" + typeof(WorkerTests).FullName + "." +
-                nameof(IsolatedLauncherTerminationPublishesActualCanceledResponse)
-        ]);
+        var startInfo = ProcessRunner.CreateStartInfo(
+            Environment.CurrentDirectory,
+            "dotnet",
+            [
+                "vstest",
+                typeof(WorkerTests).Assembly.Location,
+                "/TestCaseFilter:FullyQualifiedName="
+                    + typeof(WorkerTests).FullName
+                    + "."
+                    + nameof(IsolatedLauncherTerminationPublishesActualCanceledResponse),
+            ]
+        );
         startInfo.Environment[childVariable] = "1";
         startInfo.Environment[markerVariable] = ready;
         startInfo.Environment[tokenVariable] = identity;
@@ -58,9 +64,12 @@ internal sealed partial class WorkerTests
                 Assert.That(childPid, Is.Not.EqualTo(Environment.ProcessId));
                 Assert.That(child.IsCompleted, Is.False);
             }
-            var signal = await ProcessRunner.RunCapturedAsync(Environment.CurrentDirectory,
-                "/bin/bash", ["-c", "kill -TERM \"$1\"", "sharpproof-owned-child",
-                childPid.ToString(CultureInfo.InvariantCulture)], TestContext.CurrentContext.CancellationToken);
+            var signal = await ProcessRunner.RunCapturedAsync(
+                Environment.CurrentDirectory,
+                "/bin/bash",
+                ["-c", "kill -TERM \"$1\"", "sharpproof-owned-child", childPid.ToString(CultureInfo.InvariantCulture)],
+                TestContext.CurrentContext.CancellationToken
+            );
             Assert.That(signal.ExitCode, Is.Zero, signal.CombinedOutput);
             var completed = await child;
             Assert.That(File.Exists(ready + ".completed"), Is.True, completed.CombinedOutput);
@@ -74,11 +83,14 @@ internal sealed partial class WorkerTests
         finally
         {
             if (!child.IsCompleted)
-            { await cleanup.CancelAsync(); }
+            {
+                await cleanup.CancelAsync();
+            }
             try
-            { await child; }
-            catch (OperationCanceledException) when (cleanup.IsCancellationRequested)
-            { }
+            {
+                await child;
+            }
+            catch (OperationCanceledException) when (cleanup.IsCancellationRequested) { }
         }
     }
 
@@ -97,24 +109,42 @@ internal sealed partial class WorkerTests
         try
         {
             Console.SetError(diagnostic);
-            exitCode = await Launcher.Program.RunMain([
-                "verify", "--request", requestPath, "--result", resultPath,
-                "--compiler-manifest", originalRequest.CompilerManifest.Path,
-                "--verify-policy", "advisory", "--assumption-policy", "allow", "--cache-enabled", "false"
-            ], async (request, cancellationToken) =>
-            {
-                System.ArgumentNullException.ThrowIfNull(request);
-                using var worker = new SharpProofWorker(new SignalingDelayingBackend(started));
-                var verification = worker.VerifyAsync(request, cancellationToken);
-                await Task.WhenAny(started.Task, verification);
-                Assert.That(started.Task.IsCompleted, Is.True, "The worker completed before backend start.");
-                // The handler is registered before RunMain invokes this callback.
-                // Only actual backend start permits publishing the child PID.
-                await File.WriteAllLinesAsync(marker + ".pending", [token,
-                    Environment.ProcessId.ToString(CultureInfo.InvariantCulture)], TestContext.CurrentContext.CancellationToken);
-                File.Move(marker + ".pending", marker);
-                return await verification;
-            }, validatePreflight: null, cancellationToken: TestContext.CurrentContext.CancellationToken);
+            exitCode = await Launcher.Program.RunMain(
+                [
+                    "verify",
+                    "--request",
+                    requestPath,
+                    "--result",
+                    resultPath,
+                    "--compiler-manifest",
+                    originalRequest.CompilerManifest.Path,
+                    "--verify-policy",
+                    "advisory",
+                    "--assumption-policy",
+                    "allow",
+                    "--cache-enabled",
+                    "false",
+                ],
+                async (request, cancellationToken) =>
+                {
+                    System.ArgumentNullException.ThrowIfNull(request);
+                    using var worker = new SharpProofWorker(new SignalingDelayingBackend(started));
+                    var verification = worker.VerifyAsync(request, cancellationToken);
+                    await Task.WhenAny(started.Task, verification);
+                    Assert.That(started.Task.IsCompleted, Is.True, "The worker completed before backend start.");
+                    // The handler is registered before RunMain invokes this callback.
+                    // Only actual backend start permits publishing the child PID.
+                    await File.WriteAllLinesAsync(
+                        marker + ".pending",
+                        [token, Environment.ProcessId.ToString(CultureInfo.InvariantCulture)],
+                        TestContext.CurrentContext.CancellationToken
+                    );
+                    File.Move(marker + ".pending", marker);
+                    return await verification;
+                },
+                validatePreflight: null,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            );
         }
         finally
         {

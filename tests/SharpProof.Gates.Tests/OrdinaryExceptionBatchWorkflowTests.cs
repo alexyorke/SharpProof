@@ -20,22 +20,44 @@ public sealed class OrdinaryExceptionBatchWorkflowTests
             }
             """;
         var root = CSharpSyntaxTree.ParseText(source).GetCompilationUnitRoot();
-        var file = new OpenSourceCorpusFile("fixture", "ordinary-batch.cs",
-            OpenSourceCorpusCatalog.ComputeNormalizedSha256(source), source);
-        var methods = root.DescendantNodes().OfType<MethodDeclarationSyntax>().Select(declaration =>
-        {
-            System.ArgumentNullException.ThrowIfNull(declaration);
-            var span = declaration.GetLocation().GetLineSpan();
-            return new OpenSourceCorpusMethod("ordinary-" + declaration.Identifier.ValueText, "fixture", file.Path,
-                span.StartLinePosition.Line + 1, span.EndLinePosition.Line + 1,
-                OpenSourceCorpusCatalog.ComputeNormalizedSha256(OpenSourceCorpusCatalog.GetDeclaration(declaration)),
-                declaration.Identifier.ValueText, "effects", CorpusVerdict.Refuted, CorpusSupport.Supported);
-        }).ToImmutableArray();
+        var file = new OpenSourceCorpusFile(
+            "fixture",
+            "ordinary-batch.cs",
+            OpenSourceCorpusCatalog.ComputeNormalizedSha256(source),
+            source
+        );
+        var methods = root.DescendantNodes()
+            .OfType<MethodDeclarationSyntax>()
+            .Select(declaration =>
+            {
+                System.ArgumentNullException.ThrowIfNull(declaration);
+                var span = declaration.GetLocation().GetLineSpan();
+                return new OpenSourceCorpusMethod(
+                    "ordinary-" + declaration.Identifier.ValueText,
+                    "fixture",
+                    file.Path,
+                    span.StartLinePosition.Line + 1,
+                    span.EndLinePosition.Line + 1,
+                    OpenSourceCorpusCatalog.ComputeNormalizedSha256(OpenSourceCorpusCatalog.GetDeclaration(declaration)),
+                    declaration.Identifier.ValueText,
+                    "effects",
+                    CorpusVerdict.Refuted,
+                    CorpusSupport.Supported
+                );
+            })
+            .ToImmutableArray();
+
         var document = new OpenSourceCorpusDocument(2, [], [file], methods);
         var compilation = OpenSourceCorpusRunner.PrepareExceptionProbe(document, TestContext.CurrentContext.CancellationToken);
 
-        var report = await NativeEffectOracleGate.ObserveAsync(compilation,
-            methods.Select(static method => method.Id).ToImmutableArray(), RepositoryLayout.FindRoot(), "ordinary-batch", 2, cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var report = await NativeEffectOracleGate.ObserveAsync(
+            compilation,
+            methods.Select(static method => method.Id).ToImmutableArray(),
+            RepositoryLayout.FindRoot(),
+            "ordinary-batch",
+            2,
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
 
         using (Assert.EnterMultipleScope())
         {

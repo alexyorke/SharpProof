@@ -28,6 +28,7 @@ public sealed class ReadOnlyStructParameterTests
     public async Task ItsValueIsRead(string parameters, string requires, string body)
     {
         var result = await VerifyAsync(parameters, requires, body);
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
@@ -38,18 +39,27 @@ public sealed class ReadOnlyStructParameterTests
     public async Task AWriteOrCallMayChangeIt(string parameters, string requires, string body)
     {
         var result = await VerifyAsync(parameters, requires, body);
+
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven));
     }
 
     private static async Task<WorkerClaimResult> VerifyAsync(string parameters, string requires, string body)
     {
-        var source = Declarations + "public static class C { public static int M(" + parameters + ") { Contract.Requires(" +
-            requires + "); Contract.Ensures(Contract.Result<int>() == 0); " + body + " } }";
+        var source =
+            Declarations
+            + "public static class C { public static int M("
+            + parameters
+            + ") { Contract.Requires("
+            + requires
+            + "); Contract.Ensures(Contract.Result<int>() == 0); "
+            + body
+            + " } }";
         using var project = await ShadowTestProject.CreateAsync(source);
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
-        var claim = response.Manifest.Claims.Single(static claim => claim.CallableId.Contains("C.M", System.StringComparison.Ordinal) &&
-            claim.Kind == WorkerClaimKind.Postcondition);
+        var claim = response.Manifest.Claims.Single(static claim =>
+            claim.CallableId.Contains("C.M", System.StringComparison.Ordinal) && claim.Kind == WorkerClaimKind.Postcondition
+        );
         return response.ClaimResults.Single(result => result.ClaimId == claim.ClaimId);
     }
 }

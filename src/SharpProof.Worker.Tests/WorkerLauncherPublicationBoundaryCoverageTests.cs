@@ -10,6 +10,7 @@ internal sealed partial class WorkerTests
     public async Task PublicationPreservesPrivateInputsAndPublishesDistinctMembers(string alias)
     {
         System.ArgumentNullException.ThrowIfNull(alias);
+
         using var project = await TestProject.CreateAsync(TautologySource);
         var sourceRequest = await project.CreateRequestAsync(cacheEnabled: false);
         var privateRequest = Path.Combine(project.DirectoryPath, "private-request.json");
@@ -21,7 +22,7 @@ internal sealed partial class WorkerTests
             "request" => privateRequest,
             "result" => privateResult,
             "manifest" => privateManifest,
-            _ => Path.Combine(project.DirectoryPath, "published-request.json")
+            _ => Path.Combine(project.DirectoryPath, "published-request.json"),
         };
         var publishedResult = Path.Combine(project.DirectoryPath, "published-result.json");
         var publishedManifest = Path.Combine(project.DirectoryPath, "published-manifest.json");
@@ -31,15 +32,34 @@ internal sealed partial class WorkerTests
         try
         {
             Console.SetError(diagnostic);
-            exitCode = await Launcher.Program.RunMain([
-                "verify", "--worker", typeof(SharpProofWorker).Assembly.Location,
-                "--request", privateRequest, "--result", privateResult,
-                "--compiler-manifest", privateManifest,
-                "--verify-policy", "advisory", "--assumption-policy", "allow",
-                "--cache-enabled", "false",
-                "--publish-request", publishedRequest, "--publish-result", publishedResult,
-                "--publish-compiler-manifest", publishedManifest
-            ], verify: null, validatePreflight: null, cancellationToken: TestContext.CurrentContext.CancellationToken);
+            exitCode = await Launcher.Program.RunMain(
+                [
+                    "verify",
+                    "--worker",
+                    typeof(SharpProofWorker).Assembly.Location,
+                    "--request",
+                    privateRequest,
+                    "--result",
+                    privateResult,
+                    "--compiler-manifest",
+                    privateManifest,
+                    "--verify-policy",
+                    "advisory",
+                    "--assumption-policy",
+                    "allow",
+                    "--cache-enabled",
+                    "false",
+                    "--publish-request",
+                    publishedRequest,
+                    "--publish-result",
+                    publishedResult,
+                    "--publish-compiler-manifest",
+                    publishedManifest,
+                ],
+                verify: null,
+                validatePreflight: null,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            );
         }
         finally
         {
@@ -48,6 +68,7 @@ internal sealed partial class WorkerTests
 
         var response = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(privateResult))
             ?? throw new AssertionException("The launcher did not produce a private response.");
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(response.ClaimResults.Single().Outcome, Is.EqualTo(WorkerClaimOutcome.Proven));

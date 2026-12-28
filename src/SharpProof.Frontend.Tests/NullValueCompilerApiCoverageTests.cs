@@ -9,6 +9,4 @@ using SharpProof.Ir;
 namespace SharpProof.Frontend.Test;
 
 [TestFixture]
-public sealed class NullValueCompilerApiCoverageTests
-{
-}
+public sealed class NullValueCompilerApiCoverageTests { }

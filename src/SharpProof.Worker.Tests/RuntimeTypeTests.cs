@@ -25,13 +25,19 @@ public sealed class RuntimeTypeTests
     [TestCase("public static bool M(int x) { Contract.Ensures(Contract.Result<bool>()); object o = x; return o is int; }")]
     [TestCase("public static bool M(int x) { Contract.Ensures(!Contract.Result<bool>()); object o = x; return o is long; }")]
     [TestCase("public static bool M(int x) { Contract.Ensures(Contract.Result<bool>()); object o = x; return o is int?; }")]
-    [TestCase("public static bool M(int x) { Contract.Ensures(!Contract.Result<bool>()); object o = (System.DayOfWeek)x; return o is int?; }")]
+    [TestCase(
+        "public static bool M(int x) { Contract.Ensures(!Contract.Result<bool>()); object o = (System.DayOfWeek)x; return o is int?; }"
+    )]
     [TestCase("public static bool M() { Contract.Ensures(!Contract.Result<bool>()); object o = null; return o is int?; }")]
     [TestCase("[EnforcePure] public static bool M(object o) { return o is System.Nullable<System.DateTime>; }")]
     [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x); object o = x; return (int)o; }")]
     [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x); object o = x; return o is int i ? i : 0; }")]
-    [TestCase("public static bool M() { Contract.Ensures(Contract.Result<bool>()); object e = new System.ArgumentException(\"m\"); return e is System.Exception; }")]
-    [TestCase("public static bool M() { Contract.Ensures(!Contract.Result<bool>()); object e = new System.Exception(\"m\"); return e is System.ArgumentException; }")]
+    [TestCase(
+        "public static bool M() { Contract.Ensures(Contract.Result<bool>()); object e = new System.ArgumentException(\"m\"); return e is System.Exception; }"
+    )]
+    [TestCase(
+        "public static bool M() { Contract.Ensures(!Contract.Result<bool>()); object e = new System.Exception(\"m\"); return e is System.ArgumentException; }"
+    )]
     [TestCase("public static bool M(long x) { Contract.Ensures(Contract.Result<bool>()); return new Span(x).Equals(new Span(x)); }")]
     [TestCase("[DoesNotThrow] public static int M(int x) { object o = x; return (int)o; }")]
     [TestCase("[EnforcePure] public static int M(int x) { return (int)(object)x; }")]
@@ -43,14 +49,20 @@ public sealed class RuntimeTypeTests
     [TestCase("[DoesNotThrow] public static int M(object o) { if (!(o is int[] a)) { return 0; } return a.Length; }")]
     [TestCase("[DoesNotThrow] public static int M(object o) { return o is int[][] a ? a.Length : 0; }")]
     [TestCase("[DoesNotThrow] public static int M(object o) { if (!(o is string[][] a)) { return 0; } return a.Length; }")]
-    [TestCase("[DoesNotThrow] public static int M(object o) { if (o is int[][] rows && rows.Length > 0) { var row = rows[0]; if (row != null && row.Length > 0) return row[0]; } return 0; }")]
+    [TestCase(
+        "[DoesNotThrow] public static int M(object o) { if (o is int[][] rows && rows.Length > 0) { var row = rows[0]; if (row != null && row.Length > 0) return row[0]; } return 0; }"
+    )]
     [TestCase("[DoesNotThrow] public static int M(object o) { return o is int[][] ? ((int[][])o).Length : 0; }")]
     [TestCase("[DoesNotThrow] public static bool M(object o) { return (o as int[][]) is null; }")]
-    [TestCase("public static int Positive(int x) { Contract.Requires(x >= 0); return x; } [DoesNotThrow] public static int M(object o) { return o is string s ? Positive(s.Length) : Positive(1); }")]
+    [TestCase(
+        "public static int Positive(int x) { Contract.Requires(x >= 0); return x; } [DoesNotThrow] public static int M(object o) { return o is string s ? Positive(s.Length) : Positive(1); }"
+    )]
     public async Task RuntimeTypeClaimsAreProven(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
+
         var result = await ResultAsync(member);
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
@@ -60,11 +72,15 @@ public sealed class RuntimeTypeTests
     [TestCase("[DoesNotThrow] public static int M(int x) { object o = x; return o is int k ? 10 / k : 0; }")]
     [TestCase("public static bool M(int x) { Contract.Ensures(Contract.Result<bool>()); object o = x; return o is long; }")]
     [TestCase("public static bool M(int x) { Contract.Ensures(Contract.Result<bool>()); object o = x; return o is long?; }")]
-    [TestCase("[DoesNotThrow] public static int M() { object e = new System.Exception(\"m\"); return ((System.ArgumentException)e).HResult; }")]
+    [TestCase(
+        "[DoesNotThrow] public static int M() { object e = new System.Exception(\"m\"); return ((System.ArgumentException)e).HResult; }"
+    )]
     public async Task WrongRuntimeTypeClaimsAreRefuted(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
+
         var result = await ResultAsync(member);
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted), result.Reason.ToString());
     }
 
@@ -77,6 +93,7 @@ public sealed class RuntimeTypeTests
     public async Task UnknownObjectsStayUnknown(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
+
         Assert.That((await ResultAsync(member)).Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
     }
 
@@ -87,6 +104,7 @@ public sealed class RuntimeTypeTests
     public async Task UnsupportedOrUnguardedJaggedArrayCastsStayUnknown(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
+
         Assert.That((await ResultAsync(member)).Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
     }
 
@@ -94,8 +112,10 @@ public sealed class RuntimeTypeTests
     [Test]
     public async Task BoxingIsAnAllocation()
     {
-        Assert.That((await ResultAsync("[ZeroAllocations] public static bool M(int x) { object o = x; return o is int; }")).Outcome,
-            Is.Not.EqualTo(WorkerClaimOutcome.Proven));
+        Assert.That(
+            (await ResultAsync("[ZeroAllocations] public static bool M(int x) { object o = x; return o is int; }")).Outcome,
+            Is.Not.EqualTo(WorkerClaimOutcome.Proven)
+        );
     }
 
     private static async Task<WorkerClaimResult> ResultAsync(string member)
@@ -104,10 +124,28 @@ public sealed class RuntimeTypeTests
         using var project = await ShadowTestProject.CreateAsync(Types + "\npublic static class C { " + member + " }\n");
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
-        Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete), response.FailureReason + " " + string.Join("; ", response.Errors.Select(static error => error.Code + ": " + error.Message)) + " | " +
-            string.Join("; ", response.ClaimResults.Select(result => response.Manifest.Claims.Single(claim => claim.ClaimId == result.ClaimId).Kind + "/" + result.Outcome + "/" + result.Reason)));
-        var claim = response.Manifest.Claims.Single(static claim => claim.CallableId.Contains("C.M", StringComparison.Ordinal) &&
-            claim.Kind is WorkerClaimKind.Postcondition or WorkerClaimKind.Effect);
+        Assert.That(
+            response.RunStatus,
+            Is.EqualTo(WorkerRunStatus.Complete),
+            response.FailureReason
+                + " "
+                + string.Join("; ", response.Errors.Select(static error => error.Code + ": " + error.Message))
+                + " | "
+                + string.Join(
+                    "; ",
+                    response.ClaimResults.Select(result =>
+                        response.Manifest.Claims.Single(claim => claim.ClaimId == result.ClaimId).Kind
+                        + "/"
+                        + result.Outcome
+                        + "/"
+                        + result.Reason
+                    )
+                )
+        );
+        var claim = response.Manifest.Claims.Single(static claim =>
+            claim.CallableId.Contains("C.M", StringComparison.Ordinal)
+            && claim.Kind is WorkerClaimKind.Postcondition or WorkerClaimKind.Effect
+        );
         return response.ClaimResults.Single(result => result.ClaimId == claim.ClaimId);
     }
 }

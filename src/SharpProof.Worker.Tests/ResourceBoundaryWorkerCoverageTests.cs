@@ -14,20 +14,32 @@ public sealed class ResourceBoundaryWorkerCoverageTests
     [TestCase(3)]
     public void AccountingTraversalUsesOneBudgetForEveryVisitedNode(int budget)
     {
-        var rank = new ResourceLoopRank(ResourceLoopKind.IncreasingAdd, ResourceExpression.Zero,
-            ResourceExpression.One, 1, 32, false);
-        var program = ResourceProgram.CreditLoop(rank, new ResourceCreditShape(0, 1, 32, false),
-            ResourceProgram.Zero, ResourceProgram.Zero);
+        var rank = new ResourceLoopRank(ResourceLoopKind.IncreasingAdd, ResourceExpression.Zero, ResourceExpression.One, 1, 32, false);
+        var program = ResourceProgram.CreditLoop(
+            rank,
+            new ResourceCreditShape(0, 1, 32, false),
+            ResourceProgram.Zero,
+            ResourceProgram.Zero
+        );
         if (budget < 3)
         {
-            Assert.That(InvokeFailure(typeof(NativeResourceAccountingVerifier), "Collect",
-                [program, budget, TestContext.CurrentContext.CancellationToken]), Is.TypeOf<ResourceExpressionLimitException>());
+            Assert.That(
+                InvokeFailure(
+                    typeof(NativeResourceAccountingVerifier),
+                    "Collect",
+                    [program, budget, TestContext.CurrentContext.CancellationToken]
+                ),
+                Is.TypeOf<ResourceExpressionLimitException>()
+            );
             return;
         }
         var method = typeof(NativeResourceAccountingVerifier).GetMethod("Collect", BindingFlags.NonPublic | BindingFlags.Static);
+
         Assert.That(method, Is.Not.Null);
-        var evidence = (WorkerResourceAccountingEvidence[])method!.Invoke(null,
-            [program, budget, TestContext.CurrentContext.CancellationToken])!;
+
+        var evidence = (WorkerResourceAccountingEvidence[])
+            method!.Invoke(null, [program, budget, TestContext.CurrentContext.CancellationToken])!;
+
         Assert.That(evidence, Has.Length.EqualTo(1));
         Assert.That(evidence.Single().MaximumSpend, Is.EqualTo("1"));
     }
@@ -41,10 +53,13 @@ public sealed class ResourceBoundaryWorkerCoverageTests
     public void MetricProjectionUsesOnlyTheCorrespondingVerifiedBound(int metric, int expected)
     {
         var method = typeof(NativeResourceContractVerifier).GetMethod("SelectUpperBound", BindingFlags.NonPublic | BindingFlags.Static);
+
         Assert.That(method, Is.Not.Null);
+
         var cost = new NativeResourceCost(ResourceExpression.One, ResourceExpression.Literal(2), ResourceExpression.Literal(3));
-        var bound = (ResourceExpression)method!.Invoke(null,
-            [(WorkerResourceMetric)metric, cost, ResourceExpression.Literal(4), ResourceExpression.Literal(5)])!;
+        var bound = (ResourceExpression)
+            method!.Invoke(null, [(WorkerResourceMetric)metric, cost, ResourceExpression.Literal(4), ResourceExpression.Literal(5)])!;
+
         Assert.That(bound.Constant, Is.EqualTo(new System.Numerics.BigInteger(expected)));
     }
 
@@ -52,8 +67,12 @@ public sealed class ResourceBoundaryWorkerCoverageTests
     public void UnknownMetricCannotSelectAnUnrelatedVerifiedBound()
     {
         var cost = new NativeResourceCost(ResourceExpression.One, ResourceExpression.One, ResourceExpression.One);
-        var failure = InvokeFailure(typeof(NativeResourceContractVerifier), "SelectUpperBound",
-            [(WorkerResourceMetric)999, cost, ResourceExpression.One, ResourceExpression.One]);
+        var failure = InvokeFailure(
+            typeof(NativeResourceContractVerifier),
+            "SelectUpperBound",
+            [(WorkerResourceMetric)999, cost, ResourceExpression.One, ResourceExpression.One]
+        );
+
         Assert.That(failure, Is.TypeOf<InvalidDataException>());
         Assert.That(failure.Message, Is.EqualTo("Resource metric is unsupported."));
     }
@@ -71,6 +90,7 @@ public sealed class ResourceBoundaryWorkerCoverageTests
             return;
         }
         var method = typeof(NativeResourceViolationReplay).GetMethod("ReadReplayInput", BindingFlags.NonPublic | BindingFlags.Static);
+
         Assert.That(method, Is.Not.Null);
         Assert.That(method!.Invoke(null, [ResourceInputKind.NonNegativeScalar, value]), Is.EqualTo(new System.Numerics.BigInteger(7)));
     }
@@ -81,9 +101,13 @@ public sealed class ResourceBoundaryWorkerCoverageTests
     {
         var shape = ResourceAllocationShape.String(ResourceExpression.Literal(2));
         var compatible = ResourceRuntimeLayout.Bound(shape, Layout(), TestContext.CurrentContext.CancellationToken);
-        var incompatible = ResourceRuntimeLayout.Bound(shape, new("CoreCLR", "8.0.32", "x86", 4),
-            TestContext.CurrentContext.CancellationToken);
+        var incompatible = ResourceRuntimeLayout.Bound(
+            shape,
+            new("CoreCLR", "8.0.32", "x86", 4),
+            TestContext.CurrentContext.CancellationToken
+        );
         var method = typeof(NativeResourceViolationReplay).GetMethod("ReadFootprintBytes", BindingFlags.NonPublic | BindingFlags.Static);
+
         Assert.That(method, Is.Not.Null);
 
         Assert.That(method!.Invoke(null, [compatible, requireExact]), Is.EqualTo(new System.Numerics.BigInteger(32)));
@@ -96,8 +120,11 @@ public sealed class ResourceBoundaryWorkerCoverageTests
     {
         var shape = ResourceAllocationShape.Object([.. Enumerable.Repeat(ResourceStorageKind.Byte, 9)]);
         var footprint = ResourceRuntimeLayout.Bound(shape, Layout(), TestContext.CurrentContext.CancellationToken);
+
         Assert.That(footprint.Bounds!.IsExact, Is.False);
+
         var method = typeof(NativeResourceViolationReplay).GetMethod("ReadFootprintBytes", BindingFlags.NonPublic | BindingFlags.Static);
+
         Assert.That(method, Is.Not.Null);
 
         var bytes = method!.Invoke(null, [footprint, requireExact]);
@@ -112,10 +139,13 @@ public sealed class ResourceBoundaryWorkerCoverageTests
     public void IncompleteExpectedEvidenceCannotPublishAnAverage(int missing)
     {
         var distribution = new ResourceBooleanDistribution(0, "selected", 1, 1);
-        var check = new NativeResourceExpectedCheck(missing == 0 ? null : distribution,
+        var check = new NativeResourceExpectedCheck(
+            missing == 0 ? null : distribution,
             missing == 1 ? null : ResourceExpression.One,
             missing == 2 ? null : ResourceExpression.One,
-            missing == 3 ? null : ResourceExpression.One, null);
+            missing == 3 ? null : ResourceExpression.One,
+            null
+        );
 
         var evidence = NativeResourceExpectedVerifier.Project(check);
 
@@ -128,16 +158,17 @@ public sealed class ResourceBoundaryWorkerCoverageTests
     [Test]
     public void MoreThanSixteenCreditSummariesCannotPublishPartialAccounting()
     {
-        var rank = new ResourceLoopRank(ResourceLoopKind.IncreasingAdd, ResourceExpression.Zero,
-            ResourceExpression.One, 1, 32, false);
-        var credit = ResourceProgram.CreditLoop(rank, new ResourceCreditShape(0, 1, 32, false),
-            ResourceProgram.Zero, ResourceProgram.Zero);
+        var rank = new ResourceLoopRank(ResourceLoopKind.IncreasingAdd, ResourceExpression.Zero, ResourceExpression.One, 1, 32, false);
+        var credit = ResourceProgram.CreditLoop(rank, new ResourceCreditShape(0, 1, 32, false), ResourceProgram.Zero, ResourceProgram.Zero);
         var program = credit;
         for (var index = 1; index < 17; index++)
-        { program = ResourceProgram.Sequence(program, credit); }
+        {
+            program = ResourceProgram.Sequence(program, credit);
+        }
 
-        Assert.Throws<ResourceExpressionLimitException>((Action)(() =>
-            NativeResourceAccountingVerifier.Evidence(program, TestContext.CurrentContext.CancellationToken)));
+        Assert.Throws<ResourceExpressionLimitException>(
+            (Action)(() => NativeResourceAccountingVerifier.Evidence(program, TestContext.CurrentContext.CancellationToken))
+        );
     }
 
     [TestCase("allocation", "UnsupportedResourceAllocationSemantics")]
@@ -146,9 +177,12 @@ public sealed class ResourceBoundaryWorkerCoverageTests
     {
         ArgumentNullException.ThrowIfNull(pass);
         ArgumentNullException.ThrowIfNull(reason);
+
         var type = pass == "allocation" ? typeof(NativeResourceAllocationVerifier) : typeof(NativeResourceProgramVerifier);
-        var arguments = pass == "allocation" ? new object[] { ResourceProgram.MetadataBoundary, Layout(), TestContext.CurrentContext.CancellationToken } :
-            new object[] { ResourceProgram.MetadataBoundary, TestContext.CurrentContext.CancellationToken };
+        var arguments =
+            pass == "allocation"
+                ? new object[] { ResourceProgram.MetadataBoundary, Layout(), TestContext.CurrentContext.CancellationToken }
+                : new object[] { ResourceProgram.MetadataBoundary, TestContext.CurrentContext.CancellationToken };
 
         var exception = InvokeFailure(type, pass == "allocation" ? "Visit" : "VisitLower", arguments);
 
@@ -159,12 +193,14 @@ public sealed class ResourceBoundaryWorkerCoverageTests
     [Test]
     public void LowerCostTraversalRejectsAnUnknownLoopKind()
     {
-        var rank = new ResourceLoopRank((ResourceLoopKind)999, ResourceExpression.Zero,
-            ResourceExpression.One, 1, 32, false);
+        var rank = new ResourceLoopRank((ResourceLoopKind)999, ResourceExpression.Zero, ResourceExpression.One, 1, 32, false);
         var program = ResourceProgram.Repeat(rank, ResourceRepeatKind.Loop, ResourceProgram.Zero);
 
-        var exception = InvokeFailure(typeof(NativeResourceProgramVerifier), "VisitLower",
-            [program, TestContext.CurrentContext.CancellationToken]);
+        var exception = InvokeFailure(
+            typeof(NativeResourceProgramVerifier),
+            "VisitLower",
+            [program, TestContext.CurrentContext.CancellationToken]
+        );
 
         Assert.That(exception, Is.TypeOf<InvalidDataException>());
         Assert.That(exception.Message, Is.EqualTo("MalformedResourceRank"));
@@ -173,12 +209,14 @@ public sealed class ResourceBoundaryWorkerCoverageTests
     [Test]
     public void RecursiveStackTraversalRequiresAnActiveOwnedFrame()
     {
-        var rank = new ResourceLoopRank(ResourceLoopKind.DecreasingSubtract, ResourceExpression.One,
-            ResourceExpression.Zero, 1, 32, false);
+        var rank = new ResourceLoopRank(ResourceLoopKind.DecreasingSubtract, ResourceExpression.One, ResourceExpression.Zero, 1, 32, false);
         var program = ResourceProgram.Repeat(rank, ResourceRepeatKind.TailRecurrence, ResourceProgram.Zero);
 
-        var exception = InvokeFailure(typeof(NativeResourceStackVerifier), "Visit",
-            [program, null!, TestContext.CurrentContext.CancellationToken]);
+        var exception = InvokeFailure(
+            typeof(NativeResourceStackVerifier),
+            "Visit",
+            [program, null!, TestContext.CurrentContext.CancellationToken]
+        );
 
         Assert.That(exception, Is.TypeOf<InvalidDataException>());
         Assert.That(exception.Message, Is.EqualTo("ResourceStackRecursiveFrameMissing"));
@@ -195,13 +233,10 @@ public sealed class ResourceBoundaryWorkerCoverageTests
         var returned = builder.Return(entry, factory.CreateOperation());
         var owned = builder.Build();
         var mismatched = new IrAssignInstruction(seed.Id, seed.Operation, reference, factory.Integer(1));
-        var malformed = new IrProgram(factory, owned.Scope, owned.Entry,
-            [new IrBasicBlock(entry, null, [mismatched, returned])]);
+        var malformed = new IrProgram(factory, owned.Scope, owned.Entry, [new IrBasicBlock(entry, null, [mismatched, returned])]);
 
-        Assert.That(NativeResourceMemoryEnvelope.Admits(Owner(owned),
-            TestContext.CurrentContext.CancellationToken), Is.True);
-        Assert.That(NativeResourceMemoryEnvelope.Admits(Owner(malformed),
-            TestContext.CurrentContext.CancellationToken), Is.False);
+        Assert.That(NativeResourceMemoryEnvelope.Admits(Owner(owned), TestContext.CurrentContext.CancellationToken), Is.True);
+        Assert.That(NativeResourceMemoryEnvelope.Admits(Owner(malformed), TestContext.CurrentContext.CancellationToken), Is.False);
     }
 
     [TestCase("branch", false)]
@@ -212,6 +247,7 @@ public sealed class ResourceBoundaryWorkerCoverageTests
     public void ReachableUsesRequireDominatingOwnedOriginsAcrossTerminalShapes(string terminal, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(terminal);
+
         var factory = new IrFactory();
         var builder = new IrProgramBuilder(factory);
         var entry = builder.CreateBlock();
@@ -245,8 +281,10 @@ public sealed class ResourceBoundaryWorkerCoverageTests
 
         // Return and exceptional exit have no edge to the disconnected use;
         // all other shapes have a path that bypasses the allocation.
-        Assert.That(NativeResourceMemoryEnvelope.Admits(Owner(builder.Build()),
-            TestContext.CurrentContext.CancellationToken), Is.EqualTo(admitted));
+        Assert.That(
+            NativeResourceMemoryEnvelope.Admits(Owner(builder.Build()), TestContext.CurrentContext.CancellationToken),
+            Is.EqualTo(admitted)
+        );
     }
 
     [Test]
@@ -259,8 +297,7 @@ public sealed class ResourceBoundaryWorkerCoverageTests
         builder.Assign(entry, factory.CreateOperation(), value, factory.Integer(1));
         builder.Return(entry, factory.CreateOperation(), factory.Unary(IrUnaryOperator.Negate, factory.Variable(value)));
 
-        Assert.That(NativeResourceMemoryEnvelope.Admits(Owner(builder.Build()),
-            TestContext.CurrentContext.CancellationToken), Is.True);
+        Assert.That(NativeResourceMemoryEnvelope.Admits(Owner(builder.Build()), TestContext.CurrentContext.CancellationToken), Is.True);
     }
 
     private static CompilerTotalCallablePreparation Owner(IrProgram program)

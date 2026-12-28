@@ -29,8 +29,11 @@ public sealed class InitializerIntrinsicAnalyzerPolicyControlAuditTests
             }
             """;
         var compilation = AnalyzerTestHost.CreateCompilation(source, []);
+
         Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(compilation, "contracts");
+
         AnalyzerTestHost.AssertIds(diagnostics, []);
     }
 
@@ -50,8 +53,11 @@ public sealed class InitializerIntrinsicAnalyzerPolicyControlAuditTests
             }
             """;
         var compilation = AnalyzerTestHost.CreateCompilation(source, []);
+
         Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(compilation, "contracts");
+
         AnalyzerTestHost.AssertIds(diagnostics, []);
     }
 
@@ -60,6 +66,7 @@ public sealed class InitializerIntrinsicAnalyzerPolicyControlAuditTests
     public async Task DirectConstructorPrologueIsAnalyzed(string initializer)
     {
         ArgumentNullException.ThrowIfNull(initializer);
+
         var source = $$"""
             using SharpProof.Attributes;
             public sealed class Subject {
@@ -71,8 +78,11 @@ public sealed class InitializerIntrinsicAnalyzerPolicyControlAuditTests
             }
             """;
         var compilation = AnalyzerTestHost.CreateCompilation(source, []);
+
         Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(compilation, "contracts");
+
         AnalyzerTestHost.AssertIds(diagnostics, []);
     }
 }

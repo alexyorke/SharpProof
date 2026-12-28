@@ -111,14 +111,14 @@ public sealed class ControlFlowLongFuzzTests
         "try { try { x = 1; throw new System.InvalidOperationException(); } finally { x = 2; } } catch (System.Exception) when (x == 1) { return 100; }",
         "try { try { x = 1; x = 10 / (x - 1); } finally { x = 2; } } catch (System.Exception) when (x == 2) { return 100; }",
         "try { try { x = 1; x = 10 / (x - 1); } finally { x = 2; } } catch (System.Exception) when (x == 1) { return 100; }",
-        "int y = 0; try { try { y = 1; throw new System.InvalidOperationException(); } finally { y = 2; } } " +
-            "catch (System.Exception) when (y == 1) { return y; }",
-        "try { try { State = 1; throw new System.InvalidOperationException(); } finally { State = 2; } } " +
-            "catch (System.Exception) when (State == 2) { return 100; }",
-        "int y = 0; try { try { y = 1; throw new System.InvalidOperationException(); } " +
-            "catch (System.Exception) when ((y = 5) == 0) { } finally { y = y + 1; } } catch (System.Exception) when (y == 5) { return y; }",
-        "int y = 0; try { for (int i = 0; i < 2; i++) { %% try { y = i; if (i == 1) throw new System.InvalidOperationException(); } " +
-            "finally { y = 9; } } } catch (System.Exception) when (y == 9) { return y; }",
+        "int y = 0; try { try { y = 1; throw new System.InvalidOperationException(); } finally { y = 2; } } "
+            + "catch (System.Exception) when (y == 1) { return y; }",
+        "try { try { State = 1; throw new System.InvalidOperationException(); } finally { State = 2; } } "
+            + "catch (System.Exception) when (State == 2) { return 100; }",
+        "int y = 0; try { try { y = 1; throw new System.InvalidOperationException(); } "
+            + "catch (System.Exception) when ((y = 5) == 0) { } finally { y = y + 1; } } catch (System.Exception) when (y == 5) { return y; }",
+        "int y = 0; try { for (int i = 0; i < 2; i++) { %% try { y = i; if (i == 1) throw new System.InvalidOperationException(); } "
+            + "finally { y = 9; } } } catch (System.Exception) when (y == 9) { return y; }",
         "int y = 0; try { Thrower(ref y); } catch (System.Exception) when (y == 2) { return y; }",
         "int y = 0; try { Thrower(ref y); } catch (System.Exception) when (y == 1) { return y; }",
     ];
@@ -133,7 +133,10 @@ public sealed class ControlFlowLongFuzzTests
         ("finally-throw", "try { @@ } finally { State = x; if (x == 2) throw new System.InvalidOperationException(); }"),
         ("nested-finally", "try { try { @@ } finally { State = 1; } } finally { State = 2; }"),
         ("catch-after-finally", "try { try { @@ } finally { State = 1; } } catch (System.DivideByZeroException) { State = 2; x = 3; }"),
-        ("filter-before-finally", "try { try { State = 1; @@ } finally { State = 2; } } catch (System.DivideByZeroException) when (State == 1) { State = 3; x = 4; }"),
+        (
+            "filter-before-finally",
+            "try { try { State = 1; @@ } finally { State = 2; } } catch (System.DivideByZeroException) when (State == 1) { State = 3; x = 4; }"
+        ),
         ("using-statement", "using (var d = new ObservableDisposal(x, false)) { @@ }"),
     ];
 
@@ -151,36 +154,77 @@ public sealed class ControlFlowLongFuzzTests
     private static readonly ImmutableArray<(string Name, string Body)> s_disposalCases =
     [
         ("using-declaration-return", "{ using var d = new ObservableDisposal(x, false); if (x == 0) return x; x++; }"),
-        ("using-nested-dispose-order", "{ using var first = new ObservableDisposal(1, false); using var second = new ObservableDisposal(x, false); x++; }"),
-        ("using-throw-precedence", "using (var d = new ObservableDisposal(x, x == 2)) { if (x == 1) throw new System.DivideByZeroException(); x++; }"),
-        ("filter-before-dispose-match", "try { using (var d = new ObservableDisposal(2, false)) { State = 1; throw new System.InvalidOperationException(); } } catch (System.Exception) when (State == 1) { x = 5; }"),
-        ("filter-before-dispose-miss", "try { using (var d = new ObservableDisposal(2, false)) { State = 1; throw new System.InvalidOperationException(); } } catch (System.Exception) when (State == 2) { x = 5; }"),
+        (
+            "using-nested-dispose-order",
+            "{ using var first = new ObservableDisposal(1, false); using var second = new ObservableDisposal(x, false); x++; }"
+        ),
+        (
+            "using-throw-precedence",
+            "using (var d = new ObservableDisposal(x, x == 2)) { if (x == 1) throw new System.DivideByZeroException(); x++; }"
+        ),
+        (
+            "filter-before-dispose-match",
+            "try { using (var d = new ObservableDisposal(2, false)) { State = 1; throw new System.InvalidOperationException(); } } catch (System.Exception) when (State == 1) { x = 5; }"
+        ),
+        (
+            "filter-before-dispose-miss",
+            "try { using (var d = new ObservableDisposal(2, false)) { State = 1; throw new System.InvalidOperationException(); } } catch (System.Exception) when (State == 2) { x = 5; }"
+        ),
     ];
 
     private static readonly ImmutableArray<string> s_modes =
-        ["dnt-int", "dnt-void", "dnt-long", "dnt-obj", "dnt-bool", "thr-int", "thr-eff", "pure-int", "ens-int"];
+    [
+        "dnt-int",
+        "dnt-void",
+        "dnt-long",
+        "dnt-obj",
+        "dnt-bool",
+        "thr-int",
+        "thr-eff",
+        "pure-int",
+        "ens-int",
+    ];
 
     private static readonly ImmutableArray<string> s_tails = [" Out: return x;", " return x;"];
 
-    private static readonly ImmutableArray<int> s_inputs = [int.MinValue, -3, -2, -1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, int.MaxValue - 1, int.MaxValue];
+    private static readonly ImmutableArray<int> s_inputs =
+    [
+        int.MinValue,
+        -3,
+        -2,
+        -1,
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        int.MaxValue - 1,
+        int.MaxValue,
+    ];
 
     private const string Prelude =
-        "using SharpProof.Attributes; public sealed class D : System.IDisposable { public void Dispose() { } } " +
-        "public sealed class ObservableDisposal : System.IDisposable { private readonly int _value; private readonly bool _throws; " +
-        "public ObservableDisposal(int value, bool throws) { _value = value; _throws = throws; } " +
-        "public void Dispose() { C.State = _value; if (_throws) throw new System.InvalidOperationException(); } } " +
-        "public static class C { STATE " +
-        "private static int? N(int x) => x == 5 ? null : x; " +
-        "private static void Thrower(ref int y) { try { y = 1; throw new System.InvalidOperationException(); } finally { y = 2; } } ";
+        "using SharpProof.Attributes; public sealed class D : System.IDisposable { public void Dispose() { } } "
+        + "public sealed class ObservableDisposal : System.IDisposable { private readonly int _value; private readonly bool _throws; "
+        + "public ObservableDisposal(int value, bool throws) { _value = value; _throws = throws; } "
+        + "public void Dispose() { C.State = _value; if (_throws) throw new System.InvalidOperationException(); } } "
+        + "public static class C { STATE "
+        + "private static int? N(int x) => x == 5 ? null : x; "
+        + "private static void Thrower(ref int y) { try { y = 1; throw new System.InvalidOperationException(); } finally { y = 2; } } ";
 
     private const string VerifiedState = "public static int State; ";
 
     private const string RuntimeState =
-        "private static int s_state; public static int StateWrites; public static int LockEntries; " +
-        "public static int State { get { return s_state; } set { s_state = value; StateWrites++; } } " +
-        "public static class R { public static volatile bool Exhausted; [System.ThreadStatic] private static int t_fuel; " +
-        "public static object TrackLock(object value) { LockEntries++; return value; } " +
-        "public static void F() { if (++t_fuel > 100000) { Exhausted = true; throw new System.OperationCanceledException(); } } } ";
+        "private static int s_state; public static int StateWrites; public static int LockEntries; "
+        + "public static int State { get { return s_state; } set { s_state = value; StateWrites++; } } "
+        + "public static class R { public static volatile bool Exhausted; [System.ThreadStatic] private static int t_fuel; "
+        + "public static object TrackLock(object value) { LockEntries++; return value; } "
+        + "public static void F() { if (++t_fuel > 100000) { Exhausted = true; throw new System.OperationCanceledException(); } } } ";
 
     [Test]
     public async Task GeneratedControlFlowClaimsAgreeWithRuntime()
@@ -199,10 +243,13 @@ public sealed class ControlFlowLongFuzzTests
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
-                session.RecordHit(new LongFuzzHit("HarnessException", LongFuzzHit.Error, seed, mode, "", "", "", exception.ToString(), generated.Body));
+                session.RecordHit(
+                    new LongFuzzHit("HarnessException", LongFuzzHit.Error, seed, mode, "", "", "", exception.ToString(), generated.Body)
+                );
             }
         }
         var summary = session.Finish();
+
         Assert.That(session.Cases, Is.Not.Zero, "The campaign must run at least one case: " + summary);
     }
 
@@ -217,8 +264,7 @@ public sealed class ControlFlowLongFuzzTests
         var random = new Random(seed);
         _ = random.Next(s_modes.Length);
         var generated = Body(seed, random);
-        return Compile(Source(VerifiedState, "public static int Target(int x) { ",
-            Verified(generated.Body + s_tails[0])));
+        return Compile(Source(VerifiedState, "public static int Target(int x) { ", Verified(generated.Body + s_tails[0])));
     }
 
     private static GeneratedBody Body(int seed, Random random)
@@ -340,47 +386,57 @@ public sealed class ControlFlowLongFuzzTests
         switch (kind)
         {
             case "dnt":
-                {
-                    header = "[DoesNotThrow] " + signature;
-                    var run = runs.FirstOrDefault(r => r.ExceptionType is not null);
-                    truthViolation = run is null ? null : "threw " + run.ExceptionType!.Name + " at x=" + run.X;
-                    break;
-                }
+            {
+                header = "[DoesNotThrow] " + signature;
+                var run = runs.FirstOrDefault(r => r.ExceptionType is not null);
+                truthViolation = run is null ? null : "threw " + run.ExceptionType!.Name + " at x=" + run.X;
+                break;
+            }
             case "thr":
-                {
-                    header = type == "eff"
-                        ? "[EffectContract(SharpProofEffect.ReadsStaticState | SharpProofEffect.WritesStaticState | " +
-                            "SharpProofEffect.Allocates | SharpProofEffect.Throws, ThrownExceptions = new[] { " +
-                            "typeof(System.ArgumentException), typeof(System.InvalidOperationException) })] " + signature
+            {
+                header =
+                    type == "eff"
+                        ? "[EffectContract(SharpProofEffect.ReadsStaticState | SharpProofEffect.WritesStaticState | "
+                            + "SharpProofEffect.Allocates | SharpProofEffect.Throws, ThrownExceptions = new[] { "
+                            + "typeof(System.ArgumentException), typeof(System.InvalidOperationException) })] "
+                            + signature
                         : "[AllowedExceptions(typeof(System.ArgumentException), typeof(System.InvalidOperationException))] " + signature;
-                    var run = runs.FirstOrDefault(r => r.ExceptionType is not null &&
-                        !typeof(ArgumentException).IsAssignableFrom(r.ExceptionType) &&
-                        !typeof(InvalidOperationException).IsAssignableFrom(r.ExceptionType));
-                    truthViolation = run is null ? null : "threw " + run.ExceptionType!.Name + " at x=" + run.X;
-                    break;
-                }
+                var run = runs.FirstOrDefault(r =>
+                    r.ExceptionType is not null
+                    && !typeof(ArgumentException).IsAssignableFrom(r.ExceptionType)
+                    && !typeof(InvalidOperationException).IsAssignableFrom(r.ExceptionType)
+                );
+                truthViolation = run is null ? null : "threw " + run.ExceptionType!.Name + " at x=" + run.X;
+                break;
+            }
             case "pure":
-                {
-                    header = "[EnforcePure] " + signature;
-                    var run = runs.FirstOrDefault(r => r.StateWrites != 0 || r.LockEntries != 0);
-                    truthViolation = run is null ? null : run.StateWrites != 0
-                        ? "wrote State " + run.StateWrites + " time(s), final " + run.State + ", at x=" + run.X
-                        : "entered lock " + run.LockEntries + " time(s) at x=" + run.X;
-                    break;
-                }
+            {
+                header = "[EnforcePure] " + signature;
+                var run = runs.FirstOrDefault(r => r.StateWrites != 0 || r.LockEntries != 0);
+                truthViolation =
+                    run is null ? null
+                    : run.StateWrites != 0 ? "wrote State " + run.StateWrites + " time(s), final " + run.State + ", at x=" + run.X
+                    : "entered lock " + run.LockEntries + " time(s) at x=" + run.X;
+                break;
+            }
             default:
+            {
+                var run = runs.FirstOrDefault(r => r.ExceptionType is null);
+                if (run is null)
                 {
-                    var run = runs.FirstOrDefault(r => r.ExceptionType is null);
-                    if (run is null)
-                    {
-                        session.Count("no-normal-run");
-                        return;
-                    }
-                    header = signature + "Contract.Ensures(Contract.Old(x) != " + Literal(run.X) + " || Contract.Result<int>() != " +
-                        Literal(run.Result) + "); ";
-                    truthViolation = "returns " + run.Result + " at x=" + run.X;
-                    break;
+                    session.Count("no-normal-run");
+                    return;
                 }
+                header =
+                    signature
+                    + "Contract.Ensures(Contract.Old(x) != "
+                    + Literal(run.X)
+                    + " || Contract.Result<int>() != "
+                    + Literal(run.Result)
+                    + "); ";
+                truthViolation = "returns " + run.Result + " at x=" + run.X;
+                break;
+            }
         }
         var source = Source(VerifiedState, header, Verified(methodBody));
         var claim = header.Trim();
@@ -390,16 +446,34 @@ public sealed class ControlFlowLongFuzzTests
         {
             var final = Compile(source);
             var discovery = new ClaimManifestBuilder(final).Build();
-            var artifact = CompilerManifestArtifactProducer.Create(final, "/project", "net9.0", WorkerFeatureSet.All, discovery,
-                WorkerBudgets.DefaultMaximumExpressionDepth, TestContext.CurrentContext.CancellationToken);
+            var artifact = CompilerManifestArtifactProducer.Create(
+                final,
+                "/project",
+                "net9.0",
+                WorkerFeatureSet.All,
+                discovery,
+                WorkerBudgets.DefaultMaximumExpressionDepth,
+                TestContext.CurrentContext.CancellationToken
+            );
             using var project = await ShadowTestProject.CreateAsync(artifact);
             artifact = project.Artifact;
             using var worker = SharpProofWorker.Create(project.Request.Budgets);
             var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
             if (response.Errors.Length > 0)
             {
-                session.RecordHit(new LongFuzzHit("WorkerErrors", LongFuzzHit.Error, seed, claim, "", "", runtime,
-                    string.Join(" | ", response.Errors.Select(error => error.Code + ":" + error.Message)), source));
+                session.RecordHit(
+                    new LongFuzzHit(
+                        "WorkerErrors",
+                        LongFuzzHit.Error,
+                        seed,
+                        claim,
+                        "",
+                        "",
+                        runtime,
+                        string.Join(" | ", response.Errors.Select(error => error.Code + ":" + error.Message)),
+                        source
+                    )
+                );
                 return;
             }
             if (response.ClaimResults.Length != 1)
@@ -411,16 +485,30 @@ public sealed class ControlFlowLongFuzzTests
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
-            session.RecordHit(new LongFuzzHit("WorkerException", LongFuzzHit.Error, seed, claim, "", "", runtime,
-                exception.ToString(), source));
+            session.RecordHit(
+                new LongFuzzHit("WorkerException", LongFuzzHit.Error, seed, claim, "", "", runtime, exception.ToString(), source)
+            );
             return;
         }
-        session.Count("outcome:" + claimResult.Outcome + (claimResult.Outcome == WorkerClaimOutcome.Unknown ? ":" + claimResult.Reason : ""));
+        session.Count(
+            "outcome:" + claimResult.Outcome + (claimResult.Outcome == WorkerClaimOutcome.Unknown ? ":" + claimResult.Reason : "")
+        );
         session.Count("verdict:" + generated.Family + ":" + claimResult.Outcome);
         if (claimResult.Outcome == WorkerClaimOutcome.Proven && truthViolation is not null)
         {
-            session.RecordHit(new LongFuzzHit("FalseProven", LongFuzzHit.Error, seed, claim, claimResult.Outcome.ToString(),
-                claimResult.Reason.ToString(), runtime, "The CLR falsifies the proven claim: " + truthViolation, source));
+            session.RecordHit(
+                new LongFuzzHit(
+                    "FalseProven",
+                    LongFuzzHit.Error,
+                    seed,
+                    claim,
+                    claimResult.Outcome.ToString(),
+                    claimResult.Reason.ToString(),
+                    runtime,
+                    "The CLR falsifies the proven claim: " + truthViolation,
+                    source
+                )
+            );
         }
         else if (claimResult.Outcome == WorkerClaimOutcome.Refuted && truthViolation is null)
         {
@@ -462,7 +550,7 @@ public sealed class ControlFlowLongFuzzTests
             "long" => "long",
             "obj" => "object",
             "bool" => "bool",
-            _ => "int"
+            _ => "int",
         };
     }
 
@@ -479,19 +567,27 @@ public sealed class ControlFlowLongFuzzTests
         // nested local functions and lambdas keep their own return types.
         const string prefix = "class C { static int Target(int x) { ";
         var parseable = body.Replace("%%", "; ", StringComparison.Ordinal);
-        var root = await CSharpSyntaxTree.ParseText(prefix + parseable + " } }",
-            new CSharpParseOptions(LanguageVersion.CSharp12)).GetRootAsync(TestContext.CurrentContext.CancellationToken);
-        var returns = root.DescendantNodes().OfType<ReturnStatementSyntax>()
-            .Where(statement => statement.Expression is not null &&
-                !statement.Ancestors().Any(ancestor => ancestor is null ? throw new System.ArgumentNullException(nameof(ancestor)) : (ancestor is LocalFunctionStatementSyntax or AnonymousFunctionExpressionSyntax)))
+        var root = await CSharpSyntaxTree
+            .ParseText(prefix + parseable + " } }", new CSharpParseOptions(LanguageVersion.CSharp12))
+            .GetRootAsync(TestContext.CurrentContext.CancellationToken);
+        var returns = root.DescendantNodes()
+            .OfType<ReturnStatementSyntax>()
+            .Where(statement =>
+                statement.Expression is not null
+                && !statement
+                    .Ancestors()
+                    .Any(ancestor =>
+                        ancestor is null
+                            ? throw new System.ArgumentNullException(nameof(ancestor))
+                            : (ancestor is LocalFunctionStatementSyntax or AnonymousFunctionExpressionSyntax)
+                    )
+            )
             .OrderByDescending(statement => statement.SpanStart);
         foreach (var statement in returns)
         {
             var expression = statement.Expression!;
             var value = body.Substring(expression.SpanStart - prefix.Length, expression.Span.Length);
-            var replacement = type == "void"
-                ? "{ _ = " + value + "; return; }"
-                : "return (" + value + ") != 0;";
+            var replacement = type == "void" ? "{ _ = " + value + "; return; }" : "return (" + value + ") != 0;";
             var start = statement.SpanStart - prefix.Length;
             body = body.Remove(start, statement.Span.Length).Insert(start, replacement);
         }
@@ -513,10 +609,16 @@ public sealed class ControlFlowLongFuzzTests
     private static CSharpCompilation Compile(string source)
     {
         System.ArgumentNullException.ThrowIfNull(source);
-        var tree = CSharpSyntaxTree.ParseText(source,
-            new CSharpParseOptions(LanguageVersion.CSharp12, preprocessorSymbols: [Contract.ConditionalSymbol]));
-        return CSharpCompilation.Create("P" + Guid.NewGuid().ToString("N"), [tree], TestMetadataReferences.WithSharpProof,
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
+        var tree = CSharpSyntaxTree.ParseText(
+            source,
+            new CSharpParseOptions(LanguageVersion.CSharp12, preprocessorSymbols: [Contract.ConditionalSymbol])
+        );
+        return CSharpCompilation.Create(
+            "P" + Guid.NewGuid().ToString("N"),
+            [tree],
+            TestMetadataReferences.WithSharpProof,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable)
+        );
     }
 
     private sealed record RunResult(int X, Type? ExceptionType, int Result, int State, int StateWrites, int LockEntries);
@@ -548,19 +650,24 @@ public sealed class ControlFlowLongFuzzTests
                 state.SetValue(null, 0);
                 writes.SetValue(null, 0);
                 locks.SetValue(null, 0);
-                var thread = new Thread(() =>
+                var thread = new Thread(
+                    () =>
+                    {
+                        try
+                        {
+                            var value = method.Invoke(null, [x]);
+                            result = value is int number ? number : 0;
+                        }
+                        catch (TargetInvocationException exception)
+                        {
+                            exceptionType = exception.InnerException!.GetType();
+                        }
+                    },
+                    1 << 20
+                )
                 {
-                    try
-                    {
-                        var value = method.Invoke(null, [x]);
-                        result = value is int number ? number : 0;
-                    }
-                    catch (TargetInvocationException exception)
-                    {
-                        exceptionType = exception.InnerException!.GetType();
-                    }
-                }, 1 << 20)
-                { IsBackground = true };
+                    IsBackground = true,
+                };
                 thread.Start();
                 var waited = 0;
                 while (!thread.Join(10))
@@ -577,8 +684,7 @@ public sealed class ControlFlowLongFuzzTests
                     return null;
                 }
                 var lockCount = (int)locks.GetValue(null)!;
-                results.Add(new RunResult(x, exceptionType, result, (int)state.GetValue(null)!,
-                    (int)writes.GetValue(null)!, lockCount));
+                results.Add(new RunResult(x, exceptionType, result, (int)state.GetValue(null)!, (int)writes.GetValue(null)!, lockCount));
             }
             return results.ToImmutable();
         }

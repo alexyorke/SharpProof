@@ -24,16 +24,39 @@ public sealed class FreshOwnershipEffectAuditTests
         var transfer = handler
             ? "try { if (flag) throw new System.Exception(); } catch (System.Exception) { local = input; }"
             : "if (flag) local = input;";
-        var source = "using SharpProof.Attributes; public sealed class Cell { public int Value; } public static class C { " +
-            "[EnforcePure] public static int Target(" + type + " input, bool flag) { Contract.Requires(input != null); " +
-            (array ? "Contract.Requires(input.Length == 1); " : "") +
-            "Contract.Requires(flag == " + (rebind ? "true" : "false") + "); var local = " + fresh + "; " + transfer +
-            write + " return 0; } }";
+        var source =
+            "using SharpProof.Attributes; public sealed class Cell { public int Value; } public static class C { "
+            + "[EnforcePure] public static int Target("
+            + type
+            + " input, bool flag) { Contract.Requires(input != null); "
+            + (array ? "Contract.Requires(input.Length == 1); " : "")
+            + "Contract.Requires(flag == "
+            + (rebind ? "true" : "false")
+            + "); var local = "
+            + fresh
+            + "; "
+            + transfer
+            + write
+            + " return 0; } }";
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(source);
-        CompilerManifestArtifactJson.DeserializePrepared(CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken), out var preparations, cancellationToken: TestContext.CurrentContext.CancellationToken);
-        var result = await NativeEffectSiteVerifier.VerifyPurityAsync(preparations.Single(), new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
+        CompilerManifestArtifactJson.DeserializePrepared(
+            CompilerManifestArtifactJson.SerializeProducerValidated(
+                artifact,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            ),
+            out var preparations,
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+        var result = await NativeEffectSiteVerifier.VerifyPurityAsync(
+            preparations.Single(),
+            new WorkerBudgets(),
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+
         Assert.That(result.Outcome, rebind ? Is.TypeOf<RefutedOutcome>() : Is.Not.TypeOf<RefutedOutcome>(), result.Reason.ToString());
+
         using var image = new MemoryStream();
+
         Assert.That(TestCompilation.Create("FreshOwnershipRuntime", source).Emit(image).Success, Is.True);
         image.Position = 0;
         var runtime = new System.Runtime.Loader.AssemblyLoadContext("FreshOwnershipRuntime", isCollectible: true);
@@ -44,6 +67,9 @@ public sealed class FreshOwnershipEffectAuditTests
             Assert.That(assembly.GetType("C")!.GetMethod("Target")!.Invoke(null, [input, rebind]), Is.EqualTo(0));
             Assert.That(array ? ((int[])input)[0] : (int)input.GetType().GetField("Value")!.GetValue(input)!, Is.EqualTo(rebind ? 7 : 0));
         }
-        finally { runtime.Unload(); }
+        finally
+        {
+            runtime.Unload();
+        }
     }
 }

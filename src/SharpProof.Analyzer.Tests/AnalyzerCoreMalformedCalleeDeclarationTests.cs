@@ -38,26 +38,37 @@ public sealed class AnalyzerCoreMalformedCalleeDeclarationTests
             {
                 public static int Target() => Guard.Need(1);
             }
-            """, ["SP0027"]);
+            """,
+            ["SP0027"]
+        );
         var errors = compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ToImmutableArray();
+
         Assert.That(errors.Select(d => d.Id), Is.EqualTo(missingBody ? MissingBodyErrorIds : ImmutableArray<string>.Empty));
         using (var image = new MemoryStream())
         {
             var emitted = compilation.Emit(image);
             Assert.That(emitted.Success, Is.EqualTo(!missingBody));
-            Assert.That(emitted.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => d.Id),
-                Is.EqualTo(missingBody ? MissingBodyErrorIds : ImmutableArray<string>.Empty));
+            Assert.That(
+                emitted.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => d.Id),
+                Is.EqualTo(missingBody ? MissingBodyErrorIds : ImmutableArray<string>.Empty)
+            );
         }
 
         var tree = compilation.SyntaxTrees.Single();
         var model = CompilationModelProvider.GetSemanticModel(compilation, tree);
+
         Assert.That(compilation.ContainsSyntaxTree(tree), Is.True);
         Assert.That(model.Compilation, Is.SameAs(compilation));
-        var declarations = (await tree.GetRootAsync().ConfigureAwait(false)).DescendantNodes().OfType<MethodDeclarationSyntax>().ToImmutableArray();
+
+        var declarations = (await tree.GetRootAsync().ConfigureAwait(false))
+            .DescendantNodes()
+            .OfType<MethodDeclarationSyntax>()
+            .ToImmutableArray();
         var calleeSyntax = declarations.Single(d => d.Parent is ClassDeclarationSyntax c && c.Identifier.ValueText == "Guard");
         var callerSyntax = declarations.Single(d => d.Identifier.ValueText == "Target");
         var callee = (IMethodSymbol)model.GetDeclaredSymbol(calleeSyntax)!;
         var caller = (IMethodSymbol)model.GetDeclaredSymbol(callerSyntax)!;
+
         Assert.That(callee.IsStatic, Is.True);
         Assert.That(callee.IsAbstract || callee.IsExtern || callee.IsVirtual || callee.IsOverride || callee.IsAsync, Is.False);
         Assert.That(callee.PartialDefinitionPart, Is.Null);
@@ -69,25 +80,53 @@ public sealed class AnalyzerCoreMalformedCalleeDeclarationTests
 
         var factory = new IrFactory();
         var binding = new TotalContractBinder(compilation, factory).BindTotalRequires(new TotalLoweringContext(factory, callee));
+
         Assert.That(binding.IsSuccess, Is.True, binding.Failure.ToString());
         Assert.That(binding.Clauses, Has.Length.EqualTo(1));
         Assert.That(binding.Clauses[0].Kind, Is.EqualTo(BoundContractKind.Requires));
         Assert.That(binding.Clauses[0].Evidence, Is.EqualTo(BoundContractEvidence.Companion));
+
         var graph = SourceBodyGraphs.CreateGraph(callerSyntax, caller, model, TestContext.CurrentContext.CancellationToken);
+
         Assert.That(graph, Is.Not.Null);
-        var lowered = TotalBodyLowering.Lower(compilation, graph!, new TotalLoweringContext(factory, caller), TestContext.CurrentContext.CancellationToken);
+
+        var lowered = TotalBodyLowering.Lower(
+            compilation,
+            graph!,
+            new TotalLoweringContext(factory, caller),
+            TestContext.CurrentContext.CancellationToken
+        );
+
         Assert.That(lowered.IsExact, Is.EqualTo(!missingBody));
 
         var sessions = new RecordingSessionFactory();
-        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(compilation, "contracts", analyzer: new SharpProofAnalyzer(sessions),
-            allowCompilationErrors: missingBody);
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
+            compilation,
+            "contracts",
+            analyzer: new SharpProofAnalyzer(sessions),
+            allowCompilationErrors: missingBody
+        );
+
         Assert.That(diagnostics, Is.Empty);
         Assert.That(sessions.CreateCount, Is.EqualTo(1));
+
         var analyzed = sessions.Session!.Compilation;
+
         Assert.That(analyzed.SyntaxTrees.Single(), Is.SameAs(tree));
-        Assert.That(analyzed.References, Is.EqualTo(compilation.References).Using<MetadataReference>((actual, expected) => actual is null ? throw new System.ArgumentNullException(nameof(actual)) : expected is null ? throw new System.ArgumentNullException(nameof(expected)) : (ReferenceEquals(actual, expected))));
+        Assert.That(
+            analyzed.References,
+            Is.EqualTo(compilation.References)
+                .Using<MetadataReference>(
+                    (actual, expected) =>
+                        actual is null ? throw new System.ArgumentNullException(nameof(actual))
+                        : expected is null ? throw new System.ArgumentNullException(nameof(expected))
+                        : (ReferenceEquals(actual, expected))
+                )
+        );
         Assert.That(analyzed.Assembly.Identity, Is.EqualTo(compilation.Assembly.Identity));
+
         var analyzedModel = CompilationModelProvider.GetSemanticModel(analyzed, tree);
+
         Assert.That(analyzedModel.Compilation, Is.SameAs(analyzed));
         Assert.That(analyzedModel.GetOperation(calleeSyntax) == null, Is.EqualTo(missingBody));
         Assert.That(sessions.GetNamedOutcome("Target"), Is.EqualTo(AnalyzerSemanticOutcome.Unknown));

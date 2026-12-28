@@ -55,18 +55,15 @@ public sealed partial class PackageLayoutSmokeTests
             }
             """,
             "all",
-[
-            "SP0045"
-]);
+            ["SP0045"]
+        );
 
-        var consumerProject = XDocument.Parse(await File.ReadAllTextAsync(workspace.ConsumerProject, TestContext.CurrentContext.CancellationToken));
-        var consumerProperties = consumerProject.Root!
-            .Elements("PropertyGroup")
-            .Single();
+        var consumerProject = XDocument.Parse(
+            await File.ReadAllTextAsync(workspace.ConsumerProject, TestContext.CurrentContext.CancellationToken)
+        );
+        var consumerProperties = consumerProject.Root!.Elements("PropertyGroup").Single();
         consumerProperties.SetElementValue("SharpProofProfile", "off");
-        consumerProperties.SetElementValue(
-            "DefineConstants",
-            "$(DefineConstants);SHARPPROOF_CONTRACTS");
+        consumerProperties.SetElementValue("DefineConstants", "$(DefineConstants);SHARPPROOF_CONTRACTS");
         await using (var output = File.Create(workspace.ConsumerProject))
         {
             await consumerProject.SaveAsync(output, SaveOptions.None, TestContext.CurrentContext.CancellationToken);
@@ -75,30 +72,16 @@ public sealed partial class PackageLayoutSmokeTests
         var restore = await BuildOkAsync(RestoreConsumerAsync(workspace, feed));
         var build = await RunDotNetAsync(
             workspace.ConsumerDirectory,
-[
-            "build",
-            workspace.ConsumerProject,
-            "-c",
-            "Release",
-            "--no-restore",
-            "--nologo",
-            "-p:OutputType=Exe",
-            "-p:UseAppHost=false"
-]);
+            ["build", workspace.ConsumerProject, "-c", "Release", "--no-restore", "--nologo", "-p:OutputType=Exe", "-p:UseAppHost=false"]
+        );
+
         Assert.That(build.ExitCode, Is.Not.Zero, build.Output);
         Assert.That(
             build.Output,
-            Does.Contain(
-                "SHARPPROOF_CONTRACTS is reserved and unsupported in every SharpProof profile")
-                .And.Not.Contain("Contract.Result<T>() is valid only inside Contract.Ensures(...)"));
-        Assert.That(
-            File.Exists(Path.Combine(
-                workspace.ConsumerDirectory,
-                "bin",
-                "Release",
-                "net8.0",
-                "Consumer.dll")),
-            Is.False);
+            Does.Contain("SHARPPROOF_CONTRACTS is reserved and unsupported in every SharpProof profile")
+                .And.Not.Contain("Contract.Result<T>() is valid only inside Contract.Ensures(...)")
+        );
+        Assert.That(File.Exists(Path.Combine(workspace.ConsumerDirectory, "bin", "Release", "net8.0", "Consumer.dll")), Is.False);
     }
 
     [Test]
@@ -106,77 +89,60 @@ public sealed partial class PackageLayoutSmokeTests
     {
         var feed = await PackagedProductFeed.GetAsync();
         using var workspace = PackageWorkspace.Create();
-        await workspace.WritePassingVerifierConsumerAsync(
-            feed.Version,
-            PackagedProductFeed.VerifierPackageId);
+        await workspace.WritePassingVerifierConsumerAsync(feed.Version, PackagedProductFeed.VerifierPackageId);
         var restore = await BuildOkAsync(RestoreConsumerAsync(workspace, feed));
 
         AssertPackagedAnalyzerItems(
             await EvaluatePackagedAnalyzerItemsAsync(workspace, []),
             includePortable: true,
-            includeCollector: false);
+            includeCollector: false
+        );
         AssertPackagedAnalyzerItems(
-            await EvaluatePackagedAnalyzerItemsAsync(
-                workspace,
-[
-                ("SharpProofVerify", "true")
-]),
+            await EvaluatePackagedAnalyzerItemsAsync(workspace, [("SharpProofVerify", "true")]),
             includePortable: true,
-            includeCollector: true);
+            includeCollector: true
+        );
         AssertPackagedAnalyzerItems(
-            await EvaluatePackagedAnalyzerItemsAsync(
-                workspace,
-[
-                ("SharpProofProfile", "strict")
-]),
+            await EvaluatePackagedAnalyzerItemsAsync(workspace, [("SharpProofProfile", "strict")]),
             includePortable: true,
-            includeCollector: true);
+            includeCollector: true
+        );
         AssertPackagedAnalyzerItems(
-            await EvaluatePackagedAnalyzerItemsAsync(
-                workspace,
-[
-                ("SharpProofProfile", "off"),
-                ("SharpProofVerify", "true")
-]),
+            await EvaluatePackagedAnalyzerItemsAsync(workspace, [("SharpProofProfile", "off"), ("SharpProofVerify", "true")]),
             includePortable: false,
-            includeCollector: false);
+            includeCollector: false
+        );
         AssertPackagedAnalyzerItems(
-            await EvaluatePackagedAnalyzerItemsAsync(
-                workspace,
-[
-                ("SharpProofVerify", "true"),
-                ("DesignTimeBuild", "true")
-]),
+            await EvaluatePackagedAnalyzerItemsAsync(workspace, [("SharpProofVerify", "true"), ("DesignTimeBuild", "true")]),
             includePortable: true,
             includeCollector: false,
-            includeCodeFix: true);
+            includeCodeFix: true
+        );
         AssertPackagedAnalyzerItems(
             await EvaluatePackagedAnalyzerItemsAsync(
                 workspace,
-[
-                ("SharpProofVerify", "true"),
-                ("_SharpProofVerifierHostSupported", "false")
-]),
+                [("SharpProofVerify", "true"), ("_SharpProofVerifierHostSupported", "false")]
+            ),
             includePortable: true,
-            includeCollector: true);
+            includeCollector: true
+        );
 
         var unsupported = await RunDotNetAsync(
             workspace.ConsumerDirectory,
-[
-            "build",
-            workspace.ConsumerProject,
-            "-c",
-            "Release",
-            "--no-restore",
-            "--nologo",
-            "-p:SharpProofVerify=true",
-            "-p:_SharpProofVerifierHostSupported=false"
-]);
+            [
+                "build",
+                workspace.ConsumerProject,
+                "-c",
+                "Release",
+                "--no-restore",
+                "--nologo",
+                "-p:SharpProofVerify=true",
+                "-p:_SharpProofVerifierHostSupported=false",
+            ]
+        );
+
         Assert.That(unsupported.ExitCode, Is.Not.Zero, unsupported.Output);
-        Assert.That(
-            unsupported.Output,
-            Does.Contain(
-                "SPB020: SharpProof verification is not supported on this build host"));
+        Assert.That(unsupported.Output, Does.Contain("SPB020: SharpProof verification is not supported on this build host"));
     }
 
     [Test]
@@ -186,56 +152,42 @@ public sealed partial class PackageLayoutSmokeTests
         using var temporary = new TempDirectory("SharpProof.Package.Semicolon.Test-");
         var root = temporary.FullName;
         var repository = TestRepository.FindRoot();
-        var packageRoot = Directory.CreateDirectory(
-            Path.Combine(root, "package;layout"));
-        var packageBuild = Directory.CreateDirectory(
-            Path.Combine(packageRoot.FullName, "build"));
+        var packageRoot = Directory.CreateDirectory(Path.Combine(root, "package;layout"));
+        var packageBuild = Directory.CreateDirectory(Path.Combine(packageRoot.FullName, "build"));
         foreach (var fileName in ImmutableArray.Create("SharpProof.ConsumerContract.props", "SharpProof.props", "SharpProof.targets"))
         {
-            File.Copy(
-                Path.Combine(
-                    repository,
-                    "src/SharpProof.Package",
-                    "build",
-                    fileName),
-                Path.Combine(packageBuild.FullName, fileName));
+            File.Copy(Path.Combine(repository, "src/SharpProof.Package", "build", fileName), Path.Combine(packageBuild.FullName, fileName));
         }
 
         var packageProject = Path.Combine(root, "PackageConsumer.csproj");
-        var configuredPackageRoot = Path.Combine(
-            root,
-            "configured;package");
+        var configuredPackageRoot = Path.Combine(root, "configured;package");
         await WriteUtf8Async(
             packageProject,
             $"""
-                <Project Sdk="Microsoft.NET.Sdk">
-                  <PropertyGroup>
-                    <TargetFramework>net8.0</TargetFramework>
-                    <SharpProofVerify>true</SharpProofVerify>
-                    <_SharpProofTestAnalyzerDirectory>{SecurityElement.Escape(Path.Combine(configuredPackageRoot, "analyzers"))}</_SharpProofTestAnalyzerDirectory>
-                    <_SharpProofTestCollectorDirectory>{SecurityElement.Escape(Path.Combine(configuredPackageRoot, "collector"))}</_SharpProofTestCollectorDirectory>
-                    <_SharpProofSharedDirectory>{SecurityElement.Escape(Path.Combine(configuredPackageRoot, "shared"))}</_SharpProofSharedDirectory>
-                  </PropertyGroup>
-                  <Import Project="{EscapeMsBuildImportPath(Path.Combine(packageBuild.FullName, "SharpProof.props"))}" />
-                  <Import Project="{EscapeMsBuildImportPath(Path.Combine(packageBuild.FullName, "SharpProof.targets"))}" />
-                </Project>
-                """);
-        var packageEvaluation = await RunDotNetAsync(
-            root,
-[
-            "msbuild",
-            packageProject,
-            "-getItem:Analyzer",
-            "--nologo"
-]);
-        Assert.That(
-            packageEvaluation.ExitCode,
-            Is.Zero,
-            packageEvaluation.Output);
-        var packageAnalyzers = GetEvaluatedItemIdentities(
-            packageEvaluation.Output,
-            "Analyzer",
-            "SharpProofAnalyzerRole");
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFramework>net8.0</TargetFramework>
+                <SharpProofVerify>true</SharpProofVerify>
+                <_SharpProofTestAnalyzerDirectory>{SecurityElement.Escape(
+                Path.Combine(configuredPackageRoot, "analyzers")
+            )}</_SharpProofTestAnalyzerDirectory>
+                <_SharpProofTestCollectorDirectory>{SecurityElement.Escape(
+                Path.Combine(configuredPackageRoot, "collector")
+            )}</_SharpProofTestCollectorDirectory>
+                <_SharpProofSharedDirectory>{SecurityElement.Escape(
+                Path.Combine(configuredPackageRoot, "shared")
+            )}</_SharpProofSharedDirectory>
+              </PropertyGroup>
+              <Import Project="{EscapeMsBuildImportPath(Path.Combine(packageBuild.FullName, "SharpProof.props"))}" />
+              <Import Project="{EscapeMsBuildImportPath(Path.Combine(packageBuild.FullName, "SharpProof.targets"))}" />
+            </Project>
+            """
+        );
+        var packageEvaluation = await RunDotNetAsync(root, ["msbuild", packageProject, "-getItem:Analyzer", "--nologo"]);
+
+        Assert.That(packageEvaluation.ExitCode, Is.Zero, packageEvaluation.Output);
+
+        var packageAnalyzers = GetEvaluatedItemIdentities(packageEvaluation.Output, "Analyzer", "SharpProofAnalyzerRole");
 
         using (Assert.EnterMultipleScope())
         {
@@ -246,40 +198,28 @@ public sealed partial class PackageLayoutSmokeTests
                         .Concat(ExpectedGeneratorEntryFileNames)
                         .Concat(ExpectedAnalyzerDependencyFileNames)
                         .Concat(ExpectedCollectorEntryFileNames)
-                        .Concat(ExpectedCollectorDependencyFileNames)));
-            Assert.That(
-                packageAnalyzers,
-                Has.All.Contains("configured;package"));
+                        .Concat(ExpectedCollectorDependencyFileNames)
+                )
+            );
+            Assert.That(packageAnalyzers, Has.All.Contains("configured;package"));
         }
     }
 
-    [TestCase(
-        "SharpProofMode",
-        "contracts",
-        "SharpProofMode is not supported")]
-    [TestCase(
-        "SharpProofPortableAnalyzerPath",
-        "legacy.dll",
-        "SharpProofPortableAnalyzerPath is not supported")]
-    public async Task SourceConsumerRejectsRetiredConfiguration(
-        string property,
-        string value,
-        string expectedMessage)
+    [TestCase("SharpProofMode", "contracts", "SharpProofMode is not supported")]
+    [TestCase("SharpProofPortableAnalyzerPath", "legacy.dll", "SharpProofPortableAnalyzerPath is not supported")]
+    public async Task SourceConsumerRejectsRetiredConfiguration(string property, string value, string expectedMessage)
     {
         System.ArgumentNullException.ThrowIfNull(expectedMessage);
         System.ArgumentNullException.ThrowIfNull(property);
         System.ArgumentNullException.ThrowIfNull(value);
+
         using var workspace = PackageWorkspace.Create();
         await workspace.WriteSourceConsumerEvaluationProjectAsync([(property, value)]);
 
         var validation = await RunDotNetAsync(
             workspace.ConsumerDirectory,
-[
-            "msbuild",
-            workspace.ConsumerProject,
-            "-target:_SharpProofValidateConsumerConfiguration",
-            "--nologo"
-]);
+            ["msbuild", workspace.ConsumerProject, "-target:_SharpProofValidateConsumerConfiguration", "--nologo"]
+        );
 
         Assert.That(validation.ExitCode, Is.Not.Zero, validation.Output);
         Assert.That(validation.Output, Does.Contain(expectedMessage));
@@ -287,41 +227,35 @@ public sealed partial class PackageLayoutSmokeTests
 
     [TestCase("netstandard2.0")]
     [TestCase("net472")]
-    public async Task PortablePackageBuildsFrameworkConsumerFromIsolatedFeed(
-        string targetFramework)
+    public async Task PortablePackageBuildsFrameworkConsumerFromIsolatedFeed(string targetFramework)
     {
         System.ArgumentNullException.ThrowIfNull(targetFramework);
+
         var feed = await PackagedProductFeed.GetAsync();
         using var workspace = PackageWorkspace.Create();
         await workspace.WriteFrameworkConsumerAsync(feed.Version, targetFramework);
-        var restore = await BuildOkAsync(RestoreConsumerAsync(
-            workspace,
-            feed,
-            includeNetStandardFrameworkPackages:
-                targetFramework == "netstandard2.0",
-            includeNet472ReferenceAssemblies:
-                targetFramework == "net472"));
+        var restore = await BuildOkAsync(
+            RestoreConsumerAsync(
+                workspace,
+                feed,
+                includeNetStandardFrameworkPackages: targetFramework == "netstandard2.0",
+                includeNet472ReferenceAssemblies: targetFramework == "net472"
+            )
+        );
 
-        var enabledItems = await BuildOkAsync(RunDotNetAsync(
-            workspace.ConsumerDirectory,
-[
-            "msbuild",
-            workspace.ConsumerProject,
-            "-getItem:Analyzer",
-            "--nologo"
-]));
-        var packagedAnalyzerItems =
-            GetPackagedAnalyzerItems(enabledItems.Output);
+        var enabledItems = await BuildOkAsync(
+            RunDotNetAsync(workspace.ConsumerDirectory, ["msbuild", workspace.ConsumerProject, "-getItem:Analyzer", "--nologo"])
+        );
+        var packagedAnalyzerItems = GetPackagedAnalyzerItems(enabledItems.Output);
+
         Assert.That(
-            packagedAnalyzerItems
-                .Where(static item => item.Role == "EntryPoint")
-                .Select(static item => item.FileName),
-            Is.EquivalentTo(ExpectedAnalyzerEntryFileNames));
+            packagedAnalyzerItems.Where(static item => item.Role == "EntryPoint").Select(static item => item.FileName),
+            Is.EquivalentTo(ExpectedAnalyzerEntryFileNames)
+        );
         Assert.That(
-            packagedAnalyzerItems
-                .Where(static item => item.Role == "Generator")
-                .Select(static item => item.FileName),
-            Is.EquivalentTo(ExpectedGeneratorEntryFileNames));
+            packagedAnalyzerItems.Where(static item => item.Role == "Generator").Select(static item => item.FileName),
+            Is.EquivalentTo(ExpectedGeneratorEntryFileNames)
+        );
 
         // net472 qualification is intentionally build-only: the package
         // supplies compiler analyzers, but this test never executes the
@@ -330,9 +264,7 @@ public sealed partial class PackageLayoutSmokeTests
         // compile on each target; analyzer diagnostics are covered by the
         // dedicated analyzer regression fixtures below. Avoid running the
         // analyzer for these build-only compatibility checks.
-        var build = await BuildOkAsync(BuildAnalyzerConsumerAsync(
-            workspace,
-            runAnalyzers: false));
+        var build = await BuildOkAsync(BuildAnalyzerConsumerAsync(workspace, runAnalyzers: false));
     }
 
     [Test]
@@ -340,58 +272,38 @@ public sealed partial class PackageLayoutSmokeTests
     {
         var feed = await PackagedProductFeed.GetAsync();
         using var workspace = PackageWorkspace.Create();
-        await workspace.WritePassingVerifierConsumerAsync(
-            feed.Version,
-            PackagedProductFeed.VerifierPackageId);
+        await workspace.WritePassingVerifierConsumerAsync(feed.Version, PackagedProductFeed.VerifierPackageId);
         var restore = await BuildOkAsync(RestoreConsumerAsync(workspace, feed));
 
-        var enabledItems = await BuildOkAsync(RunDotNetAsync(
-            workspace.ConsumerDirectory,
-[
-            "msbuild",
-            workspace.ConsumerProject,
-            "-getItem:Analyzer",
-            "--nologo"
-]));
-        var packagedAnalyzerItems =
-            GetPackagedAnalyzerItems(enabledItems.Output);
+        var enabledItems = await BuildOkAsync(
+            RunDotNetAsync(workspace.ConsumerDirectory, ["msbuild", workspace.ConsumerProject, "-getItem:Analyzer", "--nologo"])
+        );
+        var packagedAnalyzerItems = GetPackagedAnalyzerItems(enabledItems.Output);
+
         Assert.That(
-            packagedAnalyzerItems
-                .Where(static item => item.Role == "EntryPoint")
-                .Select(static item => item.FileName),
-            Is.EquivalentTo(ExpectedAnalyzerEntryFileNames));
+            packagedAnalyzerItems.Where(static item => item.Role == "EntryPoint").Select(static item => item.FileName),
+            Is.EquivalentTo(ExpectedAnalyzerEntryFileNames)
+        );
         Assert.That(
-            packagedAnalyzerItems
-                .Where(static item => item.Role == "Generator")
-                .Select(static item => item.FileName),
-            Is.EquivalentTo(ExpectedGeneratorEntryFileNames));
+            packagedAnalyzerItems.Where(static item => item.Role == "Generator").Select(static item => item.FileName),
+            Is.EquivalentTo(ExpectedGeneratorEntryFileNames)
+        );
         Assert.That(
-            packagedAnalyzerItems
-                .Where(static item => item.Role == "Dependency")
-                .Select(static item => item.FileName),
-            Is.EquivalentTo(ExpectedAnalyzerDependencyFileNames));
+            packagedAnalyzerItems.Where(static item => item.Role == "Dependency").Select(static item => item.FileName),
+            Is.EquivalentTo(ExpectedAnalyzerDependencyFileNames)
+        );
 
         var advisory = await BuildOkAsync(BuildAnalyzerConsumerAsync(workspace));
+
         Assert.That(advisory.Output, Does.Not.Contain("SP0045"));
 
         var verification = await RunDotNetAsync(
             workspace.ConsumerDirectory,
-[
-            "build",
-            workspace.ConsumerProject,
-            "-c",
-            "Release",
-            "--no-restore",
-            "--nologo",
-            "-p:SharpProofVerify=true"
-]);
-        Assert.That(
-            verification.ExitCode,
-            Is.Zero,
-            verification.Output);
-        Assert.That(
-            verification.Output,
-            Does.Contain("SharpProof Proven"));
+            ["build", workspace.ConsumerProject, "-c", "Release", "--no-restore", "--nologo", "-p:SharpProofVerify=true"]
+        );
+
+        Assert.That(verification.ExitCode, Is.Zero, verification.Output);
+        Assert.That(verification.Output, Does.Contain("SharpProof Proven"));
         Assert.That(File.Exists(workspace.ResultPath), Is.True);
     }
 
@@ -406,86 +318,98 @@ public sealed partial class PackageLayoutSmokeTests
 
         var verification = await RunDotNetAsync(
             workspace.ConsumerDirectory,
-[
-            "build",
-            workspace.ConsumerProject,
-            "-c",
-            "Release",
-            "--no-restore",
-            "--nologo",
-            "-p:SharpProofVerify=true",
-            "-p:SharpProofVerifyCacheEnabled=true"
-]);
-        Assert.That(
-            verification.ExitCode,
-            Is.Not.Zero,
-            verification.Output);
-        Assert.That(
-            verification.Output,
-            Does.Contain("SharpProof Refuted")
-                .And.Contain("SP0051"));
-        Assert.That(
-            File.Exists(workspace.ResultPath),
-            Is.True,
-            verification.Output);
-        Assert.That(
-            File.Exists(workspace.CompilerManifestPath),
-            Is.True,
-            verification.Output);
+            [
+                "build",
+                workspace.ConsumerProject,
+                "-c",
+                "Release",
+                "--no-restore",
+                "--nologo",
+                "-p:SharpProofVerify=true",
+                "-p:SharpProofVerifyCacheEnabled=true",
+            ]
+        );
 
-        using (var manifest = JsonDocument.Parse(
-                   await File.ReadAllTextAsync(
-                       workspace.CompilerManifestPath)))
+        Assert.That(verification.ExitCode, Is.Not.Zero, verification.Output);
+        Assert.That(verification.Output, Does.Contain("SharpProof Refuted").And.Contain("SP0051"));
+        Assert.That(File.Exists(workspace.ResultPath), Is.True, verification.Output);
+        Assert.That(File.Exists(workspace.CompilerManifestPath), Is.True, verification.Output);
+
+        using (var manifest = JsonDocument.Parse(await File.ReadAllTextAsync(workspace.CompilerManifestPath)))
         {
             JsonAssert.Equal(manifest.RootElement, "schemaVersion", CompilerManifestArtifactVersions.Current);
-            var effectClaims = manifest.RootElement
-                .GetProperty("callables")
+            var effectClaims = manifest
+                .RootElement.GetProperty("callables")
                 .EnumerateArray()
-                .SelectMany(static callable => ((callable.ValueKind == System.Text.Json.JsonValueKind.Undefined) ? throw new System.ArgumentException("Value must be initialized.", nameof(callable)) : (callable
-                    .GetProperty("effectClaims")
-                    .EnumerateArray()
-                    .Select(claim => ((claim.ValueKind == System.Text.Json.JsonValueKind.Undefined) ? throw new System.ArgumentException("Value must be initialized.", nameof(claim)) : (new
-                    {
-                        CallableId = callable
-                            .GetProperty("callableId")
-                            .GetString() ?? string.Empty,
-                        Claim = claim
-                    }))))))
+                .SelectMany(static callable =>
+                    (
+                        (callable.ValueKind == System.Text.Json.JsonValueKind.Undefined)
+                            ? throw new System.ArgumentException("Value must be initialized.", nameof(callable))
+                            : (
+                                callable
+                                    .GetProperty("effectClaims")
+                                    .EnumerateArray()
+                                    .Select(claim =>
+                                        (
+                                            (claim.ValueKind == System.Text.Json.JsonValueKind.Undefined)
+                                                ? throw new System.ArgumentException("Value must be initialized.", nameof(claim))
+                                                : (
+                                                    new
+                                                    {
+                                                        CallableId = callable.GetProperty("callableId").GetString() ?? string.Empty,
+                                                        Claim = claim,
+                                                    }
+                                                )
+                                        )
+                                    )
+                            )
+                    )
+                )
                 .ToImmutableArray();
             Assert.That(effectClaims, Has.Length.EqualTo(2));
-            Assert.That(
-                effectClaims.Select(static item => item.Claim
-                    .GetProperty("claimId")
-                    .GetString()),
-                Is.Unique.And.All.Not.Empty);
+            Assert.That(effectClaims.Select(static item => item.Claim.GetProperty("claimId").GetString()), Is.Unique.And.All.Not.Empty);
         }
 
-        using var result = JsonDocument.Parse(
-            await File.ReadAllTextAsync(workspace.ResultPath));
+        using var result = JsonDocument.Parse(await File.ReadAllTextAsync(workspace.ResultPath));
         JsonAssert.Equal(result.RootElement, "runStatus", "Complete");
         JsonAssert.Equal(result.RootElement, "summary.cacheStatus", "Written");
-        var claims = result.RootElement
-            .GetProperty("claimResults")
-            .EnumerateArray()
-            .ToImmutableArray();
+        var claims = result.RootElement.GetProperty("claimResults").EnumerateArray().ToImmutableArray();
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(claims, Has.Length.EqualTo(2));
             Assert.That(
                 claims.Select(static claim =>
-                    ((claim.ValueKind == System.Text.Json.JsonValueKind.Undefined) ? throw new System.ArgumentException("Value must be initialized.", nameof(claim)) : (claim.GetProperty("outcome").GetString()))),
-                Is.All.EqualTo("Refuted"));
+                    (
+                        (claim.ValueKind == System.Text.Json.JsonValueKind.Undefined)
+                            ? throw new System.ArgumentException("Value must be initialized.", nameof(claim))
+                            : (claim.GetProperty("outcome").GetString())
+                    )
+                ),
+                Is.All.EqualTo("Refuted")
+            );
             Assert.That(
                 claims.Select(static claim =>
-                    ((claim.ValueKind == System.Text.Json.JsonValueKind.Undefined) ? throw new System.ArgumentException("Value must be initialized.", nameof(claim)) : (claim.GetProperty("effectCertainty").GetString()))),
-                Is.All.EqualTo("DefiniteViolation"));
+                    (
+                        (claim.ValueKind == System.Text.Json.JsonValueKind.Undefined)
+                            ? throw new System.ArgumentException("Value must be initialized.", nameof(claim))
+                            : (claim.GetProperty("effectCertainty").GetString())
+                    )
+                ),
+                Is.All.EqualTo("DefiniteViolation")
+            );
             Assert.That(
-                claims.Select(static claim => ((claim.ValueKind == System.Text.Json.JsonValueKind.Undefined) ? throw new System.ArgumentException("Value must be initialized.", nameof(claim)) : (claim
-                        .GetProperty("effectWitness")
-                        .GetProperty("kind")
-                        .GetString())))
+                claims
+                    .Select(static claim =>
+                        (
+                            (claim.ValueKind == System.Text.Json.JsonValueKind.Undefined)
+                                ? throw new System.ArgumentException("Value must be initialized.", nameof(claim))
+                                : (claim.GetProperty("effectWitness").GetProperty("kind").GetString())
+                        )
+                    )
                     .OrderBy(static kind => kind, StringComparer.Ordinal),
-                Is.EqualTo(ExpectedAllocationReplayWitnessKinds));
+                Is.EqualTo(ExpectedAllocationReplayWitnessKinds)
+            );
         }
     }
 
@@ -500,68 +424,44 @@ public sealed partial class PackageLayoutSmokeTests
 
         var verification = await RunDotNetAsync(
             workspace.ConsumerDirectory,
-[
-            "build",
-            workspace.ConsumerProject,
-            "-c",
-            "Release",
-            "--no-restore",
-            "--nologo",
-            "-p:SharpProofVerify=true",
-            "-p:SharpProofVerifyCacheEnabled=false",
-            "-p:SharpProofVerifySarifFile=" + workspace.SarifPath
-]);
+            [
+                "build",
+                workspace.ConsumerProject,
+                "-c",
+                "Release",
+                "--no-restore",
+                "--nologo",
+                "-p:SharpProofVerify=true",
+                "-p:SharpProofVerifyCacheEnabled=false",
+                "-p:SharpProofVerifySarifFile=" + workspace.SarifPath,
+            ]
+        );
+
         Assert.That(verification.ExitCode, Is.Not.Zero);
-        Assert.That(
-            verification.Output,
-            Does.Contain("SharpProof Refuted")
-                .And.Contain("SP0051"));
-        Assert.That(
-            File.Exists(workspace.CompilerManifestPath),
-            Is.True,
-            verification.Output);
-        Assert.That(
-            File.Exists(workspace.SarifPath),
-            Is.True,
-            verification.Output);
+        Assert.That(verification.Output, Does.Contain("SharpProof Refuted").And.Contain("SP0051"));
+        Assert.That(File.Exists(workspace.CompilerManifestPath), Is.True, verification.Output);
+        Assert.That(File.Exists(workspace.SarifPath), Is.True, verification.Output);
 
         var expectedMappedPath = Path.GetFullPath(
-            Path.Combine(
-                Path.GetDirectoryName(workspace.LinkedSourcePath)!,
-                "mapped",
-                "contracts",
-                "Identity.cs"));
-        using (var manifest = JsonDocument.Parse(
-                   await File.ReadAllTextAsync(
-                       workspace.CompilerManifestPath)))
+            Path.Combine(Path.GetDirectoryName(workspace.LinkedSourcePath)!, "mapped", "contracts", "Identity.cs")
+        );
+        using (var manifest = JsonDocument.Parse(await File.ReadAllTextAsync(workspace.CompilerManifestPath)))
         {
-            var claims = manifest.RootElement
-                .GetProperty("manifest")
-                .GetProperty("claims")
-                .EnumerateArray()
-                .ToImmutableArray();
+            var claims = manifest.RootElement.GetProperty("manifest").GetProperty("claims").EnumerateArray().ToImmutableArray();
             Assert.That(claims, Has.Length.EqualTo(1));
             var location = claims[0].GetProperty("location");
             JsonAssert.Equal(location, "path", expectedMappedPath);
             JsonAssert.Equal(location, "line", 73);
         }
 
-        using var sarif = JsonDocument.Parse(
-            await File.ReadAllTextAsync(workspace.SarifPath));
-        var refuted = sarif.RootElement
-            .GetProperty("runs")[0]
+        using var sarif = JsonDocument.Parse(await File.ReadAllTextAsync(workspace.SarifPath));
+        var refuted = sarif
+            .RootElement.GetProperty("runs")[0]
             .GetProperty("results")
             .EnumerateArray()
-            .Single(static result =>
-                result.GetProperty("ruleId").GetString() ==
-                "SharpProof.Refuted");
-        var physicalLocation = refuted
-            .GetProperty("locations")[0]
-            .GetProperty("physicalLocation");
-        JsonAssert.Equal(
-            physicalLocation,
-            "artifactLocation.uri",
-            new Uri(expectedMappedPath).AbsoluteUri);
+            .Single(static result => result.GetProperty("ruleId").GetString() == "SharpProof.Refuted");
+        var physicalLocation = refuted.GetProperty("locations")[0].GetProperty("physicalLocation");
+        JsonAssert.Equal(physicalLocation, "artifactLocation.uri", new Uri(expectedMappedPath).AbsoluteUri);
         JsonAssert.Equal(physicalLocation, "region.startLine", 73);
     }
 
@@ -570,13 +470,23 @@ public sealed partial class PackageLayoutSmokeTests
     {
         var feed = await PackagedProductFeed.GetAsync();
         using var archive = await ZipFile.OpenReadAsync(
-            feed.GetPackagePath(PackagedProductFeed.VerifierPackageId), TestContext.CurrentContext.CancellationToken);
+            feed.GetPackagePath(PackagedProductFeed.VerifierPackageId),
+            TestContext.CurrentContext.CancellationToken
+        );
         var targets = XDocument.Parse(await ReadArchiveTextAsync(archive, "build/SharpProof.Verifier.targets"));
         var root = targets.Root ?? throw new InvalidDataException("The verifier targets have no project root.");
         var registrations = root.Elements("UsingTask").ToImmutableArray();
+
         Assert.That(registrations, Has.Length.EqualTo(15));
-        foreach (var taskName in ImmutableArray.Create("InvalidatePublishedResult", "RunVerifier", "ValidatePublishedVerificationResult", "ResetPublishedVerification",
-            "StampContractsExport"))
+        foreach (
+            var taskName in ImmutableArray.Create(
+                "InvalidatePublishedResult",
+                "RunVerifier",
+                "ValidatePublishedVerificationResult",
+                "ResetPublishedVerification",
+                "StampContractsExport"
+            )
+        )
         {
             var coreRegistrations = 0;
             var fullNet472Registrations = 0;
@@ -597,10 +507,13 @@ public sealed partial class PackageLayoutSmokeTests
                 }
                 else if ((string?)registration.Attribute("AssemblyFile") == "$(_SharpProofNet472BuildTasksPath)")
                 {
-                    Assert.That(condition, Does.Contain("'$(MSBuildRuntimeType)' == 'Full'")
-                        .And.Contain("'$(MSBuildRuntimeType)' == 'Mono'")
-                        .And.Contain("VersionGreaterThanOrEquals('$(MSBuildVersion)', '17.14')")
-                        .And.Contain("VersionLessThan('$(MSBuildVersion)', '18.0')"));
+                    Assert.That(
+                        condition,
+                        Does.Contain("'$(MSBuildRuntimeType)' == 'Full'")
+                            .And.Contain("'$(MSBuildRuntimeType)' == 'Mono'")
+                            .And.Contain("VersionGreaterThanOrEquals('$(MSBuildVersion)', '17.14')")
+                            .And.Contain("VersionLessThan('$(MSBuildVersion)', '18.0')")
+                    );
                     Assert.That(registration.Attribute("Runtime"), Is.Null);
                     Assert.That(registration.Attribute("TaskFactory"), Is.Null);
                     fullNet472Registrations++;
@@ -608,9 +521,12 @@ public sealed partial class PackageLayoutSmokeTests
                 else
                 {
                     Assert.That((string?)registration.Attribute("AssemblyFile"), Is.EqualTo("$(_SharpProofBuildTasksPath)"));
-                    Assert.That(condition, Does.Contain("'$(MSBuildRuntimeType)' == 'Full'")
-                        .And.Contain("'$(UsingMicrosoftNETSdk)' == 'true'")
-                        .And.Contain("VersionGreaterThanOrEquals('$(MSBuildVersion)', '18.0')"));
+                    Assert.That(
+                        condition,
+                        Does.Contain("'$(MSBuildRuntimeType)' == 'Full'")
+                            .And.Contain("'$(UsingMicrosoftNETSdk)' == 'true'")
+                            .And.Contain("VersionGreaterThanOrEquals('$(MSBuildVersion)', '18.0')")
+                    );
                     Assert.That((string?)registration.Attribute("Runtime"), Is.EqualTo("NET"));
                     Assert.That((string?)registration.Attribute("TaskFactory"), Is.EqualTo("TaskHostFactory"));
                     fullRegistrations++;
@@ -632,19 +548,23 @@ public sealed partial class PackageLayoutSmokeTests
         await BuildOkAsync(RestoreConsumerAsync(workspace, feed));
         var evaluation = await RunDotNetAsync(
             workspace.ConsumerDirectory,
-[
-            "msbuild", workspace.ConsumerProject,
-            "-getProperty:NETCoreSdkVersion,_SharpProofVerifierHostSupported",
-            "--nologo"
-]);
+            ["msbuild", workspace.ConsumerProject, "-getProperty:NETCoreSdkVersion,_SharpProofVerifierHostSupported", "--nologo"]
+        );
+
         Assert.That(evaluation.ExitCode, Is.Zero, evaluation.Output);
+
         using var document = JsonDocument.Parse(evaluation.Output);
         var properties = document.RootElement.GetProperty("Properties");
-        Assert.That(Version.Parse(properties.GetProperty("NETCoreSdkVersion").GetString()!),
-            Is.GreaterThanOrEqualTo(new Version(10, 0, 100)));
-        Assert.That(properties.GetProperty("_SharpProofVerifierHostSupported").GetString(),
+
+        Assert.That(
+            Version.Parse(properties.GetProperty("NETCoreSdkVersion").GetString()!),
+            Is.GreaterThanOrEqualTo(new Version(10, 0, 100))
+        );
+        Assert.That(
+            properties.GetProperty("_SharpProofVerifierHostSupported").GetString(),
             Is.EqualTo("true"),
-            "The package props import must not reject the host before the SDK initializes its version.");
+            "The package props import must not reject the host before the SDK initializes its version."
+        );
     }
 
     [TestCase("8.0.100")]
@@ -653,23 +573,25 @@ public sealed partial class PackageLayoutSmokeTests
     public async Task VerifierPackageRejectsOlderCompilerHosts(string sdkVersion)
     {
         System.ArgumentNullException.ThrowIfNull(sdkVersion);
+
         var feed = await PackagedProductFeed.GetAsync();
         using var workspace = PackageWorkspace.Create();
         await workspace.WriteConsumerAsync(feed.Version, PackagedProductFeed.VerifierPackageId);
         var restore = await BuildOkAsync(RestoreConsumerAsync(workspace, feed));
         var verification = await RunDotNetAsync(
             workspace.ConsumerDirectory,
-[
-            "msbuild", workspace.ConsumerProject,
-            "-t:SharpProofRejectUnsupportedWorkerHost",
-            "-p:_SharpProofVerifyActive=true",
-            "-p:NETCoreSdkVersion=" + sdkVersion,
-            "--nologo"
-]);
+            [
+                "msbuild",
+                workspace.ConsumerProject,
+                "-t:SharpProofRejectUnsupportedWorkerHost",
+                "-p:_SharpProofVerifyActive=true",
+                "-p:NETCoreSdkVersion=" + sdkVersion,
+                "--nologo",
+            ]
+        );
+
         Assert.That(verification.ExitCode, Is.Not.Zero, verification.Output);
-        Assert.That(verification.Output,
-            Does.Contain("9.0.300 or newer")
-                .And.Contain("SharpProofProfile=advisory"));
+        Assert.That(verification.Output, Does.Contain("9.0.300 or newer").And.Contain("SharpProofProfile=advisory"));
     }
 
     [Test]
@@ -677,33 +599,28 @@ public sealed partial class PackageLayoutSmokeTests
     {
         var feed = await PackagedProductFeed.GetAsync();
         using var workspace = PackageWorkspace.Create();
-        await workspace.WriteConsumerAsync(
-            feed.Version,
-            PackagedProductFeed.VerifierPackageId);
+        await workspace.WriteConsumerAsync(feed.Version, PackagedProductFeed.VerifierPackageId);
         var restore = await BuildOkAsync(RestoreConsumerAsync(workspace, feed));
 
         var verification = await RunDotNetAsync(
             workspace.ConsumerDirectory,
-[
-            "build",
-            workspace.ConsumerProject,
-            "-c",
-            "Release",
-            "--no-restore",
-            "--nologo",
-            "-p:SharpProofVerify=true",
-            "-p:_SharpProofVerifierProcessArchitecture=X86"
-]);
+            [
+                "build",
+                workspace.ConsumerProject,
+                "-c",
+                "Release",
+                "--no-restore",
+                "--nologo",
+                "-p:SharpProofVerify=true",
+                "-p:_SharpProofVerifierProcessArchitecture=X86",
+            ]
+        );
 
-        Assert.That(
-            verification.ExitCode,
-            Is.Not.Zero,
-            verification.Output);
+        Assert.That(verification.ExitCode, Is.Not.Zero, verification.Output);
         Assert.That(
             verification.Output,
-            Does.Contain(
-                "SPB020: SharpProof verification is not supported on this build host")
-                .And.Contain("process architecture X86"));
+            Does.Contain("SPB020: SharpProof verification is not supported on this build host").And.Contain("process architecture X86")
+        );
     }
 
     [Test]
@@ -715,7 +632,9 @@ public sealed partial class PackageLayoutSmokeTests
         var libraryDirectory = Path.Combine(workspace.ConsumerDirectory, "Library");
         Directory.CreateDirectory(libraryDirectory);
         var libraryProject = Path.Combine(libraryDirectory, "MyVerifiedLibrary.csproj");
-        await File.WriteAllTextAsync(libraryProject, $"""
+        await File.WriteAllTextAsync(
+            libraryProject,
+            $"""
             <Project Sdk="Microsoft.NET.Sdk">
               <PropertyGroup>
                 <TargetFramework>net8.0</TargetFramework>
@@ -729,8 +648,12 @@ public sealed partial class PackageLayoutSmokeTests
                 <PackageReference Include="SharpProof.Verifier" Version="{feed.Version}" PrivateAssets="all" />
               </ItemGroup>
             </Project>
-            """, ct);
-        await File.WriteAllTextAsync(Path.Combine(libraryDirectory, "Counter.cs"), """
+            """,
+            ct
+        );
+        await File.WriteAllTextAsync(
+            Path.Combine(libraryDirectory, "Counter.cs"),
+            """
             using SharpProof.Attributes;
 
             public static class Counter
@@ -742,37 +665,40 @@ public sealed partial class PackageLayoutSmokeTests
                     return checked(value + 1);
                 }
             }
-            """, ct);
+            """,
+            ct
+        );
 
         var packDirectory = Path.Combine(workspace.ConsumerDirectory, "packed");
         Directory.CreateDirectory(packDirectory);
-        await BuildOkAsync(RunDotNetAsync(
-            libraryDirectory,
-            [
-                "pack",
-                libraryProject,
-                "-c",
-                "Release",
-                "--nologo",
-                "-o",
-                packDirectory
-            ]));
+        await BuildOkAsync(RunDotNetAsync(libraryDirectory, ["pack", libraryProject, "-c", "Release", "--nologo", "-o", packDirectory]));
 
         var resultPath = Path.Combine(libraryDirectory, "obj", "Release", "net8.0", "SharpProof", "result.json");
-        Assert.That(File.Exists(resultPath), Is.True, "Library build with SharpProof.Verifier PrivateAssets=all must still publish verification evidence.");
+
+        Assert.That(
+            File.Exists(resultPath),
+            Is.True,
+            "Library build with SharpProof.Verifier PrivateAssets=all must still publish verification evidence."
+        );
+
         var resultJson = await File.ReadAllTextAsync(resultPath, ct);
+
         Assert.That(resultJson, Does.Contain("\"Proven\""));
 
         var packagePath = Path.Combine(packDirectory, "MyVerifiedLibrary.1.0.0.nupkg");
+
         Assert.That(File.Exists(packagePath), Is.True);
+
         await using var archive = await ZipFile.OpenReadAsync(packagePath, ct);
         var nuspecEntry = archive.Entries.Single(static entry => entry.FullName.EndsWith(".nuspec", StringComparison.OrdinalIgnoreCase));
         await using var stream = await nuspecEntry.OpenAsync(ct);
         var nuspec = await XDocument.LoadAsync(stream, LoadOptions.None, TestContext.CurrentContext.CancellationToken);
-        var dependencyIds = nuspec.Descendants()
+        var dependencyIds = nuspec
+            .Descendants()
             .Where(static element => element.Name.LocalName == "dependency")
             .Select(static element => element.Attribute("id")?.Value)
             .ToImmutableArray();
+
         Assert.That(dependencyIds, Is.EqualTo(ImmutableArray.Create(PackagedProductFeed.AttributesPackageId)));
     }
 }

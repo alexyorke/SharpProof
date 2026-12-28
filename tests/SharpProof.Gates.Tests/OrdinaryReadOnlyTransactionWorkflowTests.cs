@@ -18,20 +18,27 @@ public sealed class OrdinaryReadOnlyTransactionWorkflowTests
         var originalMode = File.GetUnixFileMode(temporary.FullName);
         try
         {
-            await Assert.ThatAsync(async () =>
-                await CorpusFileTransaction.WriteAllAsync(temporary.FullName,
-                    [new CorpusFileUpdate(first, "first\n"), new CorpusFileUpdate(second, "second\n")], TestContext.CurrentContext.CancellationToken,
-                    beforePublish: index =>
-                    {
-                        if (index == 1)
+            await Assert.ThatAsync(
+                async () =>
+                    await CorpusFileTransaction.WriteAllAsync(
+                        temporary.FullName,
+                        [new CorpusFileUpdate(first, "first\n"), new CorpusFileUpdate(second, "second\n")],
+                        TestContext.CurrentContext.CancellationToken,
+                        beforePublish: index =>
                         {
-                            Assert.That(File.ReadAllText(first), Is.EqualTo("first\n"));
-                            Assert.That(File.Exists(marker), Is.True);
-                            File.SetUnixFileMode(temporary.FullName,
-                                originalMode & ~(UnixFileMode.UserWrite | UnixFileMode.GroupWrite | UnixFileMode.OtherWrite));
+                            if (index == 1)
+                            {
+                                Assert.That(File.ReadAllText(first), Is.EqualTo("first\n"));
+                                Assert.That(File.Exists(marker), Is.True);
+                                File.SetUnixFileMode(
+                                    temporary.FullName,
+                                    originalMode & ~(UnixFileMode.UserWrite | UnixFileMode.GroupWrite | UnixFileMode.OtherWrite)
+                                );
+                            }
                         }
-                    }),
-                Throws.TypeOf<UnauthorizedAccessException>());
+                    ),
+                Throws.TypeOf<UnauthorizedAccessException>()
+            );
             Assert.That(await File.ReadAllTextAsync(first, TestContext.CurrentContext.CancellationToken), Is.EqualTo("first\n"));
             Assert.That(File.Exists(second), Is.False);
             Assert.That(File.Exists(marker), Is.True);

@@ -16,7 +16,7 @@ public sealed class CorpusImportWorkflowTests
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        Converters = { new JsonStringEnumConverter() }
+        Converters = { new JsonStringEnumConverter() },
     };
 
     [TestCase(null)]
@@ -28,8 +28,10 @@ public sealed class CorpusImportWorkflowTests
         try
         {
             Environment.SetEnvironmentVariable(OpenSourceCorpusImporter.SourceEnvironmentVariable, source);
-            Assert.That(await OpenSourceCorpusImporter.PrepareIfRequestedAsync(
-                "unused-repository", TestContext.CurrentContext.CancellationToken), Is.Null);
+            Assert.That(
+                await OpenSourceCorpusImporter.PrepareIfRequestedAsync("unused-repository", TestContext.CurrentContext.CancellationToken),
+                Is.Null
+            );
         }
         finally
         {
@@ -44,15 +46,24 @@ public sealed class CorpusImportWorkflowTests
         await GitAsync(upstream.FullName, ["init", "--quiet", "--object-format=sha256"]);
         await GitAsync(upstream.FullName, ["config", "user.name", "SharpProof Test"]);
         await GitAsync(upstream.FullName, ["config", "user.email", "test@example.invalid"]);
-        await File.WriteAllTextAsync(Path.Combine(upstream.FullName, "ordinary.cs"),
-            "public static class C { public static int Value() => 1; }\n");
+        await File.WriteAllTextAsync(
+            Path.Combine(upstream.FullName, "ordinary.cs"),
+            "public static class C { public static int Value() => 1; }\n"
+        );
         await GitAsync(upstream.FullName, ["add", "."]);
         await GitAsync(upstream.FullName, ["commit", "--quiet", "-m", "ordinary source fixture"]);
         var commit = await GitAsync(upstream.FullName, ["rev-parse", "HEAD"]);
+
         Assert.That(commit, Has.Length.EqualTo(64));
-        await Assert.ThatAsync(async () =>
-            await OpenSourceCorpusImporter.PrepareAsync(upstream.FullName, upstream.FullName, TestContext.CurrentContext.CancellationToken),
-            Throws.TypeOf<InvalidDataException>().With.Message.EqualTo($"Upstream HEAD is not a full Git commit: {commit}"));
+        await Assert.ThatAsync(
+            async () =>
+                await OpenSourceCorpusImporter.PrepareAsync(
+                    upstream.FullName,
+                    upstream.FullName,
+                    TestContext.CurrentContext.CancellationToken
+                ),
+            Throws.TypeOf<InvalidDataException>().With.Message.EqualTo($"Upstream HEAD is not a full Git commit: {commit}")
+        );
         Assert.That(await GitAsync(upstream.FullName, ["status", "--porcelain"]), Is.Empty);
     }
 
@@ -65,17 +76,25 @@ public sealed class CorpusImportWorkflowTests
         await GitAsync(upstream.FullName, ["config", "user.email", "test@example.invalid"]);
         var algorithms = Path.Combine(upstream.FullName, "Algorithms");
         Directory.CreateDirectory(algorithms);
-        await File.WriteAllTextAsync(Path.Combine(algorithms, "ordinary.cs"),
-            "public static class C { public static int Value() => 1; }\n");
+        await File.WriteAllTextAsync(
+            Path.Combine(algorithms, "ordinary.cs"),
+            "public static class C { public static int Value() => 1; }\n"
+        );
         await GitAsync(upstream.FullName, ["add", "."]);
         await GitAsync(upstream.FullName, ["commit", "--quiet", "-m", "ordinary source fixture"]);
         var commit = await GitAsync(upstream.FullName, ["rev-parse", "HEAD"]);
-        await Assert.ThatAsync(async () =>
-            await OpenSourceCorpusImporter.DiscoverSourcesAsync(upstream.FullName,
-                OpenSourceCorpusImporterTests.TestSource(commit, ApprovedRepository, "license\n"),
-                TestContext.CurrentContext.CancellationToken),
-            Throws.TypeOf<InvalidDataException>().With.Message.EqualTo(
-            $"Expected upstream source directory is missing: {Path.Combine(upstream.FullName, "DataStructures")}"));
+
+        await Assert.ThatAsync(
+            async () =>
+                await OpenSourceCorpusImporter.DiscoverSourcesAsync(
+                    upstream.FullName,
+                    OpenSourceCorpusImporterTests.TestSource(commit, ApprovedRepository, "license\n"),
+                    TestContext.CurrentContext.CancellationToken
+                ),
+            Throws
+                .TypeOf<InvalidDataException>()
+                .With.Message.EqualTo($"Expected upstream source directory is missing: {Path.Combine(upstream.FullName, "DataStructures")}")
+        );
         Assert.That(await GitAsync(upstream.FullName, ["status", "--porcelain"]), Is.Empty);
     }
 
@@ -93,8 +112,9 @@ public sealed class CorpusImportWorkflowTests
         await GitAsync(upstream.FullName, ["config", "user.email", "test@example.invalid"]);
         var pinned = OpenSourceCorpusCatalog.Load(RepositoryLayout.FindRoot());
         var pinnedSource = pinned.Sources[0];
-        var license = await File.ReadAllTextAsync(Path.Combine(
-            RepositoryLayout.FindRoot(), "tests/SharpProof.Gates", "Corpus", pinnedSource.LicenseFile));
+        var license = await File.ReadAllTextAsync(
+            Path.Combine(RepositoryLayout.FindRoot(), "tests/SharpProof.Gates", "Corpus", pinnedSource.LicenseFile)
+        );
         await File.WriteAllTextAsync(Path.Combine(upstream.FullName, "LICENSE"), license);
         for (var file = 0; file < 25; file++)
         {
@@ -104,8 +124,7 @@ public sealed class CorpusImportWorkflowTests
             var source = new StringBuilder($"public static class F{file:D2} {{\n");
             for (var method = 0; method < 8; method++)
             {
-                source.AppendLine(CultureInfo.InvariantCulture,
-                    $"public static int M{method:D2}() => {file * 8 + method};");
+                source.AppendLine(CultureInfo.InvariantCulture, $"public static int M{method:D2}() => {file * 8 + method};");
             }
             source.AppendLine("}");
             await File.WriteAllTextAsync(path, source.ToString());
@@ -116,7 +135,10 @@ public sealed class CorpusImportWorkflowTests
         var commit = await GitAsync(upstream.FullName, ["rev-parse", "HEAD"]);
         var configured = OpenSourceCorpusImporterTests.TestSource(commit, ApprovedRepository, license);
         var (files, candidates) = await OpenSourceCorpusImporter.DiscoverSourcesAsync(
-            upstream.FullName, configured, TestContext.CurrentContext.CancellationToken);
+            upstream.FullName,
+            configured,
+            TestContext.CurrentContext.CancellationToken
+        );
         var selected = OpenSourceCorpusImporter.SelectDiverseCandidates(candidates, 200);
         var corpusDirectory = OpenSourceCorpusCatalog.GetCorpusDirectory(target.FullName);
         Directory.CreateDirectory(corpusDirectory);
@@ -124,10 +146,19 @@ public sealed class CorpusImportWorkflowTests
         var manifestPath = Path.Combine(corpusDirectory, "oss-methods.json");
         if (review == "reviewed")
         {
-            var document = new OpenSourceCorpusDocument(OpenSourceCorpusCatalog.SchemaVersion,
-                [pinnedSource with { Commit = commit }], files,
-                selected.Select((candidate, index) => candidate is null ? throw new System.ArgumentNullException(nameof(candidate)) : (candidate.ToMethod(
-                    $"OSS{index + 1:D4}", CorpusVerdict.Proven, CorpusSupport.Supported))).ToImmutableArray());
+            var document = new OpenSourceCorpusDocument(
+                OpenSourceCorpusCatalog.SchemaVersion,
+                [pinnedSource with { Commit = commit }],
+                files,
+                selected
+                    .Select(
+                        (candidate, index) =>
+                            candidate is null
+                                ? throw new System.ArgumentNullException(nameof(candidate))
+                                : (candidate.ToMethod($"OSS{index + 1:D4}", CorpusVerdict.Proven, CorpusSupport.Supported))
+                    )
+                    .ToImmutableArray()
+            );
             await File.WriteAllTextAsync(manifestPath, JsonSerializer.Serialize(document, JsonOptions));
         }
         else if (review == "empty-manifest")
@@ -137,8 +168,7 @@ public sealed class CorpusImportWorkflowTests
         var existingManifest = File.Exists(manifestPath) ? await File.ReadAllTextAsync(manifestPath) : null;
         var configPath = Path.Combine(configuration.FullName, "gitconfig");
         var localRepository = new Uri(Path.GetFullPath(upstream.FullName) + Path.DirectorySeparatorChar).AbsoluteUri;
-        await File.WriteAllTextAsync(configPath,
-            $"[url \"{localRepository}\"]\n\tinsteadOf = {ApprovedRepository}\n");
+        await File.WriteAllTextAsync(configPath, $"[url \"{localRepository}\"]\n\tinsteadOf = {ApprovedRepository}\n");
         var previousConfig = Environment.GetEnvironmentVariable("GIT_CONFIG_GLOBAL");
         var previousSource = Environment.GetEnvironmentVariable(OpenSourceCorpusImporter.SourceEnvironmentVariable);
         try
@@ -147,28 +177,44 @@ public sealed class CorpusImportWorkflowTests
             Environment.SetEnvironmentVariable(OpenSourceCorpusImporter.SourceEnvironmentVariable, upstream.FullName);
             if (review == "draft")
             {
-                var draft = await OpenSourceCorpusImporter.PrepareAsync(target.FullName, upstream.FullName,
-                    TestContext.CurrentContext.CancellationToken, draft: true);
+                var draft = await OpenSourceCorpusImporter.PrepareAsync(
+                    target.FullName,
+                    upstream.FullName,
+                    TestContext.CurrentContext.CancellationToken,
+                    draft: true
+                );
                 Assert.That(File.Exists(manifestPath), Is.False);
                 using (Assert.EnterMultipleScope())
                 {
                     Assert.That(draft.Document.Methods, Has.Length.EqualTo(200));
-                    Assert.That(draft.Document.Methods.Select(static method => method.Support),
-                        Is.All.EqualTo(CorpusSupport.Unspecified));
-                    Assert.That(draft.Document.Methods.Select(static method => method.ExpectedVerdict),
-                        Is.All.EqualTo(CorpusVerdict.Proven));
-                    Assert.That(draft.Document.Methods.Select(static method => method.Id),
-                        Is.EqualTo(Enumerable.Range(1, 200).Select(static index => $"OSS{index:D4}")));
+                    Assert.That(draft.Document.Methods.Select(static method => method.Support), Is.All.EqualTo(CorpusSupport.Unspecified));
+                    Assert.That(
+                        draft.Document.Methods.Select(static method => method.ExpectedVerdict),
+                        Is.All.EqualTo(CorpusVerdict.Proven)
+                    );
+                    Assert.That(
+                        draft.Document.Methods.Select(static method => method.Id),
+                        Is.EqualTo(Enumerable.Range(1, 200).Select(static index => $"OSS{index:D4}"))
+                    );
                 }
                 return;
             }
             if (review != "reviewed")
             {
-                await Assert.ThatAsync(async () =>
-                    await OpenSourceCorpusImporter.PrepareIfRequestedAsync(target.FullName, TestContext.CurrentContext.CancellationToken),
-                    Throws.TypeOf<InvalidDataException>().With.Message.Matches(review == "empty-manifest"
-                    ? Is.EqualTo("The existing OSS corpus manifest is empty.")
-                    : Does.Contain("methods without a reviewed support classification")));
+                await Assert.ThatAsync(
+                    async () =>
+                        await OpenSourceCorpusImporter.PrepareIfRequestedAsync(
+                            target.FullName,
+                            TestContext.CurrentContext.CancellationToken
+                        ),
+                    Throws
+                        .TypeOf<InvalidDataException>()
+                        .With.Message.Matches(
+                            review == "empty-manifest"
+                                ? Is.EqualTo("The existing OSS corpus manifest is empty.")
+                                : Does.Contain("methods without a reviewed support classification")
+                        )
+                );
                 Assert.That(File.Exists(manifestPath), Is.EqualTo(existingManifest is not null));
                 if (existingManifest is not null)
                 {
@@ -178,25 +224,31 @@ public sealed class CorpusImportWorkflowTests
                 {
                     const string missingMethodsManifest = "{\"schemaVersion\":2}";
                     await File.WriteAllTextAsync(manifestPath, missingMethodsManifest);
-                    await Assert.ThatAsync(async () =>
-                        await OpenSourceCorpusImporter.PrepareIfRequestedAsync(target.FullName, TestContext.CurrentContext.CancellationToken),
-                        Throws.TypeOf<InvalidDataException>().With.Message.EqualTo("The existing OSS corpus manifest has no methods array."));
+                    await Assert.ThatAsync(
+                        async () =>
+                            await OpenSourceCorpusImporter.PrepareIfRequestedAsync(
+                                target.FullName,
+                                TestContext.CurrentContext.CancellationToken
+                            ),
+                        Throws.TypeOf<InvalidDataException>().With.Message.EqualTo("The existing OSS corpus manifest has no methods array.")
+                    );
                     Assert.That(await File.ReadAllTextAsync(manifestPath), Is.EqualTo(missingMethodsManifest));
                     Assert.That(await GitAsync(upstream.FullName, ["status", "--porcelain"]), Is.Empty);
                 }
                 return;
             }
-            var plan = await OpenSourceCorpusImporter.PrepareIfRequestedAsync(target.FullName, TestContext.CurrentContext.CancellationToken);
+            var plan = await OpenSourceCorpusImporter.PrepareIfRequestedAsync(
+                target.FullName,
+                TestContext.CurrentContext.CancellationToken
+            );
             Assert.That(plan, Is.Not.Null);
             Assert.That(await File.ReadAllTextAsync(manifestPath), Is.EqualTo(existingManifest));
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(plan!.Document.Methods, Has.Length.EqualTo(200));
                 Assert.That(plan.Document.Files, Has.Length.EqualTo(25));
-                Assert.That(plan.Document.Methods.Select(static method => method.Support),
-                    Is.All.EqualTo(CorpusSupport.Supported));
-                Assert.That(plan.Document.Methods.Select(static method => method.ExpectedVerdict),
-                    Is.All.EqualTo(CorpusVerdict.Proven));
+                Assert.That(plan.Document.Methods.Select(static method => method.Support), Is.All.EqualTo(CorpusSupport.Supported));
+                Assert.That(plan.Document.Methods.Select(static method => method.ExpectedVerdict), Is.All.EqualTo(CorpusVerdict.Proven));
                 Assert.That(plan.Document.Sources.Single().Commit, Is.EqualTo(commit));
                 Assert.That(plan.Updates, Has.Length.EqualTo(2));
             }
@@ -217,7 +269,9 @@ public sealed class CorpusImportWorkflowTests
     private static Task<string> GitAsync(string path, ImmutableArray<string> arguments)
     {
         if (arguments.IsDefault)
-        { throw new System.ArgumentNullException(nameof(arguments)); }
+        {
+            throw new System.ArgumentNullException(nameof(arguments));
+        }
         System.ArgumentNullException.ThrowIfNull(path);
         return OpenSourceCorpusImporter.ReadGitAsync(path, arguments, TestContext.CurrentContext.CancellationToken);
     }

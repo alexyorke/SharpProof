@@ -39,8 +39,10 @@ public sealed class RegionFilterEdgeResolverTests
     {
         var subject = await CreateSubjectAsync(TestContext.CurrentContext.CancellationToken);
         var edge = subject.Edges.Single(branch =>
-            Inside(branch.Source.EnclosingRegion, subject.Filter) &&
-            branch.Semantics == ControlFlowBranchSemantics.StructuredExceptionHandling);
+            Inside(branch.Source.EnclosingRegion, subject.Filter)
+            && branch.Semantics == ControlFlowBranchSemantics.StructuredExceptionHandling
+        );
+
         Assert.That(edge.Destination, Is.Null);
         Assert.That(subject.Resolver.Resolve(edge), Is.EqualTo(subject.Rejected));
     }
@@ -50,8 +52,11 @@ public sealed class RegionFilterEdgeResolverTests
     {
         var subject = await CreateSubjectAsync(TestContext.CurrentContext.CancellationToken);
         var edge = subject.Edges.First(branch =>
-            Inside(branch.Source.EnclosingRegion, subject.Filter) &&
-            branch.Destination is { } destination && Inside(destination.EnclosingRegion, subject.Catch));
+            Inside(branch.Source.EnclosingRegion, subject.Filter)
+            && branch.Destination is { } destination
+            && Inside(destination.EnclosingRegion, subject.Catch)
+        );
+
         Assert.That(edge.Semantics, Is.EqualTo(ControlFlowBranchSemantics.Regular));
         Assert.That(edge.FinallyRegions, Is.Empty);
         Assert.That(subject.Resolver.Resolve(edge), Is.EqualTo(subject.Accepted));
@@ -62,8 +67,11 @@ public sealed class RegionFilterEdgeResolverTests
     {
         var subject = await CreateSubjectAsync(TestContext.CurrentContext.CancellationToken);
         var edge = subject.Edges.First(branch =>
-            Inside(branch.Source.EnclosingRegion, subject.Filter) &&
-            branch.Destination is { } destination && Inside(destination.EnclosingRegion, subject.Filter));
+            Inside(branch.Source.EnclosingRegion, subject.Filter)
+            && branch.Destination is { } destination
+            && Inside(destination.EnclosingRegion, subject.Filter)
+        );
+
         Assert.That(edge.Semantics, Is.EqualTo(ControlFlowBranchSemantics.Regular));
         Assert.That(edge.FinallyRegions, Is.Empty);
         Assert.That(subject.Resolver.Resolve(edge), Is.EqualTo(subject.Blocks[edge.Destination!]));
@@ -81,6 +89,7 @@ public sealed class RegionFilterEdgeResolverTests
     {
         var subject = await CreateSubjectAsync(TestContext.CurrentContext.CancellationToken);
         var edge = subject.Graph.Blocks[0].FallThroughSuccessor!;
+
         Assert.That(edge.Semantics, Is.EqualTo(ControlFlowBranchSemantics.Regular));
         Assert.That(edge.Destination, Is.Not.Null);
         Assert.That(edge.FinallyRegions, Is.Empty);
@@ -94,6 +103,7 @@ public sealed class RegionFilterEdgeResolverTests
     {
         var subject = await CreateSubjectAsync(TestContext.CurrentContext.CancellationToken);
         var edge = subject.Edges.Single(branch => branch.Semantics == ControlFlowBranchSemantics.Return);
+
         Assert.That(edge.Destination, Is.Not.Null);
         AssertIncomplete(subject, edge);
     }
@@ -103,6 +113,7 @@ public sealed class RegionFilterEdgeResolverTests
     {
         var subject = await CreateSubjectAsync(TestContext.CurrentContext.CancellationToken);
         var edge = subject.Edges.Single(branch => branch.Semantics == ControlFlowBranchSemantics.Throw);
+
         Assert.That(edge.Destination, Is.Null);
         AssertIncomplete(subject, edge);
     }
@@ -111,8 +122,8 @@ public sealed class RegionFilterEdgeResolverTests
     public async Task CompilerFinallyCrossingEdgeRefusesControlFlow()
     {
         var subject = await CreateSubjectAsync(TestContext.CurrentContext.CancellationToken);
-        var edge = subject.Edges.First(branch =>
-            branch.Semantics == ControlFlowBranchSemantics.Regular && !branch.FinallyRegions.IsEmpty);
+        var edge = subject.Edges.First(branch => branch.Semantics == ControlFlowBranchSemantics.Regular && !branch.FinallyRegions.IsEmpty);
+
         Assert.That(edge.Destination, Is.Not.Null);
         Assert.That(edge.FinallyRegions.All(region => region.Kind == ControlFlowRegionKind.Finally), Is.True);
         AssertIncomplete(subject, edge);
@@ -124,6 +135,7 @@ public sealed class RegionFilterEdgeResolverTests
         var token = new CancellationToken(canceled: true);
         var subject = await CreateSubjectAsync(token);
         var exception = Assert.Throws<OperationCanceledException>(new Action(() => subject.Resolver.Resolve(null)))!;
+
         Assert.That(exception.CancellationToken, Is.EqualTo(token));
     }
 
@@ -131,21 +143,37 @@ public sealed class RegionFilterEdgeResolverTests
     {
         System.ArgumentNullException.ThrowIfNull(subject);
         var exception = Assert.Throws<RoslynTotalProgramLowerer.RegionIncompleteException>(
-            new Action(() => subject.Resolver.Resolve(edge)))!;
+            new Action(() => subject.Resolver.Resolve(edge))
+        )!;
         Assert.That(exception.Reason, Is.EqualTo(FrontendAbstention.UnsupportedControlFlow));
     }
 
     private static async Task<Subject> CreateSubjectAsync(CancellationToken cancellationToken)
     {
-        var tree = CSharpSyntaxTree.ParseText(Source, new CSharpParseOptions(LanguageVersion.CSharp12),
-            path: "filter-edge-resolver.cs", cancellationToken: TestContext.CurrentContext.CancellationToken);
-        var compilation = CSharpCompilation.Create("FilterEdgeResolver", [tree], TestMetadataReferences.Platform,
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release));
-        Assert.That(compilation.GetDiagnostics(TestContext.CurrentContext.CancellationToken).Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        var tree = CSharpSyntaxTree.ParseText(
+            Source,
+            new CSharpParseOptions(LanguageVersion.CSharp12),
+            path: "filter-edge-resolver.cs",
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+        var compilation = CSharpCompilation.Create(
+            "FilterEdgeResolver",
+            [tree],
+            TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release)
+        );
+        Assert.That(
+            compilation
+                .GetDiagnostics(TestContext.CurrentContext.CancellationToken)
+                .Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error),
+            Is.Empty
+        );
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image, cancellationToken: TestContext.CurrentContext.CancellationToken);
         Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
-        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>()
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+            .DescendantNodes()
+            .OfType<MethodDeclarationSyntax>()
             .Single(method => method.Identifier.ValueText == "Target");
         var model = compilation.GetSemanticModel(tree);
         var target = model.GetDeclaredSymbol(syntax, TestContext.CurrentContext.CancellationToken)!;
@@ -172,7 +200,9 @@ public sealed class RegionFilterEdgeResolverTests
         foreach (var child in root.NestedRegions)
         {
             foreach (var region in Regions(child))
-            { yield return region; }
+            {
+                yield return region;
+            }
         }
     }
 
@@ -182,25 +212,40 @@ public sealed class RegionFilterEdgeResolverTests
         for (var region = candidate; region != null; region = region.EnclosingRegion)
         {
             if (region == expected)
-            { return true; }
+            {
+                return true;
+            }
         }
         return false;
     }
 
-    private sealed record Subject(ControlFlowGraph Graph, ControlFlowRegion Filter, ControlFlowRegion Catch,
-        ImmutableDictionary<BasicBlock, IrBlockId> Blocks, IrBlockId Accepted, IrBlockId Rejected,
-        RoslynTotalProgramLowerer.RegionFilterEdgeResolver Resolver)
+    private sealed record Subject(
+        ControlFlowGraph Graph,
+        ControlFlowRegion Filter,
+        ControlFlowRegion Catch,
+        ImmutableDictionary<BasicBlock, IrBlockId> Blocks,
+        IrBlockId Accepted,
+        IrBlockId Rejected,
+        RoslynTotalProgramLowerer.RegionFilterEdgeResolver Resolver
+    )
     {
         public ControlFlowGraph Graph { get; init; } = Graph ?? throw new System.ArgumentNullException(nameof(Graph));
         public ControlFlowRegion Filter { get; init; } = Filter ?? throw new System.ArgumentNullException(nameof(Filter));
         public ControlFlowRegion Catch { get; init; } = Catch ?? throw new System.ArgumentNullException(nameof(Catch));
-        public ImmutableDictionary<BasicBlock, IrBlockId> Blocks { get; init; } = Blocks ?? throw new System.ArgumentNullException(nameof(Blocks));
-        public IrBlockId Accepted { get; init; } = Accepted.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(Accepted)) : Accepted;
-        public IrBlockId Rejected { get; init; } = Rejected.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(Rejected)) : Rejected;
-        public RoslynTotalProgramLowerer.RegionFilterEdgeResolver Resolver { get; init; } = Resolver.Equals(default(RoslynTotalProgramLowerer.RegionFilterEdgeResolver)) ? throw new System.ArgumentException("Value must be initialized.", nameof(Resolver)) : Resolver;
+        public ImmutableDictionary<BasicBlock, IrBlockId> Blocks { get; init; } =
+            Blocks ?? throw new System.ArgumentNullException(nameof(Blocks));
+        public IrBlockId Accepted { get; init; } =
+            Accepted.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(Accepted)) : Accepted;
+        public IrBlockId Rejected { get; init; } =
+            Rejected.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(Rejected)) : Rejected;
+        public RoslynTotalProgramLowerer.RegionFilterEdgeResolver Resolver { get; init; } =
+            Resolver.Equals(default(RoslynTotalProgramLowerer.RegionFilterEdgeResolver))
+                ? throw new System.ArgumentException("Value must be initialized.", nameof(Resolver))
+                : Resolver;
 
-        internal IEnumerable<ControlFlowBranch> Edges => Graph.Blocks
-            .SelectMany(block => ImmutableArray.Create(block.FallThroughSuccessor, block.ConditionalSuccessor))
-            .OfType<ControlFlowBranch>();
+        internal IEnumerable<ControlFlowBranch> Edges =>
+            Graph
+                .Blocks.SelectMany(block => ImmutableArray.Create(block.FallThroughSuccessor, block.ConditionalSuccessor))
+                .OfType<ControlFlowBranch>();
     }
 }

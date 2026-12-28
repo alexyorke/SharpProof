@@ -23,33 +23,57 @@ internal sealed partial class WorkerTests
             """;
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(source);
         CompilerManifestArtifactJson.DeserializePrepared(
-            CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken), out var preparations, cancellationToken: TestContext.CurrentContext.CancellationToken);
+            CompilerManifestArtifactJson.SerializeProducerValidated(
+                artifact,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            ),
+            out var preparations,
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
         var preparation = preparations.Single();
+
         Assert.That(preparation.IsSuccess, Is.True, preparation.FailureReason.ToString());
         Assert.That(preparation.Total, Is.Not.Null);
         Assert.That(preparation.TotalEntry, Is.Not.Null);
         Assert.That(preparation.TotalEntry!.Clauses, Has.Length.EqualTo(1));
-        Assert.That(preparation.Entry.Assumptions.Count(item => item.Kind == WorkerAssumptionKind.Precondition),
-            Is.EqualTo(1));
+        Assert.That(preparation.Entry.Assumptions.Count(item => item.Kind == WorkerAssumptionKind.Precondition), Is.EqualTo(1));
+
         var total = preparation.Total!;
         var instructions = total.Program.Blocks.SelectMany(block => block.Instructions).ToImmutableArray();
+
         Assert.That(total.IsBodyAbstraction, Is.False);
         Assert.That(total.EffectsCompleteAtEntry, Is.True);
-        Assert.That(instructions.OfType<IrHavocInstruction>().Any(instruction =>
-            instruction.Origin == IrHavocOrigin.Approximation), Is.False);
+        Assert.That(
+            instructions.OfType<IrHavocInstruction>().Any(instruction => instruction.Origin == IrHavocOrigin.Approximation),
+            Is.False
+        );
+
         var writes = instructions.OfType<IrWriteInstruction>().ToImmutableArray();
+
         Assert.That(writes, Has.Length.EqualTo(1));
+
         var write = writes[0];
+
         Assert.That(write.Region, Is.EqualTo(IrWriteRegion.Element));
         Assert.That(write.IsElementStore, Is.True);
+
         var info = total.Program.Factory.GetOperationInfo(write.Operation);
+
         Assert.That(info.SourceSpan, Is.Not.Null);
         Assert.That(info.Description, Is.Not.Null);
+
         var span = info.SourceSpan!;
+
         Assert.That(span.Line, Is.GreaterThan(0));
+
         var detail = total.Program.Factory.GetString(info.Description!.Value);
 
-        var native = await NativeEffectSiteVerifier.VerifyPurityAsync(preparation, new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var native = await NativeEffectSiteVerifier.VerifyPurityAsync(
+            preparation,
+            new WorkerBudgets(),
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(native.Outcome, Is.TypeOf<RefutedOutcome>(), native.Reason.ToString());
@@ -62,10 +86,12 @@ internal sealed partial class WorkerTests
         var request = await project.CreateRequestAsync(cacheEnabled: false);
         using var worker = SharpProofWorker.Create(request.Budgets);
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
-        var result = AssertClaimVerdict(response, WorkerClaimOutcome.Refuted, WorkerClaimReason.None,
-            WorkerVacuityKind.None);
+        var result = AssertClaimVerdict(response, WorkerClaimOutcome.Refuted, WorkerClaimReason.None, WorkerVacuityKind.None);
+
         Assert.That(result.EffectWitness, Is.Not.Null);
+
         var witness = result.EffectWitness!;
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));

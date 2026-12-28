@@ -24,14 +24,23 @@ internal sealed class Wave8ExceptionInitializationBoundaryTests
     public async Task AuthoredInitializationFaultCannotBecomeCompleteExceptionProof(string scenario, bool published)
     {
         System.ArgumentNullException.ThrowIfNull(scenario);
+
         var artifact = CreateAndRun(scenario);
         var preparation = Prepare(artifact);
         if (published)
-        { Assert.That(await Publish(artifact), Is.EqualTo(WorkerClaimOutcome.Unknown)); }
+        {
+            Assert.That(await Publish(artifact), Is.EqualTo(WorkerClaimOutcome.Unknown));
+        }
         else
         {
-            var result = await NativeExceptionEffectVerifier.VerifyAsync(preparation, new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
-            await TestContext.Out.WriteLineAsync($"{scenario}: entryComplete={preparation.Total?.EffectsCompleteAtEntry}; native={result.Outcome?.GetType().Name}/{result.Reason}");
+            var result = await NativeExceptionEffectVerifier.VerifyAsync(
+                preparation,
+                new WorkerBudgets(),
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            );
+            await TestContext.Out.WriteLineAsync(
+                $"{scenario}: entryComplete={preparation.Total?.EffectsCompleteAtEntry}; native={result.Outcome?.GetType().Name}/{result.Reason}"
+            );
             Assert.That(result.Outcome, Is.Not.TypeOf<ProvenOutcome>(), result.Reason.ToString());
         }
     }
@@ -49,15 +58,27 @@ internal sealed class Wave8ExceptionInitializationBoundaryTests
     public async Task NoFaultInitializationAndExistingCalleeBoundariesStayDistinct(string scenario, WorkerClaimOutcome expected)
     {
         System.ArgumentNullException.ThrowIfNull(scenario);
+
         var artifact = CreateAndRun(scenario);
         var preparation = Prepare(artifact);
-        var result = await NativeExceptionEffectVerifier.VerifyAsync(preparation, new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
-        await TestContext.Out.WriteLineAsync($"{scenario}: entryComplete={preparation.Total?.EffectsCompleteAtEntry}; native={result.Outcome?.GetType().Name}/{result.Reason}");
+        var result = await NativeExceptionEffectVerifier.VerifyAsync(
+            preparation,
+            new WorkerBudgets(),
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+        await TestContext.Out.WriteLineAsync(
+            $"{scenario}: entryComplete={preparation.Total?.EffectsCompleteAtEntry}; native={result.Outcome?.GetType().Name}/{result.Reason}"
+        );
+
         Assert.That(await Publish(artifact), Is.EqualTo(expected));
         if (expected == WorkerClaimOutcome.Proven)
-        { Assert.That(result.Outcome, Is.TypeOf<ProvenOutcome>(), result.Reason.ToString()); }
+        {
+            Assert.That(result.Outcome, Is.TypeOf<ProvenOutcome>(), result.Reason.ToString());
+        }
         else
-        { Assert.That(result.Outcome, Is.Null); }
+        {
+            Assert.That(result.Outcome, Is.Null);
+        }
     }
 
     private static string Source(string scenario)
@@ -65,22 +86,43 @@ internal sealed class Wave8ExceptionInitializationBoundaryTests
         const string target = "[DoesNotThrow] public static int Target() { return 7; }";
         var declaration = scenario switch
         {
-            "module-fault" => "public static class Boot { [System.Runtime.CompilerServices.ModuleInitializer] public static void Init() { throw new System.InvalidOperationException(\"module\"); } } public static class Subject { " + target + " }",
-            "constructor-fault" => "public class Subject { static Subject() { throw new System.InvalidOperationException(\"constructor entry\"); } [DoesNotThrow] public Subject() { } }",
-            "field-initializer-fault" => "public static class Subject { public static readonly int State = Fail(); static int Fail() { throw new System.InvalidOperationException(\"field initializer\"); } [DoesNotThrow] public static int Target() { return State; } }",
-            "instance-field-initializer-fault" => "public class Subject { public static readonly int State = Fail(); static int Fail() { throw new System.InvalidOperationException(\"instance field initializer\"); } [DoesNotThrow] public int Target() { return State; } }",
-            "cross-type-explicit-cctor-field-fault" => "public static class Other { public static readonly int State; static Other() { throw new System.InvalidOperationException(\"other cctor\"); } } public static class Subject { [DoesNotThrow] public static int Target() { return Other.State; } }",
-            "module-empty" => "public static class Boot { [System.Runtime.CompilerServices.ModuleInitializer] public static void Init() { } } public static class Subject { " + target + " }",
-            "module-constant-write" => "public static class Boot { [System.Runtime.CompilerServices.ModuleInitializer] public static void Init() { Subject.State = 1; } } public static class Subject { public static int State; " + target + " }",
+            "module-fault" =>
+                "public static class Boot { [System.Runtime.CompilerServices.ModuleInitializer] public static void Init() { throw new System.InvalidOperationException(\"module\"); } } public static class Subject { "
+                    + target
+                    + " }",
+            "constructor-fault" =>
+                "public class Subject { static Subject() { throw new System.InvalidOperationException(\"constructor entry\"); } [DoesNotThrow] public Subject() { } }",
+            "field-initializer-fault" =>
+                "public static class Subject { public static readonly int State = Fail(); static int Fail() { throw new System.InvalidOperationException(\"field initializer\"); } [DoesNotThrow] public static int Target() { return State; } }",
+            "instance-field-initializer-fault" =>
+                "public class Subject { public static readonly int State = Fail(); static int Fail() { throw new System.InvalidOperationException(\"instance field initializer\"); } [DoesNotThrow] public int Target() { return State; } }",
+            "cross-type-explicit-cctor-field-fault" =>
+                "public static class Other { public static readonly int State; static Other() { throw new System.InvalidOperationException(\"other cctor\"); } } public static class Subject { [DoesNotThrow] public static int Target() { return Other.State; } }",
+            "module-empty" =>
+                "public static class Boot { [System.Runtime.CompilerServices.ModuleInitializer] public static void Init() { } } public static class Subject { "
+                    + target
+                    + " }",
+            "module-constant-write" =>
+                "public static class Boot { [System.Runtime.CompilerServices.ModuleInitializer] public static void Init() { Subject.State = 1; } } public static class Subject { public static int State; "
+                    + target
+                    + " }",
             "mutable-constant" => "public static class Subject { public static int State = 1; " + target + " }",
-            "callee-mutable-constant" => "public static class Other { public static int State = 1; public static int Helper() { return 7; } } public static class Subject { [DoesNotThrow] public static int Target() { return Other.Helper(); } }",
+            "callee-mutable-constant" =>
+                "public static class Other { public static int State = 1; public static int Helper() { return 7; } } public static class Subject { [DoesNotThrow] public static int Target() { return Other.Helper(); } }",
             "readonly-object" => "public static class Subject { public static readonly object State = new object(); " + target + " }",
-            "callee-empty-explicit" => "public static class Other { static Other() { } public static int Helper() { return 7; } } public static class Subject { [DoesNotThrow] public static int Target() { return Other.Helper(); } }",
-            "callee-calling-explicit" => "public static class Other { static Other() { System.Console.WriteLine(); } public static int Helper() { return 7; } } public static class Subject { [DoesNotThrow] public static int Target() { return Other.Helper(); } }",
-            "base-constructor-fault" => "public class Base { static Base() { throw new System.InvalidOperationException(\"base\"); } public Base() { } } public class Subject : Base { [DoesNotThrow] public Subject() { } }",
-            "static-derived-base-fault" => "public class Base { static Base() { throw new System.InvalidOperationException(\"unused base\"); } } public class Subject : Base { " + target + " }",
-            "instance-safe-initializer" => "public class Subject { public static int State; static Subject() { State = 1; } [DoesNotThrow] public int Target() { return 7; } }",
-            _ => throw new ArgumentOutOfRangeException(nameof(scenario))
+            "callee-empty-explicit" =>
+                "public static class Other { static Other() { } public static int Helper() { return 7; } } public static class Subject { [DoesNotThrow] public static int Target() { return Other.Helper(); } }",
+            "callee-calling-explicit" =>
+                "public static class Other { static Other() { System.Console.WriteLine(); } public static int Helper() { return 7; } } public static class Subject { [DoesNotThrow] public static int Target() { return Other.Helper(); } }",
+            "base-constructor-fault" =>
+                "public class Base { static Base() { throw new System.InvalidOperationException(\"base\"); } public Base() { } } public class Subject : Base { [DoesNotThrow] public Subject() { } }",
+            "static-derived-base-fault" =>
+                "public class Base { static Base() { throw new System.InvalidOperationException(\"unused base\"); } } public class Subject : Base { "
+                    + target
+                    + " }",
+            "instance-safe-initializer" =>
+                "public class Subject { public static int State; static Subject() { State = 1; } [DoesNotThrow] public int Target() { return 7; } }",
+            _ => throw new ArgumentOutOfRangeException(nameof(scenario)),
         };
         return "using SharpProof.Attributes; " + declaration;
     }
@@ -104,11 +146,23 @@ internal sealed class Wave8ExceptionInitializationBoundaryTests
             object? Invoke()
             {
                 if (scenario is "constructor-fault" or "base-constructor-fault")
-                { return type.GetConstructor(Type.EmptyTypes)!.Invoke(null); }
-                var receiver = scenario is "instance-safe-initializer" or "instance-field-initializer-fault" ? Activator.CreateInstance(type) : null;
+                {
+                    return type.GetConstructor(Type.EmptyTypes)!.Invoke(null);
+                }
+                var receiver = scenario is "instance-safe-initializer" or "instance-field-initializer-fault"
+                    ? Activator.CreateInstance(type)
+                    : null;
                 return type.GetMethod("Target")!.Invoke(receiver, null);
             }
-            if (scenario is "module-fault" or "constructor-fault" or "field-initializer-fault" or "instance-field-initializer-fault" or "cross-type-explicit-cctor-field-fault" or "base-constructor-fault")
+            if (
+                scenario
+                is "module-fault"
+                    or "constructor-fault"
+                    or "field-initializer-fault"
+                    or "instance-field-initializer-fault"
+                    or "cross-type-explicit-cctor-field-fault"
+                    or "base-constructor-fault"
+            )
             {
                 var error = Assert.Throws<System.Reflection.TargetInvocationException>(new Action(() => Invoke()));
                 Assert.That(error!.InnerException, Is.TypeOf<TypeInitializationException>());
@@ -118,18 +172,37 @@ internal sealed class Wave8ExceptionInitializationBoundaryTests
             {
                 Assert.That(Invoke(), Is.EqualTo(7));
                 if (scenario is "module-constant-write" or "instance-safe-initializer")
-                { Assert.That(type.GetField("State")!.GetValue(null), Is.EqualTo(1)); }
+                {
+                    Assert.That(type.GetField("State")!.GetValue(null), Is.EqualTo(1));
+                }
             }
         }
-        finally { context.Unload(); }
-        return CompilerManifestArtifactProducer.Create(compilation, "/project", "net9.0", WorkerFeatureSet.All,
-            new ClaimManifestBuilder(compilation).Build(), WorkerBudgets.DefaultMaximumExpressionDepth, TestContext.CurrentContext.CancellationToken);
+        finally
+        {
+            context.Unload();
+        }
+        return CompilerManifestArtifactProducer.Create(
+            compilation,
+            "/project",
+            "net9.0",
+            WorkerFeatureSet.All,
+            new ClaimManifestBuilder(compilation).Build(),
+            WorkerBudgets.DefaultMaximumExpressionDepth,
+            TestContext.CurrentContext.CancellationToken
+        );
     }
 
     private static CompilerCallablePreparation Prepare(CompilerManifestArtifact artifact)
     {
         System.ArgumentNullException.ThrowIfNull(artifact);
-        CompilerManifestArtifactJson.DeserializePrepared(CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken), out var preparations, cancellationToken: TestContext.CurrentContext.CancellationToken);
+        CompilerManifestArtifactJson.DeserializePrepared(
+            CompilerManifestArtifactJson.SerializeProducerValidated(
+                artifact,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            ),
+            out var preparations,
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
         return preparations.Single(item => item.EffectClaims.Length != 0);
     }
 

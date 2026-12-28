@@ -31,25 +31,52 @@ public sealed class IteratorRootAdmissionControlTests
     [TestCase(true)]
     public async Task OrdinaryRootKeepsExactAllocationEvidenceAfterCfgErasesEmptyStatements(bool referenceReturn)
     {
-        var source = "using System.Collections.Generic; using SharpProof.Attributes; public static class Subject { " +
-            "[ZeroAllocations] public static " + (referenceReturn ? "IEnumerable<int>?" : "int") + " Target() { " +
-            new string(';', EmptyStatements) + (referenceReturn ? "return null;" : "return 7;") + " } }";
+        var source =
+            "using System.Collections.Generic; using SharpProof.Attributes; public static class Subject { "
+            + "[ZeroAllocations] public static "
+            + (referenceReturn ? "IEnumerable<int>?" : "int")
+            + " Target() { "
+            + new string(';', EmptyStatements)
+            + (referenceReturn ? "return null;" : "return 7;")
+            + " } }";
         var repository = Environment.GetEnvironmentVariable("SHARPPROOF_REPO_ROOT") ?? TestContext.CurrentContext.WorkDirectory;
-        var evidence = Path.Combine(repository, "artifacts", "correctness", "iterator-root-admission-controls",
-            (referenceReturn ? "reference" : "integer") + "-" + Guid.NewGuid().ToString("N"));
+        var evidence = Path.Combine(
+            repository,
+            "artifacts",
+            "correctness",
+            "iterator-root-admission-controls",
+            (referenceReturn ? "reference" : "integer") + "-" + Guid.NewGuid().ToString("N")
+        );
         Directory.CreateDirectory(evidence);
         var sourcePath = Path.Combine(evidence, "Subject.cs");
         await File.WriteAllTextAsync(sourcePath, source, new UTF8Encoding(false));
-        var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.Preview, preprocessorSymbols: []),
-            sourcePath, Encoding.UTF8);
-        var compilation = CSharpCompilation.Create("IteratorRootControl_" + Guid.NewGuid().ToString("N"), [tree],
+        var tree = CSharpSyntaxTree.ParseText(
+            source,
+            new CSharpParseOptions(LanguageVersion.Preview, preprocessorSymbols: []),
+            sourcePath,
+            Encoding.UTF8
+        );
+        var compilation = CSharpCompilation.Create(
+            "IteratorRootControl_" + Guid.NewGuid().ToString("N"),
+            [tree],
             TestMetadataReferences.WithSharpProof,
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release,
-                nullableContextOptions: NullableContextOptions.Enable));
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity is DiagnosticSeverity.Warning or DiagnosticSeverity.Error), Is.Empty);
+            new CSharpCompilationOptions(
+                OutputKind.DynamicallyLinkedLibrary,
+                optimizationLevel: OptimizationLevel.Release,
+                nullableContextOptions: NullableContextOptions.Enable
+            )
+        );
+
+        Assert.That(
+            compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity is DiagnosticSeverity.Warning or DiagnosticSeverity.Error),
+            Is.Empty
+        );
+
         using var image = new MemoryStream();
         var emission = compilation.Emit(image);
+
         Assert.That(emission.Success, Is.True);
+
         var bytes = ImmutableArray.Create<byte>(image.GetBuffer().AsSpan(0, checked((int)image.Length)));
         await File.WriteAllBytesAsync(Path.Combine(evidence, "Subject.dll"), bytes.AsMemory());
         var context = new AssemblyLoadContext("IteratorRootControl_" + Guid.NewGuid().ToString("N"), isCollectible: true);
@@ -59,17 +86,25 @@ public sealed class IteratorRootAdmissionControlTests
             var method = context.LoadFromStream(runtimeImage).GetType("Subject")!.GetMethod("Target")!;
             Delegate target = referenceReturn ? method.CreateDelegate<Func<IEnumerable<int>?>>() : method.CreateDelegate<Func<int>>();
             for (var repeat = 0; repeat < WarmupIterations; repeat++)
-            { Execute(target); }
+            {
+                Execute(target);
+            }
             var before = GC.GetAllocatedBytesForCurrentThread();
             for (var repeat = 0; repeat < MeasuredIterations; repeat++)
-            { Execute(target); }
+            {
+                Execute(target);
+            }
             var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
             GC.KeepAlive(target);
             Assert.That(allocated, Is.Zero);
             if (referenceReturn)
-            { Assert.That(s_sequence, Is.Null); }
+            {
+                Assert.That(s_sequence, Is.Null);
+            }
             else
-            { Assert.That(s_integer, Is.EqualTo(7)); }
+            {
+                Assert.That(s_integer, Is.EqualTo(7));
+            }
             using var pe = new PEReader(bytes);
             var metadata = pe.GetMetadataReader();
             var mvid = metadata.GetGuid(metadata.GetModuleDefinition().Mvid);
@@ -85,60 +120,90 @@ public sealed class IteratorRootAdmissionControlTests
             var attribute = symbol.GetAttributes().Single();
             var attributeSyntax = await attribute.ApplicationSyntaxReference!.GetSyntaxAsync();
             var callableId = DocumentationCommentId.CreateDeclarationId(symbol)!;
-            var canonicalAttribute = SymbolEqualityComparer.Default.Equals(attribute.AttributeClass,
-                compilation.GetTypeByMetadataName(typeof(ZeroAllocationsAttribute).FullName!));
-            var artifact = CompilerManifestArtifactProducer.Create(compilation, evidence, "net9.0", WorkerFeatureSet.All,
-                new ClaimManifestBuilder(compilation).Build(), WorkerBudgets.DefaultMaximumExpressionDepth, TestContext.CurrentContext.CancellationToken);
+            var canonicalAttribute = SymbolEqualityComparer.Default.Equals(
+                attribute.AttributeClass,
+                compilation.GetTypeByMetadataName(typeof(ZeroAllocationsAttribute).FullName!)
+            );
+            var artifact = CompilerManifestArtifactProducer.Create(
+                compilation,
+                evidence,
+                "net9.0",
+                WorkerFeatureSet.All,
+                new ClaimManifestBuilder(compilation).Build(),
+                WorkerBudgets.DefaultMaximumExpressionDepth,
+                TestContext.CurrentContext.CancellationToken
+            );
             using var project = await ShadowTestProject.CreateAsync(artifact, cacheEnabled: false);
             artifact = project.Artifact;
             var preparation = project.Snapshot.Callables.Single();
             var claim = artifact.Manifest.Claims.Single();
             var effectClaim = preparation.EffectClaims.Single();
-            var native = await NativeEffectSiteVerifier.VerifyAsync(preparation, project.Request.Budgets, cancellationToken: TestContext.CurrentContext.CancellationToken);
-            await File.WriteAllTextAsync(Path.Combine(evidence, "compiler-artifact.json"), CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken));
-            await File.WriteAllTextAsync(Path.Combine(evidence, "observations.json"), JsonSerializer.Serialize(new
-            {
-                ReferenceReturn = referenceReturn,
-                SourceSha256 = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(source))),
-                PeSha256 = Convert.ToHexStringLower(SHA256.HashData(bytes.AsSpan())),
-                Compiler = typeof(CSharpCompilation).Assembly.FullName,
-                CompilerMvid = typeof(CSharpCompilation).Module.ModuleVersionId,
-                Symbols = ((CSharpParseOptions)tree.Options).PreprocessorSymbolNames.ToImmutableArray(),
-                CallableId = callableId,
-                CanonicalAttribute = canonicalAttribute,
-                AttributePath = attributeSyntax.SyntaxTree.FilePath,
-                AttributeStart = attributeSyntax.SpanStart,
-                AttributeLength = attributeSyntax.Span.Length,
-                ManifestClaim = claim,
-                EntryCallableId = preparation.Entry.CallableId,
-                EntryClaimIds = preparation.Entry.ClaimIds,
-                PreparedEffectClaimId = effectClaim.ClaimId,
-                PreparedEffectContractKind = effectClaim.ContractKind.ToString(),
-                ValidEffectClaimIds = preparation.Total?.ValidEffectClaimIds,
-                EntryAssumptions = preparation.Entry.Assumptions,
-                TotalClauseKinds = preparation.Total?.Clauses.Select(clause => clause.Kind.ToString()).ToImmutableArray(),
-                CallPreconditionCount = preparation.Total?.CallPreconditions.Length,
-                NativeBodyAssumptions = native.BodyAssumptions.Select(operation => operation.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(operation)) : (operation.ToString())).ToImmutableArray(),
-                EmptyStatements,
-                WarmupIterations,
-                MeasuredIterations,
-                AllocatedBytes = allocated,
-                Result = referenceReturn ? null : (int?)s_integer,
-                PeMvid = mvid,
-                MethodToken = method.MetadataToken,
-                DelegateMethodToken = target.Method.MetadataToken,
-                Il = Convert.ToHexStringLower(il.AsSpan()),
-                CacheEnabled = project.Request.Cache.Enabled,
+            var native = await NativeEffectSiteVerifier.VerifyAsync(
+                preparation,
                 project.Request.Budgets,
-                HasTotal = preparation.Total != null,
-                BodyAbstraction = preparation.Total?.IsBodyAbstraction,
-                EffectsCompleteAtEntry = preparation.Total?.EffectsCompleteAtEntry,
-                NativeOutcome = native.Outcome?.GetType().Name ?? "Unknown",
-                NativeReason = native.Reason.ToString(),
-                native.HasFeasibleEntryWitness,
-                native.QueryCompleted,
-                NativeAllocationWitness = native.AllocationWitness?.ToString()
-            }));
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            );
+            await File.WriteAllTextAsync(
+                Path.Combine(evidence, "compiler-artifact.json"),
+                CompilerManifestArtifactJson.SerializeProducerValidated(
+                    artifact,
+                    cancellationToken: TestContext.CurrentContext.CancellationToken
+                )
+            );
+            await File.WriteAllTextAsync(
+                Path.Combine(evidence, "observations.json"),
+                JsonSerializer.Serialize(
+                    new
+                    {
+                        ReferenceReturn = referenceReturn,
+                        SourceSha256 = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(source))),
+                        PeSha256 = Convert.ToHexStringLower(SHA256.HashData(bytes.AsSpan())),
+                        Compiler = typeof(CSharpCompilation).Assembly.FullName,
+                        CompilerMvid = typeof(CSharpCompilation).Module.ModuleVersionId,
+                        Symbols = ((CSharpParseOptions)tree.Options).PreprocessorSymbolNames.ToImmutableArray(),
+                        CallableId = callableId,
+                        CanonicalAttribute = canonicalAttribute,
+                        AttributePath = attributeSyntax.SyntaxTree.FilePath,
+                        AttributeStart = attributeSyntax.SpanStart,
+                        AttributeLength = attributeSyntax.Span.Length,
+                        ManifestClaim = claim,
+                        EntryCallableId = preparation.Entry.CallableId,
+                        EntryClaimIds = preparation.Entry.ClaimIds,
+                        PreparedEffectClaimId = effectClaim.ClaimId,
+                        PreparedEffectContractKind = effectClaim.ContractKind.ToString(),
+                        ValidEffectClaimIds = preparation.Total?.ValidEffectClaimIds,
+                        EntryAssumptions = preparation.Entry.Assumptions,
+                        TotalClauseKinds = preparation.Total?.Clauses.Select(clause => clause.Kind.ToString()).ToImmutableArray(),
+                        CallPreconditionCount = preparation.Total?.CallPreconditions.Length,
+                        NativeBodyAssumptions = native
+                            .BodyAssumptions.Select(operation =>
+                                operation.IsDefault
+                                    ? throw new System.ArgumentOutOfRangeException(nameof(operation))
+                                    : (operation.ToString())
+                            )
+                            .ToImmutableArray(),
+                        EmptyStatements,
+                        WarmupIterations,
+                        MeasuredIterations,
+                        AllocatedBytes = allocated,
+                        Result = referenceReturn ? null : (int?)s_integer,
+                        PeMvid = mvid,
+                        MethodToken = method.MetadataToken,
+                        DelegateMethodToken = target.Method.MetadataToken,
+                        Il = Convert.ToHexStringLower(il.AsSpan()),
+                        CacheEnabled = project.Request.Cache.Enabled,
+                        project.Request.Budgets,
+                        HasTotal = preparation.Total != null,
+                        BodyAbstraction = preparation.Total?.IsBodyAbstraction,
+                        EffectsCompleteAtEntry = preparation.Total?.EffectsCompleteAtEntry,
+                        NativeOutcome = native.Outcome?.GetType().Name ?? "Unknown",
+                        NativeReason = native.Reason.ToString(),
+                        native.HasFeasibleEntryWitness,
+                        native.QueryCompleted,
+                        NativeAllocationWitness = native.AllocationWitness?.ToString(),
+                    }
+                )
+            );
             Assert.That(canonicalAttribute, Is.True);
             Assert.That(artifact.Manifest.Callables.Single().CallableId, Is.EqualTo(callableId));
             Assert.That(preparation.Entry.CallableId, Is.EqualTo(callableId));
@@ -177,8 +242,12 @@ public sealed class IteratorRootAdmissionControlTests
     {
         System.ArgumentNullException.ThrowIfNull(target);
         if (target is Func<int> integer)
-        { s_integer = integer(); }
+        {
+            s_integer = integer();
+        }
         else
-        { s_sequence = ((Func<IEnumerable<int>?>)target)(); }
+        {
+            s_sequence = ((Func<IEnumerable<int>?>)target)();
+        }
     }
 }

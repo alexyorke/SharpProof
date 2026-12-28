@@ -20,27 +20,26 @@ public sealed class ControlFlowPurityOracleRegressionTests
 
         var random = new Random(seed);
         var mode = modes[random.Next(modes.Length)];
+
         Assert.That(mode, Is.EqualTo("pure-int"));
+
         var generated = body.Invoke(null, [seed, random])!;
         var generatedBody = (string)generated.GetType().GetProperty("Body")!.GetValue(generated)!;
-        Assert.That(generatedBody,
-            Is.EqualTo("lock (new object()) { if (x == 0) return 1; x = x == 0 ? 1 : x; }"));
+
+        Assert.That(generatedBody, Is.EqualTo("lock (new object()) { if (x == 0) return 1; x = x == 0 ? 1 : x; }"));
 
         await (Task)runCase.Invoke(null, [session, seed, mode, generated])!;
         var counts = session.Counts;
         var lockRefutations = counts.GetValueOrDefault("outcome:Refuted");
         var lockUnwitnessed = counts.GetValueOrDefault("refuted-unwitnessed");
 
-        var control = Activator.CreateInstance(generated.GetType(),
-            "lock-free-control", "if (x == 0) return 1; x = x == 0 ? 1 : x;")!;
+        var control = Activator.CreateInstance(generated.GetType(), "lock-free-control", "if (x == 0) return 1; x = x == 0 ? 1 : x;")!;
         await (Task)runCase.Invoke(null, [session, seed, mode, control])!;
         var controlCounts = session.Counts;
 
         Assert.That(lockRefutations, Is.EqualTo(1), "The reached lock must refute observable purity.");
-        Assert.That(controlCounts.GetValueOrDefault("outcome:Proven"), Is.EqualTo(1),
-            "The same body without a lock must remain pure.");
-        Assert.That(lockUnwitnessed, Is.Zero,
-            "The CLR oracle must observe the lock that refutes the purity claim.");
+        Assert.That(controlCounts.GetValueOrDefault("outcome:Proven"), Is.EqualTo(1), "The same body without a lock must remain pure.");
+        Assert.That(lockUnwitnessed, Is.Zero, "The CLR oracle must observe the lock that refutes the purity claim.");
         Assert.That(session.Hits, Is.Zero);
     }
 }

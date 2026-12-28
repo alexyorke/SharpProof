@@ -62,14 +62,29 @@ internal sealed class AnonymousFunctionCaptureUseCoverageTests
     public async Task AUseOfACapturedStructIsReadOnlyOrNot(string lambda, bool? expected)
     {
         ArgumentNullException.ThrowIfNull(lambda);
+
         var token = TestContext.CurrentContext.CancellationToken;
         var source = Types + "public static class C { public static void Target(int n) { S s = default; var f = " + lambda + "; f(); } }";
         var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp12), cancellationToken: token);
-        var compilation = CSharpCompilation.Create("CaptureUse", [tree], TestMetadataReferences.Platform, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true));
-        Assert.That(compilation.GetDiagnostics(token).Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        var compilation = CSharpCompilation.Create(
+            "CaptureUse",
+            [tree],
+            TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true)
+        );
+
+        Assert.That(
+            compilation.GetDiagnostics(token).Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error),
+            Is.Empty
+        );
+
         var model = compilation.GetSemanticModel(tree);
-        var method = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single(static item => item.Identifier.ValueText == "Target");
+        var method = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+            .DescendantNodes()
+            .OfType<MethodDeclarationSyntax>()
+            .Single(static item => item.Identifier.ValueText == "Target");
         var creation = model.GetOperation(method, token)!.DescendantsAndSelf().OfType<IDelegateCreationOperation>().First();
+
         Assert.That(AnonymousFunctionCreation.Captures(creation, compilation, token), Is.EqualTo(expected));
     }
 }

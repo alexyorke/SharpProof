@@ -5,11 +5,12 @@ using SharpProof.Fuzz;
 
 namespace SharpProof.Fuzz.Test;
 
+[TestFixture]
 public sealed class MetadataProgramSourceReplayTests
 {
     private const string PositiveLibrary = "public static long M0(long value) => value + 1L;";
-    private const string PositiveSubject = "public static long Target0(long value) { " +
-        "Contract.Ensures(true); return MetadataLibrary.M0(value); }";
+    private const string PositiveSubject =
+        "public static long Target0(long value) { " + "Contract.Ensures(true); return MetadataLibrary.M0(value); }";
 
     [Test]
     public async Task ActualLibraryAndCallerAgreeWithDecodedInterpreterAndNativeProofs()
@@ -27,6 +28,7 @@ public sealed class MetadataProgramSourceReplayTests
         }
         var replay = new MetadataProgramSourceReplay(12345);
         await replay.CompareBatchAsync(cases, 0, cancellationToken: TestContext.CurrentContext.CancellationToken);
+
         Assert.That(replay.Result.Cases, Is.EqualTo(1));
         Assert.That(replay.Result.Agreements, Is.EqualTo(1));
         Assert.That(replay.Result.NativeProofs, Is.EqualTo(1));
@@ -52,22 +54,35 @@ public sealed class MetadataProgramSourceReplayTests
         }
         var replay = new MetadataProgramSourceReplay(12346);
         await replay.CompareBatchAsync(cases, 0, cancellationToken: TestContext.CurrentContext.CancellationToken);
+
         Assert.That(replay.Result.Cases, Is.EqualTo(1));
         Assert.That(replay.Result.Agreements, Is.Zero);
         Assert.That(replay.Result.NativeProofs, Is.Zero);
         Assert.That(replay.Result.NativeRefutations, Is.Zero);
+
         const string reproducer = library + "\n" + PositiveSubject + "\n// input: 7";
+
         Assert.That(replay.Result.Failures, Has.Length.EqualTo(1));
-        Assert.That(replay.Result.Failures[0], Is.EqualTo(new FuzzFailure(0, 12346,
-            "metadata-program", reproducer, reproducer,
-            "Target0: unexpected compiled fault DivideByZeroException")));
+        Assert.That(
+            replay.Result.Failures[0],
+            Is.EqualTo(
+                new FuzzFailure(
+                    0,
+                    12346,
+                    "metadata-program",
+                    reproducer,
+                    reproducer,
+                    "Target0: unexpected compiled fault DivideByZeroException"
+                )
+            )
+        );
     }
 
     [Test]
     public async Task TwoActuallyDecodedTargetsRejectOneOwnedSourceCase()
     {
-        const string extra = PositiveSubject + " public static long Target1(long value) { " +
-            "Contract.Ensures(true); return MetadataLibrary.M0(value); }";
+        const string extra =
+            PositiveSubject + " public static long Target1(long value) { " + "Contract.Ensures(true); return MetadataLibrary.M0(value); }";
         ImmutableArray<MetadataProgramSourceCase> cases = [new(PositiveLibrary, extra, 7L)];
         using (var actual = new MetadataSourceCompilation(cases))
         {
@@ -80,15 +95,17 @@ public sealed class MetadataProgramSourceReplayTests
         }
         var replay = new MetadataProgramSourceReplay(12347);
         Func<Task> compare = () => replay.CompareBatchAsync(cases, 0, cancellationToken: TestContext.CurrentContext.CancellationToken);
-        await Assert.ThatAsync(compare,
-            Throws.TypeOf<InvalidOperationException>().With.Message.EqualTo("Metadata case universe does not match collected callables."));
+
+        await Assert.ThatAsync(
+            compare,
+            Throws.TypeOf<InvalidOperationException>().With.Message.EqualTo("Metadata case universe does not match collected callables.")
+        );
     }
 
     [Test]
     public async Task ActualVoidArtifactWithoutResultRejectsTheScalarComparisonContract()
     {
-        const string subject = "public static void Target0(long value) { " +
-            "Contract.Ensures(value == Contract.Old(value)); }";
+        const string subject = "public static void Target0(long value) { " + "Contract.Ensures(value == Contract.Old(value)); }";
         ImmutableArray<MetadataProgramSourceCase> cases = [new(PositiveLibrary, subject, 7L)];
         using (var actual = new MetadataSourceCompilation(cases))
         {
@@ -103,13 +120,18 @@ public sealed class MetadataProgramSourceReplayTests
         }
         var replay = new MetadataProgramSourceReplay(12348);
         await replay.CompareBatchAsync(cases, 0, cancellationToken: TestContext.CurrentContext.CancellationToken);
+
         Assert.That(replay.Result.Cases, Is.EqualTo(1));
         Assert.That(replay.Result.Agreements, Is.Zero);
         Assert.That(replay.Result.NativeProofs, Is.Zero);
         Assert.That(replay.Result.NativeRefutations, Is.Zero);
+
         const string reproducer = PositiveLibrary + "\n" + subject + "\n// input: 7";
+
         Assert.That(replay.Result.Failures, Has.Length.EqualTo(1));
-        Assert.That(replay.Result.Failures[0], Is.EqualTo(new FuzzFailure(0, 12348,
-            "metadata-program", reproducer, reproducer, "Target0: incomplete metadata artifact")));
+        Assert.That(
+            replay.Result.Failures[0],
+            Is.EqualTo(new FuzzFailure(0, 12348, "metadata-program", reproducer, reproducer, "Target0: incomplete metadata artifact"))
+        );
     }
 }

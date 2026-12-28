@@ -20,7 +20,8 @@ public sealed class NativeSnapshotOwnerShapeTests
             return new(
                 factory.CreateVariable(name + "-entry", factory.StringType),
                 factory.CreateVariable(name + "-current", factory.StringType),
-                factory.CreateVariable(name + "-old", factory.StringType));
+                factory.CreateVariable(name + "-old", factory.StringType)
+            );
         }
         var first = Parameter("first");
         var second = Parameter("second");
@@ -31,24 +32,33 @@ public sealed class NativeSnapshotOwnerShapeTests
         builder.Assign(block, site, second.Current, factory.Variable(second.Entry));
         IrTerm owner = factory.Variable(first.Current);
         if (concatenated)
-        { owner = factory.Binary(IrBinaryOperator.StringConcat, owner, factory.Variable(second.Current)); }
+        {
+            owner = factory.Binary(IrBinaryOperator.StringConcat, owner, factory.Variable(second.Current));
+        }
         var receiver = factory.Cast(factory.ObjectType, owner);
-        var member = factory.GetOrCreateMember(factory.CreateIdentity(), factory.ObjectType,
-            "field:Value", factory.IntegerType, false);
+        var member = factory.GetOrCreateMember(factory.CreateIdentity(), factory.ObjectType, "field:Value", factory.IntegerType, false);
         var declaration = factory.GetMemberInfo(member);
+
         Assert.That(declaration.DeclaringType, Is.EqualTo(receiver.Type));
         Assert.That(declaration.ReturnType, Is.EqualTo(factory.IntegerType));
         Assert.That(declaration.IsStatic, Is.False);
         Assert.That(declaration.ParameterTypes, Is.Empty);
+
         var read = factory.PureOpaque(member, receiver);
+
         Assert.That(read.Member, Is.EqualTo(member));
         Assert.That(read.Receiver, Is.SameAs(receiver));
         Assert.That(read.Type, Is.EqualTo(factory.IntegerType));
         builder.Return(block, site, read);
         var result = factory.CreateVariable("result", factory.IntegerType);
-        var candidate = new PassiveCallableCandidate("snapshot-owner-shape", builder.Build(),
-            [first, second], result, [], []);
-        var built = PassiveCallableVcBuilder.TryBuild(candidate, out var plan, out var failure, cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var candidate = new PassiveCallableCandidate("snapshot-owner-shape", builder.Build(), [first, second], result, [], []);
+        var built = PassiveCallableVcBuilder.TryBuild(
+            candidate,
+            out var plan,
+            out var failure,
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(built, Is.EqualTo(!concatenated));

@@ -15,6 +15,7 @@ public sealed class InterpolatedStringLoweringTests
     public void ABoxedObjectCastToDynamicKeepsTheFormattingCall()
     {
         using var subject = TypedProgramSubject.Create("string Target(object value) => $\"{(dynamic)value}\";");
+
         Assert.That(subject.Invoke([null!]), Is.EqualTo(""));
         Assert.That(subject.Invoke(["text"]), Is.EqualTo("text"));
         Assert.That(FormattingEffects(subject), Is.EqualTo(IrOpaqueCallEffects.All));
@@ -29,7 +30,9 @@ public sealed class InterpolatedStringLoweringTests
     public void DynamicOperationsAndOtherHoleShapesKeepTheirRefusal(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
+
         using var subject = TypedProgramSubject.Create(member);
+
         Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
     }
 
@@ -38,6 +41,7 @@ public sealed class InterpolatedStringLoweringTests
     public void ASourceGuidCanWriteStateWhenFormatted(string expression)
     {
         ArgumentNullException.ThrowIfNull(expression);
+
         const string declarations = """
             namespace System
             {
@@ -48,8 +52,12 @@ public sealed class InterpolatedStringLoweringTests
             }
             """;
         using var subject = TypedProgramSubject.Create(
-            "int Target(System.Guid value) { var before = Count; var text = " + expression +
-            "; return Count - before; } public static int Count;", declarations);
+            "int Target(System.Guid value) { var before = Count; var text = "
+                + expression
+                + "; return Count - before; } public static int Count;",
+            declarations
+        );
+
         Assert.That(subject.Invoke([null!]), Is.EqualTo(1));
         Assert.That(FormattingEffects(subject), Is.EqualTo(IrOpaqueCallEffects.All));
     }
@@ -59,6 +67,7 @@ public sealed class InterpolatedStringLoweringTests
     {
         const string declarations = "namespace System { public class Box { public struct TimeSpan { } } }";
         using var subject = TypedProgramSubject.Create("string Target(System.Box.TimeSpan? p) => $\"{p}\";", declarations);
+
         Assert.That(FormattingEffects(subject), Is.EqualTo(IrOpaqueCallEffects.All));
     }
 
@@ -70,9 +79,13 @@ public sealed class InterpolatedStringLoweringTests
     public void FrameworkValuesKeepTheirFormattingEffects(string type)
     {
         ArgumentNullException.ThrowIfNull(type);
+
         using var subject = TypedProgramSubject.Create("string Target(" + type + " value) => $\"{value}\";");
-        Assert.That(FormattingEffects(subject),
-            Is.EqualTo(IrOpaqueCallEffects.Reads | IrOpaqueCallEffects.ReadsAmbient | IrOpaqueCallEffects.Allocates));
+
+        Assert.That(
+            FormattingEffects(subject),
+            Is.EqualTo(IrOpaqueCallEffects.Reads | IrOpaqueCallEffects.ReadsAmbient | IrOpaqueCallEffects.Allocates)
+        );
     }
 
     private static IrOpaqueCallEffects FormattingEffects(TypedProgramSubject subject)
@@ -117,7 +130,10 @@ public sealed class InterpolatedStringLoweringTests
     [TestCase("string Target(Color c) => $\"{c:X}\";", Enums)]
     [TestCase("string Target(object o) => $\"{o:X}\";", "")]
     [TestCase("string Target(object o) => $\"{o,5}\";", "")]
-    [TestCase("string Target(P p) => $\"{p:X}\";", "public struct P : System.IFormattable { public string ToString(string f, System.IFormatProvider p) => f; }")]
+    [TestCase(
+        "string Target(P p) => $\"{p:X}\";",
+        "public struct P : System.IFormattable { public string ToString(string f, System.IFormatProvider p) => f; }"
+    )]
     [TestCase("string Target(System.ReadOnlySpan<char> s) => $\"{s}\";", "")]
     [TestCase("string Target(P? p) => $\"{p}\";", "public struct P { public override string ToString() => \"p\"; }")]
     [TestCase("string Target(string s) => $\"{s,5}\";", "")]
@@ -130,24 +146,30 @@ public sealed class InterpolatedStringLoweringTests
     {
         System.ArgumentNullException.ThrowIfNull(member);
         System.ArgumentNullException.ThrowIfNull(declarations);
+
         using var subject = TypedProgramSubject.Create(member, declarations);
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
-        Assert.That(lowering.IsExact, Is.True,
-            string.Join(", ", lowering.Abstentions.Select(static abstention => abstention.Reason)));
+
+        Assert.That(lowering.IsExact, Is.True, string.Join(", ", lowering.Abstentions.Select(static abstention => abstention.Reason)));
     }
 
     // Holes outside those shapes stay refused: a dynamic operand or ill-formed UTF-16 text.
     [TestCase("string Target(dynamic d) => $\"{d}\";", "")]
     [TestCase("string Target(int x) => $\"\\uD800{x}\";", "")]
     [TestCase("string Target(object o, bool f) => $\"{(dynamic)o}{(f ? 1 : 2)}\";", "")]
-    [TestCase("async System.Threading.Tasks.Task<string> Target(object o, bool f, System.Threading.Tasks.Task<int> t) => " +
-        "$\"{o}{(f ? 1 : 2)}{await t}\";", "")]
+    [TestCase(
+        "async System.Threading.Tasks.Task<string> Target(object o, bool f, System.Threading.Tasks.Task<int> t) => "
+            + "$\"{o}{(f ? 1 : 2)}{await t}\";",
+        ""
+    )]
     public void UnmodeledValueHolesStayRefused(string member, string declarations)
     {
         System.ArgumentNullException.ThrowIfNull(member);
         System.ArgumentNullException.ThrowIfNull(declarations);
+
         using var subject = TypedProgramSubject.Create(member, declarations);
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+
         Assert.That(lowering.IsExact, Is.False);
     }
 
@@ -159,17 +181,25 @@ public sealed class InterpolatedStringLoweringTests
     [TestCase("string Target(string a, string b, string c) => $\"{a}-{b}-{c ?? a}{1:D2}\";", "")]
     [TestCase("string Target(char c, bool g, int x, bool f) => $\"{x,4}{c}{g}{(f ? 1 : 2)}{(f ? c : 'z')}\";", "")]
     [TestCase("string Target(System.DateTime t, int? n, bool f) => $\"{t:yyyy}{n}{(f ? 1 : 2)}\";", "")]
-    [TestCase("string Target(Box b, bool f) => b.Show(f);", "public sealed class Box { private readonly object _value = new(); " +
-        "public string Show(bool f) => $\"{this}{_value}{(f ? _value : null)}{(f ? 1 : 2)}\"; }")]
+    [TestCase(
+        "string Target(Box b, bool f) => b.Show(f);",
+        "public sealed class Box { private readonly object _value = new(); "
+            + "public string Show(bool f) => $\"{this}{_value}{(f ? _value : null)}{(f ? 1 : 2)}\"; }"
+    )]
     [TestCase("string Target(object o, bool f) => $\"{(f ? o : \"\")}{o ?? \"\"}{(f ? 1 : 2)}\";", "")]
-    [TestCase("string Target<T>(T t, bool f) { try { return $\"{t}{(f ? 1 : 2)}\"; } catch (System.FormatException) { return \"\"; } }", "")]
+    [TestCase(
+        "string Target<T>(T t, bool f) { try { return $\"{t}{(f ? 1 : 2)}\"; } catch (System.FormatException) { return \"\"; } }",
+        ""
+    )]
     [TestCase("string Target(object o, bool f) => Show(o, f); static string Show(object o, bool f) => $\"{o}{(f ? 1 : 2)}\";", "")]
     public void HolesBeforeAHoistedHoleAreLowered(string member, string declarations)
     {
         System.ArgumentNullException.ThrowIfNull(member);
         System.ArgumentNullException.ThrowIfNull(declarations);
+
         using var subject = TypedProgramSubject.Create(member, declarations);
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+
         Assert.That(lowering.IsExact, Is.True, string.Join(", ", lowering.Abstentions.Select(static abstention => abstention.Reason)));
     }
 
@@ -180,6 +210,7 @@ public sealed class InterpolatedStringLoweringTests
     public void AHoleBeforeAHoistedHoleNeedsUnknownCalls(string member)
     {
         using var subject = TypedProgramSubject.Create(member);
+
         Assert.That(subject.LowerSourceCalls(false, opaqueCalls: false).IsExact, Is.False);
     }
 
@@ -195,11 +226,24 @@ public sealed class InterpolatedStringLoweringTests
     {
         var padding = string.Concat(Enumerable.Repeat("n = n + 1; ", 60));
         var calls = string.Concat(Enumerable.Repeat("b.A(n, p); ", 40));
-        var members = "void Target(Box b, int n, " + parameter + ") { " + calls + " } " + declarations +
-            " public sealed class Box { public string A(int n, " + parameter + ") => " + hole + "; " +
-            "public int H(int n) { " + padding + " return n; } }";
+        var members =
+            "void Target(Box b, int n, "
+            + parameter
+            + ") { "
+            + calls
+            + " } "
+            + declarations
+            + " public sealed class Box { public string A(int n, "
+            + parameter
+            + ") => "
+            + hole
+            + "; "
+            + "public int H(int n) { "
+            + padding
+            + " return n; } }";
         using var retried = TypedProgramSubject.Create(members);
         var lowering = retried.LowerSourceCalls(false, opaqueCalls: true);
+
         Assert.That(lowering.IsExact, Is.True, string.Join(", ", lowering.Abstentions.Select(static abstention => abstention.Reason)));
     }
 }

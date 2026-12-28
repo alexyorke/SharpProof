@@ -23,7 +23,7 @@ public sealed class ResourceAllocationShapeCodecTests
             ResourceAllocationShape.String(extent),
             ResourceAllocationShape.Box(ResourceStorageKind.Word64),
             ResourceAllocationShape.Delegate(),
-            ResourceAllocationShape.Closure([ResourceStorageKind.Reference, ResourceStorageKind.Word32])
+            ResourceAllocationShape.Closure([ResourceStorageKind.Reference, ResourceStorageKind.Word32]),
         };
         var cancellation = TestContext.CurrentContext.CancellationToken;
         foreach (var shape in shapes)
@@ -69,6 +69,7 @@ public sealed class ResourceAllocationShapeCodecTests
     public void MalformedOrUnrelatedPayloadsCannotBecomeAllocationShapes(string corruption)
     {
         ArgumentNullException.ThrowIfNull(corruption);
+
         var cancellation = TestContext.CurrentContext.CancellationToken;
         var bytes = ResourceAllocationShapeCodec.Encode(ResourceAllocationShape.Object([ResourceStorageKind.Word32]), cancellation);
         var root = JsonNode.Parse(bytes)!.AsObject();
@@ -132,8 +133,11 @@ public sealed class ResourceAllocationShapeCodecTests
         }
         var json = root.ToJsonString();
         if (corruption == "duplicate")
-        { json = json.Replace("\"version\":1,", "\"version\":1,\"version\":1,", StringComparison.Ordinal); }
+        {
+            json = json.Replace("\"version\":1,", "\"version\":1,\"version\":1,", StringComparison.Ordinal);
+        }
         Action decode = () => ResourceAllocationShapeCodec.Decode(Encoding.UTF8.GetBytes(json), cancellation);
+
         Assert.Throws<InvalidDataException>(decode);
     }
 
@@ -143,24 +147,37 @@ public sealed class ResourceAllocationShapeCodecTests
         var cancellation = TestContext.CurrentContext.CancellationToken;
         var payload = ResourceAllocationShapeCodec.Encode(ResourceAllocationShape.Object([]), cancellation);
         Action empty = () => ResourceAllocationShapeCodec.Decode([], cancellation);
-        Action oversized = () => ResourceAllocationShapeCodec.Decode(new byte[ResourceAllocationShapeCodec.MaximumPayloadBytes + 1], cancellation);
+        Action oversized = () =>
+            ResourceAllocationShapeCodec.Decode(new byte[ResourceAllocationShapeCodec.MaximumPayloadBytes + 1], cancellation);
+
         Assert.Throws<InvalidDataException>(empty);
         Assert.Throws<InvalidDataException>(oversized);
+
         var root = JsonNode.Parse(payload)!.AsObject();
         var fields = new JsonArray();
         for (int index = 0; index <= ResourceAllocationShape.MaximumFields; index++)
-        { fields.Add((int)ResourceStorageKind.Byte); }
+        {
+            fields.Add((int)ResourceStorageKind.Byte);
+        }
         root["fields"] = fields;
         Action tooMany = () => ResourceAllocationShapeCodec.Decode(Encoding.UTF8.GetBytes(root.ToJsonString()), cancellation);
+
         Assert.Throws<InvalidDataException>(tooMany);
+
         Action encodeCanceled = () => ResourceAllocationShapeCodec.Encode(ResourceAllocationShape.Delegate(), new CancellationToken(true));
         Action decodeCanceled = () => ResourceAllocationShapeCodec.Decode(payload, new CancellationToken(true));
+
         Assert.Throws<OperationCanceledException>(encodeCanceled);
         Assert.Throws<OperationCanceledException>(decodeCanceled);
-        var maximum = ResourceAllocationShape.Object(Enumerable.Repeat(ResourceStorageKind.Word64, ResourceAllocationShape.MaximumFields).ToImmutableArray());
+
+        var maximum = ResourceAllocationShape.Object(
+            Enumerable.Repeat(ResourceStorageKind.Word64, ResourceAllocationShape.MaximumFields).ToImmutableArray()
+        );
         var roundTrip = ResourceAllocationShapeCodec.Decode(ResourceAllocationShapeCodec.Encode(maximum, cancellation), cancellation);
+
         Assert.That(roundTrip.Fields, Has.Length.EqualTo(ResourceAllocationShape.MaximumFields));
     }
+
     [TestCase(0)]
     [TestCase(1)]
     [TestCase(2)]
@@ -191,6 +208,7 @@ public sealed class ResourceAllocationShapeCodecTests
                 throw new ArgumentOutOfRangeException(nameof(mutation));
         }
         var payload = Encoding.UTF8.GetBytes(root.ToJsonString());
+
         Assert.Throws<InvalidDataException>((Action)(() => ResourceAllocationShapeCodec.Decode(payload, token)));
     }
 
@@ -200,11 +218,16 @@ public sealed class ResourceAllocationShapeCodecTests
         var token = TestContext.CurrentContext.CancellationToken;
         var extent = ResourceExpression.InputSize(new ResourceInput(0, ResourceInputKind.ArrayLength, new string('n', 13000), 1000));
         for (var level = 0; level < 6; level++)
-        { extent = ResourceExpression.Add(extent, extent); }
+        {
+            extent = ResourceExpression.Add(extent, extent);
+        }
         var arithmetic = ResourceExpressionCodec.Encode(extent, token);
+
         Assert.That(arithmetic.Length, Is.LessThanOrEqualTo(ResourceExpressionCodec.MaximumPayloadBytes));
         Assert.That(Convert.ToBase64String(arithmetic).Length, Is.GreaterThan(ResourceAllocationShapeCodec.MaximumPayloadBytes));
+
         var shape = ResourceAllocationShape.Array(ResourceStorageKind.Byte, extent);
+
         Assert.Throws<ResourceExpressionLimitException>((Action)(() => ResourceAllocationShapeCodec.Encode(shape, token)));
     }
 }

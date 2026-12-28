@@ -10,9 +10,7 @@ internal sealed class ThrowingBackend(string message) : ISmtBackend
 
     internal int CallCount => Volatile.Read(ref _callCount);
 
-    public Task<BackendCheckResult> CheckAsync(
-        VerificationQuery query,
-        CancellationToken cancellationToken)
+    public Task<BackendCheckResult> CheckAsync(VerificationQuery query, CancellationToken cancellationToken)
     {
         System.ArgumentNullException.ThrowIfNull(query);
         Interlocked.Increment(ref _callCount);

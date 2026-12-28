@@ -18,63 +18,84 @@ public sealed class CacheEvidenceOrderingControlTests
         using var directory = new TempDirectory("cache-ordering-control-");
         var manifest = new WorkerClaimManifest
         {
-            Callables = [.. s_unordered.Select(id => new WorkerCallableManifestEntry
-            {
-                CallableId = id,
-                SelectedFeatures = [WorkerSelectedFeature.Contracts],
-                SelectionReasons = [WorkerSelectionReason.DiscoveredPostcondition],
-                Location = new WorkerSourceLocation
+            Callables =
+            [
+                .. s_unordered.Select(id => new WorkerCallableManifestEntry
                 {
-                    Path = "Subject.cs",
-                    Start = 0,
-                    Length = 1,
-                    Line = 1,
-                    Column = 1
-                },
-                ClaimIds = [id + ".claim"]
-            })],
-            Claims = [.. s_unordered.Select(id => new WorkerClaimManifestEntry
-            {
-                ClaimId = id + ".claim", CallableId = id, Ordinal = 0,
-                Kind = WorkerClaimKind.Postcondition, Evidence = WorkerClaimEvidence.DirectClause,
-                Location = new WorkerSourceLocation
+                    CallableId = id,
+                    SelectedFeatures = [WorkerSelectedFeature.Contracts],
+                    SelectionReasons = [WorkerSelectionReason.DiscoveredPostcondition],
+                    Location = new WorkerSourceLocation
+                    {
+                        Path = "Subject.cs",
+                        Start = 0,
+                        Length = 1,
+                        Line = 1,
+                        Column = 1,
+                    },
+                    ClaimIds = [id + ".claim"],
+                }),
+            ],
+            Claims =
+            [
+                .. s_unordered.Select(id => new WorkerClaimManifestEntry
                 {
-                    Path = "Subject.cs",
-                    Start = 0,
-                    Length = 1,
-                    Line = 1,
-                    Column = 1
-                }
-            })]
+                    ClaimId = id + ".claim",
+                    CallableId = id,
+                    Ordinal = 0,
+                    Kind = WorkerClaimKind.Postcondition,
+                    Evidence = WorkerClaimEvidence.DirectClause,
+                    Location = new WorkerSourceLocation
+                    {
+                        Path = "Subject.cs",
+                        Start = 0,
+                        Length = 1,
+                        Line = 1,
+                        Column = 1,
+                    },
+                }),
+            ],
         };
         WorkerProtocolJson.SealManifest(manifest);
         var inputHash = new string('b', 64);
         var budgets = new WorkerBudgets();
         var response = WorkerResultAssembler.Create(
-            inputHash, manifest, WorkerRunStatus.Complete, WorkerRunFailureReason.None,
+            inputHash,
+            manifest,
+            WorkerRunStatus.Complete,
+            WorkerRunFailureReason.None,
             manifest.Callables.Select(callable => new WorkerCallableResult
             {
                 CallableId = callable.CallableId,
                 Coverage = WorkerCallableCoverage.Complete,
-                Reason = WorkerCallableCoverageReason.None
+                Reason = WorkerCallableCoverageReason.None,
             }),
             manifest.Claims.Select(claim => new WorkerClaimResult
             {
                 ClaimId = claim.ClaimId,
                 Outcome = WorkerClaimOutcome.Proven,
                 Reason = WorkerClaimReason.None,
-                ProofCore = ["z", "a"]
-            }), budgets, WorkerCacheStatus.Written, 0);
+                ProofCore = ["z", "a"],
+            }),
+            budgets,
+            WorkerCacheStatus.Written,
+            0
+        );
         response.CallableResults = [.. response.CallableResults.Reverse()];
         response.ClaimResults = [.. response.ClaimResults.Reverse()];
         foreach (var claim in response.ClaimResults)
         {
             claim.ProofCore = [.. claim.ProofCore.Reverse()];
         }
+
         Assert.That(VerificationCache.IsCacheable(response, inputHash, manifest), Is.True);
+
         var cache = new VerificationCache(directory.FullName, 100_000);
+
         Assert.That(await cache.TryWriteAsync(response, inputHash, manifest, TestContext.CurrentContext.CancellationToken), Is.True);
+
         var cached = await cache.TryReadAsync(inputHash, manifest, budgets, TestContext.CurrentContext.CancellationToken);
+
         Assert.That(cached, Is.Not.Null);
         using (Assert.EnterMultipleScope())
         {

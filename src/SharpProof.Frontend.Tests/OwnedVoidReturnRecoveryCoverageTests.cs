@@ -23,12 +23,20 @@ public sealed class OwnedVoidReturnRecoveryCoverageTests
     {
         System.ArgumentNullException.ThrowIfNull(body);
         System.ArgumentNullException.ThrowIfNull(shape);
+
         var source = "public static class Subject { public static void Target() { " + body + " } }";
         var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp12), "owned-void-return.cs");
-        var compilation = CSharpCompilation.Create("OwnedVoidReturn_" + shape, [tree], TestMetadataReferences.WithSharpProof,
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release));
-        var errors = compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
-            .Select(diagnostic => diagnostic.Id).ToImmutableArray();
+        var compilation = CSharpCompilation.Create(
+            "OwnedVoidReturn_" + shape,
+            [tree],
+            TestMetadataReferences.WithSharpProof,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release)
+        );
+        var errors = compilation
+            .GetDiagnostics()
+            .Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
+            .Select(diagnostic => diagnostic.Id)
+            .ToImmutableArray();
         if (compilerError)
         {
             Assert.That(errors, Is.EqualTo(RecoveryErrorIds));
@@ -40,9 +48,13 @@ public sealed class OwnedVoidReturnRecoveryCoverageTests
 
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
+
         Assert.That(emitted.Success, Is.EqualTo(!compilerError));
-        var emitErrors = emitted.Diagnostics.Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
-            .Select(diagnostic => diagnostic.Id).ToImmutableArray();
+
+        var emitErrors = emitted
+            .Diagnostics.Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
+            .Select(diagnostic => diagnostic.Id)
+            .ToImmutableArray();
         if (compilerError)
         {
             Assert.That(emitErrors, Is.EqualTo(RecoveryErrorIds));
@@ -53,13 +65,21 @@ public sealed class OwnedVoidReturnRecoveryCoverageTests
         }
 
         var model = compilation.GetSemanticModel(tree);
-        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+            .DescendantNodes()
+            .OfType<MethodDeclarationSyntax>()
+            .Single();
         var target = (IMethodSymbol)model.GetDeclaredSymbol(syntax)!;
+
         Assert.That(target.ReturnsVoid, Is.True);
         Assert.That(target.ReturnType.SpecialType, Is.EqualTo(SpecialType.System_Void));
+
         var graph = ControlFlowGraph.Create(syntax, model)!;
+
         Assert.That(graph.OriginalOperation.SemanticModel!.Compilation, Is.SameAs(compilation));
-        var returns = graph.Blocks.Where(block => block.FallThroughSuccessor?.Semantics == ControlFlowBranchSemantics.Return)
+
+        var returns = graph
+            .Blocks.Where(block => block.FallThroughSuccessor?.Semantics == ControlFlowBranchSemantics.Return)
             .ToImmutableArray();
         if (compilerError)
         {
@@ -83,23 +103,35 @@ public sealed class OwnedVoidReturnRecoveryCoverageTests
 
         var factory = new IrFactory();
         var context = new TotalLoweringContext(factory, target);
+
         Assert.That(context.Factory, Is.SameAs(factory));
         Assert.That(SymbolEqualityComparer.Default.Equals(context.Target, target), Is.True);
         Assert.That(context.HasScalarSignature, Is.True);
         Assert.That(context.Result, Is.Null);
         Assert.That(context.Parameters, Is.Empty);
         Assert.That(context.OwnsBody(graph.OriginalOperation), Is.True);
+
         var binding = new TotalContractBinder(compilation, factory).BindTotal(context);
+
         Assert.That(binding.IsSuccess, Is.True);
         Assert.That(binding.Clauses, Is.Empty);
+
         var lowered = RoslynProgramLowering.LowerCandidate(graph, context);
+
         Assert.That(context.Compilation, Is.SameAs(compilation));
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
         Assert.That(lowered.ConstructionLimitExceeded, Is.False);
+
         var irReturns = lowered.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrReturnInstruction>().ToImmutableArray();
+
         Assert.That(irReturns, Is.Not.Empty);
         Assert.That(irReturns.All(instruction => instruction.Value == null), Is.True);
-        var replay = new IrProgramInterpreter(factory).Execute(lowered.Program, global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty);
+
+        var replay = new IrProgramInterpreter(factory).Execute(
+            lowered.Program,
+            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty
+        );
+
         Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
         Assert.That(replay.ConsumedApproximation, Is.False);
         Assert.That(replay.ReturnValue, Is.Null);

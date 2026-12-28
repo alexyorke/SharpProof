@@ -8,12 +8,10 @@ internal static class TestCompilation
 {
     internal static CSharpCompilationOptions CreateOptions(
         OutputKind outputKind,
-        NullableContextOptions nullableContextOptions =
-            NullableContextOptions.Disable)
+        NullableContextOptions nullableContextOptions = NullableContextOptions.Disable
+    )
     {
-        return new(
-            outputKind,
-            nullableContextOptions: nullableContextOptions);
+        return new(outputKind, nullableContextOptions: nullableContextOptions);
     }
 
     internal static CSharpCompilation Create(
@@ -21,7 +19,8 @@ internal static class TestCompilation
         string source,
         bool allowUnsafe = false,
         OutputKind outputKind = OutputKind.DynamicallyLinkedLibrary,
-        bool includeSharpProofReference = true)
+        bool includeSharpProofReference = true
+    )
     {
         System.ArgumentNullException.ThrowIfNull(assemblyPrefix);
         System.ArgumentNullException.ThrowIfNull(source);
@@ -30,7 +29,8 @@ internal static class TestCompilation
             [(string.Empty, source)],
             allowUnsafe: allowUnsafe,
             outputKind: outputKind,
-            includeSharpProofReference: includeSharpProofReference);
+            includeSharpProofReference: includeSharpProofReference
+        );
     }
 
     internal static CSharpCompilation Create(
@@ -39,7 +39,8 @@ internal static class TestCompilation
         LanguageVersion languageVersion = LanguageVersion.CSharp12,
         bool allowUnsafe = false,
         OutputKind outputKind = OutputKind.DynamicallyLinkedLibrary,
-        bool includeSharpProofReference = true)
+        bool includeSharpProofReference = true
+    )
     {
         System.ArgumentNullException.ThrowIfNull(assemblyPrefix);
         System.ArgumentNullException.ThrowIfNull(sources);
@@ -49,35 +50,32 @@ internal static class TestCompilation
             languageVersion,
             allowUnsafe: allowUnsafe,
             outputKind: outputKind,
-            includeSharpProofReference: includeSharpProofReference);
+            includeSharpProofReference: includeSharpProofReference
+        );
     }
 
-    internal static CSharpCompilation CreateExact(
-        string assemblyName,
-        ImmutableArray<(string FileName, string Source)> sources)
+    internal static CSharpCompilation CreateExact(string assemblyName, ImmutableArray<(string FileName, string Source)> sources)
     {
         if (sources.IsDefault)
-        { throw new ArgumentNullException(nameof(sources)); }
+        {
+            throw new ArgumentNullException(nameof(sources));
+        }
         System.ArgumentNullException.ThrowIfNull(assemblyName);
-        return CreateCore(
-            assemblyName,
-            sources,
-            appendUniqueAssemblySuffix: false);
+        return CreateCore(assemblyName, sources, appendUniqueAssemblySuffix: false);
     }
 
     internal static CSharpCompilation CreateExact(
         string assemblyName,
         OutputKind outputKind,
-        ImmutableArray<(string FileName, string Source)> sources)
+        ImmutableArray<(string FileName, string Source)> sources
+    )
     {
         System.ArgumentNullException.ThrowIfNull(assemblyName);
         if (sources.IsDefault)
-        { throw new ArgumentNullException(nameof(sources)); }
-        return CreateCore(
-            assemblyName,
-            sources,
-            outputKind: outputKind,
-            appendUniqueAssemblySuffix: false);
+        {
+            throw new ArgumentNullException(nameof(sources));
+        }
+        return CreateCore(assemblyName, sources, outputKind: outputKind, appendUniqueAssemblySuffix: false);
     }
 
     // Compiles against the reference pack, as a real build does. Tests that need
@@ -85,31 +83,25 @@ internal static class TestCompilation
     // loaded implementation assemblies.
     internal static CSharpCompilation CreateAgainstReferencePack(
         string assemblyName,
-        ImmutableArray<(string FileName, string Source)> sources)
+        ImmutableArray<(string FileName, string Source)> sources
+    )
     {
         System.ArgumentNullException.ThrowIfNull(assemblyName);
         if (sources.IsDefault)
-        { throw new ArgumentNullException(nameof(sources)); }
-        return CreateCore(
-            assemblyName,
-            sources,
-            appendUniqueAssemblySuffix: false,
-            referencePack: true);
+        {
+            throw new ArgumentNullException(nameof(sources));
+        }
+        return CreateCore(assemblyName, sources, appendUniqueAssemblySuffix: false, referencePack: true);
     }
 
     internal static void AssertNoErrors(Compilation compilation)
     {
         System.ArgumentNullException.ThrowIfNull(compilation);
-        var errors = compilation.GetDiagnostics()
-            .Where(static diagnostic =>
-                diagnostic.Severity == DiagnosticSeverity.Error)
+        var errors = compilation
+            .GetDiagnostics()
+            .Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
             .ToImmutableArray();
-        Assert.That(
-            errors,
-            Is.Empty,
-            string.Join(
-                Environment.NewLine,
-                errors.Select(static diagnostic => diagnostic.ToString())));
+        Assert.That(errors, Is.Empty, string.Join(Environment.NewLine, errors.Select(static diagnostic => diagnostic.ToString())));
     }
 
     private static CSharpCompilation CreateCore(
@@ -120,30 +112,20 @@ internal static class TestCompilation
         OutputKind outputKind = OutputKind.DynamicallyLinkedLibrary,
         bool includeSharpProofReference = true,
         bool appendUniqueAssemblySuffix = true,
-        bool referencePack = false)
+        bool referencePack = false
+    )
     {
         System.ArgumentNullException.ThrowIfNull(assemblyName);
         System.ArgumentNullException.ThrowIfNull(sources);
-        var parseOptions = new CSharpParseOptions(
-            languageVersion,
-            preprocessorSymbols: [Contract.ConditionalSymbol]);
+        var parseOptions = new CSharpParseOptions(languageVersion, preprocessorSymbols: [Contract.ConditionalSymbol]);
         var compilation = CSharpCompilation.Create(
-            appendUniqueAssemblySuffix
-                ? assemblyName + "_" + Guid.NewGuid().ToString("N")
-                : assemblyName,
-            sources.Select(source => CSharpSyntaxTree.ParseText(
-                source.Source,
-                parseOptions,
-                source.FileName)),
-            referencePack
-                ? TestMetadataReferences.ReferencePackWithSharpProof
-                : includeSharpProofReference
-                    ? TestMetadataReferences.WithSharpProof
-                    : TestMetadataReferences.WithoutSharpProof,
-            new CSharpCompilationOptions(
-                outputKind,
-                nullableContextOptions: NullableContextOptions.Enable,
-                allowUnsafe: allowUnsafe));
+            appendUniqueAssemblySuffix ? assemblyName + "_" + Guid.NewGuid().ToString("N") : assemblyName,
+            sources.Select(source => CSharpSyntaxTree.ParseText(source.Source, parseOptions, source.FileName)),
+            referencePack ? TestMetadataReferences.ReferencePackWithSharpProof
+                : includeSharpProofReference ? TestMetadataReferences.WithSharpProof
+                : TestMetadataReferences.WithoutSharpProof,
+            new CSharpCompilationOptions(outputKind, nullableContextOptions: NullableContextOptions.Enable, allowUnsafe: allowUnsafe)
+        );
         AssertNoErrors(compilation);
         return compilation;
     }

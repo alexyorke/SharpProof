@@ -16,7 +16,8 @@ public sealed class BulkContractsApiTests
     {
         var compilation = CreateCompilation(
             "Pr275BulkContractsApiRequiredInputs",
-            "internal static class Subject { internal static void Target() { } }");
+            "internal static class Subject { internal static void Target() { } }"
+        );
         var inventory = new ContractClauseInventoryBuilder(compilation);
         var binder = new ContractBinder(compilation, inventory);
 
@@ -28,12 +29,11 @@ public sealed class BulkContractsApiTests
 
     [TestCase("property", "17")]
     [TestCase("indexer", "index")]
-    public async Task InventoryCreateUsesTheOwnedExpressionBodyOfARealAccessor(
-        string memberKind,
-        string expectedBody)
+    public async Task InventoryCreateUsesTheOwnedExpressionBodyOfARealAccessor(string memberKind, string expectedBody)
     {
         System.ArgumentNullException.ThrowIfNull(expectedBody);
         System.ArgumentNullException.ThrowIfNull(memberKind);
+
         var compilation = CreateCompilation(
             "Pr275BulkContractsApiAccessor",
             """
@@ -41,16 +41,19 @@ public sealed class BulkContractsApiTests
                 internal int Value => 17;
                 internal int this[int index] => index;
             }
-            """);
+            """
+        );
         var type = compilation.GetTypeByMetadataName("Subject")!;
-        var property = memberKind == "property"
-            ? type.GetMembers("Value").OfType<IPropertySymbol>().Single()
-            : type.GetMembers().OfType<IPropertySymbol>().Single(static candidate => candidate.IsIndexer);
+        var property =
+            memberKind == "property"
+                ? type.GetMembers("Value").OfType<IPropertySymbol>().Single()
+                : type.GetMembers().OfType<IPropertySymbol>().Single(static candidate => candidate.IsIndexer);
         var accessor = property.GetMethod!;
         var declaration = await property.DeclaringSyntaxReferences.Single().GetSyntaxAsync(TestContext.CurrentContext.CancellationToken);
-        var expectedExpression = memberKind == "property"
-            ? ((PropertyDeclarationSyntax)declaration).ExpressionBody!.Expression
-            : ((IndexerDeclarationSyntax)declaration).ExpressionBody!.Expression;
+        var expectedExpression =
+            memberKind == "property"
+                ? ((PropertyDeclarationSyntax)declaration).ExpressionBody!.Expression
+                : ((IndexerDeclarationSyntax)declaration).ExpressionBody!.Expression;
         var body = ContractClauseInventoryBuilder.GetBody(declaration);
         var inventory = new ContractClauseInventoryBuilder(compilation).Create(accessor);
 
@@ -77,16 +80,12 @@ public sealed class BulkContractsApiTests
         return compilation;
     }
 
-    private static void AssertMissingCallable(
-        string api,
-        string expectedParameter,
-        Action action)
+    private static void AssertMissingCallable(string api, string expectedParameter, Action action)
     {
         System.ArgumentNullException.ThrowIfNull(action);
         System.ArgumentNullException.ThrowIfNull(api);
         System.ArgumentNullException.ThrowIfNull(expectedParameter);
-        var error = Assert.Throws<ArgumentNullException>((Action)(() => action()),
-            $"{api} must reject a missing callable.");
+        var error = Assert.Throws<ArgumentNullException>((Action)(() => action()), $"{api} must reject a missing callable.");
         Assert.That(error!.ParamName, Is.EqualTo(expectedParameter));
     }
 }

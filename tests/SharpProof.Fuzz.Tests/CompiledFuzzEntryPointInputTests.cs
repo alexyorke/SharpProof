@@ -13,10 +13,15 @@ public sealed class CompiledFuzzEntryPointInputTests
     public void ActualCompiledEntryPointPrintsHelpWithoutRunningCampaign(string option)
     {
         System.ArgumentNullException.ThrowIfNull(option);
+
         var result = InvokeCompiledEntryPoint([option]);
+
         Assert.That(result.Exit, Is.Zero);
         Assert.That(result.Output, Is.Empty);
-        Assert.That(result.Error, Is.EqualTo("Usage: SharpProof.Fuzz [--cases N] [--seed N] [--oracle resource-bounds]" + Environment.NewLine));
+        Assert.That(
+            result.Error,
+            Is.EqualTo("Usage: SharpProof.Fuzz [--cases N] [--seed N] [--oracle resource-bounds]" + Environment.NewLine)
+        );
     }
 
     [TestCase("--cases")]
@@ -24,6 +29,7 @@ public sealed class CompiledFuzzEntryPointInputTests
     public void ActualCompiledEntryPointRejectsMissingValues(string option)
     {
         System.ArgumentNullException.ThrowIfNull(option);
+
         AssertRejected([option], "Missing value for " + option + ".");
     }
 
@@ -33,6 +39,7 @@ public sealed class CompiledFuzzEntryPointInputTests
     public void ActualCompiledEntryPointRejectsUnknownOptions(string option)
     {
         System.ArgumentNullException.ThrowIfNull(option);
+
         AssertRejected([option, "1"], "Unknown option: " + option + ".");
     }
 
@@ -48,6 +55,7 @@ public sealed class CompiledFuzzEntryPointInputTests
         System.ArgumentNullException.ThrowIfNull(message);
         System.ArgumentNullException.ThrowIfNull(option);
         System.ArgumentNullException.ThrowIfNull(value);
+
         AssertRejected([option, value], message);
     }
 
@@ -55,6 +63,7 @@ public sealed class CompiledFuzzEntryPointInputTests
     public void PublicParserRejectsMissingArgumentCollection()
     {
         Action parse = () => FuzzOptions.Parse(default);
+
         Assert.That(Assert.Throws<ArgumentNullException>(parse)!.ParamName, Is.EqualTo("arguments"));
     }
 
@@ -63,8 +72,10 @@ public sealed class CompiledFuzzEntryPointInputTests
     {
         Assert.That(new FuzzUsageException().InnerException, Is.Null);
         Assert.That(new FuzzUsageException("usage message").Message, Is.EqualTo("usage message"));
+
         var cause = new ArgumentException("ordinary parsing cause");
         var exception = new FuzzUsageException("usage message", cause);
+
         Assert.That(exception.Message, Is.EqualTo("usage message"));
         Assert.That(exception.InnerException, Is.SameAs(cause));
     }
@@ -72,19 +83,30 @@ public sealed class CompiledFuzzEntryPointInputTests
     private static void AssertRejected(ImmutableArray<string> arguments, string message)
     {
         if (arguments.IsDefault)
-        { throw new ArgumentNullException(nameof(arguments)); }
+        {
+            throw new ArgumentNullException(nameof(arguments));
+        }
         System.ArgumentNullException.ThrowIfNull(message);
         var result = InvokeCompiledEntryPoint(arguments);
         Assert.That(result.Exit, Is.EqualTo(2));
         Assert.That(result.Output, Is.Empty);
-        Assert.That(result.Error, Is.EqualTo(message + Environment.NewLine +
-            "Usage: SharpProof.Fuzz [--cases N] [--seed N] [--oracle resource-bounds]" + Environment.NewLine));
+        Assert.That(
+            result.Error,
+            Is.EqualTo(
+                message
+                    + Environment.NewLine
+                    + "Usage: SharpProof.Fuzz [--cases N] [--seed N] [--oracle resource-bounds]"
+                    + Environment.NewLine
+            )
+        );
     }
 
     private static (int Exit, string Output, string Error) InvokeCompiledEntryPoint(ImmutableArray<string> arguments)
     {
         if (arguments.IsDefault)
-        { throw new ArgumentNullException(nameof(arguments)); }
+        {
+            throw new ArgumentNullException(nameof(arguments));
+        }
         var entryPoint = typeof(FuzzOptions).Assembly.EntryPoint;
         Assert.That(entryPoint, Is.Not.Null);
         Assert.That(entryPoint!.ReturnType, Is.EqualTo(typeof(int)));

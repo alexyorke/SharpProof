@@ -14,7 +14,9 @@ internal sealed partial class WorkerTests
         TestCompilation.AssertNoErrors(compilation);
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
+
         Assert.That(emitted.Success, Is.True, string.Join("\n", emitted.Diagnostics));
+
         var sourceRequest = await project.CreateRequestAsync(cacheEnabled: false);
         var privateDirectory = Path.Combine(project.DirectoryPath, "private-inputs");
         var aliasDirectory = Path.Combine(project.DirectoryPath, "private-alias");
@@ -36,14 +38,34 @@ internal sealed partial class WorkerTests
             try
             {
                 Console.SetError(diagnostic);
-                exitCode = await Launcher.Program.RunMain([
-                    "verify", "--worker", typeof(SharpProofWorker).Assembly.Location,
-                    "--request", privateRequest, "--result", privateResult,
-                    "--compiler-manifest", sourceRequest.CompilerManifest.Path,
-                    "--verify-policy", "advisory", "--assumption-policy", "allow", "--cache-enabled", "false",
-                    "--publish-request", aliasRequest, "--publish-result", publishedResult,
-                    "--publish-compiler-manifest", publishedManifest
-                ], verify: null, validatePreflight: null, cancellationToken: TestContext.CurrentContext.CancellationToken);
+                exitCode = await Launcher.Program.RunMain(
+                    [
+                        "verify",
+                        "--worker",
+                        typeof(SharpProofWorker).Assembly.Location,
+                        "--request",
+                        privateRequest,
+                        "--result",
+                        privateResult,
+                        "--compiler-manifest",
+                        sourceRequest.CompilerManifest.Path,
+                        "--verify-policy",
+                        "advisory",
+                        "--assumption-policy",
+                        "allow",
+                        "--cache-enabled",
+                        "false",
+                        "--publish-request",
+                        aliasRequest,
+                        "--publish-result",
+                        publishedResult,
+                        "--publish-compiler-manifest",
+                        publishedManifest,
+                    ],
+                    verify: null,
+                    validatePreflight: null,
+                    cancellationToken: TestContext.CurrentContext.CancellationToken
+                );
             }
             finally
             {

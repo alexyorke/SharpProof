@@ -12,39 +12,30 @@ public sealed class ContractApiCatalogParityTests
     [Test]
     public void CatalogExactlyMatchesTheExportedContractApi()
     {
-        var methods = typeof(Contract).GetMethods(
-            BindingFlags.Public |
-            BindingFlags.Static |
-            BindingFlags.DeclaredOnly).ToImmutableArray();
-        var attributes = typeof(Contract).Assembly.GetExportedTypes()
-            .Where(static type =>
-                !type.IsAbstract &&
-                typeof(Attribute).IsAssignableFrom(type))
+        var methods = typeof(Contract).GetMethods(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly).ToImmutableArray();
+        var attributes = typeof(Contract)
+            .Assembly.GetExportedTypes()
+            .Where(static type => !type.IsAbstract && typeof(Attribute).IsAssignableFrom(type))
             .Select(static type => type.FullName)
             .OrderBy(static name => name, StringComparer.Ordinal);
 
         using (Assert.EnterMultipleScope())
         {
             Assert.That(
-                methods.Select(static method => method.Name)
-                    .OrderBy(static name => name, StringComparer.Ordinal),
-                Is.EqualTo(ContractApiMetadata.ContractMethodCandidateNames
-                    .OrderBy(static name => name, StringComparer.Ordinal)));
+                methods.Select(static method => method.Name).OrderBy(static name => name, StringComparer.Ordinal),
+                Is.EqualTo(ContractApiMetadata.ContractMethodCandidateNames.OrderBy(static name => name, StringComparer.Ordinal))
+            );
             Assert.That(
                 attributes,
-                Is.EqualTo(ContractApiMetadata.AttributeMetadataNames
-                    .OrderBy(static name => name, StringComparer.Ordinal)));
+                Is.EqualTo(ContractApiMetadata.AttributeMetadataNames.OrderBy(static name => name, StringComparer.Ordinal))
+            );
         }
 
         foreach (var descriptor in ContractApiMetadata.Methods)
         {
-            var method = methods.Single(candidate =>
-                candidate.Name == descriptor.Name);
+            var method = methods.Single(candidate => candidate.Name == descriptor.Name);
             AssertMethodShape(method, descriptor);
-            Assert.That(
-                ContractApiClauseProjection.GetClauseRole(method.Name),
-                Is.EqualTo(descriptor.ClauseRole),
-                method.Name);
+            Assert.That(ContractApiClauseProjection.GetClauseRole(method.Name), Is.EqualTo(descriptor.ClauseRole), method.Name);
         }
     }
 
@@ -53,20 +44,14 @@ public sealed class ContractApiCatalogParityTests
     {
         foreach (var descriptor in ContractApiMetadata.Attributes)
         {
-            var attributeType = typeof(Contract).Assembly.GetType(
-                descriptor.MetadataName,
-                throwOnError: true)!;
+            var attributeType = typeof(Contract).Assembly.GetType(descriptor.MetadataName, throwOnError: true)!;
             var usage = attributeType.GetCustomAttribute<AttributeUsageAttribute>();
             Assert.That(usage, Is.Not.Null, descriptor.TypeName);
             switch (descriptor.Category)
             {
                 case ContractApiAttributeCategory.Companion:
-                    Assert.That(
-                        usage!.ValidOn,
-                        Is.EqualTo(AttributeTargets.Class));
-                    Assert.That(
-                        descriptor.Selection,
-                        Is.EqualTo(ContractApiSelectionFeature.None));
+                    Assert.That(usage!.ValidOn, Is.EqualTo(AttributeTargets.Class));
+                    Assert.That(descriptor.Selection, Is.EqualTo(ContractApiSelectionFeature.None));
                     break;
                 case ContractApiAttributeCategory.InputModel:
                     var isParameterModel = descriptor.MetadataName == ContractApiCatalog.ResourceBooleanInput;
@@ -78,34 +63,24 @@ public sealed class ContractApiCatalogParityTests
                     Assert.That(descriptor.Selection, Is.EqualTo(ContractApiSelectionFeature.None));
                     break;
                 case ContractApiAttributeCategory.Closed:
-                    Assert.That(
-                        usage!.ValidOn,
-                        Is.EqualTo(AttributeTargets.Parameter |
-                            AttributeTargets.ReturnValue));
-                    Assert.That(
-                        descriptor.Selection,
-                        Is.EqualTo(ContractApiSelectionFeature.Contracts));
+                    Assert.That(usage!.ValidOn, Is.EqualTo(AttributeTargets.Parameter | AttributeTargets.ReturnValue));
+                    Assert.That(descriptor.Selection, Is.EqualTo(ContractApiSelectionFeature.Contracts));
                     break;
                 case ContractApiAttributeCategory.Effect:
                     Assert.That(
                         usage!.ValidOn,
-                        Is.EqualTo(descriptor.MetadataName == ContractApiCatalog.ResourceUpperBound
-                            ? AttributeTargets.Method
-                            : AttributeTargets.Method | AttributeTargets.Constructor | AttributeTargets.Property));
-                    Assert.That(
-                        descriptor.Selection,
-                        Is.EqualTo(ContractApiSelectionFeature.Effects));
+                        Is.EqualTo(
+                            descriptor.MetadataName == ContractApiCatalog.ResourceUpperBound
+                                ? AttributeTargets.Method
+                                : AttributeTargets.Method | AttributeTargets.Constructor | AttributeTargets.Property
+                        )
+                    );
+                    Assert.That(descriptor.Selection, Is.EqualTo(ContractApiSelectionFeature.Effects));
                     break;
                 case ContractApiAttributeCategory.Control:
-                    Assert.That(
-                        usage!.ValidOn.HasFlag(AttributeTargets.Assembly),
-                        Is.True);
-                    Assert.That(
-                        usage.ValidOn.HasFlag(AttributeTargets.Method),
-                        Is.True);
-                    Assert.That(
-                        descriptor.Selection,
-                        Is.EqualTo(ContractApiSelectionFeature.All));
+                    Assert.That(usage!.ValidOn.HasFlag(AttributeTargets.Assembly), Is.True);
+                    Assert.That(usage.ValidOn.HasFlag(AttributeTargets.Method), Is.True);
+                    Assert.That(descriptor.Selection, Is.EqualTo(ContractApiSelectionFeature.All));
                     break;
                 default:
                     Assert.Fail("The catalog contains an unknown attribute category.");
@@ -114,12 +89,12 @@ public sealed class ContractApiCatalogParityTests
         }
     }
 
-    private static void AssertMethodShape(
-        MethodInfo method,
-        ContractApiMethodDescriptor descriptor)
+    private static void AssertMethodShape(MethodInfo method, ContractApiMethodDescriptor descriptor)
     {
         if (descriptor.Name is null)
-        { throw new System.ArgumentException("Value must be initialized.", nameof(descriptor)); }
+        {
+            throw new System.ArgumentException("Value must be initialized.", nameof(descriptor));
+        }
 
         System.ArgumentNullException.ThrowIfNull(method);
         var parameters = method.GetParameters().ToImmutableArray();
@@ -133,9 +108,9 @@ public sealed class ContractApiCatalogParityTests
                     Assert.That(parameters[0].ParameterType, Is.EqualTo(typeof(bool)));
                     Assert.That(method.IsGenericMethodDefinition, Is.False);
                     Assert.That(
-                        method.GetCustomAttributes<ConditionalAttribute>()
-                            .Select(static attribute => attribute.ConditionString),
-                        Is.EqualTo([Contract.ConditionalSymbol]));
+                        method.GetCustomAttributes<ConditionalAttribute>().Select(static attribute => attribute.ConditionString),
+                        Is.EqualTo([Contract.ConditionalSymbol])
+                    );
                 }
                 break;
             case ContractApiMethodShape.Old:
@@ -160,13 +135,12 @@ public sealed class ContractApiCatalogParityTests
         }
     }
 
-    private static void AssertGenericIntrinsic(
-        MethodInfo method,
-        ImmutableArray<ParameterInfo> parameters,
-        int parameterCount)
+    private static void AssertGenericIntrinsic(MethodInfo method, ImmutableArray<ParameterInfo> parameters, int parameterCount)
     {
         if (parameters.IsDefault)
-        { throw new System.ArgumentNullException(nameof(parameters)); }
+        {
+            throw new System.ArgumentNullException(nameof(parameters));
+        }
         System.ArgumentNullException.ThrowIfNull(method);
         var generic = method.GetGenericArguments().ToImmutableArray();
         using (Assert.EnterMultipleScope())
@@ -181,5 +155,4 @@ public sealed class ContractApiCatalogParityTests
             }
         }
     }
-
 }

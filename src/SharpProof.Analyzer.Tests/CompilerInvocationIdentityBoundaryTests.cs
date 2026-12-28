@@ -26,9 +26,7 @@ public sealed class CompilerInvocationIdentityBoundaryTests
 
     private static string QueryFingerprint(int arity, bool querySyntax)
     {
-        var sequence = querySyntax
-            ? "(from item in new[] { value } select item)"
-            : "new[] { value }.Select(item => item)";
+        var sequence = querySyntax ? "(from item in new[] { value } select item)" : "new[] { value }.Select(item => item)";
         var extraParameter = arity == 2 ? ", int ignored" : "";
         var extraArgument = arity == 2 ? ", 0" : "";
         var compilation = AnalyzerTestHost.CreateCompilation(
@@ -38,15 +36,21 @@ public sealed class CompilerInvocationIdentityBoundaryTests
                 private static int Target(int value{{extraParameter}}) => value;
                 public static int Root(int value) => Target({{sequence}}.Single(){{extraArgument}});
             }
-            """, [], filePath: "query-arity-identity.cs");
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic =>
-            diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+            """,
+            [],
+            filePath: "query-arity-identity.cs"
+        );
+        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         var tree = compilation.SyntaxTrees.Single();
         var model = compilation.GetSemanticModel(tree);
-        var declaration = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
+        var declaration = tree.GetRoot()
+            .DescendantNodes()
+            .OfType<MethodDeclarationSyntax>()
             .Single(method => method.Identifier.ValueText == "Root");
         var owner = (IMethodSymbol)model.GetDeclaredSymbol(declaration)!;
-        var syntax = declaration.DescendantNodes().OfType<InvocationExpressionSyntax>()
+        var syntax = declaration
+            .DescendantNodes()
+            .OfType<InvocationExpressionSyntax>()
             .Single(invocation => invocation.Expression.ToString() == "Target");
         var invocation = (IInvocationOperation)model.GetOperation(syntax)!;
         Assert.That(invocation.Arguments, Has.Length.EqualTo(arity));
@@ -58,8 +62,10 @@ public sealed class CompilerInvocationIdentityBoundaryTests
         {
             var current = pending.Peek();
             pending = pending.Pop();
-            if (current is IParameterReferenceOperation parameter &&
-                parameter.Parameter.ContainingSymbol is IMethodSymbol { MethodKind: MethodKind.AnonymousFunction })
+            if (
+                current is IParameterReferenceOperation parameter
+                && parameter.Parameter.ContainingSymbol is IMethodSymbol { MethodKind: MethodKind.AnonymousFunction }
+            )
             {
                 anonymousParameterBuilder.Add(parameter.Parameter);
             }
@@ -71,15 +77,17 @@ public sealed class CompilerInvocationIdentityBoundaryTests
         var anonymousParameters = anonymousParameterBuilder.ToImmutable();
         Assert.That(anonymousParameters, Is.Not.Empty);
         var anonymousDeclaration = anonymousParameters.First().ContainingSymbol.DeclaringSyntaxReferences.First().GetSyntax();
-        Assert.That(anonymousDeclaration is AnonymousFunctionExpressionSyntax,
-            Is.EqualTo(!querySyntax), "Query selectors and explicit lambdas have distinct actual SDK declaration kinds.");
+        Assert.That(
+            anonymousDeclaration is AnonymousFunctionExpressionSyntax,
+            Is.EqualTo(!querySyntax),
+            "Query selectors and explicit lambdas have distinct actual SDK declaration kinds."
+        );
         var loadContext = new System.Runtime.Loader.AssemblyLoadContext("QueryInvocationIdentity", isCollectible: true);
         try
         {
             using var image = new MemoryStream((AnalyzerTestHost.EmitImage(compilation)).ToArray(), writable: false);
             var assembly = loadContext.LoadFromStream(image);
-            Assert.That(assembly.GetType("Subject", throwOnError: true)!.GetMethod("Root")!
-                .Invoke(null, [4]), Is.EqualTo(4));
+            Assert.That(assembly.GetType("Subject", throwOnError: true)!.GetMethod("Root")!.Invoke(null, [4]), Is.EqualTo(4));
         }
         finally
         {
@@ -93,6 +101,7 @@ public sealed class CompilerInvocationIdentityBoundaryTests
     public async Task NestedIdentityRejectsBlankParentForAnEmittedLocalMethod(string parent)
     {
         System.ArgumentNullException.ThrowIfNull(parent);
+
         var compilation = AnalyzerTestHost.CreateCompilation(
             """
             public static class Subject {
@@ -101,23 +110,31 @@ public sealed class CompilerInvocationIdentityBoundaryTests
                     return Local(value);
                 }
             }
-            """, [], filePath: "nested-identity.cs");
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic =>
-            diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+            """,
+            [],
+            filePath: "nested-identity.cs"
+        );
+
+        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+
         var tree = compilation.SyntaxTrees.Single();
         var model = compilation.GetSemanticModel(tree);
-        var declaration = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var declaration = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+            .DescendantNodes()
+            .OfType<MethodDeclarationSyntax>()
+            .Single();
         var owner = (IMethodSymbol)model.GetDeclaredSymbol(declaration)!;
         var localDeclaration = declaration.DescendantNodes().OfType<LocalFunctionStatementSyntax>().Single();
         var local = (IMethodSymbol)model.GetDeclaredSymbol(localDeclaration)!;
+
         Assert.That(SymbolEqualityComparer.Default.Equals(local.ContainingSymbol, owner), Is.True);
+
         var loadContext = new System.Runtime.Loader.AssemblyLoadContext("NestedIdentity", isCollectible: true);
         try
         {
             using var image = new MemoryStream((AnalyzerTestHost.EmitImage(compilation)).ToArray(), writable: false);
             var assembly = loadContext.LoadFromStream(image);
-            Assert.That(assembly.GetType("Subject", throwOnError: true)!.GetMethod("Root")!
-                .Invoke(null, [4]), Is.EqualTo(4));
+            Assert.That(assembly.GetType("Subject", throwOnError: true)!.GetMethod("Root")!.Invoke(null, [4]), Is.EqualTo(4));
         }
         finally
         {
@@ -125,6 +142,7 @@ public sealed class CompilerInvocationIdentityBoundaryTests
         }
         var validParent = SemanticClaimIdentity.CreateCallableId(owner);
         var valid = SemanticClaimIdentity.CreateNestedCallableId(validParent, local, 0);
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(validParent, Is.Not.Empty);
@@ -132,8 +150,7 @@ public sealed class CompilerInvocationIdentityBoundaryTests
             Assert.That(SemanticClaimIdentity.CreateNestedCallableId(validParent, local, 0), Is.EqualTo(valid));
             Assert.That(SemanticClaimIdentity.CreateNestedCallableId(validParent, local, 1), Is.Not.EqualTo(valid));
         }
-        var exception = Assert.Throws<ArgumentException>((Action)(() =>
-            SemanticClaimIdentity.CreateNestedCallableId(parent, local, 0)));
+        var exception = Assert.Throws<ArgumentException>((Action)(() => SemanticClaimIdentity.CreateNestedCallableId(parent, local, 0)));
         Assert.That(exception!.ParamName, Is.EqualTo("parentId"));
     }
 
@@ -144,10 +161,10 @@ public sealed class CompilerInvocationIdentityBoundaryTests
         var arguments = arity == 0 ? "" : "value, 3";
         var expected = arity == 0 ? 7 : 43;
         var first = await FingerprintAsync(arity, "value", "Target", arguments, expected);
-        var renamed = await FingerprintAsync(arity, "renamed", "Target",
-            arity == 0 ? "" : "renamed, 3", expected);
+        var renamed = await FingerprintAsync(arity, "renamed", "Target", arity == 0 ? "" : "renamed, 3", expected);
         var differentMethod = await FingerprintAsync(arity, "value", "Other", arguments, expected);
         var ordinary = await FingerprintAsync(1, "value", "Target", "value", 4);
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(first, Has.Length.EqualTo(64));
@@ -173,14 +190,14 @@ public sealed class CompilerInvocationIdentityBoundaryTests
             0 => "",
             1 => "int left",
             2 => "int left, int right",
-            _ => throw new ArgumentOutOfRangeException(nameof(arity))
+            _ => throw new ArgumentOutOfRangeException(nameof(arity)),
         };
         var result = arity switch
         {
             0 => "7",
             1 => "left",
             2 => "left * 10 + right",
-            _ => throw new ArgumentOutOfRangeException(nameof(arity))
+            _ => throw new ArgumentOutOfRangeException(nameof(arity)),
         };
         var compilation = AnalyzerTestHost.CreateCompilation(
             $$"""
@@ -188,12 +205,16 @@ public sealed class CompilerInvocationIdentityBoundaryTests
                 private static int {{target}}({{parameters}}) => {{result}};
                 public static int Root(int {{parameter}}) => {{target}}({{arguments}});
             }
-            """, [], filePath: "invocation-identity.cs");
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic =>
-            diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+            """,
+            [],
+            filePath: "invocation-identity.cs"
+        );
+        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         var tree = compilation.SyntaxTrees.Single();
         var model = compilation.GetSemanticModel(tree);
-        var declaration = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>()
+        var declaration = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+            .DescendantNodes()
+            .OfType<MethodDeclarationSyntax>()
             .Single(method => method.Identifier.ValueText == "Root");
         var method = (IMethodSymbol)model.GetDeclaredSymbol(declaration)!;
         var syntax = declaration.DescendantNodes().OfType<InvocationExpressionSyntax>().Single();
@@ -202,16 +223,14 @@ public sealed class CompilerInvocationIdentityBoundaryTests
         {
             Assert.That(operation.Arguments, Has.Length.EqualTo(arity));
             Assert.That(operation.TargetMethod.Name, Is.EqualTo(target));
-            Assert.That(SymbolEqualityComparer.Default.Equals(
-                model.GetEnclosingSymbol(syntax.SpanStart), method), Is.True);
+            Assert.That(SymbolEqualityComparer.Default.Equals(model.GetEnclosingSymbol(syntax.SpanStart), method), Is.True);
         }
         var loadContext = new System.Runtime.Loader.AssemblyLoadContext("InvocationIdentity", isCollectible: true);
         try
         {
             using var image = new MemoryStream((AnalyzerTestHost.EmitImage(compilation)).ToArray(), writable: false);
             var assembly = loadContext.LoadFromStream(image);
-            Assert.That(assembly.GetType("Subject", throwOnError: true)!.GetMethod("Root")!
-                .Invoke(null, [4]), Is.EqualTo(expected));
+            Assert.That(assembly.GetType("Subject", throwOnError: true)!.GetMethod("Root")!.Invoke(null, [4]), Is.EqualTo(expected));
         }
         finally
         {

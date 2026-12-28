@@ -20,14 +20,23 @@ internal sealed class Wave8ExceptionInitializationValueTests
     public async Task AuthoredInitializationFaultCannotBecomeCompleteExceptionProof(string scenario, bool published)
     {
         System.ArgumentNullException.ThrowIfNull(scenario);
+
         var artifact = CreateAndRun(scenario);
         var preparation = Prepare(artifact);
         if (published)
-        { Assert.That(await Publish(artifact), Is.EqualTo(WorkerClaimOutcome.Unknown)); }
+        {
+            Assert.That(await Publish(artifact), Is.EqualTo(WorkerClaimOutcome.Unknown));
+        }
         else
         {
-            var result = await NativeExceptionEffectVerifier.VerifyAsync(preparation, new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
-            await TestContext.Out.WriteLineAsync($"{scenario}: entryComplete={preparation.Total?.EffectsCompleteAtEntry}; native={result.Outcome?.GetType().Name}/{result.Reason}");
+            var result = await NativeExceptionEffectVerifier.VerifyAsync(
+                preparation,
+                new WorkerBudgets(),
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            );
+            await TestContext.Out.WriteLineAsync(
+                $"{scenario}: entryComplete={preparation.Total?.EffectsCompleteAtEntry}; native={result.Outcome?.GetType().Name}/{result.Reason}"
+            );
             Assert.That(result.Outcome, Is.Not.TypeOf<ProvenOutcome>(), result.Reason.ToString());
         }
     }
@@ -38,15 +47,27 @@ internal sealed class Wave8ExceptionInitializationValueTests
     public async Task NoFaultInitializationAndExistingCalleeBoundariesStayDistinct(string scenario, WorkerClaimOutcome expected)
     {
         System.ArgumentNullException.ThrowIfNull(scenario);
+
         var artifact = CreateAndRun(scenario);
         var preparation = Prepare(artifact);
-        var result = await NativeExceptionEffectVerifier.VerifyAsync(preparation, new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
-        await TestContext.Out.WriteLineAsync($"{scenario}: entryComplete={preparation.Total?.EffectsCompleteAtEntry}; native={result.Outcome?.GetType().Name}/{result.Reason}");
+        var result = await NativeExceptionEffectVerifier.VerifyAsync(
+            preparation,
+            new WorkerBudgets(),
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+        await TestContext.Out.WriteLineAsync(
+            $"{scenario}: entryComplete={preparation.Total?.EffectsCompleteAtEntry}; native={result.Outcome?.GetType().Name}/{result.Reason}"
+        );
+
         Assert.That(await Publish(artifact), Is.EqualTo(expected));
         if (expected == WorkerClaimOutcome.Proven)
-        { Assert.That(result.Outcome, Is.TypeOf<ProvenOutcome>(), result.Reason.ToString()); }
+        {
+            Assert.That(result.Outcome, Is.TypeOf<ProvenOutcome>(), result.Reason.ToString());
+        }
         else
-        { Assert.That(result.Outcome, Is.Null); }
+        {
+            Assert.That(result.Outcome, Is.Null);
+        }
     }
 
     private static string Source(string scenario)
@@ -54,16 +75,31 @@ internal sealed class Wave8ExceptionInitializationValueTests
         const string target = "[DoesNotThrow] public static int Target() { return 7; }";
         var declaration = scenario switch
         {
-            "user-conversion-fault" => "public sealed class Wrapped { public static implicit operator Wrapped(int value) { throw new System.InvalidOperationException(\"conversion\"); } } public static class Subject { public static readonly Wrapped State = 1; static Subject() { } " + target + " }",
-            "field-dependency-fault" => "public static class Other { public static int State; static Other() { throw new System.InvalidOperationException(\"dependency\"); } } public static class Subject { static Subject() { Other.State = 1; } " + target + " }",
-            "module-setter-fault" => "public static class Boot { [System.Runtime.CompilerServices.ModuleInitializer] public static void Init() { Subject.State = 1; } } public static class Subject { public static int State { set { throw new System.InvalidOperationException(\"setter\"); } } " + target + " }",
+            "user-conversion-fault" =>
+                "public sealed class Wrapped { public static implicit operator Wrapped(int value) { throw new System.InvalidOperationException(\"conversion\"); } } public static class Subject { public static readonly Wrapped State = 1; static Subject() { } "
+                    + target
+                    + " }",
+            "field-dependency-fault" =>
+                "public static class Other { public static int State; static Other() { throw new System.InvalidOperationException(\"dependency\"); } } public static class Subject { static Subject() { Other.State = 1; } "
+                    + target
+                    + " }",
+            "module-setter-fault" =>
+                "public static class Boot { [System.Runtime.CompilerServices.ModuleInitializer] public static void Init() { Subject.State = 1; } } public static class Subject { public static int State { set { throw new System.InvalidOperationException(\"setter\"); } } "
+                    + target
+                    + " }",
             "own-field-write" => "public static class Subject { public static int State; static Subject() { State = 1; } " + target + " }",
-            "safe-field-dependency" => "public static class Other { public static int State; static Other() { State = 2; } } public static class Subject { static Subject() { Other.State = 1; } " + target + " }",
-            "auto-property-constant" => "public static class Subject { public static int State { get; set; } = 1; static Subject() { } " + target + " }",
-            _ => throw new ArgumentOutOfRangeException(nameof(scenario))
+            "safe-field-dependency" =>
+                "public static class Other { public static int State; static Other() { State = 2; } } public static class Subject { static Subject() { Other.State = 1; } "
+                    + target
+                    + " }",
+            "auto-property-constant" => "public static class Subject { public static int State { get; set; } = 1; static Subject() { } "
+                + target
+                + " }",
+            _ => throw new ArgumentOutOfRangeException(nameof(scenario)),
         };
         return "using SharpProof.Attributes; " + declaration;
     }
+
     private static CompilerManifestArtifact CreateAndRun(string scenario)
     {
         System.ArgumentNullException.ThrowIfNull(scenario);
@@ -83,7 +119,9 @@ internal sealed class Wave8ExceptionInitializationValueTests
             object? Invoke()
             {
                 if (scenario is "constructor-fault" or "base-constructor-fault")
-                { return type.GetConstructor(Type.EmptyTypes)!.Invoke(null); }
+                {
+                    return type.GetConstructor(Type.EmptyTypes)!.Invoke(null);
+                }
                 var receiver = scenario == "instance-safe-initializer" ? Activator.CreateInstance(type) : null;
                 return type.GetMethod("Target")!.Invoke(receiver, null);
             }
@@ -93,25 +131,46 @@ internal sealed class Wave8ExceptionInitializationValueTests
                 Exception? fault = error!.InnerException;
                 Assert.That(fault, Is.TypeOf<TypeInitializationException>());
                 while (fault is TypeInitializationException initialization)
-                { fault = initialization.InnerException; }
+                {
+                    fault = initialization.InnerException;
+                }
                 Assert.That(fault, Is.TypeOf<InvalidOperationException>());
             }
             else
             {
                 Assert.That(Invoke(), Is.EqualTo(7));
                 if (scenario is "module-constant-write" or "instance-safe-initializer")
-                { Assert.That(type.GetField("State")!.GetValue(null), Is.EqualTo(1)); }
+                {
+                    Assert.That(type.GetField("State")!.GetValue(null), Is.EqualTo(1));
+                }
             }
         }
-        finally { context.Unload(); }
-        return CompilerManifestArtifactProducer.Create(compilation, "/project", "net9.0", WorkerFeatureSet.All,
-            new ClaimManifestBuilder(compilation).Build(), WorkerBudgets.DefaultMaximumExpressionDepth, TestContext.CurrentContext.CancellationToken);
+        finally
+        {
+            context.Unload();
+        }
+        return CompilerManifestArtifactProducer.Create(
+            compilation,
+            "/project",
+            "net9.0",
+            WorkerFeatureSet.All,
+            new ClaimManifestBuilder(compilation).Build(),
+            WorkerBudgets.DefaultMaximumExpressionDepth,
+            TestContext.CurrentContext.CancellationToken
+        );
     }
 
     private static CompilerCallablePreparation Prepare(CompilerManifestArtifact artifact)
     {
         System.ArgumentNullException.ThrowIfNull(artifact);
-        CompilerManifestArtifactJson.DeserializePrepared(CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken), out var preparations, cancellationToken: TestContext.CurrentContext.CancellationToken);
+        CompilerManifestArtifactJson.DeserializePrepared(
+            CompilerManifestArtifactJson.SerializeProducerValidated(
+                artifact,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            ),
+            out var preparations,
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
         return preparations.Single(item => item.EffectClaims.Length != 0);
     }
 

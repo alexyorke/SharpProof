@@ -15,26 +15,27 @@ internal sealed partial class WorkerTests
         using var worker = new SharpProofWorker(backend);
         var first = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
         var firstQueries = backend.CallCount;
+
         Assert.That(firstQueries, Is.GreaterThan(0));
         AssertClaimVerdict(first, WorkerClaimOutcome.Refuted);
+
         Assert.That(first.Summary.CacheStatus, Is.EqualTo(WorkerCacheStatus.Written));
 
-        var cacheFile = Directory.GetFiles(
-            project.CacheDirectory,
-            "*.sharp-proof-cache.json").Single();
+        var cacheFile = Directory.GetFiles(project.CacheDirectory, "*.sharp-proof-cache.json").Single();
         WorkerVerifyResponse unavailable;
         var originalMode = File.GetUnixFileMode(project.CacheDirectory);
         try
         {
-            File.SetUnixFileMode(project.CacheDirectory,
-                UnixFileMode.UserRead | UnixFileMode.UserExecute);
+            File.SetUnixFileMode(project.CacheDirectory, UnixFileMode.UserRead | UnixFileMode.UserExecute);
             using (File.Open(cacheFile, FileMode.Open, FileAccess.Read, FileShare.None))
             {
-                await Assert.ThatAsync(async () =>
-                {
-                    await File.ReadAllTextAsync(cacheFile);
-                },
-                    Throws.TypeOf<IOException>());
+                await Assert.ThatAsync(
+                    async () =>
+                    {
+                        await File.ReadAllTextAsync(cacheFile);
+                    },
+                    Throws.TypeOf<IOException>()
+                );
                 unavailable = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
                 Assert.That(unavailable.Summary.CacheStatus, Is.EqualTo(WorkerCacheStatus.Unavailable));
             }
@@ -45,6 +46,7 @@ internal sealed partial class WorkerTests
         }
 
         var cached = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(backend.CallCount, Is.EqualTo(firstQueries * 2));

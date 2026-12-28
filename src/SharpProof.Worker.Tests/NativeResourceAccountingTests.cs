@@ -10,20 +10,29 @@ internal sealed partial class NativeResourceContractTests
     [TestCase(17)]
     public async Task AccountingEvidenceLimitRejectsTheWholeCompiledClaim(int loopCount)
     {
-        var loops = string.Concat(Enumerable.Range(0, loopCount).Select(index =>
-        {
-            var suffix = index.ToString(System.Globalization.CultureInfo.InvariantCulture);
-            return $"int credit{suffix}=0; for(int i{suffix}=0;i{suffix}<n;i{suffix}++) {{ " +
-                $"credit{suffix}++; while(credit{suffix}>0) {{credit{suffix}--;}} }}";
-        }));
+        var loops = string.Concat(
+            Enumerable
+                .Range(0, loopCount)
+                .Select(index =>
+                {
+                    var suffix = index.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                    return $"int credit{suffix}=0; for(int i{suffix}=0;i{suffix}<n;i{suffix}++) {{ "
+                        + $"credit{suffix}++; while(credit{suffix}>0) {{credit{suffix}--;}} }}";
+                })
+        );
         // Each independent loop enters its outer body at most max(0,n) times
         // and drains that many credits. The metadata call adds no entries.
         var coefficient = (2 * loopCount).ToString(System.Globalization.CultureInfo.InvariantCulture);
-        var source = "using SharpProof.Attributes; public static class C { " +
-            $"[ResourceUpperBound(ResourceMetric.LoopBodyEntries,0,nameof(n),{coefficient})] public static void Target(int n) {{ " +
-            "int value=System.Math.Max(n,0); " + loops + " } }";
+        var source =
+            "using SharpProof.Attributes; public static class C { "
+            + $"[ResourceUpperBound(ResourceMetric.LoopBodyEntries,0,nameof(n),{coefficient})] public static void Target(int n) {{ "
+            + "int value=System.Math.Max(n,0); "
+            + loops
+            + " } }";
         var target = Read(CreateArtifact(source, reviewedRuntime: true, x64: true));
+
         Assert.That(target.ResourceProgram, Is.Not.Null, target.ResourceUnknownReason);
+
         var pending = new Stack<ResourceProgram>();
         pending.Push(target.ResourceProgram!);
         var credits = 0;
@@ -32,28 +41,51 @@ internal sealed partial class NativeResourceContractTests
         {
             var region = pending.Pop();
             if (region.Kind == ResourceProgramKind.CreditLoop)
-            { credits++; }
+            {
+                credits++;
+            }
             if (region.Kind == ResourceProgramKind.MetadataCall)
-            { metadataCalls++; }
+            {
+                metadataCalls++;
+            }
             foreach (var child in region.Children)
-            { pending.Push(child); }
+            {
+                pending.Push(child);
+            }
         }
+
         Assert.That(credits, Is.EqualTo(loopCount));
         Assert.That(metadataCalls, Is.EqualTo(1));
+
         var cancellation = TestContext.CurrentContext.CancellationToken;
         var metadata = new NativeResourceMetadataBinding(target);
-        var costs = NativeResourceProgramVerifier.Verify(target.ResourceProgram!, target.Entry.CallableId,
-            target.Total!, metadata.Bind, cancellation);
+        var costs = NativeResourceProgramVerifier.Verify(
+            target.ResourceProgram!,
+            target.Entry.CallableId,
+            target.Total!,
+            metadata.Bind,
+            cancellation
+        );
+
         Assert.That(costs.Verified, Is.True, costs.UnknownReason);
-        var result = (await NativeEffectClaims.VerifyAsync(target, CallableEntryFeasibility.Feasible,
-            new WorkerBudgets(), cancellation)).Single();
+
+        var result = (
+            await NativeEffectClaims.VerifyAsync(target, CallableEntryFeasibility.Feasible, new WorkerBudgets(), cancellation)
+        ).Single();
         if (loopCount == 16)
         {
             Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.ResourceBound?.UnknownReason);
             Assert.That(result.ResourceBound!.Accounting, Has.Length.EqualTo(16));
-            Assert.That(result.ResourceBound.Accounting.All(static record => record is not null &&
-                record.Model == NativeResourceAccountingVerifier.ModelId && record.InitialCredit == "0" &&
-                record.DepositPerIteration == "1" && record.CounterWidth == 32), Is.True);
+            Assert.That(
+                result.ResourceBound.Accounting.All(static record =>
+                    record is not null
+                    && record.Model == NativeResourceAccountingVerifier.ModelId
+                    && record.InitialCredit == "0"
+                    && record.DepositPerIteration == "1"
+                    && record.CounterWidth == 32
+                ),
+                Is.True
+            );
             Assert.That(result.ResourceBound.InferredUpperBound, Is.Not.Null.And.Not.Empty);
             Assert.That(result.ProofCore, Does.Contain("resource-accounting:" + NativeResourceAccountingVerifier.ModelId));
             var dependency = result.ResourceBound.MetadataAssumptions.Single();
@@ -86,25 +118,56 @@ internal sealed partial class NativeResourceContractTests
     [TestCase("AllocatedElements", 0, 5, "int credit=0;", "credit++;", "var p=new int[3];", "var a=new int[2];", true)]
     [TestCase("AllocatedBytes", 0, 32, "int credit=0;", "credit++;", "", "var a=new int[2];", true)]
     [TestCase("LoopBodyEntries", 3, 3, "long credit=3;", "credit+=2;", "", "", true)]
-    public async Task CreditPotentialBoundsComposeOuterAndDrainWork(string metric, int constant, int coefficient,
-        string initialize, string deposit, string prefix, string spending, bool optional)
+    public async Task CreditPotentialBoundsComposeOuterAndDrainWork(
+        string metric,
+        int constant,
+        int coefficient,
+        string initialize,
+        string deposit,
+        string prefix,
+        string spending,
+        bool optional
+    )
     {
         ArgumentNullException.ThrowIfNull(metric);
         ArgumentNullException.ThrowIfNull(initialize);
         ArgumentNullException.ThrowIfNull(deposit);
         ArgumentNullException.ThrowIfNull(prefix);
         ArgumentNullException.ThrowIfNull(spending);
+
         var drain = "while(credit>0) { " + spending + " credit--; }";
         if (optional)
-        { drain = "if(flush) { " + drain + " }"; }
-        var source = "using SharpProof.Attributes; public static class C { " +
-            $"[ResourceUpperBound(ResourceMetric.{metric},{constant},nameof(n),{coefficient})] public static void Target(int n,bool flush) {{ " +
-            initialize + " for(int i=0;i<n;i++) { " + deposit + prefix + drain + " } } }";
+        {
+            drain = "if(flush) { " + drain + " }";
+        }
+        var source =
+            "using SharpProof.Attributes; public static class C { "
+            + $"[ResourceUpperBound(ResourceMetric.{metric},{constant},nameof(n),{coefficient})] public static void Target(int n,bool flush) {{ "
+            + initialize
+            + " for(int i=0;i<n;i++) { "
+            + deposit
+            + prefix
+            + drain
+            + " } } }";
         var target = Read(CreateArtifact(source, reviewedRuntime: true, x64: true));
-        var result = (await NativeEffectClaims.VerifyAsync(target, CallableEntryFeasibility.Feasible, new WorkerBudgets(), TestContext.CurrentContext.CancellationToken)).Single();
-        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.ResourceBound?.UnknownReason ?? target.ResourceUnknownReason);
+        var result = (
+            await NativeEffectClaims.VerifyAsync(
+                target,
+                CallableEntryFeasibility.Feasible,
+                new WorkerBudgets(),
+                TestContext.CurrentContext.CancellationToken
+            )
+        ).Single();
+
+        Assert.That(
+            result.Outcome,
+            Is.EqualTo(WorkerClaimOutcome.Proven),
+            result.ResourceBound?.UnknownReason ?? target.ResourceUnknownReason
+        );
         Assert.That(result.ResourceBound!.Accounting, Has.Length.EqualTo(1));
+
         var evidence = result.ResourceBound.Accounting[0];
+
         Assert.That(evidence.Model, Is.EqualTo(NativeResourceAccountingVerifier.ModelId));
         Assert.That(evidence.InitialCredit, Is.EqualTo(constant == 3 ? "3" : "0"));
         Assert.That(evidence.DepositPerIteration, Is.EqualTo(constant == 3 ? "2" : "1"));
@@ -125,11 +188,24 @@ internal sealed partial class NativeResourceContractTests
     {
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(initialize);
-        var source = "using SharpProof.Attributes; public static class C { " +
-            "[ResourceUpperBound(ResourceMetric.LoopBodyEntries,0,nameof(n),10)] public static void Target(int n,bool flush) { " +
-            initialize + " for(int i=0;i<n;i++) { " + body + " } } }";
+
+        var source =
+            "using SharpProof.Attributes; public static class C { "
+            + "[ResourceUpperBound(ResourceMetric.LoopBodyEntries,0,nameof(n),10)] public static void Target(int n,bool flush) { "
+            + initialize
+            + " for(int i=0;i<n;i++) { "
+            + body
+            + " } } }";
         var target = Read(CreateArtifact(source, reviewedRuntime: true, x64: true));
-        var result = (await NativeEffectClaims.VerifyAsync(target, CallableEntryFeasibility.Feasible, new WorkerBudgets(), TestContext.CurrentContext.CancellationToken)).Single();
+        var result = (
+            await NativeEffectClaims.VerifyAsync(
+                target,
+                CallableEntryFeasibility.Feasible,
+                new WorkerBudgets(),
+                TestContext.CurrentContext.CancellationToken
+            )
+        ).Single();
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
         Assert.That(result.ResourceBound!.InferredUpperBound, Is.Null);
         Assert.That(result.ResourceBound.Accounting, Is.Empty);

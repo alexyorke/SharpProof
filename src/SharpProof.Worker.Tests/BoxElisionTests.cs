@@ -19,8 +19,10 @@ public sealed class BoxElisionTests
     [TestCase("_ = (object)n;")]
     public async Task ABoxTheCompilerMayDropIsNotRefuted(string body)
     {
-        var claim = await Single("public static class C { [ZeroAllocations] public static void M(int x, int? n) { " + body + " } }",
-            OptimizationLevel.Release);
+        var claim = await Single(
+            "public static class C { [ZeroAllocations] public static void M(int x, int? n) { " + body + " } }",
+            OptimizationLevel.Release
+        );
 
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
     }
@@ -45,17 +47,27 @@ public sealed class BoxElisionTests
 
     private static async Task<WorkerClaimResult> Single(string source, OptimizationLevel optimization = OptimizationLevel.Debug)
     {
-        var compilation = TestCompilation.CreateExact("Boxing", [("Subject.cs", "using System;\nusing SharpProof.Attributes;\n" + source + "\n")]);
+        var compilation = TestCompilation.CreateExact(
+            "Boxing",
+            [("Subject.cs", "using System;\nusing SharpProof.Attributes;\n" + source + "\n")]
+        );
         compilation = compilation.WithOptions(compilation.Options.WithOptimizationLevel(optimization));
         TestCompilation.AssertNoErrors(compilation);
-        var artifact = CompilerManifestArtifactProducer.Create(compilation, "/project", "net9.0", WorkerFeatureSet.All,
-            new ClaimManifestBuilder(compilation).Build(), WorkerBudgets.DefaultMaximumExpressionDepth,
-            TestContext.CurrentContext.CancellationToken);
+        var artifact = CompilerManifestArtifactProducer.Create(
+            compilation,
+            "/project",
+            "net9.0",
+            WorkerFeatureSet.All,
+            new ClaimManifestBuilder(compilation).Build(),
+            WorkerBudgets.DefaultMaximumExpressionDepth,
+            TestContext.CurrentContext.CancellationToken
+        );
         using var project = await ShadowTestProject.CreateAsync(artifact);
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
-        Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete),
-            () => string.Join("; ", response.Errors.Select(static error => error.Code + ": " + error.Message)));
+        Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete), () =>
+            string.Join("; ", response.Errors.Select(static error => error.Code + ": " + error.Message))
+        );
         Assert.That(response.ClaimResults, Has.Length.EqualTo(1));
         return response.ClaimResults[0];
     }

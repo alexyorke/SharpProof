@@ -1,9 +1,9 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using NUnit.Framework;
+using SharpProof.Compiler.Semantics;
 using SharpProof.CompilerArtifact;
 using SharpProof.CompilerCollector;
-using SharpProof.Compiler.Semantics;
 using SharpProof.Frontend;
 using SharpProof.Ir;
 using SharpProof.Worker.Protocol;
@@ -17,7 +17,9 @@ public sealed class BulkCollectorWireConversionBoundaryTests
     [TestCase(true)]
     public async Task SdkClauseMappingsRejectUndefinedConversionInputs(bool evidence)
     {
-        var compilation = TestCompilation.Create("WireConversionBoundary", """
+        var compilation = TestCompilation.Create(
+            "WireConversionBoundary",
+            """
             using SharpProof.Attributes;
             public static class Subject
             {
@@ -28,16 +30,20 @@ public sealed class BulkCollectorWireConversionBoundaryTests
                     return value;
                 }
             }
-            """);
+            """
+        );
         TestCompilation.AssertNoErrors(compilation);
         var method = compilation.GetTypeByMetadataName("Subject")!.GetMembers("Read").OfType<IMethodSymbol>().Single();
         var factory = new IrFactory();
         var context = new TotalLoweringContext(factory, method);
         var binding = new TotalContractBinder(compilation, factory).BindTotal(context);
+
         Assert.That(binding.IsSuccess, Is.True);
         Assert.That(binding.Clauses, Has.Length.EqualTo(2));
+
         var requires = binding.Clauses.Single(clause => clause.Kind == BoundContractKind.Requires);
         var ensures = binding.Clauses.Single(clause => clause.Kind == BoundContractKind.Ensures);
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(CompilerLoweringWireMappings.ToCompiler(requires.Kind), Is.EqualTo(CompilerContractKind.Requires));
@@ -50,21 +56,27 @@ public sealed class BulkCollectorWireConversionBoundaryTests
         Execute(compilation, contractCallsEnabled: true);
         var tree = compilation.SyntaxTrees.Single();
         var originalOptions = (CSharpParseOptions)tree.Options;
-        Assert.That(originalOptions.PreprocessorSymbolNames,
-            Does.Contain(SharpProof.Attributes.Contract.ConditionalSymbol));
-        var runtimeOptions = originalOptions.WithPreprocessorSymbols(originalOptions.PreprocessorSymbolNames
-            .Where(symbol => symbol != SharpProof.Attributes.Contract.ConditionalSymbol));
+
+        Assert.That(originalOptions.PreprocessorSymbolNames, Does.Contain(SharpProof.Attributes.Contract.ConditionalSymbol));
+
+        var runtimeOptions = originalOptions.WithPreprocessorSymbols(
+            originalOptions.PreprocessorSymbolNames.Where(symbol => symbol != SharpProof.Attributes.Contract.ConditionalSymbol)
+        );
         var runtimeTree = tree.WithRootAndOptions(await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken), runtimeOptions);
+
         Assert.That(runtimeTree.ToString(), Is.EqualTo(tree.ToString()));
         Execute(compilation.ReplaceSyntaxTree(tree, runtimeTree), contractCallsEnabled: false);
 
         // Undefined input exists only at this conversion API boundary. It is
         // never written into a binding, IR object, manifest or proof result.
         var error = evidence
-            ? Assert.Throws<ArgumentOutOfRangeException>((Action)(() =>
-                CompilerLoweringWireMappings.ToWorkerEvidence((BoundContractEvidence)int.MaxValue)))
-            : Assert.Throws<ArgumentOutOfRangeException>((Action)(() =>
-                CompilerLoweringWireMappings.ToCompiler((BoundContractKind)int.MaxValue)));
+            ? Assert.Throws<ArgumentOutOfRangeException>(
+                (Action)(() => CompilerLoweringWireMappings.ToWorkerEvidence((BoundContractEvidence)int.MaxValue))
+            )
+            : Assert.Throws<ArgumentOutOfRangeException>(
+                (Action)(() => CompilerLoweringWireMappings.ToCompiler((BoundContractKind)int.MaxValue))
+            );
+
         Assert.That(error!.ParamName, Is.EqualTo("value"));
     }
 
@@ -84,12 +96,16 @@ public sealed class BulkCollectorWireConversionBoundaryTests
             {
                 var error = Assert.Throws<System.Reflection.TargetInvocationException>((Action)(() => read.Invoke(null, [7])));
                 Assert.That(error!.InnerException, Is.TypeOf<InvalidOperationException>());
-                Assert.That(error.InnerException!.Message,
-                    Is.EqualTo("Contract.Result<T>() is valid only inside Contract.Ensures(...)."));
+                Assert.That(error.InnerException!.Message, Is.EqualTo("Contract.Result<T>() is valid only inside Contract.Ensures(...)."));
             }
             else
-            { Assert.That(read.Invoke(null, [7]), Is.EqualTo(7)); }
+            {
+                Assert.That(read.Invoke(null, [7]), Is.EqualTo(7));
+            }
         }
-        finally { runtime.Unload(); }
+        finally
+        {
+            runtime.Unload();
+        }
     }
 }

@@ -4,9 +4,9 @@ using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using NUnit.Framework;
 using SharpProof.Attributes;
+using SharpProof.Compiler.Semantics;
 using SharpProof.CompilerArtifact;
 using SharpProof.CompilerCollector;
-using SharpProof.Compiler.Semantics;
 using SharpProof.Host;
 using SharpProof.Ir;
 using SharpProof.Smt;
@@ -24,26 +24,34 @@ internal sealed class CompilerCallableLowererTests
         const string source = "internal static class Subject { internal static int Identity(int value) => value; }";
         var parse = new CSharpParseOptions(LanguageVersion.CSharp12, preprocessorSymbols: [Contract.ConditionalSymbol]);
         var tree = CSharpSyntaxTree.ParseText(source, parse, "optional-api.cs");
-        var missing = CSharpCompilation.Create("OptionalApiConsumer", [tree],
+        var missing = CSharpCompilation.Create(
+            "OptionalApiConsumer",
+            [tree],
             TestMetadataReferences.WithoutSharpProof,
-            TestCompilation.CreateOptions(OutputKind.DynamicallyLinkedLibrary, NullableContextOptions.Enable));
+            TestCompilation.CreateOptions(OutputKind.DynamicallyLinkedLibrary, NullableContextOptions.Enable)
+        );
         var available = missing.WithReferences(TestMetadataReferences.WithSharpProof);
         TestCompilation.AssertNoErrors(missing);
         TestCompilation.AssertNoErrors(available);
         using var missingImage = new MemoryStream();
         using var availableImage = new MemoryStream();
+
         Assert.That(missing.Emit(missingImage).Success, Is.True);
         Assert.That(available.Emit(availableImage).Success, Is.True);
         Assert.That(missing.GetTypeByMetadataName(typeof(Contract).FullName!), Is.Null);
         Assert.That(available.GetTypeByMetadataName(typeof(Contract).FullName!), Is.Not.Null);
 
-        var declaration = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var declaration = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+            .DescendantNodes()
+            .OfType<MethodDeclarationSyntax>()
+            .Single();
         var missingModel = missing.GetSemanticModel(tree);
         var availableModel = available.GetSemanticModel(tree);
         var missingMethod = (IMethodSymbol)missingModel.GetDeclaredSymbol(declaration)!;
         var availableMethod = (IMethodSymbol)availableModel.GetDeclaredSymbol(declaration)!;
         var rejected = new ContractBinder(missing).Bind(missingMethod);
         var control = new ContractBinder(available).Bind(availableMethod);
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(missingImage.Length, Is.GreaterThan(0));
@@ -55,21 +63,21 @@ internal sealed class CompilerCallableLowererTests
             Assert.That(control.IsSuccess, Is.True);
             Assert.That(control.Failure, Is.EqualTo(ContractBindingFailure.None));
             Assert.That(control.Contracts!.Clauses, Is.Empty);
-            Assert.That(CompilerLoweringWireMappings.ToWorkerFailure(control.Failure),
-                Is.EqualTo(WorkerClaimReason.UnsupportedCallable));
+            Assert.That(CompilerLoweringWireMappings.ToWorkerFailure(control.Failure), Is.EqualTo(WorkerClaimReason.UnsupportedCallable));
             Assert.That(rejected.IsSuccess, Is.False);
             Assert.That(rejected.Contracts, Is.Null);
             Assert.That(rejected.Failure, Is.EqualTo(ContractBindingFailure.ContractApiUnavailable));
-            Assert.That(CompilerLoweringWireMappings.ToWorkerFailure(rejected.Failure),
-                Is.EqualTo(WorkerClaimReason.UnsupportedCallable));
+            Assert.That(CompilerLoweringWireMappings.ToWorkerFailure(rejected.Failure), Is.EqualTo(WorkerClaimReason.UnsupportedCallable));
         }
     }
 
     [Test]
     public async Task CompilerProducedDestructorFailureMapsToUnsupportedCallable()
     {
-        var compilation = TestCompilation.Create("DestructorFailureMapping",
-            "internal sealed class Subject { internal static int Identity(int value) => value; ~Subject() { } }");
+        var compilation = TestCompilation.Create(
+            "DestructorFailureMapping",
+            "internal sealed class Subject { internal static int Identity(int value) => value; ~Subject() { } }"
+        );
         var tree = compilation.SyntaxTrees.Single();
         var root = await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken);
         var model = compilation.GetSemanticModel(tree);
@@ -80,6 +88,7 @@ internal sealed class CompilerCallableLowererTests
         var binder = new ContractBinder(compilation);
         var control = binder.Bind(ordinary);
         var rejected = binder.Bind(destructor);
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(destructor.MethodKind, Is.EqualTo(MethodKind.Destructor));
@@ -91,31 +100,22 @@ internal sealed class CompilerCallableLowererTests
             Assert.That(rejected.IsSuccess, Is.False);
             Assert.That(rejected.Contracts, Is.Null);
             Assert.That(rejected.Failure, Is.EqualTo(ContractBindingFailure.UnsupportedTarget));
-            Assert.That(CompilerLoweringWireMappings.ToWorkerFailure(rejected.Failure),
-                Is.EqualTo(WorkerClaimReason.UnsupportedCallable));
+            Assert.That(CompilerLoweringWireMappings.ToWorkerFailure(rejected.Failure), Is.EqualTo(WorkerClaimReason.UnsupportedCallable));
         }
     }
 
-    [TestCase(ContractBindingFailure.UnsupportedExpression,
-        WorkerClaimReason.UnsupportedExpression)]
+    [TestCase(ContractBindingFailure.UnsupportedExpression, WorkerClaimReason.UnsupportedExpression)]
     // A non-Boolean clause violates contract admission.
-    [TestCase(ContractBindingFailure.NonBooleanCondition,
-        WorkerClaimReason.UnsupportedContract)]
-    [TestCase(ContractBindingFailure.InvalidClausePlacement,
-        WorkerClaimReason.UnsupportedContract)]
-    [TestCase(ContractBindingFailure.CompanionBodyUnavailable,
-        WorkerClaimReason.UnsupportedCallable)]
-    public void BindingFailureWireMappingIsTyped(
-        ContractBindingFailure failure,
-        WorkerClaimReason expected)
+    [TestCase(ContractBindingFailure.NonBooleanCondition, WorkerClaimReason.UnsupportedContract)]
+    [TestCase(ContractBindingFailure.InvalidClausePlacement, WorkerClaimReason.UnsupportedContract)]
+    [TestCase(ContractBindingFailure.CompanionBodyUnavailable, WorkerClaimReason.UnsupportedCallable)]
+    public void BindingFailureWireMappingIsTyped(ContractBindingFailure failure, WorkerClaimReason expected)
     {
+        Assert.That(CompilerLoweringWireMappings.ToWorkerFailure(failure), Is.EqualTo(expected));
         Assert.That(
-            CompilerLoweringWireMappings.ToWorkerFailure(failure),
-            Is.EqualTo(expected));
-        Assert.That(
-            (Action)(() => CompilerLoweringWireMappings.ToWorkerFailure(
-                (ContractBindingFailure)int.MaxValue)),
-            Throws.TypeOf<ArgumentOutOfRangeException>());
+            (Action)(() => CompilerLoweringWireMappings.ToWorkerFailure((ContractBindingFailure)int.MaxValue)),
+            Throws.TypeOf<ArgumentOutOfRangeException>()
+        );
     }
 
     [Test]
@@ -141,7 +141,8 @@ internal sealed class CompilerCallableLowererTests
                 }
             }
             """,
-            "SelectReachable");
+            "SelectReachable"
+        );
 
         using (Assert.EnterMultipleScope())
         {
@@ -163,7 +164,8 @@ internal sealed class CompilerCallableLowererTests
                 }
             }
             """,
-            "NullableValue");
+            "NullableValue"
+        );
 
         using (Assert.EnterMultipleScope())
         {
@@ -188,7 +190,8 @@ internal sealed class CompilerCallableLowererTests
                 }
             }
             """,
-            "Verify");
+            "Verify"
+        );
 
         Assert.That(preparation.Total, Is.Not.Null);
     }
@@ -196,12 +199,8 @@ internal sealed class CompilerCallableLowererTests
     [Test]
     public void RelativeSourceSummaryTreePathBindsToCapturedSnapshot()
     {
-        var parse = new CSharpParseOptions(
-            LanguageVersion.CSharp12,
-            preprocessorSymbols: [Contract.ConditionalSymbol]);
-        var mainPath = Path.Combine(
-            TestContext.CurrentContext.WorkDirectory,
-            "RelativeSummarySubject.cs");
+        var parse = new CSharpParseOptions(LanguageVersion.CSharp12, preprocessorSymbols: [Contract.ConditionalSymbol]);
+        var mainPath = Path.Combine(TestContext.CurrentContext.WorkDirectory, "RelativeSummarySubject.cs");
         var trees = ImmutableArray.Create(
             CSharpSyntaxTree.ParseText(
                 """
@@ -216,7 +215,8 @@ internal sealed class CompilerCallableLowererTests
                 }
                 """,
                 parse,
-                mainPath),
+                mainPath
+            ),
             CSharpSyntaxTree.ParseText(
                 """
                 #undef SHARPPROOF_CONTRACTS
@@ -225,15 +225,15 @@ internal sealed class CompilerCallableLowererTests
                 }
                 """,
                 parse,
-                "generated/helper.g.cs")
+                "generated/helper.g.cs"
+            )
         );
         var compilation = CSharpCompilation.Create(
             "RelativeSourceSummaryTreePath",
             trees,
             TestMetadataReferences.WithSharpProof,
-            TestCompilation.CreateOptions(
-                OutputKind.DynamicallyLinkedLibrary,
-                NullableContextOptions.Enable));
+            TestCompilation.CreateOptions(OutputKind.DynamicallyLinkedLibrary, NullableContextOptions.Enable)
+        );
         var discovery = new ClaimManifestBuilder(compilation).Build();
 
         var artifact = CompilerManifestArtifactProducer.Create(
@@ -243,9 +243,13 @@ internal sealed class CompilerCallableLowererTests
             WorkerFeatureSet.All,
             discovery,
             WorkerBudgets.DefaultMaximumExpressionDepth,
-            TestContext.CurrentContext.CancellationToken);
+            TestContext.CurrentContext.CancellationToken
+        );
 
-        var preparation = CompilerManifestArtifactJson.DecodeCallables(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken).Single();
+        var preparation = CompilerManifestArtifactJson
+            .DecodeCallables(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken)
+            .Single();
+
         Assert.That(preparation.Total, Is.Not.Null);
     }
 
@@ -261,7 +265,8 @@ internal sealed class CompilerCallableLowererTests
                 }
             }
             """,
-            ".ctor");
+            ".ctor"
+        );
         var byReference = Prepare(
             """
             using SharpProof.Attributes;
@@ -272,43 +277,40 @@ internal sealed class CompilerCallableLowererTests
                 }
             }
             """,
-            "Read");
+            "Read"
+        );
 
         using (Assert.EnterMultipleScope())
         {
             Assert.That(constructor.IsSuccess, Is.True);
             Assert.That(constructor.Total, Is.Not.Null);
             Assert.That(byReference.IsSuccess, Is.False);
-            Assert.That(
-                byReference.FailureReason,
-                Is.EqualTo(WorkerClaimReason.UnsupportedCallable));
+            Assert.That(byReference.FailureReason, Is.EqualTo(WorkerClaimReason.UnsupportedCallable));
         }
     }
 
     [Test]
     public void BodyAboveTheReplayInstructionBoundIsTypedUnsupported()
     {
-        var statements = string.Concat(Enumerable.Repeat(
-            "value = value;\n",
-            CompilerArtifactLimits.MaximumInstructions));
+        var statements = string.Concat(Enumerable.Repeat("value = value;\n", CompilerArtifactLimits.MaximumInstructions));
         var preparation = Prepare(
             """
             using SharpProof.Attributes;
             internal static class Subject {
                 internal static int Oversized(int value) {
                     Contract.Ensures(Contract.Result<int>() == value);
-            """ + statements +
             """
-                    return value;
+                + statements
+                + """
+                        return value;
+                    }
                 }
-            }
-            """,
-            "Oversized");
+                """,
+            "Oversized"
+        );
 
         Assert.That(preparation.IsSuccess, Is.False);
-        Assert.That(
-            preparation.FailureReason,
-            Is.EqualTo(WorkerClaimReason.UnsupportedBody));
+        Assert.That(preparation.FailureReason, Is.EqualTo(WorkerClaimReason.UnsupportedBody));
     }
 
     [Test]
@@ -324,7 +326,8 @@ internal sealed class CompilerCallableLowererTests
                 }
             }
             """,
-            "Identity");
+            "Identity"
+        );
 
         var verification = await VerifyCoverageAsync(preparation);
 
@@ -333,29 +336,19 @@ internal sealed class CompilerCallableLowererTests
             Assert.That(preparation.IsSuccess, Is.True);
             Assert.That(preparation.FailureReason, Is.EqualTo(WorkerClaimReason.None));
             Assert.That(preparation.Entry.ClaimIds, Is.Empty);
-            Assert.That(
-                verification.Callable.Coverage,
-                Is.EqualTo(WorkerCallableCoverage.Complete));
-            Assert.That(
-                verification.Callable.Reason,
-                Is.EqualTo(WorkerCallableCoverageReason.None));
+            Assert.That(verification.Callable.Coverage, Is.EqualTo(WorkerCallableCoverage.Complete));
+            Assert.That(verification.Callable.Reason, Is.EqualTo(WorkerCallableCoverageReason.None));
             Assert.That(verification.Claims, Is.Empty);
         }
     }
 
-    [TestCase(
-        "while (value > 0) { value--; }\nreturn value;",
-        TestName = "RequiresOnlyLoopHasNativeCoverage")]
-    [TestCase(
-        "return UnsupportedCall(value);",
-        TestName = "RequiresOnlyUnsupportedCallHasNativeCoverage")]
-    [TestCase(
-        "return new[] { value }[0];",
-        TestName = "RequiresOnlyHeapAccessHasNativeCoverage")]
-    public async Task RequiresOnlyLoweredBodyHasNativeCoverage(
-        string body)
+    [TestCase("while (value > 0) { value--; }\nreturn value;", TestName = "RequiresOnlyLoopHasNativeCoverage")]
+    [TestCase("return UnsupportedCall(value);", TestName = "RequiresOnlyUnsupportedCallHasNativeCoverage")]
+    [TestCase("return new[] { value }[0];", TestName = "RequiresOnlyHeapAccessHasNativeCoverage")]
+    public async Task RequiresOnlyLoweredBodyHasNativeCoverage(string body)
     {
         System.ArgumentNullException.ThrowIfNull(body);
+
         var preparation = Prepare(
             $$"""
             using SharpProof.Attributes;
@@ -369,7 +362,8 @@ internal sealed class CompilerCallableLowererTests
                     UnsupportedCall(value);
             }
             """,
-            "Verify");
+            "Verify"
+        );
 
         var verification = await VerifyCoverageAsync(preparation);
 
@@ -378,12 +372,8 @@ internal sealed class CompilerCallableLowererTests
             Assert.That(preparation.IsSuccess, Is.True);
             Assert.That(preparation.Total, Is.Not.Null);
             Assert.That(preparation.Entry.ClaimIds, Is.Empty);
-            Assert.That(
-                verification.Callable.Coverage,
-                Is.EqualTo(WorkerCallableCoverage.Complete));
-            Assert.That(
-                verification.Callable.Reason,
-                Is.EqualTo(WorkerCallableCoverageReason.None));
+            Assert.That(verification.Callable.Coverage, Is.EqualTo(WorkerCallableCoverage.Complete));
+            Assert.That(verification.Callable.Reason, Is.EqualTo(WorkerCallableCoverageReason.None));
             Assert.That(verification.Claims, Is.Empty);
         }
     }
@@ -404,7 +394,8 @@ internal sealed class CompilerCallableLowererTests
                 }
             }
             """,
-            "Verify");
+            "Verify"
+        );
 
         var verification = await VerifyCoverageAsync(preparation);
 
@@ -413,29 +404,14 @@ internal sealed class CompilerCallableLowererTests
             Assert.That(preparation.IsSuccess, Is.True);
             Assert.That(preparation.Total, Is.Not.Null);
             Assert.That(preparation.Entry.ClaimIds, Has.Length.EqualTo(1));
-            Assert.That(
-                preparation.EffectClaims.Single().Outcome,
-                Is.EqualTo(WorkerClaimOutcome.Unknown));
-            Assert.That(
-                verification.Callable.Coverage,
-                Is.EqualTo(WorkerCallableCoverage.Complete));
-            Assert.That(
-                verification.Callable.Reason,
-                Is.EqualTo(WorkerCallableCoverageReason.None));
+            Assert.That(preparation.EffectClaims.Single().Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
+            Assert.That(verification.Callable.Coverage, Is.EqualTo(WorkerCallableCoverage.Complete));
+            Assert.That(verification.Callable.Reason, Is.EqualTo(WorkerCallableCoverageReason.None));
             Assert.That(verification.Claims, Has.Length.EqualTo(1));
-            Assert.That(
-                verification.Claims[0].Outcome,
-                Is.EqualTo(WorkerClaimOutcome.Proven));
-            Assert.That(
-                verification.Claims[0].Reason,
-                Is.EqualTo(WorkerClaimReason.None));
-            Assert.That(
-                verification.Claims[0].EffectCertainty,
-                Is.EqualTo(
-                    WorkerEffectEvidenceCertainty.CompleteMayEffectSummary));
-            Assert.That(
-                verification.Claims[0].ProofCore,
-                Is.EqualTo(["native-effect:" + preparation.EffectClaims.Single().ClaimId]));
+            Assert.That(verification.Claims[0].Outcome, Is.EqualTo(WorkerClaimOutcome.Proven));
+            Assert.That(verification.Claims[0].Reason, Is.EqualTo(WorkerClaimReason.None));
+            Assert.That(verification.Claims[0].EffectCertainty, Is.EqualTo(WorkerEffectEvidenceCertainty.CompleteMayEffectSummary));
+            Assert.That(verification.Claims[0].ProofCore, Is.EqualTo(["native-effect:" + preparation.EffectClaims.Single().ClaimId]));
         }
     }
 
@@ -454,7 +430,8 @@ internal sealed class CompilerCallableLowererTests
                 }
             }
             """,
-            "Verify");
+            "Verify"
+        );
 
         var verification = await VerifyCoverageAsync(preparation);
 
@@ -463,19 +440,11 @@ internal sealed class CompilerCallableLowererTests
             Assert.That(preparation.IsSuccess, Is.True);
             Assert.That(preparation.FailureReason, Is.EqualTo(WorkerClaimReason.None));
             Assert.That(preparation.Entry.ClaimIds, Has.Length.EqualTo(1));
-            Assert.That(
-                verification.Callable.Coverage,
-                Is.EqualTo(WorkerCallableCoverage.Complete));
-            Assert.That(
-                verification.Callable.Reason,
-                Is.EqualTo(WorkerCallableCoverageReason.None));
+            Assert.That(verification.Callable.Coverage, Is.EqualTo(WorkerCallableCoverage.Complete));
+            Assert.That(verification.Callable.Reason, Is.EqualTo(WorkerCallableCoverageReason.None));
             Assert.That(verification.Claims, Has.Length.EqualTo(1));
-            Assert.That(
-                verification.Claims[0].Outcome,
-                Is.EqualTo(WorkerClaimOutcome.Proven));
-            Assert.That(
-                verification.Claims[0].Reason,
-                Is.EqualTo(WorkerClaimReason.None));
+            Assert.That(verification.Claims[0].Outcome, Is.EqualTo(WorkerClaimOutcome.Proven));
+            Assert.That(verification.Claims[0].Reason, Is.EqualTo(WorkerClaimReason.None));
         }
     }
 
@@ -494,21 +463,17 @@ internal sealed class CompilerCallableLowererTests
                 }
             }
             """,
-            "Identity");
+            "Identity"
+        );
         var lowerer = new CompilerCallableLowerer(compilation);
 
         var valid = lowerer.Prepare(target, cancellationToken: TestContext.CurrentContext.CancellationToken);
-        var missingClaim = lowerer.Prepare(target with
-        {
-            Claims = []
-        }, cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var missingClaim = lowerer.Prepare(target with { Claims = [] }, cancellationToken: TestContext.CurrentContext.CancellationToken);
 
         using (Assert.EnterMultipleScope())
         {
             Assert.That(valid.IsSuccess, Is.True);
-            Assert.That(
-                missingClaim.FailureReason,
-                Is.EqualTo(WorkerClaimReason.UnsupportedContract));
+            Assert.That(missingClaim.FailureReason, Is.EqualTo(WorkerClaimReason.UnsupportedContract));
         }
     }
 
@@ -526,9 +491,11 @@ internal sealed class CompilerCallableLowererTests
                 }
             }
             """,
-            "Identity");
+            "Identity"
+        );
         var lowerer = new CompilerCallableLowerer(compilation);
         var valid = lowerer.Prepare(target, cancellationToken: TestContext.CurrentContext.CancellationToken);
+
         Assert.That(valid.IsSuccess, Is.True);
 
         var original = target.Claims.Single();
@@ -541,10 +508,11 @@ internal sealed class CompilerCallableLowererTests
             Kind = changeOrdinal ? entry.Kind : WorkerClaimKind.Effect,
             Evidence = entry.Evidence,
             EffectContractKind = entry.EffectContractKind,
-            Location = entry.Location
+            Location = entry.Location,
         };
         var copied = target with { Claims = [original with { Entry = copiedEntry }] };
         var rejected = lowerer.Prepare(copied, cancellationToken: TestContext.CurrentContext.CancellationToken);
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(copied.Method, Is.SameAs(target.Method));
@@ -569,14 +537,15 @@ internal sealed class CompilerCallableLowererTests
                 }
             }
             """,
-            "Identity");
+            "Identity"
+        );
         using var cancellation = new CancellationTokenSource();
         await cancellation.CancelAsync();
 
         Assert.That(
-            (Action)(() => new CompilerCallableLowerer(compilation)
-                .Prepare(target, cancellation.Token)),
-            Throws.InstanceOf<OperationCanceledException>());
+            (Action)(() => new CompilerCallableLowerer(compilation).Prepare(target, cancellation.Token)),
+            Throws.InstanceOf<OperationCanceledException>()
+        );
     }
 
     [Test]
@@ -592,7 +561,8 @@ internal sealed class CompilerCallableLowererTests
                 }
             }
             """,
-            "Identity");
+            "Identity"
+        );
         using var projectBoundary = new CancellationTokenSource();
 
         var verification = await CallableVerificationPolicy.VerifyNativeTargetAsync(
@@ -602,34 +572,31 @@ internal sealed class CompilerCallableLowererTests
             null,
             WorkerBudgets.DefaultMethodWallTimeMilliseconds,
             projectBoundary,
-            TestContext.CurrentContext.CancellationToken);
+            TestContext.CurrentContext.CancellationToken
+        );
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(
-                verification.Callable.Reason,
-                Is.EqualTo(WorkerCallableCoverageReason.InfrastructureFailure));
-            Assert.That(
-                verification.Claims.Select(static claim => claim.Reason),
-                Is.All.EqualTo(WorkerClaimReason.InfrastructureFailure));
+            Assert.That(verification.Callable.Reason, Is.EqualTo(WorkerCallableCoverageReason.InfrastructureFailure));
+            Assert.That(verification.Claims.Select(static claim => claim.Reason), Is.All.EqualTo(WorkerClaimReason.InfrastructureFailure));
         }
     }
 
-    private static CompilerCallablePreparation Prepare(
-        string source,
-        string methodName)
+    private static CompilerCallablePreparation Prepare(string source, string methodName)
     {
         System.ArgumentNullException.ThrowIfNull(methodName);
         System.ArgumentNullException.ThrowIfNull(source);
         var (compilation, target, factory) = CreateTarget(source, methodName);
-        return new CompilerCallableLowerer(compilation).Prepare(target, cancellationToken: TestContext.CurrentContext.CancellationToken) with
+        return new CompilerCallableLowerer(compilation).Prepare(
+            target,
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        ) with
         {
-            EffectClaims = [.. target.EffectClaims.Select(static claim => claim.Evidence)]
+            EffectClaims = [.. target.EffectClaims.Select(static claim => claim.Evidence)],
         };
     }
 
-    private static async Task<CallableVerificationResult> VerifyCoverageAsync(
-        CompilerCallablePreparation preparation)
+    private static async Task<CallableVerificationResult> VerifyCoverageAsync(CompilerCallablePreparation preparation)
     {
         System.ArgumentNullException.ThrowIfNull(preparation);
         ContainerNativeLibrary.InstallZ3ResolverRequired(typeof(Microsoft.Z3.Context).Assembly);
@@ -642,39 +609,34 @@ internal sealed class CompilerCallableLowererTests
             () => backend.ConsumedResourceCount,
             WorkerBudgets.DefaultMethodWallTimeMilliseconds,
             projectBoundary,
-            TestContext.CurrentContext.CancellationToken);
-        Assert.That(backend.ConsumedResourceCount == 0,
-            Is.EqualTo(!preparation.Entry.Assumptions.Any(assumption => assumption.Kind == WorkerAssumptionKind.Precondition)));
+            TestContext.CurrentContext.CancellationToken
+        );
+        Assert.That(
+            backend.ConsumedResourceCount == 0,
+            Is.EqualTo(!preparation.Entry.Assumptions.Any(assumption => assumption.Kind == WorkerAssumptionKind.Precondition))
+        );
         return verification;
     }
 
-    private static (
-        CSharpCompilation Compilation,
-        ManifestCallableTarget Target,
-        IrFactory Factory) CreateTarget(
+    private static (CSharpCompilation Compilation, ManifestCallableTarget Target, IrFactory Factory) CreateTarget(
         string source,
-        string methodName)
+        string methodName
+    )
     {
         System.ArgumentNullException.ThrowIfNull(methodName);
         System.ArgumentNullException.ThrowIfNull(source);
-        var compilation = TestCompilation.CreateExact(
-            "CompilerCallableLowererTests",
-            [("Subject.cs", source)]);
+        var compilation = TestCompilation.CreateExact("CompilerCallableLowererTests", [("Subject.cs", source)]);
         var discovery = new ClaimManifestBuilder(compilation).Build();
-        var target = discovery.Targets.Values.Single(candidate =>
-            candidate.Method.MetadataName == methodName);
+        var target = discovery.Targets.Values.Single(candidate => candidate.Method.MetadataName == methodName);
         return (compilation, target, new IrFactory());
     }
 
     private sealed class UnsignaledCancellationBackend : ISmtBackend
     {
-        public Task<BackendCheckResult> CheckAsync(
-            VerificationQuery query,
-            CancellationToken cancellationToken)
+        public Task<BackendCheckResult> CheckAsync(VerificationQuery query, CancellationToken cancellationToken)
         {
             System.ArgumentNullException.ThrowIfNull(query);
-            return Task.FromException<BackendCheckResult>(
-                new OperationCanceledException());
+            return Task.FromException<BackendCheckResult>(new OperationCanceledException());
         }
     }
 }

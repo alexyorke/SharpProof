@@ -60,16 +60,18 @@ public sealed class AuditComparisonTests
     {
         ArgumentNullException.ThrowIfNull(repository);
         ArgumentNullException.ThrowIfNull(method);
-        return JsonSerializer.Serialize(new
-        {
-            Repository = repository,
-            Project = "Core [net8.0]",
-            File = "A.cs",
-            Line = line,
-            Method = method,
-            Kind = kind,
-            Exact = exact,
-            Labels = new[] { exact ? "(lowers exactly)" : "UnsupportedOperationKind: x" },
-        });
+        return JsonSerializer.Serialize(
+            new
+            {
+                Repository = repository,
+                Project = "Core [net8.0]",
+                File = "A.cs",
+                Line = line,
+                Method = method,
+                Kind = kind,
+                Exact = exact,
+                Labels = new[] { exact ? "(lowers exactly)" : "UnsupportedOperationKind: x" },
+            }
+        );
     }
 }

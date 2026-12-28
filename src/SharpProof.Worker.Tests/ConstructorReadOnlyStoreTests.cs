@@ -50,7 +50,9 @@ public sealed class ConstructorReadOnlyStoreTests
     public async Task StoredValueIsReadBack(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
+
         var result = await ResultAsync(member);
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
@@ -59,6 +61,7 @@ public sealed class ConstructorReadOnlyStoreTests
     public async Task AWrongPostconditionIsNotProven(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
+
         Assert.That(await OutcomeAsync(member), Is.Not.EqualTo(WorkerClaimOutcome.Proven));
     }
 
@@ -69,7 +72,9 @@ public sealed class ConstructorReadOnlyStoreTests
     public async Task ABranchingStoreLowers(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
+
         var result = await ResultAsync(member);
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
@@ -82,6 +87,7 @@ public sealed class ConstructorReadOnlyStoreTests
     public async Task ABranchingStoreProvesNothingFalse(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
+
         Assert.That(await OutcomeAsync(member), Is.Not.EqualTo(WorkerClaimOutcome.Proven));
     }
 
@@ -92,11 +98,14 @@ public sealed class ConstructorReadOnlyStoreTests
     public async Task AnInitAccessorStoreProvesNothingFalse(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
+
         Assert.That(await OutcomeAsync(member), Is.Not.EqualTo(WorkerClaimOutcome.Proven));
     }
 
     private static async Task<WorkerClaimOutcome> OutcomeAsync(string member)
-    { return (await ResultAsync(member)).Outcome; }
+    {
+        return (await ResultAsync(member)).Outcome;
+    }
 
     private static async Task<WorkerClaimResult> ResultAsync(string member)
     {
@@ -105,8 +114,10 @@ public sealed class ConstructorReadOnlyStoreTests
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
-        var claim = response.Manifest.Claims.Single(static claim => claim.CallableId.Contains("C.M", StringComparison.Ordinal) &&
-            claim.Kind is WorkerClaimKind.Postcondition or WorkerClaimKind.Effect);
+        var claim = response.Manifest.Claims.Single(static claim =>
+            claim.CallableId.Contains("C.M", StringComparison.Ordinal)
+            && claim.Kind is WorkerClaimKind.Postcondition or WorkerClaimKind.Effect
+        );
         return response.ClaimResults.Single(result => result.ClaimId == claim.ClaimId);
     }
 }

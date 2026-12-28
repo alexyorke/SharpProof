@@ -18,13 +18,13 @@ namespace SharpProof.Worker.Test;
 internal sealed class ExactVirtualTargetTests
 {
     private const string Types =
-        "public class A { public virtual int F(int x) => x + 1; public virtual int P => 7; } " +
-        "public class B : A { public override int F(int x) => x + 2; public override int P => 8; } " +
-        "public sealed class C : B { } " +
-        "public sealed class S : A { public override int F(int x) => x + 3; } " +
-        "public class M : A { public sealed override int F(int x) => x + 4; } public class N : M { } " +
-        "public class D : B { public int G(int x) => base.F(x); } " +
-        "public interface I { int F(int x); } ";
+        "public class A { public virtual int F(int x) => x + 1; public virtual int P => 7; } "
+        + "public class B : A { public override int F(int x) => x + 2; public override int P => 8; } "
+        + "public sealed class C : B { } "
+        + "public sealed class S : A { public override int F(int x) => x + 3; } "
+        + "public class M : A { public sealed override int F(int x) => x + 4; } public class N : M { } "
+        + "public class D : B { public int G(int x) => base.F(x); } "
+        + "public interface I { int F(int x); } ";
 
     // C inherits B's override: the final override along the sealed type's bases.
     [TestCase("C c, int x", "c.F(x)", "x + 2", WorkerClaimOutcome.Proven)]
@@ -40,8 +40,18 @@ internal sealed class ExactVirtualTargetTests
     [TestCase("C c, int x", "((A)c).F(x)", "x + 2", WorkerClaimOutcome.Unknown)]
     public async Task ExactTargetsRunTheirBody(string parameters, string call, string expected, WorkerClaimOutcome outcome)
     {
-        var claim = await Verify(Types + "public static class T { public static int Target(" + parameters + ") { " +
-            "Contract.Ensures(Contract.Result<int>() == " + expected + "); return " + call + "; } }");
+        var claim = await Verify(
+            Types
+                + "public static class T { public static int Target("
+                + parameters
+                + ") { "
+                + "Contract.Ensures(Contract.Result<int>() == "
+                + expected
+                + "); return "
+                + call
+                + "; } }"
+        );
+
         Assert.That(claim.Outcome, Is.EqualTo(outcome), claim.Reason.ToString());
     }
 
@@ -50,14 +60,25 @@ internal sealed class ExactVirtualTargetTests
     [Test]
     public async Task AnOverriddenDeclarationResolvesToTheReceiversOverride()
     {
-        var tree = CSharpSyntaxTree.ParseText(Types + "public static class T { public static object Target(C c) => c; }",
-            cancellationToken: TestContext.CurrentContext.CancellationToken);
-        var compilation = CSharpCompilation.Create("ExactChain", [tree], TestMetadataReferences.WithSharpProof,
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
-        var receiver = compilation.GetSemanticModel(tree).GetOperation(
-            (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<IdentifierNameSyntax>()
-                .Last(static name => name.Identifier.Text == "c"),
-            TestContext.CurrentContext.CancellationToken);
+        var tree = CSharpSyntaxTree.ParseText(
+            Types + "public static class T { public static object Target(C c) => c; }",
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+        var compilation = CSharpCompilation.Create(
+            "ExactChain",
+            [tree],
+            TestMetadataReferences.WithSharpProof,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
+        var receiver = compilation
+            .GetSemanticModel(tree)
+            .GetOperation(
+                (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+                    .DescendantNodes()
+                    .OfType<IdentifierNameSyntax>()
+                    .Last(static name => name.Identifier.Text == "c"),
+                TestContext.CurrentContext.CancellationToken
+            );
         var declared = compilation.GetTypeByMetadataName("A")!.GetMembers("F").OfType<IMethodSymbol>().Single();
 
         var target = RoslynTotalProgramLowerer.ExactVirtualTarget(declared, receiver, baseCall: false);
@@ -70,32 +91,51 @@ internal sealed class ExactVirtualTargetTests
     public async Task ANullSealedReceiverIsNotPure()
     {
         var claim = await Verify(Types + "public static class T { [DoesNotThrow] public static int Target(S s, int x) => s.F(x); }");
+
         Assert.That(claim.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());
     }
 
     private static async Task<WorkerClaimResult> Verify(string types)
     {
         var source = "using SharpProof.Attributes; " + types;
-        var tree = CSharpSyntaxTree.ParseText(source,
+        var tree = CSharpSyntaxTree.ParseText(
+            source,
             new CSharpParseOptions(LanguageVersion.CSharp12, preprocessorSymbols: ImmutableArray.Create(Contract.ConditionalSymbol)),
-            "/project/Subject.cs");
-        var compilation = CSharpCompilation.Create("ExactTarget_" + Guid.NewGuid().ToString("N"), [tree],
+            "/project/Subject.cs"
+        );
+        var compilation = CSharpCompilation.Create(
+            "ExactTarget_" + Guid.NewGuid().ToString("N"),
+            [tree],
             TestMetadataReferences.WithSharpProof,
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release));
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release)
+        );
         Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
         var discovery = new ClaimManifestBuilder(compilation).Build();
-        var artifact = CompilerManifestArtifactProducer.Create(compilation, "/project", "net9.0",
-            WorkerFeatureSet.All, discovery, WorkerBudgets.DefaultMaximumExpressionDepth,
-            TestContext.CurrentContext.CancellationToken);
+        var artifact = CompilerManifestArtifactProducer.Create(
+            compilation,
+            "/project",
+            "net9.0",
+            WorkerFeatureSet.All,
+            discovery,
+            WorkerBudgets.DefaultMaximumExpressionDepth,
+            TestContext.CurrentContext.CancellationToken
+        );
         using var project = await ShadowTestProject.CreateAsync(artifact);
         artifact = project.Artifact;
         using var worker = SharpProofWorker.Create(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.Errors, Is.Empty);
         Assert.That(WorkerProtocolJson.Validate(response).IsValid, Is.True);
-        return response.ClaimResults.Single(result => artifact.Manifest.Claims.Any(item =>
-            item is null ? throw new System.ArgumentNullException(nameof(item)) :
-                (item.ClaimId == result.ClaimId && item.CallableId.Contains("T.Target", StringComparison.Ordinal) &&
-                    item.Kind != WorkerClaimKind.CallPrecondition)));
+        return response.ClaimResults.Single(result =>
+            artifact.Manifest.Claims.Any(item =>
+                item is null
+                    ? throw new System.ArgumentNullException(nameof(item))
+                    : (
+                        item.ClaimId == result.ClaimId
+                        && item.CallableId.Contains("T.Target", StringComparison.Ordinal)
+                        && item.Kind != WorkerClaimKind.CallPrecondition
+                    )
+            )
+        );
     }
 }

@@ -9,9 +9,7 @@ namespace SharpProof.Specs.Test;
 public sealed class ApiSpecExpressionDepthTests
 {
     private const int MaximumExpressionDepth = 256;
-    private static readonly SpecEvidence Evidence = new(
-        SpecEvidenceKind.Documented,
-        "expression-depth-test");
+    private static readonly SpecEvidence Evidence = new(SpecEvidenceKind.Documented, "expression-depth-test");
 
     [Test]
     public void SharedExpressionExpansionBeyondWorkLimitIsRejected()
@@ -19,9 +17,9 @@ public sealed class ApiSpecExpressionDepthTests
         SpecTermDeclaration expression = new SpecBooleanDeclaration(true);
         for (var level = 0; level < 18; level++)
         {
-            expression = new SpecBinaryDeclaration(IrBinaryOperator.AndAlso,
-                expression, expression, IrTypeKind.Boolean);
+            expression = new SpecBinaryDeclaration(IrBinaryOperator.AndAlso, expression, expression, IrTypeKind.Boolean);
         }
+
         Assert.Throws<ArgumentException>(() => ApiSpecTable.Create([Declaration(expression)]));
     }
 
@@ -34,8 +32,8 @@ public sealed class ApiSpecExpressionDepthTests
         {
             nested = new SpecUnaryDeclaration(IrUnaryOperator.Not, nested, IrTypeKind.Boolean);
         }
-        var expression = new SpecBinaryDeclaration(IrBinaryOperator.AndAlso,
-            shared, nested, IrTypeKind.Boolean);
+        var expression = new SpecBinaryDeclaration(IrBinaryOperator.AndAlso, shared, nested, IrTypeKind.Boolean);
+
         Assert.Throws<ArgumentException>(() => ApiSpecTable.Create([Declaration(expression)]));
     }
 
@@ -43,34 +41,38 @@ public sealed class ApiSpecExpressionDepthTests
     public void BoundedSharedExpressionPreservesExpandedDigestAndInstantiation()
     {
         var shared = NestedNot(4);
-        var sharedTable = ApiSpecTable.Create([Declaration(new SpecBinaryDeclaration(
-            IrBinaryOperator.AndAlso, shared, shared, IrTypeKind.Boolean))]);
-        var expandedTable = ApiSpecTable.Create([Declaration(new SpecBinaryDeclaration(
-            IrBinaryOperator.AndAlso, NestedNot(4), NestedNot(4), IrTypeKind.Boolean))]);
+        var sharedTable = ApiSpecTable.Create([
+            Declaration(new SpecBinaryDeclaration(IrBinaryOperator.AndAlso, shared, shared, IrTypeKind.Boolean)),
+        ]);
+        var expandedTable = ApiSpecTable.Create([
+            Declaration(new SpecBinaryDeclaration(IrBinaryOperator.AndAlso, NestedNot(4), NestedNot(4), IrTypeKind.Boolean)),
+        ]);
+
         Assert.That(sharedTable.ContentSha256, Is.EqualTo(expandedTable.ContentSha256));
+
         var result = ApiSpecInstantiator.InstantiatePostconditions(
-            sharedTable.Templates.Single(), new IrFactory(),
-            ImmutableDictionary<SpecVarId, IrTerm>.Empty);
+            sharedTable.Templates.Single(),
+            new IrFactory(),
+            ImmutableDictionary<SpecVarId, IrTerm>.Empty
+        );
+
         Assert.That(result.Status, Is.EqualTo(SpecInstantiationStatus.Succeeded));
     }
 
     [Test]
     public void ExpressionAtDepthLimitValidatesDigestsAndInstantiates()
     {
-        var table = ApiSpecTable.Create([
-            Declaration(NestedNot(MaximumExpressionDepth))
-        ]);
+        var table = ApiSpecTable.Create([Declaration(NestedNot(MaximumExpressionDepth))]);
         var result = ApiSpecInstantiator.InstantiatePostconditions(
             table.Templates.Single(),
             new IrFactory(),
-            ImmutableDictionary<SpecVarId, IrTerm>.Empty);
+            ImmutableDictionary<SpecVarId, IrTerm>.Empty
+        );
 
         using (Assert.EnterMultipleScope())
         {
             Assert.That(table.ContentSha256, Has.Length.EqualTo(64));
-            Assert.That(
-                result.Status,
-                Is.EqualTo(SpecInstantiationStatus.Succeeded));
+            Assert.That(result.Status, Is.EqualTo(SpecInstantiationStatus.Succeeded));
             Assert.That(result.Postconditions, Has.Length.EqualTo(1));
         }
     }
@@ -78,15 +80,11 @@ public sealed class ApiSpecExpressionDepthTests
     [Test]
     public void ExpressionBeyondDepthLimitIsRejectedBeforeDigesting()
     {
-        var declaration = Declaration(
-            NestedNot(MaximumExpressionDepth + 1));
+        var declaration = Declaration(NestedNot(MaximumExpressionDepth + 1));
 
-        var exception = Assert.Throws<ArgumentException>(() =>
-            ApiSpecTable.Create([declaration]));
+        var exception = Assert.Throws<ArgumentException>(() => ApiSpecTable.Create([declaration]));
 
-        Assert.That(
-            exception!.Message,
-            Does.Contain("expression depth limit"));
+        Assert.That(exception!.Message, Does.Contain("expression depth limit"));
     }
 
     private static SpecTermDeclaration NestedNot(int depth)
@@ -94,16 +92,12 @@ public sealed class ApiSpecExpressionDepthTests
         SpecTermDeclaration result = new SpecBooleanDeclaration(true);
         for (var current = 1; current < depth; current++)
         {
-            result = new SpecUnaryDeclaration(
-                IrUnaryOperator.Not,
-                result,
-                IrTypeKind.Boolean);
+            result = new SpecUnaryDeclaration(IrUnaryOperator.Not, result, IrTypeKind.Boolean);
         }
         return result;
     }
 
-    private static ApiSpecDeclaration Declaration(
-        SpecTermDeclaration condition)
+    private static ApiSpecDeclaration Declaration(SpecTermDeclaration condition)
     {
         System.ArgumentNullException.ThrowIfNull(condition);
         return new ApiSpecDeclaration(
@@ -118,8 +112,10 @@ public sealed class ApiSpecExpressionDepthTests
                 null,
                 [],
                 null,
-                [new ApiSpecAssemblyIdentity("Missing", string.Empty)]),
+                [new ApiSpecAssemblyIdentity("Missing", string.Empty)]
+            ),
             NeutralFacets(Evidence),
-            [new SpecPostconditionDeclaration(condition, Evidence)]);
+            [new SpecPostconditionDeclaration(condition, Evidence)]
+        );
     }
 }

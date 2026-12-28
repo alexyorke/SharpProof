@@ -13,23 +13,16 @@ namespace SharpProof.Specs.Test;
 [TestFixture]
 public sealed partial class ApiSpecRuntimeOracleTests
 {
-    private static readonly Action<Exception> CallExceptionConstructor =
-        CreateParameterlessConstructorInvoker<Exception>();
-    private static readonly Action<Exception, string?> CallExceptionStringConstructor =
-        CreateStringConstructorInvoker<Exception>();
-    private static readonly Action<object> CallObjectConstructor =
-        CreateParameterlessConstructorInvoker<object>();
+    private static readonly Action<Exception> CallExceptionConstructor = CreateParameterlessConstructorInvoker<Exception>();
+    private static readonly Action<Exception, string?> CallExceptionStringConstructor = CreateStringConstructorInvoker<Exception>();
+    private static readonly Action<object> CallObjectConstructor = CreateParameterlessConstructorInvoker<object>();
     private static readonly object ListItem = new();
     private static readonly string ConcatLeft = new(['l', 'e', 'f', 't']);
     private static readonly string ConcatRight = new(['r', 'i', 'g', 'h', 't']);
-    private static readonly ThrowClaim DoesNotThrowMutation = new(
-        SpecThrowBehavior.MayThrow,
-        ["System.Exception"]);
-    private static readonly ImmutableDictionary<string, RowWitness> Witnesses =
-        CreateWitnesses();
+    private static readonly ThrowClaim DoesNotThrowMutation = new(SpecThrowBehavior.MayThrow, ["System.Exception"]);
+    private static readonly ImmutableDictionary<string, RowWitness> Witnesses = CreateWitnesses();
 
-    private static Exception s_exceptionConstructorReceiver =
-        CreateUninitializedException<Exception>();
+    private static Exception s_exceptionConstructorReceiver = CreateUninitializedException<Exception>();
     private static object s_objectConstructorReceiver = new();
     private static GhostProbe s_ghostProbe = new();
     private static string? s_stringSink;
@@ -58,8 +51,8 @@ public sealed partial class ApiSpecRuntimeOracleTests
                 Assert.That(
                     witness.AcceptsDeclared(template),
                     Is.True,
-                    identifier + "/" + witness.Facet + " failed on " +
-                    witness.EdgeInputs + ".");
+                    identifier + "/" + witness.Facet + " failed on " + witness.EdgeInputs + "."
+                );
             }
         }
     }
@@ -75,9 +68,8 @@ public sealed partial class ApiSpecRuntimeOracleTests
                 Assert.That(
                     witness.AcceptsMutation(),
                     Is.False,
-                    identifier + "/" + witness.Facet +
-                    " accepted its deterministic mutation on " +
-                    witness.EdgeInputs + ".");
+                    identifier + "/" + witness.Facet + " accepted its deterministic mutation on " + witness.EdgeInputs + "."
+                );
             }
         }
     }
@@ -93,36 +85,32 @@ public sealed partial class ApiSpecRuntimeOracleTests
                 Assert.That(
                     witness.AcceptsDeclared(template),
                     Is.True,
-                    identifier + "/postcondition[" + witness.Index +
-                    "] failed on " + witness.EdgeInputs + ".");
+                    identifier + "/postcondition[" + witness.Index + "] failed on " + witness.EdgeInputs + "."
+                );
                 Assert.That(
                     witness.AcceptsNegatedMutation(template),
                     Is.False,
-                    identifier + "/postcondition[" + witness.Index +
-                    "] accepted its negation on " + witness.EdgeInputs + ".");
+                    identifier + "/postcondition[" + witness.Index + "] accepted its negation on " + witness.EdgeInputs + "."
+                );
             }
         }
     }
-
 
     private static RowWitness CreateBclArrayEmptyWitness()
     {
         return Row(
             throws: Throws(
                 "reference-type and value-type generic instantiations",
-                [
-                    RuntimeEdge.For(InvokeEmptyObjectArray),
-                    RuntimeEdge.For(InvokeEmptyIntegerArray)
-                ],
-                DoesNotThrowMutation),
-            nullness: Nullness(
-                "reference-type and value-type generic instantiations",
-                ObserveArrayEmptyNullness,
-                SpecNullness.Null),
+                [RuntimeEdge.For(InvokeEmptyObjectArray), RuntimeEdge.For(InvokeEmptyIntegerArray)],
+                DoesNotThrowMutation
+            ),
+            nullness: Nullness("reference-type and value-type generic instantiations", ObserveArrayEmptyNullness, SpecNullness.Null),
             cardinality: Cardinality(
                 "reference-type and value-type generic instantiations",
                 ObserveArrayEmptyCardinality,
-                SpecCardinality.NonEmpty));
+                SpecCardinality.NonEmpty
+            )
+        );
     }
 
     private static RowWitness CreateBclEnumerableEmptyWitness()
@@ -130,39 +118,28 @@ public sealed partial class ApiSpecRuntimeOracleTests
         return Row(
             throws: Throws(
                 "reference-type and value-type generic instantiations",
-                [
-                    RuntimeEdge.For(EnumerateEmptyObjects),
-                    RuntimeEdge.For(EnumerateEmptyIntegers)
-                ],
-                DoesNotThrowMutation),
-            nullness: Nullness(
-                "reference-type and value-type generic instantiations",
-                ObserveEnumerableEmptyNullness,
-                SpecNullness.Null),
+                [RuntimeEdge.For(EnumerateEmptyObjects), RuntimeEdge.For(EnumerateEmptyIntegers)],
+                DoesNotThrowMutation
+            ),
+            nullness: Nullness("reference-type and value-type generic instantiations", ObserveEnumerableEmptyNullness, SpecNullness.Null),
             cardinality: Cardinality(
                 "reference-type and value-type generic instantiations",
                 ObserveEnumerableEmptyCardinality,
-                SpecCardinality.NonEmpty));
+                SpecCardinality.NonEmpty
+            )
+        );
     }
 
     private static RowWitness CreateBclListAddWitness()
     {
         return Row(
-            effects: Effect(
-                "adding null and non-null values to empty receivers",
-                ObserveListAddEffect,
-                SpecEffect.None),
+            effects: Effect("adding null and non-null values to empty receivers", ObserveListAddEffect, SpecEffect.None),
             allocation: Allocation(
                 "first add of null and non-null values",
-                [
-                    new RuntimeEdge(
-                        PrepareEmptyList,
-                        AddNullToPreparedList),
-                    new RuntimeEdge(
-                        PrepareEmptyList,
-                        AddItemToPreparedList)
-                ],
-                SpecAllocationBehavior.None));
+                [new RuntimeEdge(PrepareEmptyList, AddNullToPreparedList), new RuntimeEdge(PrepareEmptyList, AddItemToPreparedList)],
+                SpecAllocationBehavior.None
+            )
+        );
     }
 
     private static RowWitness CreateBclMathAbsInt32Witness()
@@ -174,67 +151,60 @@ public sealed partial class ApiSpecRuntimeOracleTests
                     RuntimeEdge.For(AbsNegative),
                     RuntimeEdge.For(AbsZero),
                     RuntimeEdge.For(AbsMaximum),
-                    RuntimeEdge.For(() => { try { AbsMinimum(); } catch (OverflowException) { } })
+                    RuntimeEdge.For(() =>
+                    {
+                        try
+                        {
+                            AbsMinimum();
+                        }
+                        catch (OverflowException) { }
+                    }),
                 ],
-                SpecAllocationBehavior.None),
-            postconditions: [
-                Postcondition(
-                    0,
-                    "negative, zero, and maximum normal returns",
-                    [MathAbsNegativeCall, MathAbsZeroCall, MathAbsMaximumCall])
-            ]);
+                SpecAllocationBehavior.None
+            ),
+            postconditions:
+            [
+                Postcondition(0, "negative, zero, and maximum normal returns", [MathAbsNegativeCall, MathAbsZeroCall, MathAbsMaximumCall]),
+            ]
+        );
     }
 
     private static RowWitness CreateBclMathMaxInt32Int32Witness()
     {
         var edges = ImmutableArray.Create(
             RuntimeEdge.For(() => s_integerSink = Math.Max(-3, 7)),
-            RuntimeEdge.For(() => s_integerSink = Math.Max(9, 2)));
-        var observedThrows = new Lazy<ThrowObservation>(
-            () => ObserveThrows(edges));
+            RuntimeEdge.For(() => s_integerSink = Math.Max(9, 2))
+        );
+        var observedThrows = new Lazy<ThrowObservation>(() => ObserveThrows(edges));
         return Row(
             effects: Effect(
                 "positive, negative, and equal integer inputs",
                 () => ObservePureBclEffects(edges),
-                SpecEffect.WritesAmbientState),
-            allocation: Allocation(
-                "positive, negative, and equal integer inputs",
-                edges,
-                SpecAllocationBehavior.MayAllocate),
-            throws: Throws(
-                "positive, negative, and equal integer inputs",
-                edges,
-                DoesNotThrowMutation),
-            termination: Termination(
-                "positive, negative, and equal integer inputs",
-                observedThrows,
-                SpecTerminationBehavior.Unknown));
+                SpecEffect.WritesAmbientState
+            ),
+            allocation: Allocation("positive, negative, and equal integer inputs", edges, SpecAllocationBehavior.MayAllocate),
+            throws: Throws("positive, negative, and equal integer inputs", edges, DoesNotThrowMutation),
+            termination: Termination("positive, negative, and equal integer inputs", observedThrows, SpecTerminationBehavior.Unknown)
+        );
     }
 
     private static RowWitness CreateBclMathMinInt32Int32Witness()
     {
         var edges = ImmutableArray.Create(
             RuntimeEdge.For(() => s_integerSink = Math.Min(-3, 7)),
-            RuntimeEdge.For(() => s_integerSink = Math.Min(9, 2)));
-        var observedThrows = new Lazy<ThrowObservation>(
-            () => ObserveThrows(edges));
+            RuntimeEdge.For(() => s_integerSink = Math.Min(9, 2))
+        );
+        var observedThrows = new Lazy<ThrowObservation>(() => ObserveThrows(edges));
         return Row(
             effects: Effect(
                 "positive, negative, and equal integer inputs",
                 () => ObservePureBclEffects(edges),
-                SpecEffect.WritesAmbientState),
-            allocation: Allocation(
-                "positive, negative, and equal integer inputs",
-                edges,
-                SpecAllocationBehavior.MayAllocate),
-            throws: Throws(
-                "positive, negative, and equal integer inputs",
-                edges,
-                DoesNotThrowMutation),
-            termination: Termination(
-                "positive, negative, and equal integer inputs",
-                observedThrows,
-                SpecTerminationBehavior.Unknown));
+                SpecEffect.WritesAmbientState
+            ),
+            allocation: Allocation("positive, negative, and equal integer inputs", edges, SpecAllocationBehavior.MayAllocate),
+            throws: Throws("positive, negative, and equal integer inputs", edges, DoesNotThrowMutation),
+            termination: Termination("positive, negative, and equal integer inputs", observedThrows, SpecTerminationBehavior.Unknown)
+        );
     }
 
     private static RowWitness CreateBclStringIsNullOrEmptyWitness()
@@ -242,109 +212,89 @@ public sealed partial class ApiSpecRuntimeOracleTests
         var edges = ImmutableArray.Create(
             RuntimeEdge.For(() => s_integerSink = string.IsNullOrEmpty(null) ? 1 : 0),
             RuntimeEdge.For(() => s_integerSink = string.IsNullOrEmpty(string.Empty) ? 1 : 0),
-            RuntimeEdge.For(() => s_integerSink = string.IsNullOrEmpty("text") ? 1 : 0));
-        var observedThrows = new Lazy<ThrowObservation>(
-            () => ObserveThrows(edges));
+            RuntimeEdge.For(() => s_integerSink = string.IsNullOrEmpty("text") ? 1 : 0)
+        );
+        var observedThrows = new Lazy<ThrowObservation>(() => ObserveThrows(edges));
         return Row(
-            effects: Effect(
-                "null, empty, and non-empty strings",
-                () => ObservePureBclEffects(edges),
-                SpecEffect.WritesAmbientState),
-            allocation: Allocation(
-                "null, empty, and non-empty strings",
-                edges,
-                SpecAllocationBehavior.MayAllocate),
-            throws: Throws(
-                "null, empty, and non-empty strings",
-                edges,
-                DoesNotThrowMutation),
-            termination: Termination(
-                "null, empty, and non-empty strings",
-                observedThrows,
-                SpecTerminationBehavior.Unknown));
+            effects: Effect("null, empty, and non-empty strings", () => ObservePureBclEffects(edges), SpecEffect.WritesAmbientState),
+            allocation: Allocation("null, empty, and non-empty strings", edges, SpecAllocationBehavior.MayAllocate),
+            throws: Throws("null, empty, and non-empty strings", edges, DoesNotThrowMutation),
+            termination: Termination("null, empty, and non-empty strings", observedThrows, SpecTerminationBehavior.Unknown)
+        );
     }
 
     private static RowWitness CreateBclStringItemInt32Witness()
     {
         var edges = ImmutableArray.Create(
             RuntimeEdge.For(() => s_integerSink = "text"[0]),
-            RuntimeEdge.For(() => s_integerSink = "text"[^1]));
+            RuntimeEdge.For(() => s_integerSink = "text"[^1])
+        );
         var throwEdges = ImmutableArray.Create(
             RuntimeEdge.For(() => s_integerSink = "text"[0]),
-            RuntimeEdge.For(() => s_integerSink = "text"[5]));
+            RuntimeEdge.For(() => s_integerSink = "text"[5])
+        );
         return Row(
-            effects: Effect(
-                "valid indexes on non-empty strings",
-                () => ObserveReceiverReadBclEffects(edges),
-                SpecEffect.None),
+            effects: Effect("valid indexes on non-empty strings", () => ObserveReceiverReadBclEffects(edges), SpecEffect.None),
             allocation: Allocation(
                 "valid and out-of-range indexes",
-                [edges[0], RuntimeEdge.For(() => { try { s_integerSink = "text"[5]; } catch (IndexOutOfRangeException) { } })],
-                SpecAllocationBehavior.None),
-            throws: Throws(
-                "valid and out-of-range indexes",
-                throwEdges,
-                DoesNotThrowMutation));
+                [
+                    edges[0],
+                    RuntimeEdge.For(() =>
+                    {
+                        try
+                        {
+                            s_integerSink = "text"[5];
+                        }
+                        catch (IndexOutOfRangeException) { }
+                    }),
+                ],
+                SpecAllocationBehavior.None
+            ),
+            throws: Throws("valid and out-of-range indexes", throwEdges, DoesNotThrowMutation)
+        );
     }
 
     private static RowWitness CreateBclNullableHasValueWitness()
     {
         var edges = ImmutableArray.Create(
             RuntimeEdge.For(() => s_integerSink = new int?(1).HasValue ? 1 : 0),
-            RuntimeEdge.For(() => s_integerSink = new int?().HasValue ? 1 : 0));
+            RuntimeEdge.For(() => s_integerSink = new int?().HasValue ? 1 : 0)
+        );
         return Row(
-            effects: Effect(
-                "present and empty nullable integers",
-                () => ObserveReceiverReadBclEffects([edges[0]]),
-                SpecEffect.None),
-            allocation: Allocation(
-                "present and empty nullable integers",
-                edges,
-                SpecAllocationBehavior.MayAllocate),
-            throws: Throws(
-                "present and empty nullable integers",
-                edges,
-                DoesNotThrowMutation));
+            effects: Effect("present and empty nullable integers", () => ObserveReceiverReadBclEffects([edges[0]]), SpecEffect.None),
+            allocation: Allocation("present and empty nullable integers", edges, SpecAllocationBehavior.MayAllocate),
+            throws: Throws("present and empty nullable integers", edges, DoesNotThrowMutation)
+        );
     }
 
     private static RowWitness CreateBclNullableGetValueOrDefaultWitness()
     {
         var edges = ImmutableArray.Create(
             RuntimeEdge.For(() => s_integerSink = new int?(7).GetValueOrDefault()),
-            RuntimeEdge.For(() => s_integerSink = new int?().GetValueOrDefault()));
+            RuntimeEdge.For(() => s_integerSink = new int?().GetValueOrDefault())
+        );
         return Row(
-            effects: Effect(
-                "present and empty nullable integers",
-                () => ObserveReceiverReadBclEffects(edges),
-                SpecEffect.None),
-            allocation: Allocation(
-                "present and empty nullable integers",
-                edges,
-                SpecAllocationBehavior.MayAllocate),
-            throws: Throws(
-                "present and empty nullable integers",
-                edges,
-                DoesNotThrowMutation));
+            effects: Effect("present and empty nullable integers", () => ObserveReceiverReadBclEffects(edges), SpecEffect.None),
+            allocation: Allocation("present and empty nullable integers", edges, SpecAllocationBehavior.MayAllocate),
+            throws: Throws("present and empty nullable integers", edges, DoesNotThrowMutation)
+        );
     }
 
     private static RowWitness CreateBclNullableGetValueOrDefaultValueWitness()
     {
         var edges = ImmutableArray.Create(
             RuntimeEdge.For(() => s_integerSink = new int?(7).GetValueOrDefault(4)),
-            RuntimeEdge.For(() => s_integerSink = new int?().GetValueOrDefault(4)));
+            RuntimeEdge.For(() => s_integerSink = new int?().GetValueOrDefault(4))
+        );
         return Row(
             effects: Effect(
                 "present and empty nullable integers with a fallback",
                 () => ObserveReceiverReadBclEffects(edges),
-                SpecEffect.None),
-            allocation: Allocation(
-                "present and empty nullable integers with a fallback",
-                edges,
-                SpecAllocationBehavior.MayAllocate),
-            throws: Throws(
-                "present and empty nullable integers with a fallback",
-                edges,
-                DoesNotThrowMutation));
+                SpecEffect.None
+            ),
+            allocation: Allocation("present and empty nullable integers with a fallback", edges, SpecAllocationBehavior.MayAllocate),
+            throws: Throws("present and empty nullable integers with a fallback", edges, DoesNotThrowMutation)
+        );
     }
 
     private static RowWitness CreateBclNullableValueWitness()
@@ -352,10 +302,22 @@ public sealed partial class ApiSpecRuntimeOracleTests
         return Row(
             allocation: Allocation(
                 "present and empty nullable integers",
-                [RuntimeEdge.For(() => s_integerSink = new int?(7).Value),
-                    RuntimeEdge.For(() => { try { s_integerSink = ReadNullableValue(false); } catch (InvalidOperationException) { } })],
-                SpecAllocationBehavior.None));
+                [
+                    RuntimeEdge.For(() => s_integerSink = new int?(7).Value),
+                    RuntimeEdge.For(() =>
+                    {
+                        try
+                        {
+                            s_integerSink = ReadNullableValue(false);
+                        }
+                        catch (InvalidOperationException) { }
+                    }),
+                ],
+                SpecAllocationBehavior.None
+            )
+        );
     }
+
     private static RowWitness CreateBclExceptionCtorWitness()
     {
         return CreateBclConstructorWitness(
@@ -363,7 +325,8 @@ public sealed partial class ApiSpecRuntimeOracleTests
             ObserveExceptionConstructorEffect,
             SpecEffect.None,
             PrepareExceptionConstructorReceiver,
-            [InvokePreparedExceptionConstructor]);
+            [InvokePreparedExceptionConstructor]
+        );
     }
 
     private static RowWitness CreateBclExceptionCtorStringWitness()
@@ -373,45 +336,38 @@ public sealed partial class ApiSpecRuntimeOracleTests
             ObserveExceptionStringConstructorEffect,
             SpecEffect.None,
             PrepareExceptionConstructorReceiver,
-            [InvokePreparedExceptionStringConstructor, InvokePreparedExceptionNullStringConstructor]);
+            [InvokePreparedExceptionStringConstructor, InvokePreparedExceptionNullStringConstructor]
+        );
     }
 
     private static RowWitness CreateBclInvalidOperationExceptionCtorWitness()
     {
-        return Row(allocation: ConservativeMayAllocate(
-            "resource-message construction can allocate through ambient culture callbacks; excluding newobj"));
+        return Row(
+            allocation: ConservativeMayAllocate(
+                "resource-message construction can allocate through ambient culture callbacks; excluding newobj"
+            )
+        );
     }
 
     private static RowWitness CreateBclInvalidOperationExceptionCtorStringWitness()
     {
-        return Row(allocation: ConservativeMayAllocate(
-            "null-message resource lookup can allocate through ambient culture callbacks; excluding newobj"));
+        return Row(
+            allocation: ConservativeMayAllocate(
+                "null-message resource lookup can allocate through ambient culture callbacks; excluding newobj"
+            )
+        );
     }
+
     private static RowWitness CreateBclObjectCtorWitness()
     {
-        var edges = ImmutableArray.Create(
-            new RuntimeEdge(
-                PrepareObjectConstructorReceiver,
-                InvokePreparedObjectConstructor));
-        var observedThrows = new Lazy<ThrowObservation>(
-            () => ObserveThrows(edges));
+        var edges = ImmutableArray.Create(new RuntimeEdge(PrepareObjectConstructorReceiver, InvokePreparedObjectConstructor));
+        var observedThrows = new Lazy<ThrowObservation>(() => ObserveThrows(edges));
         return Row(
-            effects: Effect(
-                "an already allocated receiver",
-                ObserveObjectConstructorEffect,
-                SpecEffect.WritesAmbientState),
-            allocation: Allocation(
-                "an already allocated receiver, excluding newobj",
-                edges,
-                SpecAllocationBehavior.MayAllocate),
-            throws: Throws(
-                "an already allocated receiver",
-                observedThrows,
-                DoesNotThrowMutation),
-            termination: Termination(
-                "an already allocated receiver",
-                observedThrows,
-                SpecTerminationBehavior.Unknown));
+            effects: Effect("an already allocated receiver", ObserveObjectConstructorEffect, SpecEffect.WritesAmbientState),
+            allocation: Allocation("an already allocated receiver, excluding newobj", edges, SpecAllocationBehavior.MayAllocate),
+            throws: Throws("an already allocated receiver", observedThrows, DoesNotThrowMutation),
+            termination: Termination("an already allocated receiver", observedThrows, SpecTerminationBehavior.Unknown)
+        );
     }
 
     private static RowWitness CreateBclStringConcatStringStringWitness()
@@ -419,59 +375,34 @@ public sealed partial class ApiSpecRuntimeOracleTests
         var edges = ImmutableArray.Create(
             RuntimeEdge.For(ConcatNulls),
             RuntimeEdge.For(ConcatNullAndValue),
-            RuntimeEdge.For(ConcatNonEmpty));
-        var observedThrows = new Lazy<ThrowObservation>(
-            () => ObserveThrows(edges));
+            RuntimeEdge.For(ConcatNonEmpty)
+        );
+        var observedThrows = new Lazy<ThrowObservation>(() => ObserveThrows(edges));
         return Row(
-            effects: Effect(
-                "null/null, null/value, and two non-empty strings",
-                ObserveStringConcatEffect,
-                SpecEffect.WritesArgumentState),
-            allocation: Allocation(
-                "null/null and two non-empty strings",
-                edges,
-                SpecAllocationBehavior.None),
-            throws: Throws(
-                "null/null, null/value, and two non-empty strings",
-                edges,
-                DoesNotThrowMutation),
-            nullness: Nullness(
-                "null/null, null/value, and two non-empty strings",
-                ObserveStringConcatNullness,
-                SpecNullness.Null),
-            termination: Termination(
-                "null/null, null/value, and two non-empty strings",
-                observedThrows,
-                SpecTerminationBehavior.Unknown));
+            effects: Effect("null/null, null/value, and two non-empty strings", ObserveStringConcatEffect, SpecEffect.WritesArgumentState),
+            allocation: Allocation("null/null and two non-empty strings", edges, SpecAllocationBehavior.None),
+            throws: Throws("null/null, null/value, and two non-empty strings", edges, DoesNotThrowMutation),
+            nullness: Nullness("null/null, null/value, and two non-empty strings", ObserveStringConcatNullness, SpecNullness.Null),
+            termination: Termination("null/null, null/value, and two non-empty strings", observedThrows, SpecTerminationBehavior.Unknown)
+        );
     }
 
     private static RowWitness CreateBclStringLengthWitness()
     {
         return Row(
-            effects: Effect(
-                "empty and embedded-null receivers",
-                ObserveStringLengthEffect,
-                SpecEffect.None),
+            effects: Effect("empty and embedded-null receivers", ObserveStringLengthEffect, SpecEffect.None),
             allocation: Allocation(
                 "empty and embedded-null receivers",
-                [
-                    RuntimeEdge.For(ReadEmptyStringLength),
-                    RuntimeEdge.For(ReadEmbeddedNullStringLength)
-                ],
-                SpecAllocationBehavior.MayAllocate),
+                [RuntimeEdge.For(ReadEmptyStringLength), RuntimeEdge.For(ReadEmbeddedNullStringLength)],
+                SpecAllocationBehavior.MayAllocate
+            ),
             throws: Throws(
                 "empty and embedded-null receivers",
-                [
-                    RuntimeEdge.For(ReadEmptyStringLength),
-                    RuntimeEdge.For(ReadEmbeddedNullStringLength)
-                ],
-                DoesNotThrowMutation),
-            postconditions: [
-                Postcondition(
-                    0,
-                    "empty and embedded-null receivers",
-                    [EmptyStringLengthCall, EmbeddedNullStringLengthCall])
-            ]);
+                [RuntimeEdge.For(ReadEmptyStringLength), RuntimeEdge.For(ReadEmbeddedNullStringLength)],
+                DoesNotThrowMutation
+            ),
+            postconditions: [Postcondition(0, "empty and embedded-null receivers", [EmptyStringLengthCall, EmbeddedNullStringLengthCall])]
+        );
     }
 
     private static RowWitness CreateContractAssumeWitness()
@@ -481,7 +412,8 @@ public sealed partial class ApiSpecRuntimeOracleTests
             InvokePreparedAssumeFalse,
             InvokePreparedAssumeTrue,
             InvokeAssumeFalseDirectly,
-            InvokeAssumeTrueDirectly);
+            InvokeAssumeTrueDirectly
+        );
     }
 
     private static RowWitness CreateContractEnsuresWitness()
@@ -491,34 +423,25 @@ public sealed partial class ApiSpecRuntimeOracleTests
             InvokePreparedEnsuresFalse,
             InvokePreparedEnsuresTrue,
             InvokeEnsuresFalseDirectly,
-            InvokeEnsuresTrueDirectly);
+            InvokeEnsuresTrueDirectly
+        );
     }
 
     private static RowWitness CreateContractOldWitness()
     {
         return Row(
-            effects: Effect(
-                "direct null and non-null arguments",
-                ObserveContractOldEffect,
-                SpecEffect.WritesAmbientState),
+            effects: Effect("direct null and non-null arguments", ObserveContractOldEffect, SpecEffect.WritesAmbientState),
             allocation: Allocation(
                 "direct null and non-null arguments",
-                [
-                    new RuntimeEdge(
-                        PrepareGhostProbe,
-                        InvokeAndCatchOldNull),
-                    new RuntimeEdge(
-                        PrepareGhostProbe,
-                        InvokeAndCatchOldItem)
-                ],
-                SpecAllocationBehavior.None),
+                [new RuntimeEdge(PrepareGhostProbe, InvokeAndCatchOldNull), new RuntimeEdge(PrepareGhostProbe, InvokeAndCatchOldItem)],
+                SpecAllocationBehavior.None
+            ),
             throws: Throws(
                 "direct null and non-null arguments",
-                [
-                    RuntimeEdge.For(InvokeOldNullDirectly),
-                    RuntimeEdge.For(InvokeOldItemDirectly)
-                ],
-                DoesNotThrowMutation));
+                [RuntimeEdge.For(InvokeOldNullDirectly), RuntimeEdge.For(InvokeOldItemDirectly)],
+                DoesNotThrowMutation
+            )
+        );
     }
 
     private static RowWitness CreateContractRequiresWitness()
@@ -528,28 +451,21 @@ public sealed partial class ApiSpecRuntimeOracleTests
             InvokePreparedRequiresFalse,
             InvokePreparedRequiresTrue,
             InvokeRequiresFalseDirectly,
-            InvokeRequiresTrueDirectly);
+            InvokeRequiresTrueDirectly
+        );
     }
 
     private static RowWitness CreateContractResultWitness()
     {
         return Row(
-            effects: Effect(
-                "a direct reference result intrinsic call",
-                ObserveContractResultEffect,
-                SpecEffect.WritesAmbientState),
+            effects: Effect("a direct reference result intrinsic call", ObserveContractResultEffect, SpecEffect.WritesAmbientState),
             allocation: Allocation(
                 "a direct reference result intrinsic call",
-                [
-                    new RuntimeEdge(
-                        PrepareGhostProbe,
-                        InvokeAndCatchResult)
-                ],
-                SpecAllocationBehavior.None),
-            throws: Throws(
-                "a direct reference result intrinsic call",
-                [RuntimeEdge.For(InvokeResultDirectly)],
-                DoesNotThrowMutation));
+                [new RuntimeEdge(PrepareGhostProbe, InvokeAndCatchResult)],
+                SpecAllocationBehavior.None
+            ),
+            throws: Throws("a direct reference result intrinsic call", [RuntimeEdge.For(InvokeResultDirectly)], DoesNotThrowMutation)
+        );
     }
 
     private static RowWitness Row(
@@ -559,20 +475,20 @@ public sealed partial class ApiSpecRuntimeOracleTests
         IFacetWitness? nullness = null,
         IFacetWitness? cardinality = null,
         IFacetWitness? termination = null,
-        ImmutableArray<PostconditionWitness> postconditions = default)
+        ImmutableArray<PostconditionWitness> postconditions = default
+    )
     {
-
         return new RowWitness(
-            [.. ImmutableArray.Create<IFacetWitness?>(
-                effects, allocation, throws, nullness, cardinality, termination
-            ).OfType<IFacetWitness>()],
-            postconditions.IsDefault ? [] : postconditions);
+            [
+                .. ImmutableArray
+                    .Create<IFacetWitness?>(effects, allocation, throws, nullness, cardinality, termination)
+                    .OfType<IFacetWitness>(),
+            ],
+            postconditions.IsDefault ? [] : postconditions
+        );
     }
 
-    private static FacetWitness<SpecEffect> Effect(
-        string edgeInputs,
-        Func<SpecEffect> observe,
-        SpecEffect mutation)
+    private static FacetWitness<SpecEffect> Effect(string edgeInputs, Func<SpecEffect> observe, SpecEffect mutation)
     {
         System.ArgumentNullException.ThrowIfNull(edgeInputs);
         System.ArgumentNullException.ThrowIfNull(observe);
@@ -581,7 +497,8 @@ public sealed partial class ApiSpecRuntimeOracleTests
             edgeInputs,
             static template => template.Facets.Effects.Effects,
             claim => observe() == claim,
-            mutation);
+            mutation
+        );
     }
 
     private static RowWitness CreateBclConstructorWitness(
@@ -589,18 +506,17 @@ public sealed partial class ApiSpecRuntimeOracleTests
         Func<SpecEffect> observeEffect,
         SpecEffect effectMutation,
         Action prepare,
-        ImmutableArray<Action> invokes)
+        ImmutableArray<Action> invokes
+    )
     {
         if (invokes.IsDefault)
-        { throw new ArgumentNullException(nameof(invokes)); }
+        {
+            throw new ArgumentNullException(nameof(invokes));
+        }
         System.ArgumentNullException.ThrowIfNull(edgeInputs);
         System.ArgumentNullException.ThrowIfNull(observeEffect);
         System.ArgumentNullException.ThrowIfNull(prepare);
-        return ConstructorRow(
-            edgeInputs,
-            observeEffect,
-            effectMutation,
-            [.. invokes.Select(invoke => new RuntimeEdge(prepare, invoke))]);
+        return ConstructorRow(edgeInputs, observeEffect, effectMutation, [.. invokes.Select(invoke => new RuntimeEdge(prepare, invoke))]);
     }
 
     private static RowWitness ContractConditionRow(
@@ -608,7 +524,8 @@ public sealed partial class ApiSpecRuntimeOracleTests
         Action preparedFalse,
         Action preparedTrue,
         Action directFalse,
-        Action directTrue)
+        Action directTrue
+    )
     {
         System.ArgumentNullException.ThrowIfNull(directFalse);
         System.ArgumentNullException.ThrowIfNull(directTrue);
@@ -617,63 +534,44 @@ public sealed partial class ApiSpecRuntimeOracleTests
         System.ArgumentNullException.ThrowIfNull(preparedTrue);
         const string edgeInputs = "false and true compiler-bound conditions";
         return Row(
-            effects: Effect(
-                edgeInputs,
-                observeEffect,
-                SpecEffect.WritesAmbientState),
+            effects: Effect(edgeInputs, observeEffect, SpecEffect.WritesAmbientState),
             allocation: Allocation(
                 edgeInputs,
-                [
-                    new RuntimeEdge(PrepareGhostProbe, preparedFalse),
-                    new RuntimeEdge(PrepareGhostProbe, preparedTrue)
-                ],
-                SpecAllocationBehavior.MayAllocate),
-            throws: Throws(
-                edgeInputs,
-                [RuntimeEdge.For(directFalse), RuntimeEdge.For(directTrue)],
-                DoesNotThrowMutation));
+                [new RuntimeEdge(PrepareGhostProbe, preparedFalse), new RuntimeEdge(PrepareGhostProbe, preparedTrue)],
+                SpecAllocationBehavior.MayAllocate
+            ),
+            throws: Throws(edgeInputs, [RuntimeEdge.For(directFalse), RuntimeEdge.For(directTrue)], DoesNotThrowMutation)
+        );
     }
 
     private static RowWitness ConstructorRow(
         string edgeInputs,
         Func<SpecEffect> observeEffect,
         SpecEffect effectMutation,
-        ImmutableArray<RuntimeEdge> edges)
+        ImmutableArray<RuntimeEdge> edges
+    )
     {
-
         System.ArgumentNullException.ThrowIfNull(edgeInputs);
         System.ArgumentNullException.ThrowIfNull(observeEffect);
         if (edges.IsDefault)
         {
             throw new System.ArgumentException("Array must be initialized.", nameof(edges));
         }
-        var observedThrows = new Lazy<ThrowObservation>(
-            () => ObserveThrows(edges));
+        var observedThrows = new Lazy<ThrowObservation>(() => ObserveThrows(edges));
         return Row(
-            effects: Effect(
-                edgeInputs,
-                observeEffect,
-                effectMutation),
-            allocation: Allocation(
-                edgeInputs,
-                edges,
-                SpecAllocationBehavior.MayAllocate),
-            throws: Throws(
-                edgeInputs,
-                observedThrows,
-                DoesNotThrowMutation),
-            termination: Termination(
-                edgeInputs,
-                observedThrows,
-                SpecTerminationBehavior.Unknown));
+            effects: Effect(edgeInputs, observeEffect, effectMutation),
+            allocation: Allocation(edgeInputs, edges, SpecAllocationBehavior.MayAllocate),
+            throws: Throws(edgeInputs, observedThrows, DoesNotThrowMutation),
+            termination: Termination(edgeInputs, observedThrows, SpecTerminationBehavior.Unknown)
+        );
     }
 
     private static FacetWitness<SpecAllocationBehavior> Allocation(
         string edgeInputs,
         ImmutableArray<RuntimeEdge> edges,
-        SpecAllocationBehavior mutation)
+        SpecAllocationBehavior mutation
+    )
     {
-
         System.ArgumentNullException.ThrowIfNull(edgeInputs);
         if (edges.IsDefault)
         {
@@ -684,11 +582,11 @@ public sealed partial class ApiSpecRuntimeOracleTests
             edgeInputs,
             static template => template.Facets.Allocation.Behavior,
             claim => ObserveAllocation(edges) == claim,
-            mutation);
+            mutation
+        );
     }
 
-    private static FacetWitness<SpecAllocationBehavior> ConservativeMayAllocate(
-        string edgeInputs)
+    private static FacetWitness<SpecAllocationBehavior> ConservativeMayAllocate(string edgeInputs)
     {
         System.ArgumentNullException.ThrowIfNull(edgeInputs);
         return new(
@@ -696,15 +594,12 @@ public sealed partial class ApiSpecRuntimeOracleTests
             edgeInputs,
             static template => template.Facets.Allocation.Behavior,
             static claim => claim == SpecAllocationBehavior.MayAllocate,
-            SpecAllocationBehavior.None);
+            SpecAllocationBehavior.None
+        );
     }
 
-    private static FacetWitness<ThrowClaim> Throws(
-        string edgeInputs,
-        ImmutableArray<RuntimeEdge> edges,
-        ThrowClaim mutation)
+    private static FacetWitness<ThrowClaim> Throws(string edgeInputs, ImmutableArray<RuntimeEdge> edges, ThrowClaim mutation)
     {
-
         System.ArgumentNullException.ThrowIfNull(edgeInputs);
         System.ArgumentNullException.ThrowIfNull(mutation);
         if (edges.IsDefault)
@@ -714,17 +609,13 @@ public sealed partial class ApiSpecRuntimeOracleTests
         return new(
             FacetKind.Throws,
             edgeInputs,
-            static template => new ThrowClaim(
-                template.Facets.Throws.Behavior,
-                template.Facets.Throws.ExceptionMetadataNames),
+            static template => new ThrowClaim(template.Facets.Throws.Behavior, template.Facets.Throws.ExceptionMetadataNames),
             claim => MatchesThrowClaim(ObserveThrows(edges), claim),
-            mutation);
+            mutation
+        );
     }
 
-    private static FacetWitness<ThrowClaim> Throws(
-        string edgeInputs,
-        Lazy<ThrowObservation> observed,
-        ThrowClaim mutation)
+    private static FacetWitness<ThrowClaim> Throws(string edgeInputs, Lazy<ThrowObservation> observed, ThrowClaim mutation)
     {
         System.ArgumentNullException.ThrowIfNull(edgeInputs);
         System.ArgumentNullException.ThrowIfNull(mutation);
@@ -732,17 +623,13 @@ public sealed partial class ApiSpecRuntimeOracleTests
         return new(
             FacetKind.Throws,
             edgeInputs,
-            static template => new ThrowClaim(
-                template.Facets.Throws.Behavior,
-                template.Facets.Throws.ExceptionMetadataNames),
+            static template => new ThrowClaim(template.Facets.Throws.Behavior, template.Facets.Throws.ExceptionMetadataNames),
             claim => MatchesThrowClaim(observed.Value, claim),
-            mutation);
+            mutation
+        );
     }
 
-    private static FacetWitness<SpecNullness> Nullness(
-        string edgeInputs,
-        Func<SpecNullness> observe,
-        SpecNullness mutation)
+    private static FacetWitness<SpecNullness> Nullness(string edgeInputs, Func<SpecNullness> observe, SpecNullness mutation)
     {
         System.ArgumentNullException.ThrowIfNull(edgeInputs);
         System.ArgumentNullException.ThrowIfNull(observe);
@@ -751,13 +638,15 @@ public sealed partial class ApiSpecRuntimeOracleTests
             edgeInputs,
             static template => template.Facets.Nullness.Result,
             claim => observe() == claim,
-            mutation);
+            mutation
+        );
     }
 
     private static FacetWitness<SpecTerminationBehavior> Termination(
         string edgeInputs,
         Lazy<ThrowObservation> observed,
-        SpecTerminationBehavior mutation)
+        SpecTerminationBehavior mutation
+    )
     {
         System.ArgumentNullException.ThrowIfNull(edgeInputs);
         System.ArgumentNullException.ThrowIfNull(observed);
@@ -766,13 +655,11 @@ public sealed partial class ApiSpecRuntimeOracleTests
             edgeInputs,
             static template => template.Facets.Termination!.Behavior,
             claim => ObserveTermination(observed.Value) == claim,
-            mutation);
+            mutation
+        );
     }
 
-    private static FacetWitness<SpecCardinality> Cardinality(
-        string edgeInputs,
-        Func<SpecCardinality> observe,
-        SpecCardinality mutation)
+    private static FacetWitness<SpecCardinality> Cardinality(string edgeInputs, Func<SpecCardinality> observe, SpecCardinality mutation)
     {
         System.ArgumentNullException.ThrowIfNull(edgeInputs);
         System.ArgumentNullException.ThrowIfNull(observe);
@@ -781,16 +668,16 @@ public sealed partial class ApiSpecRuntimeOracleTests
             edgeInputs,
             static template => template.Facets.Cardinality.Result,
             claim => observe() == claim,
-            mutation);
+            mutation
+        );
     }
 
-    private static PostconditionWitness Postcondition(
-        int index,
-        string edgeInputs,
-        ImmutableArray<Func<RuntimeCall>> edges)
+    private static PostconditionWitness Postcondition(int index, string edgeInputs, ImmutableArray<Func<RuntimeCall>> edges)
     {
         if (edges.IsDefault)
-        { throw new ArgumentNullException(nameof(edges)); }
+        {
+            throw new ArgumentNullException(nameof(edges));
+        }
         System.ArgumentNullException.ThrowIfNull(edgeInputs);
         return new(index, edgeInputs, edges);
     }
@@ -798,14 +685,14 @@ public sealed partial class ApiSpecRuntimeOracleTests
     private static SpecEffect ObserveNoEffects(ImmutableArray<Func<bool>> edges)
     {
         if (edges.IsDefault)
-        { throw new ArgumentNullException(nameof(edges)); }
+        {
+            throw new ArgumentNullException(nameof(edges));
+        }
         return edges.All(static edge => edge()) ? SpecEffect.None : SpecEffect.Unknown;
     }
 
-    private static SpecEffect ObservePureBclEffects(
-        ImmutableArray<RuntimeEdge> edges)
+    private static SpecEffect ObservePureBclEffects(ImmutableArray<RuntimeEdge> edges)
     {
-
         if (edges.IsDefault)
         {
             throw new System.ArgumentException("Array must be initialized.", nameof(edges));
@@ -818,17 +705,13 @@ public sealed partial class ApiSpecRuntimeOracleTests
         return SpecEffect.None;
     }
 
-    private static SpecEffect ObserveReceiverReadBclEffects(
-        ImmutableArray<RuntimeEdge> edges)
+    private static SpecEffect ObserveReceiverReadBclEffects(ImmutableArray<RuntimeEdge> edges)
     {
-
         if (edges.IsDefault)
         {
             throw new System.ArgumentException("Array must be initialized.", nameof(edges));
         }
-        return ObservePureBclEffects(edges) == SpecEffect.None
-            ? SpecEffect.ReadsReceiverState
-            : SpecEffect.Unknown;
+        return ObservePureBclEffects(edges) == SpecEffect.None ? SpecEffect.ReadsReceiverState : SpecEffect.Unknown;
     }
 
     private static int ReadNullableValue(bool present)
@@ -851,7 +734,8 @@ public sealed partial class ApiSpecRuntimeOracleTests
         return ObserveConstructorWrites(
             PrepareExceptionConstructorReceiver,
             static () => s_exceptionConstructorReceiver,
-            [InvokePreparedExceptionConstructor]);
+            [InvokePreparedExceptionConstructor]
+        );
     }
 
     private static SpecEffect ObserveExceptionStringConstructorEffect()
@@ -859,29 +743,29 @@ public sealed partial class ApiSpecRuntimeOracleTests
         return ObserveConstructorWrites(
             PrepareExceptionConstructorReceiver,
             static () => s_exceptionConstructorReceiver,
-            [InvokePreparedExceptionStringConstructor, InvokePreparedExceptionNullStringConstructor]);
+            [InvokePreparedExceptionStringConstructor, InvokePreparedExceptionNullStringConstructor]
+        );
     }
 
     private static SpecEffect ObserveConstructorWrites<TException>(
         Action prepare,
         Func<TException> receiver,
-        ImmutableArray<Action> invokes)
+        ImmutableArray<Action> invokes
+    )
         where TException : Exception
     {
         if (invokes.IsDefault)
-        { throw new ArgumentNullException(nameof(invokes)); }
+        {
+            throw new ArgumentNullException(nameof(invokes));
+        }
         System.ArgumentNullException.ThrowIfNull(prepare);
         System.ArgumentNullException.ThrowIfNull(receiver);
-        return invokes.All(invoke =>
-            ConstructorWritesReceiver(prepare, receiver, invoke))
+        return invokes.All(invoke => ConstructorWritesReceiver(prepare, receiver, invoke))
             ? SpecEffect.WritesReceiverState
             : SpecEffect.Unknown;
     }
 
-    private static bool ConstructorWritesReceiver<TException>(
-        Action prepare,
-        Func<TException> receiver,
-        Action invoke)
+    private static bool ConstructorWritesReceiver<TException>(Action prepare, Func<TException> receiver, Action invoke)
         where TException : Exception
     {
         System.ArgumentNullException.ThrowIfNull(invoke);
@@ -907,15 +791,11 @@ public sealed partial class ApiSpecRuntimeOracleTests
     {
         System.ArgumentNullException.ThrowIfNull(type);
         var fields = ImmutableArray.CreateBuilder<FieldInfo>();
-        for (var current = type;
-             current != null;
-             current = current.BaseType)
+        for (var current = type; current != null; current = current.BaseType)
         {
-            fields.AddRange(current.GetFields(
-                BindingFlags.Instance |
-                BindingFlags.Public |
-                BindingFlags.NonPublic |
-                BindingFlags.DeclaredOnly));
+            fields.AddRange(
+                current.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly)
+            );
         }
 
         return fields.ToImmutable();
@@ -933,10 +813,7 @@ public sealed partial class ApiSpecRuntimeOracleTests
 
     private static SpecEffect ObserveContractOldEffect()
     {
-        return ObserveNoEffects([
-            static () => ContractOldDirectHasNoEffects(null),
-            static () => ContractOldDirectHasNoEffects(ListItem)
-        ]);
+        return ObserveNoEffects([static () => ContractOldDirectHasNoEffects(null), static () => ContractOldDirectHasNoEffects(ListItem)]);
     }
 
     private static SpecEffect ObserveContractRequiresEffect()
@@ -954,16 +831,13 @@ public sealed partial class ApiSpecRuntimeOracleTests
         return ObserveNoEffects([StringConcatEdge]);
     }
 
-
     private static SpecEffect ObserveStringLengthEffect()
     {
         const string empty = "";
         const string embeddedNull = "A\0B";
         var emptyLength = empty.Length;
         var embeddedNullLength = embeddedNull.Length;
-        return emptyLength == 0 && embeddedNullLength == 3
-            ? SpecEffect.ReadsReceiverState
-            : SpecEffect.Unknown;
+        return emptyLength == 0 && embeddedNullLength == 3 ? SpecEffect.ReadsReceiverState : SpecEffect.Unknown;
     }
 
     private static SpecEffect ObserveListAddEffect()
@@ -973,18 +847,13 @@ public sealed partial class ApiSpecRuntimeOracleTests
         var withNull = new List<object?>();
         withItem.Add(item);
         withNull.Add(null);
-        return withItem.Count == 1 &&
-               ReferenceEquals(withItem[0], item) &&
-               withNull.Count == 1 &&
-               withNull[0] == null
+        return withItem.Count == 1 && ReferenceEquals(withItem[0], item) && withNull.Count == 1 && withNull[0] == null
             ? SpecEffect.WritesReceiverState
             : SpecEffect.Unknown;
     }
 
-    private static SpecAllocationBehavior ObserveAllocation(
-        ImmutableArray<RuntimeEdge> edges)
+    private static SpecAllocationBehavior ObserveAllocation(ImmutableArray<RuntimeEdge> edges)
     {
-
         if (edges.IsDefault)
         {
             throw new System.ArgumentException("Array must be initialized.", nameof(edges));
@@ -1005,14 +874,11 @@ public sealed partial class ApiSpecRuntimeOracleTests
             _ = s_integerSink;
             observedAllocation |= allocated > 0;
         }
-        return observedAllocation
-            ? SpecAllocationBehavior.MayAllocate
-            : SpecAllocationBehavior.None;
+        return observedAllocation ? SpecAllocationBehavior.MayAllocate : SpecAllocationBehavior.None;
     }
 
     private static ThrowObservation ObserveThrows(ImmutableArray<RuntimeEdge> edges)
     {
-
         if (edges.IsDefault)
         {
             throw new System.ArgumentException("Array must be initialized.", nameof(edges));
@@ -1030,18 +896,14 @@ public sealed partial class ApiSpecRuntimeOracleTests
             catch (Exception exception)
             {
                 exceptionTypes.Add(
-                    exception.GetType().FullName ??
-                    throw new AssertionException("A runtime exception type had no metadata name."));
+                    exception.GetType().FullName ?? throw new AssertionException("A runtime exception type had no metadata name.")
+                );
             }
         }
-        return new ThrowObservation(
-            edges.Length,
-            normalCompletions,
-            exceptionTypes.ToImmutable());
+        return new ThrowObservation(edges.Length, normalCompletions, exceptionTypes.ToImmutable());
     }
 
-    private static SpecTerminationBehavior ObserveTermination(
-        ThrowObservation observation)
+    private static SpecTerminationBehavior ObserveTermination(ThrowObservation observation)
     {
         System.ArgumentNullException.ThrowIfNull(observation);
         return observation.NormalCompletions == observation.InvocationCount
@@ -1049,30 +911,27 @@ public sealed partial class ApiSpecRuntimeOracleTests
             : SpecTerminationBehavior.Unknown;
     }
 
-    private static bool MatchesThrowClaim(
-        ThrowObservation observation,
-        ThrowClaim claim)
+    private static bool MatchesThrowClaim(ThrowObservation observation, ThrowClaim claim)
     {
         System.ArgumentNullException.ThrowIfNull(claim);
         System.ArgumentNullException.ThrowIfNull(observation);
         return claim.Behavior switch
         {
-            SpecThrowBehavior.DoesNotThrow =>
-                observation.NormalCompletions == observation.InvocationCount &&
-                observation.ExceptionMetadataNames.IsEmpty &&
-                claim.ExceptionMetadataNames.IsEmpty,
-            SpecThrowBehavior.MayThrow =>
-                !observation.ExceptionMetadataNames.IsEmpty &&
-                observation.ExceptionMetadataNames.SetEquals(
-                    claim.ExceptionMetadataNames),
-            _ => false
+            SpecThrowBehavior.DoesNotThrow => observation.NormalCompletions == observation.InvocationCount
+                && observation.ExceptionMetadataNames.IsEmpty
+                && claim.ExceptionMetadataNames.IsEmpty,
+            SpecThrowBehavior.MayThrow => !observation.ExceptionMetadataNames.IsEmpty
+                && observation.ExceptionMetadataNames.SetEquals(claim.ExceptionMetadataNames),
+            _ => false,
         };
     }
 
     private static SpecNullness ObserveNullness(ImmutableArray<Func<object?>> edges)
     {
         if (edges.IsDefault)
-        { throw new ArgumentNullException(nameof(edges)); }
+        {
+            throw new ArgumentNullException(nameof(edges));
+        }
         var sawNull = false;
         var sawNonNull = false;
         foreach (var edge in edges)
@@ -1101,14 +960,12 @@ public sealed partial class ApiSpecRuntimeOracleTests
 
     private static SpecNullness ObserveArrayEmptyNullness()
     {
-        return ObserveEmptySequence(static () => Array.Empty<object>(),
-            static () => Array.Empty<int>(), ObserveNullness);
+        return ObserveEmptySequence(static () => Array.Empty<object>(), static () => Array.Empty<int>(), ObserveNullness);
     }
 
     private static SpecNullness ObserveEnumerableEmptyNullness()
     {
-        return ObserveEmptySequence(static () => Enumerable.Empty<object>(),
-            static () => Enumerable.Empty<int>(), ObserveNullness);
+        return ObserveEmptySequence(static () => Enumerable.Empty<object>(), static () => Enumerable.Empty<int>(), ObserveNullness);
     }
 
     private static SpecNullness ObserveStringConcatNullness()
@@ -1116,18 +973,17 @@ public sealed partial class ApiSpecRuntimeOracleTests
         return ObserveNullness([
             static () => string.Concat(null, null),
             static () => string.Concat(null, ConcatRight),
-            static () => string.Concat(ConcatLeft, ConcatRight)
+            static () => string.Concat(ConcatLeft, ConcatRight),
         ]);
     }
 
-    private static SpecCardinality ObserveCardinality(
-        ImmutableArray<Func<object?>> edges)
+    private static SpecCardinality ObserveCardinality(ImmutableArray<Func<object?>> edges)
     {
         if (edges.IsDefault)
-        { throw new ArgumentNullException(nameof(edges)); }
-        var counts = edges.Select(static edge =>
-                Count((IEnumerable)edge()!))
-            .ToImmutableArray();
+        {
+            throw new ArgumentNullException(nameof(edges));
+        }
+        var counts = edges.Select(static edge => Count((IEnumerable)edge()!)).ToImmutableArray();
         if (counts.All(static count => count == 0))
         {
             return SpecCardinality.Empty;
@@ -1143,20 +999,19 @@ public sealed partial class ApiSpecRuntimeOracleTests
 
     private static SpecCardinality ObserveArrayEmptyCardinality()
     {
-        return ObserveEmptySequence(static () => Array.Empty<object>(),
-            static () => Array.Empty<int>(), ObserveCardinality);
+        return ObserveEmptySequence(static () => Array.Empty<object>(), static () => Array.Empty<int>(), ObserveCardinality);
     }
 
     private static SpecCardinality ObserveEnumerableEmptyCardinality()
     {
-        return ObserveEmptySequence(static () => Enumerable.Empty<object>(),
-            static () => Enumerable.Empty<int>(), ObserveCardinality);
+        return ObserveEmptySequence(static () => Enumerable.Empty<object>(), static () => Enumerable.Empty<int>(), ObserveCardinality);
     }
 
     private static T ObserveEmptySequence<T>(
         Func<object?> objectFactory,
         Func<object?> valueFactory,
-        Func<ImmutableArray<Func<object?>>, T> observe)
+        Func<ImmutableArray<Func<object?>>, T> observe
+    )
     {
         System.ArgumentNullException.ThrowIfNull(objectFactory);
         System.ArgumentNullException.ThrowIfNull(observe);
@@ -1179,9 +1034,9 @@ public sealed partial class ApiSpecRuntimeOracleTests
     private static bool ValidatePostcondition(
         ApiSpecTemplate template,
         SpecTermDeclaration condition,
-        ImmutableArray<Func<RuntimeCall>> edges)
+        ImmutableArray<Func<RuntimeCall>> edges
+    )
     {
-
         System.ArgumentNullException.ThrowIfNull(template);
         if (edges.IsDefault)
         {
@@ -1198,7 +1053,7 @@ public sealed partial class ApiSpecRuntimeOracleTests
                     SpecVariableRole.Receiver => call.Receiver,
                     SpecVariableRole.Parameter => call.Parameters[variable.Ordinal],
                     SpecVariableRole.Result => call.Result,
-                    _ => throw new AssertionException("Unknown spec variable role.")
+                    _ => throw new AssertionException("Unknown spec variable role."),
                 };
                 bindingsBuilder.AddUnique((variable.Role, variable.Ordinal), value);
             }
@@ -1211,9 +1066,7 @@ public sealed partial class ApiSpecRuntimeOracleTests
         return true;
     }
 
-    private static object? Evaluate(
-        SpecTermDeclaration term,
-        ImmutableDictionary<(SpecVariableRole, int), object?> bindings)
+    private static object? Evaluate(SpecTermDeclaration term, ImmutableDictionary<(SpecVariableRole, int), object?> bindings)
     {
         System.ArgumentNullException.ThrowIfNull(bindings);
         return term switch
@@ -1225,31 +1078,26 @@ public sealed partial class ApiSpecRuntimeOracleTests
             SpecNullDeclaration => null,
             SpecUnaryDeclaration unary => EvaluateUnary(unary, bindings),
             SpecBinaryDeclaration binary => EvaluateBinary(binary, bindings),
-            SpecConditionalDeclaration conditional => AsBoolean(
-                Evaluate(conditional.Condition, bindings))
+            SpecConditionalDeclaration conditional => AsBoolean(Evaluate(conditional.Condition, bindings))
                 ? Evaluate(conditional.WhenTrue, bindings)
                 : Evaluate(conditional.WhenFalse, bindings),
             SpecLengthDeclaration length => EvaluateLength(length, bindings),
-            _ => throw new AssertionException("Unknown spec term.")
+            _ => throw new AssertionException("Unknown spec term."),
         };
     }
 
-    private static object EvaluateUnary(
-        SpecUnaryDeclaration unary,
-        ImmutableDictionary<(SpecVariableRole, int), object?> bindings)
+    private static object EvaluateUnary(SpecUnaryDeclaration unary, ImmutableDictionary<(SpecVariableRole, int), object?> bindings)
     {
         System.ArgumentNullException.ThrowIfNull(bindings);
         return unary.Operator switch
         {
             IrUnaryOperator.Not => !AsBoolean(Evaluate(unary.Operand, bindings)),
             IrUnaryOperator.Negate => -AsInteger(Evaluate(unary.Operand, bindings)),
-            _ => throw new AssertionException("Unknown unary spec operator.")
+            _ => throw new AssertionException("Unknown unary spec operator."),
         };
     }
 
-    private static object EvaluateBinary(
-        SpecBinaryDeclaration binary,
-        ImmutableDictionary<(SpecVariableRole, int), object?> bindings)
+    private static object EvaluateBinary(SpecBinaryDeclaration binary, ImmutableDictionary<(SpecVariableRole, int), object?> bindings)
     {
         System.ArgumentNullException.ThrowIfNull(bindings);
         var left = Evaluate(binary.Left, bindings);
@@ -1269,30 +1117,24 @@ public sealed partial class ApiSpecRuntimeOracleTests
             IrBinaryOperator.LessThanOrEqual => AsInteger(left) <= AsInteger(right),
             IrBinaryOperator.GreaterThan => AsInteger(left) > AsInteger(right),
             IrBinaryOperator.GreaterThanOrEqual => AsInteger(left) >= AsInteger(right),
-            IrBinaryOperator.StringConcat =>
-                string.Concat(left as string, right as string),
-            _ => throw new AssertionException("Unknown binary spec operator.")
+            IrBinaryOperator.StringConcat => string.Concat(left as string, right as string),
+            _ => throw new AssertionException("Unknown binary spec operator."),
         };
     }
 
-    private static long EvaluateLength(
-        SpecLengthDeclaration length,
-        ImmutableDictionary<(SpecVariableRole, int), object?> bindings)
+    private static long EvaluateLength(SpecLengthDeclaration length, ImmutableDictionary<(SpecVariableRole, int), object?> bindings)
     {
         return Evaluate(length.Value, bindings) switch
         {
             string text => text.Length,
             IEnumerable sequence => Count(sequence),
-            _ => throw new AssertionException(
-                "A runtime length witness received a non-sequence value.")
+            _ => throw new AssertionException("A runtime length witness received a non-sequence value."),
         };
     }
 
     private static bool RuntimeEquals(object? left, object? right)
     {
-        return IsInteger(left) && IsInteger(right)
-            ? AsInteger(left) == AsInteger(right)
-            : Equals(left, right);
+        return IsInteger(left) && IsInteger(right) ? AsInteger(left) == AsInteger(right) : Equals(left, right);
     }
 
     private static bool IsInteger(object? value)
@@ -1309,9 +1151,7 @@ public sealed partial class ApiSpecRuntimeOracleTests
 
     private static bool AsBoolean(object? value)
     {
-        return value is bool boolean
-            ? boolean
-            : throw new AssertionException("Expected a boolean runtime value.");
+        return value is bool boolean ? boolean : throw new AssertionException("Expected a boolean runtime value.");
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -1329,8 +1169,13 @@ public sealed partial class ApiSpecRuntimeOracleTests
             "ConstructorWitness",
             [typeof(TReceiver)],
             ImmutableArray<Type>.Empty,
-            static generator => { System.ArgumentNullException.ThrowIfNull(generator); generator.Emit(OpCodes.Ldarg_0); },
-            "constructor was unavailable.");
+            static generator =>
+            {
+                System.ArgumentNullException.ThrowIfNull(generator);
+                generator.Emit(OpCodes.Ldarg_0);
+            },
+            "constructor was unavailable."
+        );
     }
 
     private static Action<TReceiver, string?> CreateStringConstructorInvoker<TReceiver>()
@@ -1346,7 +1191,8 @@ public sealed partial class ApiSpecRuntimeOracleTests
                 generator.Emit(OpCodes.Ldarg_0);
                 generator.Emit(OpCodes.Ldarg_1);
             },
-            "string constructor was unavailable.");
+            "string constructor was unavailable."
+        );
     }
 
     private static TDelegate CreateConstructorInvoker<TReceiver, TDelegate>(
@@ -1354,12 +1200,15 @@ public sealed partial class ApiSpecRuntimeOracleTests
         ImmutableArray<Type> delegateParameterTypes,
         ImmutableArray<Type> types,
         Action<ILGenerator> emitArguments,
-        string unavailableDescription)
+        string unavailableDescription
+    )
         where TReceiver : class
         where TDelegate : Delegate
     {
         if (delegateParameterTypes.IsDefault)
-        { throw new ArgumentNullException(nameof(delegateParameterTypes)); }
+        {
+            throw new ArgumentNullException(nameof(delegateParameterTypes));
+        }
         System.ArgumentNullException.ThrowIfNull(emitArguments);
         System.ArgumentNullException.ThrowIfNull(methodSuffix);
         System.ArgumentNullException.ThrowIfNull(unavailableDescription);
@@ -1368,31 +1217,32 @@ public sealed partial class ApiSpecRuntimeOracleTests
             typeof(void),
             delegateParameterTypes.ToArray(),
             typeof(ApiSpecRuntimeOracleTests).Module,
-            true);
+            true
+        );
         var generator = method.GetILGenerator();
         emitArguments(generator);
         if (types.IsDefault)
-        { throw new ArgumentNullException(nameof(types)); }
+        {
+            throw new ArgumentNullException(nameof(types));
+        }
         generator.Emit(
             OpCodes.Call,
-            typeof(TReceiver).GetConstructor(types.ToArray()) ??
-            throw new AssertionException(
-                typeof(TReceiver).FullName + " " + unavailableDescription));
+            typeof(TReceiver).GetConstructor(types.ToArray())
+                ?? throw new AssertionException(typeof(TReceiver).FullName + " " + unavailableDescription)
+        );
         generator.Emit(OpCodes.Ret);
         return method.CreateDelegate<TDelegate>();
     }
 
     private static void PrepareExceptionConstructorReceiver()
     {
-        s_exceptionConstructorReceiver =
-            CreateUninitializedException<Exception>();
+        s_exceptionConstructorReceiver = CreateUninitializedException<Exception>();
     }
 
     private static TException CreateUninitializedException<TException>()
         where TException : Exception
     {
-        return (TException)RuntimeHelpers.GetUninitializedObject(
-            typeof(TException));
+        return (TException)RuntimeHelpers.GetUninitializedObject(typeof(TException));
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -1480,9 +1330,7 @@ public sealed partial class ApiSpecRuntimeOracleTests
         {
             _ = Contract.Old<object?>(null);
         }
-        catch (InvalidOperationException)
-        {
-        }
+        catch (InvalidOperationException) { }
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -1492,9 +1340,7 @@ public sealed partial class ApiSpecRuntimeOracleTests
         {
             _ = Contract.Old(ListItem);
         }
-        catch (InvalidOperationException)
-        {
-        }
+        catch (InvalidOperationException) { }
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -1538,9 +1384,7 @@ public sealed partial class ApiSpecRuntimeOracleTests
         {
             _ = Contract.Result<object>();
         }
-        catch (InvalidOperationException)
-        {
-        }
+        catch (InvalidOperationException) { }
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -1626,9 +1470,9 @@ public sealed partial class ApiSpecRuntimeOracleTests
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static bool StringConcatEdge()
     {
-        return string.Concat(null, null).Length == 0 &&
-        string.Concat(null, ConcatRight) == ConcatRight &&
-        string.Concat(ConcatLeft, ConcatRight) == "leftright";
+        return string.Concat(null, null).Length == 0
+            && string.Concat(null, ConcatRight) == ConcatRight
+            && string.Concat(ConcatLeft, ConcatRight) == "leftright";
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -1666,7 +1510,6 @@ public sealed partial class ApiSpecRuntimeOracleTests
         s_list.Add(ListItem);
     }
 
-
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static void AbsNegative()
     {
@@ -1703,9 +1546,7 @@ public sealed partial class ApiSpecRuntimeOracleTests
 
     private static RuntimeCall MathAbsMaximumCall()
     {
-        return RuntimeCall.ForParameterAndResult(
-            int.MaxValue,
-            Math.Abs(int.MaxValue));
+        return RuntimeCall.ForParameterAndResult(int.MaxValue, Math.Abs(int.MaxValue));
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -1739,19 +1580,13 @@ public sealed partial class ApiSpecRuntimeOracleTests
         Throws,
         Nullness,
         Cardinality,
-        Termination
+        Termination,
     }
 
     private interface IFacetWitness
     {
-        FacetKind Facet
-        {
-            get;
-        }
-        string EdgeInputs
-        {
-            get;
-        }
+        FacetKind Facet { get; }
+        string EdgeInputs { get; }
         bool AcceptsDeclared(ApiSpecTemplate template);
         bool AcceptsMutation();
     }
@@ -1761,9 +1596,15 @@ public sealed partial class ApiSpecRuntimeOracleTests
         string edgeInputs,
         Func<ApiSpecTemplate, T> selectClaim,
         Func<T, bool> validate,
-        T mutation) : IFacetWitness
+        T mutation
+    ) : IFacetWitness
     {
-        public FacetKind Facet { get; } = (validate is null ? throw new System.ArgumentNullException(nameof(validate)) : (selectClaim is null ? throw new System.ArgumentNullException(nameof(selectClaim)) : facet));
+        public FacetKind Facet { get; } =
+            (
+                validate is null
+                    ? throw new System.ArgumentNullException(nameof(validate))
+                    : (selectClaim is null ? throw new System.ArgumentNullException(nameof(selectClaim)) : facet)
+            );
         public string EdgeInputs { get; } = (edgeInputs ?? throw new System.ArgumentNullException(nameof(edgeInputs)));
 
         public bool AcceptsDeclared(ApiSpecTemplate template)
@@ -1778,83 +1619,68 @@ public sealed partial class ApiSpecRuntimeOracleTests
         }
     }
 
-    private sealed record RowWitness(
-        ImmutableArray<IFacetWitness> Facets,
-        ImmutableArray<PostconditionWitness> Postconditions)
+    private sealed record RowWitness(ImmutableArray<IFacetWitness> Facets, ImmutableArray<PostconditionWitness> Postconditions)
     {
-        public ImmutableArray<IFacetWitness> Facets { get; init; } = Facets.IsDefault ? throw new System.ArgumentException("Array must be initialized.", nameof(Facets)) : Facets;
-        public ImmutableArray<PostconditionWitness> Postconditions { get; init; } = Postconditions.IsDefault ? throw new System.ArgumentException("Array must be initialized.", nameof(Postconditions)) : Postconditions;
+        public ImmutableArray<IFacetWitness> Facets { get; init; } =
+            Facets.IsDefault ? throw new System.ArgumentException("Array must be initialized.", nameof(Facets)) : Facets;
+        public ImmutableArray<PostconditionWitness> Postconditions { get; init; } =
+            Postconditions.IsDefault
+                ? throw new System.ArgumentException("Array must be initialized.", nameof(Postconditions))
+                : Postconditions;
     }
 
-    private sealed record PostconditionWitness(
-        int Index,
-        string EdgeInputs,
-        ImmutableArray<Func<RuntimeCall>> Edges)
+    private sealed record PostconditionWitness(int Index, string EdgeInputs, ImmutableArray<Func<RuntimeCall>> Edges)
     {
         public bool AcceptsDeclared(ApiSpecTemplate template)
         {
-            return ValidatePostcondition(
-                template,
-                template.Postconditions[Index].Condition,
-                Edges);
+            return ValidatePostcondition(template, template.Postconditions[Index].Condition, Edges);
         }
 
         public bool AcceptsNegatedMutation(ApiSpecTemplate template)
         {
             var declared = template.Postconditions[Index].Condition;
-            var mutation = new SpecUnaryDeclaration(
-                IrUnaryOperator.Not,
-                declared,
-                IrTypeKind.Boolean);
+            var mutation = new SpecUnaryDeclaration(IrUnaryOperator.Not, declared, IrTypeKind.Boolean);
             return ValidatePostcondition(template, mutation, Edges);
         }
+
         public string EdgeInputs { get; init; } = EdgeInputs ?? throw new System.ArgumentNullException(nameof(EdgeInputs));
-        public ImmutableArray<Func<RuntimeCall>> Edges { get; init; } = Edges.IsDefault ? throw new System.ArgumentException("Array must be initialized.", nameof(Edges)) : Edges;
+        public ImmutableArray<Func<RuntimeCall>> Edges { get; init; } =
+            Edges.IsDefault ? throw new System.ArgumentException("Array must be initialized.", nameof(Edges)) : Edges;
     }
 
-    private sealed record RuntimeEdge(
-        Action Prepare,
-        Action Invoke,
-        int WarmupIterations = 128)
+    private sealed record RuntimeEdge(Action Prepare, Action Invoke, int WarmupIterations = 128)
     {
         public static RuntimeEdge For(Action invoke)
         {
             System.ArgumentNullException.ThrowIfNull(invoke);
-            return new(
-            static () => { },
-            invoke);
+            return new(static () => { }, invoke);
         }
 
         public static RuntimeEdge For(Func<bool> invoke)
         {
             System.ArgumentNullException.ThrowIfNull(invoke);
-            return new(
-            static () => { },
-            () => _ = invoke());
+            return new(static () => { }, () => _ = invoke());
         }
+
         public Action Prepare { get; init; } = Prepare ?? throw new System.ArgumentNullException(nameof(Prepare));
         public Action Invoke { get; init; } = Invoke ?? throw new System.ArgumentNullException(nameof(Invoke));
     }
 
-    private sealed record ThrowClaim(
-        SpecThrowBehavior Behavior,
-        ImmutableArray<string> ExceptionMetadataNames)
+    private sealed record ThrowClaim(SpecThrowBehavior Behavior, ImmutableArray<string> ExceptionMetadataNames)
     {
-        public ImmutableArray<string> ExceptionMetadataNames { get; init; } = ExceptionMetadataNames.IsDefault ? throw new System.ArgumentException("Array must be initialized.", nameof(ExceptionMetadataNames)) : ExceptionMetadataNames;
+        public ImmutableArray<string> ExceptionMetadataNames { get; init; } =
+            ExceptionMetadataNames.IsDefault
+                ? throw new System.ArgumentException("Array must be initialized.", nameof(ExceptionMetadataNames))
+                : ExceptionMetadataNames;
     }
 
-    private sealed record ThrowObservation(
-        int InvocationCount,
-        int NormalCompletions,
-        ImmutableHashSet<string> ExceptionMetadataNames)
+    private sealed record ThrowObservation(int InvocationCount, int NormalCompletions, ImmutableHashSet<string> ExceptionMetadataNames)
     {
-        public ImmutableHashSet<string> ExceptionMetadataNames { get; init; } = ExceptionMetadataNames ?? throw new System.ArgumentNullException(nameof(ExceptionMetadataNames));
+        public ImmutableHashSet<string> ExceptionMetadataNames { get; init; } =
+            ExceptionMetadataNames ?? throw new System.ArgumentNullException(nameof(ExceptionMetadataNames));
     }
 
-    private sealed record RuntimeCall(
-        object? Receiver,
-        ImmutableArray<object?> Parameters,
-        object? Result)
+    private sealed record RuntimeCall(object? Receiver, ImmutableArray<object?> Parameters, object? Result)
     {
         public static RuntimeCall ForReceiver(object receiver, object? result)
         {
@@ -1862,27 +1688,23 @@ public sealed partial class ApiSpecRuntimeOracleTests
             return new(receiver, [], result);
         }
 
-        public static RuntimeCall ForParameterAndResult(
-            object? parameter,
-            object? result)
+        public static RuntimeCall ForParameterAndResult(object? parameter, object? result)
         {
             return new(null, [parameter], result);
         }
-        public ImmutableArray<object?> Parameters { get; init; } = Parameters.IsDefault ? throw new System.ArgumentException("Array must be initialized.", nameof(Parameters)) : Parameters;
+
+        public ImmutableArray<object?> Parameters { get; init; } =
+            Parameters.IsDefault ? throw new System.ArgumentException("Array must be initialized.", nameof(Parameters)) : Parameters;
     }
 
     private sealed class GhostProbe
     {
-        public int Touches
-        {
-            get; private set;
-        }
+        public int Touches { get; private set; }
 
         public bool TouchBoolean(bool value)
         {
             Touches++;
             return value;
         }
-
     }
 }

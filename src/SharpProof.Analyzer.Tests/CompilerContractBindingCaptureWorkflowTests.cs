@@ -2,9 +2,9 @@ using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using NUnit.Framework;
+using SharpProof.Compiler.Semantics;
 using SharpProof.CompilerArtifact;
 using SharpProof.CompilerCollector;
-using SharpProof.Compiler.Semantics;
 using SharpProof.Ir;
 using SharpProof.Worker.Protocol;
 
@@ -29,14 +29,17 @@ public sealed class CompilerContractBindingCaptureWorkflowTests
                     return value;
                 }
             }
-            """, [], filePath: "binding.cs");
+            """,
+            [],
+            filePath: "binding.cs"
+        );
+
         Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
-        var method = compilation.GetTypeByMetadataName("Subject")!
-            .GetMembers("Identity").OfType<IMethodSymbol>().Single();
+
+        var method = compilation.GetTypeByMetadataName("Subject")!.GetMembers("Identity").OfType<IMethodSymbol>().Single();
         var binding = new ContractBinder(compilation).Bind(method);
-        var expectedFailure = nestedOld
-            ? ContractBindingFailure.NestedOld
-            : ContractBindingFailure.ResultOutsideEnsures;
+        var expectedFailure = nestedOld ? ContractBindingFailure.NestedOld : ContractBindingFailure.ResultOutsideEnsures;
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(binding.IsSuccess, Is.False);
@@ -44,6 +47,7 @@ public sealed class CompilerContractBindingCaptureWorkflowTests
         }
 
         var artifact = await CaptureAsync(compilation);
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(artifact.Manifest.Callables, Has.Length.EqualTo(1));
@@ -76,11 +80,17 @@ public sealed class CompilerContractBindingCaptureWorkflowTests
             options["build_property._SharpProofProjectDirectory"] = directory;
             options["build_property.SharpProofVerifyMaximumExpressionDepth"] = "64";
             options["build_property._SharpProofCompilerCaptureRequestPath"] = request;
-            var diagnostics = await AnalyzerTestHost.AnalyzeAsync(compilation, options.ToImmutable(),
-                analyzer: new FinalCompilationCollectorAnalyzer());
+            var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
+                compilation,
+                options.ToImmutable(),
+                analyzer: new FinalCompilationCollectorAnalyzer()
+            );
             Assert.That(diagnostics, Is.Empty);
             Assert.That(await File.ReadAllTextAsync(request + ".completed"), Is.EqualTo(invocation));
-            return CompilerManifestArtifactJson.Deserialize(await File.ReadAllTextAsync(path), cancellationToken: TestContext.CurrentContext.CancellationToken);
+            return CompilerManifestArtifactJson.Deserialize(
+                await File.ReadAllTextAsync(path),
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            );
         }
         finally
         {

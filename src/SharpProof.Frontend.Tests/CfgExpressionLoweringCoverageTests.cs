@@ -7,7 +7,4 @@ using SharpProof.Ir;
 namespace SharpProof.Frontend.Test;
 
 [TestFixture]
-public sealed class CfgExpressionLoweringCoverageTests
-{
-
-}
+public sealed class CfgExpressionLoweringCoverageTests { }

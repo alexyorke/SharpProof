@@ -16,7 +16,13 @@ public sealed class IrStagingAllocationTests
         await File.WriteAllTextAsync(existingFile, "original", TestContext.CurrentContext.CancellationToken);
         Directory.CreateDirectory(existingDirectory);
         var destination = Path.Combine(temporary.FullName, "output.txt");
-        var allocated = AtomicFile.PrepareStaged(destination, () => { var identity = identities.Peek(); identities = identities.Dequeue(); return identity; });
+        var allocated = AtomicFile.PrepareStaged(destination, () =>
+        {
+            var identity = identities.Peek();
+            identities = identities.Dequeue();
+            return identity;
+        });
+
         Assert.That(allocated, Is.EqualTo(Name(temporary.FullName, Identity(3))));
         Assert.That(identities, Is.Empty);
         Assert.That(File.Exists(allocated), Is.False);
@@ -32,13 +38,27 @@ public sealed class IrStagingAllocationTests
         using var temporary = new TempDirectory("SharpProof.Ir.StagingExhaustion.");
         var identities = ImmutableQueue.CreateRange(Enumerable.Range(1, 8).Select(Identity));
         foreach (var identity in identities)
-        { await File.WriteAllTextAsync(Name(temporary.FullName, identity), "original", TestContext.CurrentContext.CancellationToken); }
+        {
+            await File.WriteAllTextAsync(Name(temporary.FullName, identity), "original", TestContext.CurrentContext.CancellationToken);
+        }
         var destination = Path.Combine(temporary.FullName, "output.txt");
-        var failure = Assert.Throws<IOException>((Action)(() => AtomicFile.PrepareStaged(destination, () => { var identity = identities.Peek(); identities = identities.Dequeue(); return identity; })));
+
+        var failure = Assert.Throws<IOException>((Action)(() => AtomicFile.PrepareStaged(destination, () =>
+                    {
+                        var identity = identities.Peek();
+                        identities = identities.Dequeue();
+                        return identity;
+                    })));
         Assert.That(failure!.Message, Is.EqualTo("Could not allocate a SharpProof staging path."));
         Assert.That(identities, Is.Empty);
         foreach (var identity in Enumerable.Range(1, 8).Select(Identity))
-        { Assert.That(await File.ReadAllTextAsync(Name(temporary.FullName, identity), TestContext.CurrentContext.CancellationToken), Is.EqualTo("original")); }
+        {
+            Assert.That(
+                await File.ReadAllTextAsync(Name(temporary.FullName, identity), TestContext.CurrentContext.CancellationToken),
+                Is.EqualTo("original")
+            );
+        }
+
         Assert.That(File.Exists(destination), Is.False);
     }
 
@@ -48,8 +68,12 @@ public sealed class IrStagingAllocationTests
         using var temporary = new TempDirectory("SharpProof.Ir.StagingRoot.");
         var root = Path.GetPathRoot(temporary.FullName)!;
         var requested = false;
+
         var failure = Assert.Throws<InvalidOperationException>((Action)(() => AtomicFile.PrepareStaged(root, () =>
-        { requested = true; return Identity(1); })));
+                    {
+                        requested = true;
+                        return Identity(1);
+                    })));
         Assert.That(failure!.Message, Is.EqualTo("The output path has no directory."));
         Assert.That(requested, Is.False);
     }
@@ -59,7 +83,10 @@ public sealed class IrStagingAllocationTests
     {
         using var temporary = new TempDirectory("SharpProof.Ir.StagingSource.");
         var directory = Path.Combine(temporary.FullName, "missing");
-        var failure = Assert.Throws<ArgumentNullException>((Action)(() => AtomicFile.PrepareStaged(Path.Combine(directory, "output.txt"), null!)));
+
+        var failure = Assert.Throws<ArgumentNullException>(
+            (Action)(() => AtomicFile.PrepareStaged(Path.Combine(directory, "output.txt"), null!))
+        );
         Assert.That(failure!.ParamName, Is.EqualTo("nextIdentity"));
         Assert.That(Directory.Exists(directory), Is.False);
     }

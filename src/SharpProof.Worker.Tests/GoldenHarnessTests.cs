@@ -11,10 +11,12 @@ public sealed class GoldenHarnessTests
     public async Task NormalComparisonNeverWritesOriginalFiles(string updateFlag)
     {
         System.ArgumentNullException.ThrowIfNull(updateFlag);
+
         using var copy = await CreateRepositoryAsync();
         using var original = await CreateRepositoryAsync();
         var fixture = await GoldenTest.LoadAsync("worker", "sample", copy.FullName);
         using var environment = new GoldenEnvironment(updateFlag, original.FullName);
+
         await Assert.ThatAsync(() => GoldenTest.CompareAsync(fixture, "changed"), Throws.TypeOf<AssertionException>());
         Assert.That(await File.ReadAllTextAsync(Expected(original), TestContext.CurrentContext.CancellationToken), Is.EqualTo("old\n"));
         Assert.That(await File.ReadAllTextAsync(Expected(copy), TestContext.CurrentContext.CancellationToken), Is.EqualTo("old\n"));
@@ -28,9 +30,16 @@ public sealed class GoldenHarnessTests
         var fixture = await GoldenTest.LoadAsync("worker", "sample", copy.FullName);
         using var environment = new GoldenEnvironment("1", original.FullName);
         await GoldenTest.CompareAsync(fixture, "changed\r\n");
-        Assert.That(await File.ReadAllBytesAsync(Expected(original), TestContext.CurrentContext.CancellationToken), Is.EqualTo("changed\n"u8.ToImmutableArray()));
+
+        Assert.That(
+            await File.ReadAllBytesAsync(Expected(original), TestContext.CurrentContext.CancellationToken),
+            Is.EqualTo("changed\n"u8.ToImmutableArray())
+        );
         Assert.That(await File.ReadAllTextAsync(Expected(copy), TestContext.CurrentContext.CancellationToken), Is.EqualTo("old\n"));
-        Assert.That(await File.ReadAllTextAsync(Source(original), TestContext.CurrentContext.CancellationToken), Is.EqualTo("class Subject { }\n"));
+        Assert.That(
+            await File.ReadAllTextAsync(Source(original), TestContext.CurrentContext.CancellationToken),
+            Is.EqualTo("class Subject { }\n")
+        );
         Assert.That(Directory.GetFiles(Path.GetDirectoryName(Expected(original))!), Has.Length.EqualTo(2));
     }
 
@@ -39,13 +48,21 @@ public sealed class GoldenHarnessTests
     public async Task OriginalFilesMustMatchTheTestedCopyBeforeUpdating(string changed)
     {
         System.ArgumentNullException.ThrowIfNull(changed);
+
         using var copy = await CreateRepositoryAsync();
         using var original = await CreateRepositoryAsync();
         var fixture = await GoldenTest.LoadAsync("worker", "sample", copy.FullName);
-        await File.WriteAllTextAsync(changed == "source" ? Source(original) : Expected(original), "different\n", TestContext.CurrentContext.CancellationToken);
+        await File.WriteAllTextAsync(
+            changed == "source" ? Source(original) : Expected(original),
+            "different\n",
+            TestContext.CurrentContext.CancellationToken
+        );
         using var environment = new GoldenEnvironment("1", original.FullName);
-        await Assert.ThatAsync(() => GoldenTest.CompareAsync(fixture, "changed"),
-            Throws.TypeOf<InvalidDataException>().With.Message.Contains("differs from the tested copy"));
+
+        await Assert.ThatAsync(
+            () => GoldenTest.CompareAsync(fixture, "changed"),
+            Throws.TypeOf<InvalidDataException>().With.Message.Contains("differs from the tested copy")
+        );
     }
 
     [Test]
@@ -54,8 +71,11 @@ public sealed class GoldenHarnessTests
         using var copy = await CreateRepositoryAsync();
         var fixture = await GoldenTest.LoadAsync("worker", "sample", copy.FullName);
         using var environment = new GoldenEnvironment("1", null);
-        await Assert.ThatAsync(() => GoldenTest.CompareAsync(fixture, "changed"),
-            Throws.TypeOf<InvalidOperationException>().With.Message.Contains("SHARPPROOF_GOLDEN_SOURCE_ROOT"));
+
+        await Assert.ThatAsync(
+            () => GoldenTest.CompareAsync(fixture, "changed"),
+            Throws.TypeOf<InvalidOperationException>().With.Message.Contains("SHARPPROOF_GOLDEN_SOURCE_ROOT")
+        );
     }
 
     [TestCase(false)]
@@ -73,6 +93,7 @@ public sealed class GoldenHarnessTests
         File.Delete(Expected(original));
         File.CreateSymbolicLink(Expected(original), redirected);
         using var environment = new GoldenEnvironment("1", original.FullName);
+
         await Assert.ThatAsync(() => GoldenTest.CompareAsync(fixture, "changed"), Throws.TypeOf<InvalidDataException>());
         Assert.That(File.Exists(redirected), Is.EqualTo(!dangling));
         if (!dangling)
@@ -85,7 +106,12 @@ public sealed class GoldenHarnessTests
     public async Task OrphanExpectationIsRejectedDuringDiscovery()
     {
         using var copy = await CreateRepositoryAsync();
-        await File.WriteAllTextAsync(Path.Combine(Path.GetDirectoryName(Expected(copy))!, "orphan.expected"), "old\n", TestContext.CurrentContext.CancellationToken);
+        await File.WriteAllTextAsync(
+            Path.Combine(Path.GetDirectoryName(Expected(copy))!, "orphan.expected"),
+            "old\n",
+            TestContext.CurrentContext.CancellationToken
+        );
+
         Assert.Throws<InvalidDataException>((Action)(() => GoldenTest.Cases("worker", copy.FullName).ToImmutableArray()));
     }
 
@@ -102,6 +128,7 @@ public sealed class GoldenHarnessTests
         }
         using var update = new GoldenEnvironment("1", original.FullName);
         await GoldenTest.CompareAsync(await GoldenTest.LoadAsync("worker", "sample", copy.FullName), "new");
+
         Assert.That(await File.ReadAllTextAsync(Expected(original), TestContext.CurrentContext.CancellationToken), Is.EqualTo("new\n"));
         Assert.That(File.Exists(Expected(copy)), Is.False);
     }
@@ -133,12 +160,14 @@ public sealed class GoldenHarnessTests
     {
         private readonly string? _update = Environment.GetEnvironmentVariable("SHARPPROOF_UPDATE_GOLDEN");
         private readonly string? _root = Environment.GetEnvironmentVariable("SHARPPROOF_GOLDEN_SOURCE_ROOT");
+
         internal GoldenEnvironment(string update, string? root)
         {
             System.ArgumentNullException.ThrowIfNull(update);
             Environment.SetEnvironmentVariable("SHARPPROOF_UPDATE_GOLDEN", update);
             Environment.SetEnvironmentVariable("SHARPPROOF_GOLDEN_SOURCE_ROOT", root);
         }
+
         public void Dispose()
         {
             Environment.SetEnvironmentVariable("SHARPPROOF_UPDATE_GOLDEN", _update);

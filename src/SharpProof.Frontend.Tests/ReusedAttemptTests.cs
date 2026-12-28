@@ -5,6 +5,7 @@ namespace SharpProof.Frontend.Test;
 // The lowering of a body that is not exact tries its callees again with the newest
 // features refused. A try that refuses nothing the first one consulted does what the
 // first one did, so its result is reused and the lowering is not run a second time.
+[TestFixture]
 public sealed class ReusedAttemptTests
 {
     // The body abstains at a `__makeref` and consults no callee feature, so the
@@ -16,8 +17,13 @@ public sealed class ReusedAttemptTests
         var reported = 0;
         var context = new TotalLoweringContext(subject.Factory, subject.Context.Target) { FirstAbstentionObserver = _ => reported++ };
 
-        var lowered = RoslynProgramLowering.LowerCandidate(subject.Graph, context, static _ => true, null,
-            TestContext.CurrentContext.CancellationToken);
+        var lowered = RoslynProgramLowering.LowerCandidate(
+            subject.Graph,
+            context,
+            static _ => true,
+            null,
+            TestContext.CurrentContext.CancellationToken
+        );
 
         using (Assert.EnterMultipleScope())
         {

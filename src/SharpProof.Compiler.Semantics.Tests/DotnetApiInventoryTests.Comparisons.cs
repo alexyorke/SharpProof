@@ -17,7 +17,7 @@ public sealed partial class DotnetApiInventoryTests
         ("int", ["int.MinValue", "-1", "0", "1", "int.MaxValue"]),
         ("long", ["long.MinValue", "-1L", "0L", "1L", "long.MaxValue"]),
         ("uint", ["0U", "1U", "uint.MaxValue"]),
-        ("ulong", ["0UL", "1UL", "ulong.MaxValue"])
+        ("ulong", ["0UL", "1UL", "ulong.MaxValue"]),
     ];
 
     private static bool CheckIntegerComparisonIntrinsic(CSharpCompilation references, string api, bool wrongClaim)
@@ -37,20 +37,31 @@ public sealed partial class DotnetApiInventoryTests
                 "int" => "Int32.",
                 "long" => "Int64.",
                 "uint" => "UInt32.",
-                _ => "UInt64."
+                _ => "UInt64.",
             };
             if (!comparer && !api.Contains("System." + metadataType, StringComparison.Ordinal))
-            { continue; }
+            {
+                continue;
+            }
             for (var left = 0; left < values.Length; left++)
             {
                 for (var right = 0; right < values.Length; right++)
                 {
-                    var expression = comparer ? "System.Collections.Generic.Comparer<" + type + ">.Default.Compare(y: " + values[right] + ", x: " + values[left] + ")" :
-                        "(" + values[left] + ").CompareTo(" + values[right] + ")";
+                    var expression = comparer
+                        ? "System.Collections.Generic.Comparer<"
+                            + type
+                            + ">.Default.Compare(y: "
+                            + values[right]
+                            + ", x: "
+                            + values[left]
+                            + ")"
+                        : "(" + values[left] + ").CompareTo(" + values[right] + ")";
                     var tree = CSharpSyntaxTree.ParseText("public static class Probe { public static int Check() => " + expression + "; }");
                     var compilation = references.AddSyntaxTrees(tree);
                     if (compilation.GetDiagnostics().Any(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error))
-                    { return false; }
+                    {
+                        return false;
+                    }
                     var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
                     var model = compilation.GetSemanticModel(tree);
                     var target = model.GetDeclaredSymbol(syntax)!;
@@ -58,13 +69,17 @@ public sealed partial class DotnetApiInventoryTests
                     var factory = new IrFactory();
                     var lowered = new RoslynTotalExpressionLowerer(new TotalLoweringContext(factory, target)).LowerClause(operation);
                     if (!lowered.Classification.IsExact)
-                    { return false; }
+                    {
+                        return false;
+                    }
                     var interpreter = new IrInterpreter(factory);
                     var result = interpreter.Evaluate(lowered.Value).Value;
                     var safe = interpreter.Evaluate(lowered.SafeCondition).Value;
                     var expected = CompareRuntime(type, left, right, comparer);
                     if (safe?.Boolean != true || result?.IntegerNumericValue != expected + (wrongClaim ? 1 : 0))
-                    { return false; }
+                    {
+                        return false;
+                    }
                 }
             }
         }
@@ -90,14 +105,17 @@ public sealed partial class DotnetApiInventoryTests
             "long" => CompareRuntimeValues<long>([long.MinValue, -1, 0, 1, long.MaxValue], left, right, comparer),
             "uint" => CompareRuntimeValues<uint>([0, 1, uint.MaxValue], left, right, comparer),
             "ulong" => CompareRuntimeValues<ulong>([0, 1, ulong.MaxValue], left, right, comparer),
-            _ => throw new ArgumentOutOfRangeException(nameof(type))
+            _ => throw new ArgumentOutOfRangeException(nameof(type)),
         };
     }
 
-    private static int CompareRuntimeValues<T>(ImmutableArray<T> values, int left, int right, bool comparer) where T : IComparable<T>
+    private static int CompareRuntimeValues<T>(ImmutableArray<T> values, int left, int right, bool comparer)
+        where T : IComparable<T>
     {
         if (values.IsDefault)
-        { throw new ArgumentNullException(nameof(values)); }
+        {
+            throw new ArgumentNullException(nameof(values));
+        }
         var first = values[left];
         var second = values[right];
         ArgumentNullException.ThrowIfNull(first);
@@ -107,13 +125,7 @@ public sealed partial class DotnetApiInventoryTests
 
     private static bool CheckCountInvariant(string api, bool wrongClaim)
     {
-        foreach (var size in ImmutableArray.Create(
-            0,
-            1,
-            65
-        )
-
-        )
+        foreach (var size in ImmutableArray.Create(0, 1, 65))
         {
             var values = Enumerable.Range(0, size).ToImmutableArray();
             var observed = api switch
@@ -122,7 +134,7 @@ public sealed partial class DotnetApiInventoryTests
                 "P:System.Collections.Generic.Dictionary`2.Count" => values.ToDictionary(value => value).Count,
                 "P:System.Collections.Generic.Queue`1.Count" => new Queue<int>(values).Count,
                 "P:System.Collections.Generic.Stack`1.Count" => new Stack<int>(values).Count,
-                _ => throw new InvalidOperationException("Unregistered count invariant.")
+                _ => throw new InvalidOperationException("Unregistered count invariant."),
             };
             if ((observed >= 0) == wrongClaim)
             {

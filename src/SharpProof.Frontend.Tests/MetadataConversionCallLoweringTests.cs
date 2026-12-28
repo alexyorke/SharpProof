@@ -19,19 +19,42 @@ public sealed class MetadataConversionCallLoweringTests
     {
         const string declaration = "public readonly struct Header { public static implicit operator string(Header value) => \"text\"; }";
         var options = new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary);
-        var library = CSharpCompilation.Create("HeaderLibrary", [CSharpSyntaxTree.ParseText(declaration)], TestMetadataReferences.Platform, options);
+        var library = CSharpCompilation.Create(
+            "HeaderLibrary",
+            [CSharpSyntaxTree.ParseText(declaration)],
+            TestMetadataReferences.Platform,
+            options
+        );
         using var image = new MemoryStream();
+
         Assert.That(library.Emit(image).Success, Is.True);
+
         var tree = CSharpSyntaxTree.ParseText("public static class C { public static string Target(Header? value) => value; }");
-        var compilation = CSharpCompilation.Create("Consumer", [tree],
-            TestMetadataReferences.Platform.Add(MetadataReference.CreateFromImage(image.ToArray())), options);
-        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var compilation = CSharpCompilation.Create(
+            "Consumer",
+            [tree],
+            TestMetadataReferences.Platform.Add(MetadataReference.CreateFromImage(image.ToArray())),
+            options
+        );
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+            .DescendantNodes()
+            .OfType<MethodDeclarationSyntax>()
+            .Single();
         var model = compilation.GetSemanticModel(tree);
         var context = new TotalLoweringContext(new IrFactory(), model.GetDeclaredSymbol(syntax)!);
-        var lowered = RoslynProgramLowering.LowerCandidate(ControlFlowGraph.Create(syntax, model)!, context, static _ => true, null,
-            TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
+        var lowered = RoslynProgramLowering.LowerCandidate(
+            ControlFlowGraph.Create(syntax, model)!,
+            context,
+            static _ => true,
+            null,
+            TestContext.CurrentContext.CancellationToken,
+            opaqueCalls: true
+        );
+
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+
         var calls = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().ToArray();
+
         Assert.That(calls, Has.Length.EqualTo(1));
         Assert.That(IrOpaqueCallSite.Effects(context.Factory, calls[0].Operation), Is.EqualTo(IrOpaqueCallEffects.All));
     }
@@ -50,10 +73,14 @@ public sealed class MetadataConversionCallLoweringTests
     public void AMetadataConversionIsOneUnknownCall(string members, int calls)
     {
         ArgumentNullException.ThrowIfNull(members);
+
         using var subject = TypedProgramSubject.Create(members);
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+
         var opaque = OpaqueMembers(subject, lowering);
+
         Assert.That(opaque, Has.Length.EqualTo(calls), string.Join(", ", opaque));
         Assert.That(opaque.Count(static member => member.Contains("op_", StringComparison.Ordinal)), Is.GreaterThanOrEqualTo(1));
     }
@@ -63,10 +90,14 @@ public sealed class MetadataConversionCallLoweringTests
     public void TheOperandIsEvaluatedBeforeTheConversion()
     {
         using var subject = TypedProgramSubject.Create(
-            "object Target() { System.Xml.Linq.XName name = System.Environment.GetEnvironmentVariable(\"A\"); return name; }");
+            "object Target() { System.Xml.Linq.XName name = System.Environment.GetEnvironmentVariable(\"A\"); return name; }"
+        );
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+
         var members = OpaqueMembers(subject, lowering);
+
         Assert.That(members, Has.Length.EqualTo(2));
         using (Assert.EnterMultipleScope())
         {
@@ -80,10 +111,14 @@ public sealed class MetadataConversionCallLoweringTests
     public void AConversionInAnArgumentListIsEvaluatedInOrder()
     {
         using var subject = TypedProgramSubject.Create(
-            "object Target(System.Xml.Linq.XElement e, string a, string b) { return new System.Xml.Linq.XElement(a, e.Attribute(b)); }");
+            "object Target(System.Xml.Linq.XElement e, string a, string b) { return new System.Xml.Linq.XElement(a, e.Attribute(b)); }"
+        );
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+
         var members = OpaqueMembers(subject, lowering);
+
         // The `a` conversion, the `b` conversion, `Attribute`, then the constructor.
         Assert.That(members, Has.Length.EqualTo(4), string.Join(", ", members));
     }
@@ -94,8 +129,11 @@ public sealed class MetadataConversionCallLoweringTests
     {
         using var subject = TypedProgramSubject.Create("object Target(string s) { System.Xml.Linq.XName name = s; return name; }");
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+
         var call = lowering.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
+
         Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
     }
 
@@ -104,6 +142,7 @@ public sealed class MetadataConversionCallLoweringTests
     public void WithoutOpaqueCallsTheConversionIsNotLowered()
     {
         using var subject = TypedProgramSubject.Create("object Target(string s) { System.Xml.Linq.XName name = s; return name; }");
+
         Assert.That(subject.LowerSourceCalls(false, opaqueCalls: false).IsExact, Is.False);
     }
 
@@ -111,20 +150,32 @@ public sealed class MetadataConversionCallLoweringTests
     [Test]
     public void AnOperandTheModelCannotLowerLeavesTheConversionUnlowered()
     {
-        using var subject = TypedProgramSubject.Create("object Target(int x) { System.Xml.Linq.XName name = ((nint)x + 1).ToString(); return name; }");
+        using var subject = TypedProgramSubject.Create(
+            "object Target(int x) { System.Xml.Linq.XName name = ((nint)x + 1).ToString(); return name; }"
+        );
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+
         Assert.That(lowering.IsExact, Is.False);
-        Assert.That(OpaqueMembers(subject, lowering).Where(static member => member.Contains("op_Implicit", StringComparison.Ordinal)), Is.Empty);
+        Assert.That(
+            OpaqueMembers(subject, lowering).Where(static member => member.Contains("op_Implicit", StringComparison.Ordinal)),
+            Is.Empty
+        );
     }
 
     // The same operand under an operator of another assembly leaves the operator unlowered too.
     [Test]
     public void AnOperandTheModelCannotLowerLeavesAMetadataOperatorUnlowered()
     {
-        using var subject = TypedProgramSubject.Create("bool Target(System.Xml.Linq.XName name, int x) { return name == ((nint)x + 1).ToString(); }");
+        using var subject = TypedProgramSubject.Create(
+            "bool Target(System.Xml.Linq.XName name, int x) { return name == ((nint)x + 1).ToString(); }"
+        );
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+
         Assert.That(lowering.IsExact, Is.False);
-        Assert.That(OpaqueMembers(subject, lowering).Where(static member => member.Contains("op_Equality", StringComparison.Ordinal)), Is.Empty);
+        Assert.That(
+            OpaqueMembers(subject, lowering).Where(static member => member.Contains("op_Equality", StringComparison.Ordinal)),
+            Is.Empty
+        );
     }
 
     // A callee holding the conversion is expanded.
@@ -134,10 +185,17 @@ public sealed class MetadataConversionCallLoweringTests
         const string member = "object Target(Box box, string s) { return box.Run(s); }";
         const string types = "public sealed class Box { public object Run(string s) { System.Xml.Linq.XName name = s; return name; } }";
         using var subject = TypedProgramSubject.Create(member, types);
-        var session = TotalSourceCallSession.CreatePrepared(subject.Compilation, static _ => true, null,
-            TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
-        var lowered = new RoslynTotalProgramLowerer(subject.Context, TestContext.CurrentContext.CancellationToken, session)
-            .Lower(subject.Graph);
+        var session = TotalSourceCallSession.CreatePrepared(
+            subject.Compilation,
+            static _ => true,
+            null,
+            TestContext.CurrentContext.CancellationToken,
+            opaqueCalls: true
+        );
+        var lowered = new RoslynTotalProgramLowerer(subject.Context, TestContext.CurrentContext.CancellationToken, session).Lower(
+            subject.Graph
+        );
+
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
     }
 
@@ -146,10 +204,17 @@ public sealed class MetadataConversionCallLoweringTests
     public void TheVerifiedBodyAdmitsAConversion()
     {
         using var subject = TypedProgramSubject.Create("object Target(string s) { System.Xml.Linq.XName name = s; return name; }");
-        var session = TotalSourceCallSession.CreatePrepared(subject.Compilation, static _ => true, null,
-            TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
-        var lowered = new RoslynTotalProgramLowerer(subject.Context, TestContext.CurrentContext.CancellationToken, session)
-            .Lower(subject.Graph);
+        var session = TotalSourceCallSession.CreatePrepared(
+            subject.Compilation,
+            static _ => true,
+            null,
+            TestContext.CurrentContext.CancellationToken,
+            opaqueCalls: true
+        );
+        var lowered = new RoslynTotalProgramLowerer(subject.Context, TestContext.CurrentContext.CancellationToken, session).Lower(
+            subject.Graph
+        );
+
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
         Assert.That(OpaqueMembers(subject, lowered), Has.Length.EqualTo(1));
     }
@@ -160,6 +225,7 @@ public sealed class MetadataConversionCallLoweringTests
     {
         using var subject = TypedProgramSubject.Create("string Target(int n) { System.Index i = n; return i.ToString(); }");
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
         Assert.That(OpaqueMembers(subject, lowering), Has.Length.EqualTo(2));
     }
@@ -172,17 +238,29 @@ public sealed class MetadataConversionCallLoweringTests
     public void AnotherConversionIsNotAMetadataCall(string members)
     {
         ArgumentNullException.ThrowIfNull(members);
-        using var subject = TypedProgramSubject.Create(members,
-            "public readonly struct Wrapper { public readonly int Value; public Wrapper(int value) { Value = value; } public static implicit operator Wrapper(int? n) => new Wrapper(n ?? 0); }");
+
+        using var subject = TypedProgramSubject.Create(
+            members,
+            "public readonly struct Wrapper { public readonly int Value; public Wrapper(int value) { Value = value; } public static implicit operator Wrapper(int? n) => new Wrapper(n ?? 0); }"
+        );
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
-        Assert.That(OpaqueMembers(subject, lowering).Where(static member => member.Contains("op_Implicit", StringComparison.Ordinal)), Is.Empty);
+
+        Assert.That(
+            OpaqueMembers(subject, lowering).Where(static member => member.Contains("op_Implicit", StringComparison.Ordinal)),
+            Is.Empty
+        );
     }
 
     private static ImmutableArray<string> OpaqueMembers(TypedProgramSubject subject, FrontendProgramLoweringResult lowering)
     {
-        return [.. lowering.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>()
-            .Select(call => subject.Factory.GetString(subject.Factory.GetMemberInfo(call.Member).Name))
-            .Where(static name => name.StartsWith("opaque-call:", StringComparison.Ordinal))
-            .Select(static name => name["opaque-call:".Length..])];
+        return
+        [
+            .. lowering
+                .Program.Blocks.SelectMany(static block => block.Instructions)
+                .OfType<IrCallInstruction>()
+                .Select(call => subject.Factory.GetString(subject.Factory.GetMemberInfo(call.Member).Name))
+                .Where(static name => name.StartsWith("opaque-call:", StringComparison.Ordinal))
+                .Select(static name => name["opaque-call:".Length..]),
+        ];
     }
 }

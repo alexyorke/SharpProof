@@ -10,33 +10,52 @@ public sealed class ResourceBoundRuntimeOracleTests
     private static ResourceBoundCase Case(string body)
     {
         ArgumentNullException.ThrowIfNull(body);
-        return new(0, ResourceBoundShape.NestedLoops, $"public static void Target0({ResourceBoundCase.Parameters}) {{ {body} }}", ElementWidth: 4);
+        return new(
+            0,
+            ResourceBoundShape.NestedLoops,
+            $"public static void Target0({ResourceBoundCase.Parameters}) {{ {body} }}",
+            ElementWidth: 4
+        );
     }
 
     [Test]
     public void GenerationDependsOnlyOnTheSeedAndOrdinal()
     {
-        var first = Enumerable.Range(0, 40).Select(static ordinal => ResourceBoundProgramGenerator.Generate(12345, ordinal)).ToImmutableArray();
-        var second = Enumerable.Range(0, 40).Select(static ordinal => ResourceBoundProgramGenerator.Generate(12345, ordinal)).ToImmutableArray();
-        var other = Enumerable.Range(0, 40).Select(static ordinal => ResourceBoundProgramGenerator.Generate(54321, ordinal)).ToImmutableArray();
+        var first = Enumerable
+            .Range(0, 40)
+            .Select(static ordinal => ResourceBoundProgramGenerator.Generate(12345, ordinal))
+            .ToImmutableArray();
+        var second = Enumerable
+            .Range(0, 40)
+            .Select(static ordinal => ResourceBoundProgramGenerator.Generate(12345, ordinal))
+            .ToImmutableArray();
+        var other = Enumerable
+            .Range(0, 40)
+            .Select(static ordinal => ResourceBoundProgramGenerator.Generate(54321, ordinal))
+            .ToImmutableArray();
+
         Assert.That(second, Is.EqualTo(first));
-        Assert.That(other.Select(static item => item.Member),
-            Is.Not.EqualTo(first.Select(static item => item.Member)));
-        Assert.That(first.Select(static item => item.Shape).Distinct().Count(),
-            Is.EqualTo(ResourceBoundCase.ShapeCount));
+        Assert.That(other.Select(static item => item.Member), Is.Not.EqualTo(first.Select(static item => item.Member)));
+        Assert.That(first.Select(static item => item.Shape).Distinct().Count(), Is.EqualTo(ResourceBoundCase.ShapeCount));
     }
 
     [Test]
     public void ASmallRunProvesEveryControlShapeAndExecutesIt()
     {
         var summary = ResourceBoundRuntimeOracle.Run(40, 12345, TestContext.CurrentContext.CancellationToken);
+
         Assert.That(summary.Failures, Is.Empty, () => summary.Failures[0].Detail);
         Assert.That(summary.Passed, Is.True);
+
         var coverage = summary.Coverage;
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(coverage.ShapeMask, Is.EqualTo(ResourceBoundFuzzCoverage.AllShapes));
-            Assert.That(coverage.ProvenShapeMask & ResourceBoundFuzzCoverage.ProvableShapes, Is.EqualTo(ResourceBoundFuzzCoverage.ProvableShapes));
+            Assert.That(
+                coverage.ProvenShapeMask & ResourceBoundFuzzCoverage.ProvableShapes,
+                Is.EqualTo(ResourceBoundFuzzCoverage.ProvableShapes)
+            );
             Assert.That(coverage.NativeBounds, Is.EqualTo(coverage.ProvenCases));
             Assert.That(coverage.Executions, Is.GreaterThan(coverage.ProvenCases));
             Assert.That(coverage.TightCases, Is.Positive);
@@ -53,16 +72,26 @@ public sealed class ResourceBoundRuntimeOracleTests
     {
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(metric);
-        var result = ResourceBoundRuntimeOracle.Check([Case(body)], 1, claim => lowered switch
-        {
-            "Entries" => claim with { Entries = ResourceExpression.Zero },
-            "Arrays" => claim with { Arrays = ResourceExpression.Zero },
-            _ => claim with { Elements = ResourceExpression.Zero }
-        }, TestContext.CurrentContext.CancellationToken);
+
+        var result = ResourceBoundRuntimeOracle.Check(
+            [Case(body)],
+            1,
+            claim =>
+                lowered switch
+                {
+                    "Entries" => claim with { Entries = ResourceExpression.Zero },
+                    "Arrays" => claim with { Arrays = ResourceExpression.Zero },
+                    _ => claim with { Elements = ResourceExpression.Zero },
+                },
+            TestContext.CurrentContext.CancellationToken
+        );
+
         Assert.That(result.Proven, Is.EqualTo(1));
         Assert.That(result.Violating, Is.EqualTo(1));
-        Assert.That(result.Failures.Select(static failure => failure.Oracle),
-            Is.EquivalentTo(ImmutableArray.Create("resource-bound-sp0060", "resource-bound-native")));
+        Assert.That(
+            result.Failures.Select(static failure => failure.Oracle),
+            Is.EquivalentTo(ImmutableArray.Create("resource-bound-sp0060", "resource-bound-native"))
+        );
         Assert.That(result.Failures, Has.All.Property(nameof(FuzzFailure.Detail)).Contains(metric + " "));
     }
 
@@ -70,8 +99,13 @@ public sealed class ResourceBoundRuntimeOracleTests
     [Test]
     public void AnAllocationNoCountMarksFailsOnMeasuredBytes()
     {
-        var result = ResourceBoundRuntimeOracle.Check([Case("int k = new string('x', 64).Length; while (k > 0) { k--; }")], 1,
-            static claim => claim, TestContext.CurrentContext.CancellationToken);
+        var result = ResourceBoundRuntimeOracle.Check(
+            [Case("int k = new string('x', 64).Length; while (k > 0) { k--; }")],
+            1,
+            static claim => claim,
+            TestContext.CurrentContext.CancellationToken
+        );
+
         Assert.That(result.Proven, Is.EqualTo(1));
         Assert.That(result.Failures, Has.All.Property(nameof(FuzzFailure.Detail)).Contains("AllocatedBytes"));
         Assert.That(result.Failures, Has.Count.EqualTo(2));

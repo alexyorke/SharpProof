@@ -16,36 +16,45 @@ public sealed class DocumentedValidationClaimTests
     [Test]
     public async Task DocumentedNonNullParameterWithNonNullAttributeIsConsistent()
     {
-        var diagnostics = await Analyze("""
+        var diagnostics = await Analyze(
+            """
             using SharpProof.Attributes;
             public static class Fixture {
                 /// <param name="name">The name. Must not be null.</param>
                 public static int Length([NonNull] string name) => name.Length;
             }
             """,
-            DocumentedValidationSidecar.NonNull("name", "The name. Must not be null.", "Must not be null"));
+            DocumentedValidationSidecar.NonNull("name", "The name. Must not be null.", "Must not be null")
+        );
+
         AnalyzerTestHost.AssertIds(diagnostics, []);
     }
 
     [Test]
     public async Task DocumentedNonNullParameterWithoutDeclarationIsReported()
     {
-        var diagnostics = await Analyze("""
+        var diagnostics = await Analyze(
+            """
             public static class Fixture {
                 /// <param name="name">The name. Must not be null.</param>
                 public static int Length(string name) => name.Length;
             }
             """,
-            DocumentedValidationSidecar.NonNull("name", "The name. Must not be null.", "Must not be null"));
+            DocumentedValidationSidecar.NonNull("name", "The name. Must not be null.", "Must not be null")
+        );
+
         AnalyzerTestHost.AssertIds(diagnostics, [Rule]);
-        AnalyzerTestHost.AssertMessageContains(diagnostics[0],
-            "Parameter 'name' is documented as 'Must not be null', but neither a NonNull attribute");
+        AnalyzerTestHost.AssertMessageContains(
+            diagnostics[0],
+            "Parameter 'name' is documented as 'Must not be null', but neither a NonNull attribute"
+        );
     }
 
     [Test]
     public async Task DocumentedNonNullParameterWithPrologueNullTestIsConsistent()
     {
-        var diagnostics = await Analyze("""
+        var diagnostics = await Analyze(
+            """
             using SharpProof.Attributes;
             public static class Fixture {
                 /// <param name="name">Must not be null.</param>
@@ -55,14 +64,17 @@ public sealed class DocumentedValidationClaimTests
                 }
             }
             """,
-            DocumentedValidationSidecar.NonNull("name", "Must not be null.", "Must not be null"));
+            DocumentedValidationSidecar.NonNull("name", "Must not be null.", "Must not be null")
+        );
+
         AnalyzerTestHost.AssertIds(diagnostics, []);
     }
 
     [Test]
     public async Task DocumentedNonNullParameterWithPatternNullTestIsConsistent()
     {
-        var diagnostics = await Analyze("""
+        var diagnostics = await Analyze(
+            """
             using SharpProof.Attributes;
             public static class Fixture {
                 /// <param name="name">Must not be null.</param>
@@ -72,44 +84,55 @@ public sealed class DocumentedValidationClaimTests
                 }
             }
             """,
-            DocumentedValidationSidecar.NonNull("name", "Must not be null.", "Must not be null"));
+            DocumentedValidationSidecar.NonNull("name", "Must not be null.", "Must not be null")
+        );
+
         AnalyzerTestHost.AssertIds(diagnostics, []);
     }
 
     [Test]
     public async Task DocumentedRangeMatchedByInRangeIsConsistent()
     {
-        var diagnostics = await Analyze("""
+        var diagnostics = await Analyze(
+            """
             using SharpProof.Attributes;
             public static class Fixture {
                 /// <param name="page">Page number. Must be between 1 and 100.</param>
                 public static int Get([InRange(1, 100)] int page) => page;
             }
             """,
-            DocumentedValidationSidecar.Interval("page", "Page number. Must be between 1 and 100.", 1, 100, "Must be between 1 and 100"));
+            DocumentedValidationSidecar.Interval("page", "Page number. Must be between 1 and 100.", 1, 100, "Must be between 1 and 100")
+        );
+
         AnalyzerTestHost.AssertIds(diagnostics, []);
     }
 
     [Test]
     public async Task DocumentedRangeWiderThanInRangeIsReported()
     {
-        var diagnostics = await Analyze("""
+        var diagnostics = await Analyze(
+            """
             using SharpProof.Attributes;
             public static class Fixture {
                 /// <param name="page">Must be between 1 and 100.</param>
                 public static int Get([InRange(1, 50)] int page) => page;
             }
             """,
-            DocumentedValidationSidecar.Interval("page", "Must be between 1 and 100.", 1, 100, "Must be between 1 and 100"));
+            DocumentedValidationSidecar.Interval("page", "Must be between 1 and 100.", 1, 100, "Must be between 1 and 100")
+        );
+
         AnalyzerTestHost.AssertIds(diagnostics, [Rule]);
-        AnalyzerTestHost.AssertMessageContains(diagnostics[0],
-            "documented as 'Must be between 1 and 100', but its declarations and runtime guards admit 1 through 50");
+        AnalyzerTestHost.AssertMessageContains(
+            diagnostics[0],
+            "documented as 'Must be between 1 and 100', but its declarations and runtime guards admit 1 through 50"
+        );
     }
 
     [Test]
     public async Task DocumentedRangeMatchedByPrologueConjunctionIsConsistent()
     {
-        var diagnostics = await Analyze("""
+        var diagnostics = await Analyze(
+            """
             using SharpProof.Attributes;
             public static class Fixture {
                 /// <param name="page">Must be between 1 and 100 inclusive.</param>
@@ -119,14 +142,23 @@ public sealed class DocumentedValidationClaimTests
                 }
             }
             """,
-            DocumentedValidationSidecar.Interval("page", "Must be between 1 and 100 inclusive.", 1, 100, "Must be between 1 and 100 inclusive"));
+            DocumentedValidationSidecar.Interval(
+                "page",
+                "Must be between 1 and 100 inclusive.",
+                1,
+                100,
+                "Must be between 1 and 100 inclusive"
+            )
+        );
+
         AnalyzerTestHost.AssertIds(diagnostics, []);
     }
 
     [Test]
     public async Task DocumentedRangeWithConstantOnTheLeftIsConsistent()
     {
-        var diagnostics = await Analyze("""
+        var diagnostics = await Analyze(
+            """
             using SharpProof.Attributes;
             public static class Fixture {
                 /// <param name="page">Must be between 1 and 100.</param>
@@ -136,14 +168,17 @@ public sealed class DocumentedValidationClaimTests
                 }
             }
             """,
-            DocumentedValidationSidecar.Interval("page", "Must be between 1 and 100.", 1, 100, "Must be between 1 and 100"));
+            DocumentedValidationSidecar.Interval("page", "Must be between 1 and 100.", 1, 100, "Must be between 1 and 100")
+        );
+
         AnalyzerTestHost.AssertIds(diagnostics, []);
     }
 
     [Test]
     public async Task DocumentedRangeWithOnlyALowerPrologueBoundIsReported()
     {
-        var diagnostics = await Analyze("""
+        var diagnostics = await Analyze(
+            """
             using SharpProof.Attributes;
             public static class Fixture {
                 /// <param name="page">Must be between 1 and 100.</param>
@@ -153,45 +188,55 @@ public sealed class DocumentedValidationClaimTests
                 }
             }
             """,
-            DocumentedValidationSidecar.Interval("page", "Must be between 1 and 100.", 1, 100, "Must be between 1 and 100"));
+            DocumentedValidationSidecar.Interval("page", "Must be between 1 and 100.", 1, 100, "Must be between 1 and 100")
+        );
+
         AnalyzerTestHost.AssertIds(diagnostics, [Rule]);
-        AnalyzerTestHost.AssertMessageContains(diagnostics[0],
-            "its declarations and runtime guards admit at least 1");
+        AnalyzerTestHost.AssertMessageContains(diagnostics[0], "its declarations and runtime guards admit at least 1");
     }
 
     [Test]
     public async Task DocumentedRangeWithoutAnyDeclarationIsReported()
     {
-        var diagnostics = await Analyze("""
+        var diagnostics = await Analyze(
+            """
             public static class Fixture {
                 /// <param name="page">Must be between 1 and 100.</param>
                 public static int Get(int page) => page;
             }
             """,
-            DocumentedValidationSidecar.Interval("page", "Must be between 1 and 100.", 1, 100, "Must be between 1 and 100"));
+            DocumentedValidationSidecar.Interval("page", "Must be between 1 and 100.", 1, 100, "Must be between 1 and 100")
+        );
+
         AnalyzerTestHost.AssertIds(diagnostics, [Rule]);
-        AnalyzerTestHost.AssertMessageContains(diagnostics[0],
-            "neither a Positive or InRange attribute, a Contract.Requires clause, nor a runtime guard bounds it");
+        AnalyzerTestHost.AssertMessageContains(
+            diagnostics[0],
+            "neither a Positive or InRange attribute, a Contract.Requires clause, nor a runtime guard bounds it"
+        );
     }
 
     [Test]
     public async Task DocumentedPositiveMatchedByPositiveAttributeIsConsistent()
     {
-        var diagnostics = await Analyze("""
+        var diagnostics = await Analyze(
+            """
             using SharpProof.Attributes;
             public static class Fixture {
                 /// <param name="count">Must be positive.</param>
                 public static int Repeat([Positive] int count) => count;
             }
             """,
-            DocumentedValidationSidecar.Interval("count", "Must be positive.", 1, null, "Must be positive"));
+            DocumentedValidationSidecar.Interval("count", "Must be positive.", 1, null, "Must be positive")
+        );
+
         AnalyzerTestHost.AssertIds(diagnostics, []);
     }
 
     [Test]
     public async Task DocumentedPositiveMatchedByPrologueIsConsistent()
     {
-        var diagnostics = await Analyze("""
+        var diagnostics = await Analyze(
+            """
             using SharpProof.Attributes;
             public static class Fixture {
                 /// <param name="count">Must be greater than zero.</param>
@@ -201,14 +246,17 @@ public sealed class DocumentedValidationClaimTests
                 }
             }
             """,
-            DocumentedValidationSidecar.Interval("count", "Must be greater than zero.", 1, null, "Must be greater than zero"));
+            DocumentedValidationSidecar.Interval("count", "Must be greater than zero.", 1, null, "Must be greater than zero")
+        );
+
         AnalyzerTestHost.AssertIds(diagnostics, []);
     }
 
     [Test]
     public async Task DocumentedAtLeastAndAtMostAreMatchedByPrologue()
     {
-        var diagnostics = await Analyze("""
+        var diagnostics = await Analyze(
+            """
             using SharpProof.Attributes;
             public static class Fixture {
                 /// <param name="value">Must be at least 2. Must be at most 9.</param>
@@ -220,14 +268,17 @@ public sealed class DocumentedValidationClaimTests
             }
             """,
             DocumentedValidationSidecar.Interval("value", "Must be at least 2. Must be at most 9.", 2, null, "Must be at least 2"),
-            DocumentedValidationSidecar.Interval("value", "Must be at least 2. Must be at most 9.", null, 9, "Must be at most 9"));
+            DocumentedValidationSidecar.Interval("value", "Must be at least 2. Must be at most 9.", null, 9, "Must be at most 9")
+        );
+
         AnalyzerTestHost.AssertIds(diagnostics, []);
     }
 
     [Test]
     public async Task DocumentedRangeAgainstAnUnreadableClauseIsSilent()
     {
-        var diagnostics = await Analyze("""
+        var diagnostics = await Analyze(
+            """
             using SharpProof.Attributes;
             public static class Fixture {
                 /// <param name="name">Must not be null.</param>
@@ -238,7 +289,9 @@ public sealed class DocumentedValidationClaimTests
                 private static bool Check(string value) => value is not null;
             }
             """,
-            DocumentedValidationSidecar.NonNull("name", "Must not be null.", "Must not be null"));
+            DocumentedValidationSidecar.NonNull("name", "Must not be null.", "Must not be null")
+        );
+
         AnalyzerTestHost.AssertIds(diagnostics, []);
     }
 
@@ -247,26 +300,32 @@ public sealed class DocumentedValidationClaimTests
     [Test]
     public async Task ProseWithoutAnAcceptedEntryIsNotCompared()
     {
-        var diagnostics = await Analyze("""
+        var diagnostics = await Analyze(
+            """
             public static class Fixture {
                 /// <param name="name">Must not be null or empty.</param>
                 /// <param name="page">Must be between 1 and 100 exclusive.</param>
                 public static int Get(string name, int page) => page;
             }
-            """);
+            """
+        );
+
         AnalyzerTestHost.AssertIds(diagnostics, []);
     }
 
     [Test]
     public async Task RangeClaimsOnANonIntegralParameterAreNotCompared()
     {
-        var diagnostics = await Analyze("""
+        var diagnostics = await Analyze(
+            """
             public static class Fixture {
                 /// <param name="ratio">Must be between 0 and 1.</param>
                 public static double Scale(double ratio) => ratio;
             }
             """,
-            DocumentedValidationSidecar.Interval("ratio", "Must be between 0 and 1.", 0, 1, "Must be between 0 and 1"));
+            DocumentedValidationSidecar.Interval("ratio", "Must be between 0 and 1.", 0, 1, "Must be between 0 and 1")
+        );
+
         AnalyzerTestHost.AssertIds(diagnostics, []);
     }
 
@@ -274,21 +333,25 @@ public sealed class DocumentedValidationClaimTests
     [Test]
     public async Task AContradictoryAcceptedRangeIsNotCompared()
     {
-        var diagnostics = await Analyze("""
+        var diagnostics = await Analyze(
+            """
             using SharpProof.Attributes;
             public static class Fixture {
                 /// <param name="page">Must be between 5 and 1.</param>
                 public static int Get([InRange(1, 2)] int page) => page;
             }
             """,
-            DocumentedValidationSidecar.Interval("page", "Must be between 5 and 1.", 5, 1, "Must be between 5 and 1"));
+            DocumentedValidationSidecar.Interval("page", "Must be between 5 and 1.", 5, 1, "Must be between 5 and 1")
+        );
+
         AnalyzerTestHost.AssertIds(diagnostics, []);
     }
 
     [Test]
     public async Task ACompanionContractIsNotComparedWithTheTargetDocumentation()
     {
-        var diagnostics = await Analyze("""
+        var diagnostics = await Analyze(
+            """
             using SharpProof.Attributes;
             public static class Fixture {
                 /// <param name="page">Must be between 1 and 100.</param>
@@ -302,27 +365,33 @@ public sealed class DocumentedValidationClaimTests
                 }
             }
             """,
-            DocumentedValidationSidecar.Interval("page", "Must be between 1 and 100.", 1, 100, "Must be between 1 and 100"));
+            DocumentedValidationSidecar.Interval("page", "Must be between 1 and 100.", 1, 100, "Must be between 1 and 100")
+        );
+
         AnalyzerTestHost.AssertIds(diagnostics, []);
     }
 
     [Test]
     public async Task ARefParameterIsNotCompared()
     {
-        var diagnostics = await Analyze("""
+        var diagnostics = await Analyze(
+            """
             public static class Fixture {
                 /// <param name="count">Must be positive.</param>
                 public static void Adjust(ref int count) => count++;
             }
             """,
-            DocumentedValidationSidecar.Interval("count", "Must be positive.", 1, null, "Must be positive"));
+            DocumentedValidationSidecar.Interval("count", "Must be positive.", 1, null, "Must be positive")
+        );
+
         AnalyzerTestHost.AssertIds(diagnostics, []);
     }
 
     [Test]
     public async Task DocumentedNonNullReturnWithNonNullReturnAttributeIsConsistent()
     {
-        var diagnostics = await Analyze("""
+        var diagnostics = await Analyze(
+            """
             using SharpProof.Attributes;
             public static class Fixture {
                 /// <returns>The name. Must not be null.</returns>
@@ -330,29 +399,34 @@ public sealed class DocumentedValidationClaimTests
                 public static string Name() => "x";
             }
             """,
-            DocumentedValidationSidecar.NonNull(DocumentationText.ReturnKey, "The name. Must not be null.", "Must not be null"));
+            DocumentedValidationSidecar.NonNull(DocumentationText.ReturnKey, "The name. Must not be null.", "Must not be null")
+        );
+
         AnalyzerTestHost.AssertIds(diagnostics, []);
     }
 
     [Test]
     public async Task DocumentedNonNullReturnWithoutDeclarationIsReported()
     {
-        var diagnostics = await Analyze("""
+        var diagnostics = await Analyze(
+            """
             public static class Fixture {
                 /// <returns>Must not be null.</returns>
                 public static string Name() => "x";
             }
             """,
-            DocumentedValidationSidecar.NonNull(DocumentationText.ReturnKey, "Must not be null.", "Must not be null"));
+            DocumentedValidationSidecar.NonNull(DocumentationText.ReturnKey, "Must not be null.", "Must not be null")
+        );
+
         AnalyzerTestHost.AssertIds(diagnostics, [Rule]);
-        AnalyzerTestHost.AssertMessageContains(diagnostics[0],
-            "The return value of 'Name' is documented as 'Must not be null'");
+        AnalyzerTestHost.AssertMessageContains(diagnostics[0], "The return value of 'Name' is documented as 'Must not be null'");
     }
 
     [Test]
     public async Task DocumentedReturnLowerBoundMatchedByEnsuresIsConsistent()
     {
-        var diagnostics = await Analyze("""
+        var diagnostics = await Analyze(
+            """
             using SharpProof.Attributes;
             public static class Fixture {
                 /// <returns>Must be at least 0.</returns>
@@ -362,23 +436,30 @@ public sealed class DocumentedValidationClaimTests
                 }
             }
             """,
-            DocumentedValidationSidecar.Interval(DocumentationText.ReturnKey, "Must be at least 0.", 0, null, "Must be at least 0"));
+            DocumentedValidationSidecar.Interval(DocumentationText.ReturnKey, "Must be at least 0.", 0, null, "Must be at least 0")
+        );
+
         AnalyzerTestHost.AssertIds(diagnostics, []);
     }
 
     [Test]
     public async Task DocumentedPositiveReturnWithoutDeclarationIsReported()
     {
-        var diagnostics = await Analyze("""
+        var diagnostics = await Analyze(
+            """
             public static class Fixture {
                 /// <returns>Must be positive.</returns>
                 public static int Square(int value) => value * value;
             }
             """,
-            DocumentedValidationSidecar.Interval(DocumentationText.ReturnKey, "Must be positive.", 1, null, "Must be positive"));
+            DocumentedValidationSidecar.Interval(DocumentationText.ReturnKey, "Must be positive.", 1, null, "Must be positive")
+        );
+
         AnalyzerTestHost.AssertIds(diagnostics, [Rule]);
-        AnalyzerTestHost.AssertMessageContains(diagnostics[0],
-            "no [return: Positive], [return: InRange] attribute or Contract.Ensures bounds it");
+        AnalyzerTestHost.AssertMessageContains(
+            diagnostics[0],
+            "no [return: Positive], [return: InRange] attribute or Contract.Ensures bounds it"
+        );
     }
 
     // The strict profile is the consumer default and always runs symbol analysis. The
@@ -389,7 +470,8 @@ public sealed class DocumentedValidationClaimTests
     [Test]
     public async Task AdvisoryProfileRunsDocumentationChecksWithoutSharpProofAttributes()
     {
-        var diagnostics = await DocumentedValidationSidecar.AnalyzeAsync("""
+        var diagnostics = await DocumentedValidationSidecar.AnalyzeAsync(
+            """
             public static class Fixture {
                 /// <param name="name">Must not be null.</param>
                 public static int Length(string name) => name.Length;
@@ -397,8 +479,9 @@ public sealed class DocumentedValidationClaimTests
             """,
             [Rule],
             "advisory",
-            DocumentedValidationSidecar.File(
-                DocumentedValidationSidecar.NonNull("name", "Must not be null.", "Must not be null")));
+            DocumentedValidationSidecar.File(DocumentedValidationSidecar.NonNull("name", "Must not be null.", "Must not be null"))
+        );
+
         AnalyzerTestHost.AssertIds(diagnostics, [Rule]);
     }
 
@@ -407,7 +490,8 @@ public sealed class DocumentedValidationClaimTests
     [Test]
     public async Task ANestedCallablesPostconditionDoesNotBoundTheEnclosingReturn()
     {
-        var diagnostics = await Analyze("""
+        var diagnostics = await Analyze(
+            """
             using SharpProof.Attributes;
             public static class Fixture {
                 /// <returns>Must be positive.</returns>
@@ -420,10 +504,14 @@ public sealed class DocumentedValidationClaimTests
                 }
             }
             """,
-            DocumentedValidationSidecar.Interval(DocumentationText.ReturnKey, "Must be positive.", 1, null, "Must be positive"));
+            DocumentedValidationSidecar.Interval(DocumentationText.ReturnKey, "Must be positive.", 1, null, "Must be positive")
+        );
+
         AnalyzerTestHost.AssertIds(diagnostics, [Rule]);
-        AnalyzerTestHost.AssertMessageContains(diagnostics[0],
-            "no [return: Positive], [return: InRange] attribute or Contract.Ensures bounds it");
+        AnalyzerTestHost.AssertMessageContains(
+            diagnostics[0],
+            "no [return: Positive], [return: InRange] attribute or Contract.Ensures bounds it"
+        );
     }
 
     // A valid SharpProofSuppress on the method suppresses its documentation checks, as it does the
@@ -431,7 +519,8 @@ public sealed class DocumentedValidationClaimTests
     [Test]
     public async Task ASuppressedMethodsDocumentationIsNotChecked()
     {
-        var diagnostics = await Analyze("""
+        var diagnostics = await Analyze(
+            """
             using SharpProof.Attributes;
             public static class Fixture {
                 /// <param name="value">Must be positive.</param>
@@ -439,7 +528,9 @@ public sealed class DocumentedValidationClaimTests
                 public static int Square(int value) => value * value;
             }
             """,
-            DocumentedValidationSidecar.Interval("value", "Must be positive.", 1, null, "Must be positive"));
+            DocumentedValidationSidecar.Interval("value", "Must be positive.", 1, null, "Must be positive")
+        );
+
         AnalyzerTestHost.AssertIds(diagnostics, []);
     }
 

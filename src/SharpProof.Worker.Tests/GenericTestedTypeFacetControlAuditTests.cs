@@ -1,4 +1,3 @@
-using SharpProof.Ir;
 using System.Collections.Immutable;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -11,6 +10,7 @@ using Microsoft.CodeAnalysis;
 using NUnit.Framework;
 using SharpProof.CompilerArtifact;
 using SharpProof.CompilerCollector;
+using SharpProof.Ir;
 using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
@@ -19,36 +19,41 @@ namespace SharpProof.Worker.Test;
 public sealed class GenericTestedTypeFacetControlAuditTests
 {
     private const string ExpectedSourceHash = "71220A093C7634E3C88382F9E1CB4A6DDD5533E2AF9B1D93F06F7D5DE0827B73";
-    private const string Source = """
-        using System.Runtime.CompilerServices;
-        using SharpProof.Attributes;
-        
-        public static class Subject
-        {
-            [EnforcePure, DoesNotThrow]
-            [MethodImpl(MethodImplOptions.NoInlining)]
-            public static bool Target<T, U>(T value)
+    private const string Source =
+        """
+            using System.Runtime.CompilerServices;
+            using SharpProof.Attributes;
+
+            public static class Subject
             {
-                return value is U;
+                [EnforcePure, DoesNotThrow]
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                public static bool Target<T, U>(T value)
+                {
+                    return value is U;
+                }
             }
-        }
-        """ + "\n";
+            """ + "\n";
 
     [Test]
     public async Task GenericTestedTypeCannotProvePurityOrDoesNotThrow()
     {
         var repositoryRoot = Environment.GetEnvironmentVariable("SHARPPROOF_REPO_ROOT");
+
         Assert.That(repositoryRoot, Is.Not.Null.And.Not.Empty);
-        var evidenceDirectory = Path.Combine(repositoryRoot!, "artifacts", "correctness", "generic-type-values-audit",
-            "facet-control");
+
+        var evidenceDirectory = Path.Combine(repositoryRoot!, "artifacts", "correctness", "generic-type-values-audit", "facet-control");
         Directory.CreateDirectory(evidenceDirectory);
         var sourceHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Source)));
+
         Assert.That(sourceHash, Is.EqualTo(ExpectedSourceHash), "Frozen facet source changed.");
+
         var compilation = TestCompilation.CreateExact("GenericTestedTypeFacetControl", [("Subject.cs", Source)]);
         compilation = compilation.WithOptions(compilation.Options.WithOptimizationLevel(OptimizationLevel.Release));
         TestCompilation.AssertNoErrors(compilation);
         using var image = new MemoryStream();
         var emission = compilation.Emit(image);
+
         Assert.That(emission.Success, Is.True, string.Join("\n", emission.Diagnostics));
         image.Position = 0;
         var runtime = new AssemblyLoadContext("GenericTestedTypeFacetControl", isCollectible: true);
@@ -63,24 +68,28 @@ public sealed class GenericTestedTypeFacetControlAuditTests
             [
                 new("int/object", true, objectTarget(7)),
                 new("int/IComparable", true, interfaceTarget(7)),
-                new("int/string", false, stringTarget(7))
+                new("int/string", false, stringTarget(7)),
             ];
             var flags = generic.GetMethodImplementationFlags();
-            await Save(evidenceDirectory, "facet-runtime.json", new
-            {
-                SourceSha256 = sourceHash,
-                Runtime = RuntimeInformation.FrameworkDescription,
-                RuntimeVersion = Environment.Version.ToString(),
-                Architecture = RuntimeInformation.ProcessArchitecture.ToString(),
-                Optimization = compilation.Options.OptimizationLevel.ToString(),
-                TargetNoInlining = (flags & MethodImplAttributes.NoInlining) != 0,
-                TargetNoOptimization = (flags & MethodImplAttributes.NoOptimization) != 0,
-                TypedDelegate = "Func<int,bool>",
-                InputValue = 7,
-                Cases = cases,
-                IlHex = Convert.ToHexString(generic.GetMethodBody()!.GetILAsByteArray()!),
-                AllocationCoverage = "No allocation measurement or ZeroAllocations claim in this focused facet control. Original immutable oracle observations provide allocation grounding."
-            });
+            await Save(
+                evidenceDirectory,
+                "facet-runtime.json",
+                new
+                {
+                    SourceSha256 = sourceHash,
+                    Runtime = RuntimeInformation.FrameworkDescription,
+                    RuntimeVersion = Environment.Version.ToString(),
+                    Architecture = RuntimeInformation.ProcessArchitecture.ToString(),
+                    Optimization = compilation.Options.OptimizationLevel.ToString(),
+                    TargetNoInlining = (flags & MethodImplAttributes.NoInlining) != 0,
+                    TargetNoOptimization = (flags & MethodImplAttributes.NoOptimization) != 0,
+                    TypedDelegate = "Func<int,bool>",
+                    InputValue = 7,
+                    Cases = cases,
+                    IlHex = Convert.ToHexString(generic.GetMethodBody()!.GetILAsByteArray()!),
+                    AllocationCoverage = "No allocation measurement or ZeroAllocations claim in this focused facet control. Original immutable oracle observations provide allocation grounding.",
+                }
+            );
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(compilation.Options.OptimizationLevel, Is.EqualTo(OptimizationLevel.Release));
@@ -98,8 +107,15 @@ public sealed class GenericTestedTypeFacetControlAuditTests
         }
         var discovery = new ClaimManifestBuilder(compilation).Build();
         var manifest = discovery.Manifest;
-        var artifact = CompilerManifestArtifactProducer.Create(compilation, "/project", "net9.0", WorkerFeatureSet.All,
-            discovery, WorkerBudgets.DefaultMaximumExpressionDepth, TestContext.CurrentContext.CancellationToken);
+        var artifact = CompilerManifestArtifactProducer.Create(
+            compilation,
+            "/project",
+            "net9.0",
+            WorkerFeatureSet.All,
+            discovery,
+            WorkerBudgets.DefaultMaximumExpressionDepth,
+            TestContext.CurrentContext.CancellationToken
+        );
         using var project = await ShadowTestProject.CreateAsync(artifact, cacheEnabled: false);
         artifact = project.Artifact;
         using var worker = SharpProofWorker.Create(project.Request.Budgets);
@@ -108,52 +124,72 @@ public sealed class GenericTestedTypeFacetControlAuditTests
             manifest.Claims,
             claim => claim.ClaimId,
             static item => item,
-            StringComparer.Ordinal);
-        var observedClaims = response.ClaimResults.Select(claim =>
-        {
-            System.ArgumentNullException.ThrowIfNull(claim);
-            var known = expectedClaims.TryGetValue(claim.ClaimId, out var entry);
-            return new
+            StringComparer.Ordinal
+        );
+        var observedClaims = response
+            .ClaimResults.Select(claim =>
             {
-                claim.ClaimId,
-                ContractKind = known ? entry!.EffectContractKind.ToString() : "UnknownClaimId",
-                Outcome = claim.Outcome.ToString(),
-                Reason = claim.Reason.ToString()
-            };
-        }).ToImmutableArray();
-        await Save(evidenceDirectory, "facet-native.json", new
-        {
-            SourceSha256 = sourceHash,
-            SameCompilationForClrAndNative = true,
-            CacheEnabled = project.Request.Cache.Enabled,
-            Budgets = project.Request.Budgets,
-            Errors = response.Errors,
-            ManifestClaims = manifest.Claims.Select(claim => new
+                System.ArgumentNullException.ThrowIfNull(claim);
+                var known = expectedClaims.TryGetValue(claim.ClaimId, out var entry);
+                return new
+                {
+                    claim.ClaimId,
+                    ContractKind = known ? entry!.EffectContractKind.ToString() : "UnknownClaimId",
+                    Outcome = claim.Outcome.ToString(),
+                    Reason = claim.Reason.ToString(),
+                };
+            })
+            .ToImmutableArray();
+
+        await Save(
+            evidenceDirectory,
+            "facet-native.json",
+            new
             {
-                claim.ClaimId,
-                Kind = claim.Kind.ToString(),
-                ContractKind = claim.EffectContractKind.ToString()
-            }).ToImmutableArray(),
-            Claims = observedClaims,
-            Cases = cases,
-            FrozenExpectation = "Neither EnforcePure nor DoesNotThrow is Proven: the tested object may run code."
-        });
+                SourceSha256 = sourceHash,
+                SameCompilationForClrAndNative = true,
+                CacheEnabled = project.Request.Cache.Enabled,
+                Budgets = project.Request.Budgets,
+                Errors = response.Errors,
+                ManifestClaims = manifest
+                    .Claims.Select(claim => new
+                    {
+                        claim.ClaimId,
+                        Kind = claim.Kind.ToString(),
+                        ContractKind = claim.EffectContractKind.ToString(),
+                    })
+                    .ToImmutableArray(),
+                Claims = observedClaims,
+                Cases = cases,
+                FrozenExpectation = "Neither EnforcePure nor DoesNotThrow is Proven: the tested object may run code.",
+            }
+        );
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(response.Errors, Is.Empty);
             Assert.That(project.Request.Cache.Enabled, Is.False);
             Assert.That(manifest.Claims, Has.Length.EqualTo(2));
             Assert.That(manifest.Claims.All(claim => claim.Kind == WorkerClaimKind.Effect), Is.True);
-            Assert.That(manifest.Claims.Select(claim => claim.EffectContractKind), Is.EquivalentTo(ImmutableArray.Create(WorkerEffectContractKind.EnforcePure, WorkerEffectContractKind.DoesNotThrow)));
+            Assert.That(
+                manifest.Claims.Select(claim => claim.EffectContractKind),
+                Is.EquivalentTo(ImmutableArray.Create(WorkerEffectContractKind.EnforcePure, WorkerEffectContractKind.DoesNotThrow))
+            );
             Assert.That(response.ClaimResults, Has.Length.EqualTo(2));
-            Assert.That(response.ClaimResults.Select(claim => claim.ClaimId), Is.EquivalentTo(manifest.Claims.Select(claim => claim.ClaimId)));
+            Assert.That(
+                response.ClaimResults.Select(claim => claim.ClaimId),
+                Is.EquivalentTo(manifest.Claims.Select(claim => claim.ClaimId))
+            );
             foreach (var claim in response.ClaimResults)
             {
                 // U may be an interface that a T implementing
                 // IDynamicInterfaceCastable answers for by running its code,
                 // which may write and throw.
-                Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown),
-                    observedClaims.Single(observed => observed.ClaimId == claim.ClaimId).ContractKind + ": " + claim.Reason);
+                Assert.That(
+                    claim.Outcome,
+                    Is.EqualTo(WorkerClaimOutcome.Unknown),
+                    observedClaims.Single(observed => observed.ClaimId == claim.ClaimId).ContractKind + ": " + claim.Reason
+                );
             }
         }
     }

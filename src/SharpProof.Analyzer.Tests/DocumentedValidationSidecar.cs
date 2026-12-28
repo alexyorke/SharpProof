@@ -54,26 +54,21 @@ internal static class DocumentedValidationSidecar
         string source,
         string[] enabledIds,
         string profile,
-        params AdditionalText[] files)
+        params AdditionalText[] files
+    )
     {
         var compilation = AnalyzerTestHost.CreateCompilation(source, enabledIds);
         var values = ImmutableDictionary.CreateRange(
             StringComparer.OrdinalIgnoreCase,
             [
                 KeyValuePair.Create("build_property.SharpProofProfile", profile),
-                KeyValuePair.Create("build_property.SharpProofFeatures", "contracts")
-            ]);
+                KeyValuePair.Create("build_property.SharpProofFeatures", "contracts"),
+            ]
+        );
         return AnalyzerTestHost.AnalyzeAsync(compilation, values, ImmutableArray.Create(files));
     }
 
-    private static string Entry(
-        string subject,
-        string text,
-        string status,
-        string kind,
-        long? lower,
-        long? upper,
-        string sourceText)
+    private static string Entry(string subject, string text, string status, string kind, long? lower, long? upper, string sourceText)
     {
         var fields = new Dictionary<string, object?>
         {

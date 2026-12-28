@@ -17,16 +17,20 @@ public sealed class OrdinaryCanceledProcessCleanupTests
         using var directory = new TempDirectory("SharpProof-gate-process-cancel-");
         var executable = await CreateBlockingExecutableAsync(directory.FullName);
         var start = GateProcess.CreateCaptured(executable, directory.FullName);
-        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(
-            TestContext.CurrentContext.CancellationToken);
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.CurrentContext.CancellationToken);
         var operation = GateProcess.RunCapturedAsync(start, cancellation.Token);
         var processId = -1;
         try
         {
             processId = await WaitForChildAsync(directory.FullName);
             await cancellation.CancelAsync();
-            await Assert.ThatAsync(async () => { _ = await operation; },
-                Throws.InstanceOf<OperationCanceledException>());
+            await Assert.ThatAsync(
+                async () =>
+                {
+                    _ = await operation;
+                },
+                Throws.InstanceOf<OperationCanceledException>()
+            );
             Assert.That(await ChildExitedAsync(processId), Is.True);
         }
         finally
@@ -36,9 +40,7 @@ public sealed class OrdinaryCanceledProcessCleanupTests
             {
                 _ = await operation;
             }
-            catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
-            {
-            }
+            catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
             finally
             {
                 await StopChildIfRunningAsync(processId);
@@ -51,17 +53,26 @@ public sealed class OrdinaryCanceledProcessCleanupTests
     {
         using var directory = new TempDirectory("SharpProof-git-blob-cancel-");
         var executable = await CreateBlockingExecutableAsync(directory.FullName);
-        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(
-            TestContext.CurrentContext.CancellationToken);
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.CurrentContext.CancellationToken);
         var operation = OpenSourceCorpusImporter.ReadGitBlobAsync(
-            directory.FullName, "commit", "ordinary.cs", cancellation.Token, executable);
+            directory.FullName,
+            "commit",
+            "ordinary.cs",
+            cancellation.Token,
+            executable
+        );
         var processId = -1;
         try
         {
             processId = await WaitForChildAsync(directory.FullName);
             await cancellation.CancelAsync();
-            await Assert.ThatAsync(async () => { _ = await operation; },
-                Throws.InstanceOf<OperationCanceledException>());
+            await Assert.ThatAsync(
+                async () =>
+                {
+                    _ = await operation;
+                },
+                Throws.InstanceOf<OperationCanceledException>()
+            );
             Assert.That(await ChildExitedAsync(processId), Is.True);
         }
         finally
@@ -71,9 +82,7 @@ public sealed class OrdinaryCanceledProcessCleanupTests
             {
                 _ = await operation;
             }
-            catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
-            {
-            }
+            catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
             finally
             {
                 await StopChildIfRunningAsync(processId);
@@ -85,11 +94,12 @@ public sealed class OrdinaryCanceledProcessCleanupTests
     {
         System.ArgumentNullException.ThrowIfNull(directory);
         var executable = Path.Combine(directory, "blocking-git.sh");
-        await File.WriteAllTextAsync(executable,
+        await File.WriteAllTextAsync(
+            executable,
             "#!/bin/sh\nprintf '%s\\n' \"$$\" > child.pid\nwhile :; do sleep 1; done\n",
-            TestContext.CurrentContext.CancellationToken);
-        File.SetUnixFileMode(executable,
-            UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            TestContext.CurrentContext.CancellationToken
+        );
+        File.SetUnixFileMode(executable, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         return executable;
     }
 
@@ -100,10 +110,8 @@ public sealed class OrdinaryCanceledProcessCleanupTests
         {
             if (File.Exists(marker))
             {
-                var contents = await File.ReadAllTextAsync(marker,
-                    TestContext.CurrentContext.CancellationToken);
-                if (int.TryParse(contents.Trim(), NumberStyles.None,
-                    CultureInfo.InvariantCulture, out var processId))
+                var contents = await File.ReadAllTextAsync(marker, TestContext.CurrentContext.CancellationToken);
+                if (int.TryParse(contents.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var processId))
                 {
                     return processId;
                 }

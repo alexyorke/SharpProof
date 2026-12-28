@@ -11,6 +11,7 @@ public sealed class DataflowArgumentGuardContractTests
     {
         var guard = typeof(global::SharpProof.Dataflow.ArgumentNullGuard);
         var marker = typeof(global::SharpProof.Dataflow.NullnessValue);
+
         Assert.That(guard.Assembly.GetName().Name, Is.EqualTo("SharpProof.Dataflow"));
         Assert.That(guard.Module, Is.SameAs(marker.Module));
         Assert.That(guard.IsPublic, Is.False);
@@ -27,7 +28,10 @@ public sealed class DataflowArgumentGuardContractTests
     [TestCase(int.MinValue, TestName = "NonnegativeIntRejectsMinimum")]
     public void NonnegativeIntRejectsNegativeValue(int value)
     {
-        AssertOutOfRange(() => { _ = global::SharpProof.Dataflow.ArgumentNullGuard.RequireNonnegative(value, ParameterName); });
+        AssertOutOfRange(() =>
+        {
+            _ = global::SharpProof.Dataflow.ArgumentNullGuard.RequireNonnegative(value, ParameterName);
+        });
     }
 
     [TestCase(0L, TestName = "NonnegativeLongAcceptsZero")]
@@ -41,7 +45,10 @@ public sealed class DataflowArgumentGuardContractTests
     [TestCase(long.MinValue, TestName = "NonnegativeLongRejectsMinimum")]
     public void NonnegativeLongRejectsNegativeValue(long value)
     {
-        AssertOutOfRange(() => { _ = global::SharpProof.Dataflow.ArgumentNullGuard.RequireNonnegative(value, ParameterName); });
+        AssertOutOfRange(() =>
+        {
+            _ = global::SharpProof.Dataflow.ArgumentNullGuard.RequireNonnegative(value, ParameterName);
+        });
     }
 
     [TestCase(0, 1, TestName = "IndexAcceptsFirstElement")]
@@ -59,7 +66,10 @@ public sealed class DataflowArgumentGuardContractTests
     [TestCase(int.MaxValue, int.MaxValue, TestName = "IndexRejectsMaximumLengthBoundary")]
     public void IndexRejectsValueOutsideLength(int value, int length)
     {
-        AssertOutOfRange(() => { _ = global::SharpProof.Dataflow.ArgumentNullGuard.RequireIndex(value, length, ParameterName); });
+        AssertOutOfRange(() =>
+        {
+            _ = global::SharpProof.Dataflow.ArgumentNullGuard.RequireIndex(value, length, ParameterName);
+        });
     }
 
     [TestCase(1, TestName = "PositiveIntAcceptsOne")]
@@ -74,7 +84,10 @@ public sealed class DataflowArgumentGuardContractTests
     [TestCase(int.MinValue, TestName = "PositiveIntRejectsMinimum")]
     public void PositiveIntRejectsNonpositiveValue(int value)
     {
-        AssertOutOfRange(() => { _ = global::SharpProof.Dataflow.ArgumentNullGuard.RequirePositive(value, ParameterName); });
+        AssertOutOfRange(() =>
+        {
+            _ = global::SharpProof.Dataflow.ArgumentNullGuard.RequirePositive(value, ParameterName);
+        });
     }
 
     [TestCase(1L, TestName = "PositiveLongAcceptsOne")]
@@ -89,7 +102,10 @@ public sealed class DataflowArgumentGuardContractTests
     [TestCase(long.MinValue, TestName = "PositiveLongRejectsMinimum")]
     public void PositiveLongRejectsNonpositiveValue(long value)
     {
-        AssertOutOfRange(() => { _ = global::SharpProof.Dataflow.ArgumentNullGuard.RequirePositive(value, ParameterName); });
+        AssertOutOfRange(() =>
+        {
+            _ = global::SharpProof.Dataflow.ArgumentNullGuard.RequirePositive(value, ParameterName);
+        });
     }
 
     [TestCase(1U, TestName = "PositiveUnsignedAcceptsOne")]
@@ -102,7 +118,10 @@ public sealed class DataflowArgumentGuardContractTests
     [Test]
     public void PositiveUnsignedRejectsZero()
     {
-        AssertOutOfRange(() => { _ = global::SharpProof.Dataflow.ArgumentNullGuard.RequirePositive(0U, ParameterName); });
+        AssertOutOfRange(() =>
+        {
+            _ = global::SharpProof.Dataflow.ArgumentNullGuard.RequirePositive(0U, ParameterName);
+        });
     }
 
     [TestCase(0, TestName = "DefinedEnumPreservesFirstMember")]
@@ -110,6 +129,7 @@ public sealed class DataflowArgumentGuardContractTests
     public void DefinedEnumPreservesActualMember(int raw)
     {
         var value = (global::SharpProof.Dataflow.NullnessValue)raw;
+
         Assert.That(global::SharpProof.Dataflow.ArgumentNullGuard.RequireDefined(value, ParameterName), Is.EqualTo(value));
     }
 
@@ -118,7 +138,10 @@ public sealed class DataflowArgumentGuardContractTests
     public void DefinedEnumRejectsUndefinedActualValue(int raw)
     {
         var value = (global::SharpProof.Dataflow.NullnessValue)raw;
-        AssertOutOfRange(() => { _ = global::SharpProof.Dataflow.ArgumentNullGuard.RequireDefined(value, ParameterName); });
+        AssertOutOfRange(() =>
+        {
+            _ = global::SharpProof.Dataflow.ArgumentNullGuard.RequireDefined(value, ParameterName);
+        });
     }
 
     [TestCase(false, TestName = "NotNullPreservesReferenceWithoutDetail")]
@@ -129,6 +152,7 @@ public sealed class DataflowArgumentGuardContractTests
         var actual = customMessage
             ? global::SharpProof.Dataflow.ArgumentNullGuard.NotNull(value, ParameterName, Detail)
             : global::SharpProof.Dataflow.ArgumentNullGuard.NotNull(value, ParameterName);
+
         Assert.That(actual, Is.SameAs(value));
     }
 
@@ -136,18 +160,30 @@ public sealed class DataflowArgumentGuardContractTests
     [TestCase(true, TestName = "NotNullRejectsNullWithDetail")]
     public void NotNullRejectsNullWithExactContract(bool customMessage)
     {
-        var error = Assert.Throws<ArgumentNullException>((Action)(() =>
-        {
-            if (customMessage)
-            { _ = global::SharpProof.Dataflow.ArgumentNullGuard.NotNull<object>(null, ParameterName, Detail); }
-            else
-            { _ = global::SharpProof.Dataflow.ArgumentNullGuard.NotNull<object>(null, ParameterName); }
-        }));
+        var error = Assert.Throws<ArgumentNullException>(
+            (Action)(
+                () =>
+                {
+                    if (customMessage)
+                    {
+                        _ = global::SharpProof.Dataflow.ArgumentNullGuard.NotNull<object>(null, ParameterName, Detail);
+                    }
+                    else
+                    {
+                        _ = global::SharpProof.Dataflow.ArgumentNullGuard.NotNull<object>(null, ParameterName);
+                    }
+                }
+            )
+        );
         Assert.That(error!.ParamName, Is.EqualTo(ParameterName));
         if (customMessage)
-        { Assert.That(error.Message, Does.StartWith(Detail)); }
+        {
+            Assert.That(error.Message, Does.StartWith(Detail));
+        }
         else
-        { Assert.That(error.Message, Does.Not.Contain(Detail)); }
+        {
+            Assert.That(error.Message, Does.Not.Contain(Detail));
+        }
     }
 
     private static void AssertOutOfRange(Action action)

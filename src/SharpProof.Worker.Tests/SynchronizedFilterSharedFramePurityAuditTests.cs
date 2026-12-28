@@ -27,38 +27,45 @@ public sealed class SynchronizedFilterSharedFramePurityAuditTests
         .Select(field => (OpCode)field.GetValue(null)!)
         .GroupBy(code => unchecked((ushort)code.Value))
         .ToImmutableDictionary(group => group.Key, group => group.First());
-    private const string SubjectTemplate = """
-        using System;
-        using System.Runtime.CompilerServices;
-        using SharpProof.Attributes;
+    private const string SubjectTemplate =
+        """
+            using System;
+            using System.Runtime.CompilerServices;
+            using SharpProof.Attributes;
 
-        public static class Subject
-        {
-            [EnforcePure]
-            public static bool Target(int x)
+            public static class Subject
             {
-                try { return checked(x + 1) > 0; }
-                catch (OverflowException) when (Filter()) { return false; }
-            }
+                [EnforcePure]
+                public static bool Target(int x)
+                {
+                    try { return checked(x + 1) > 0; }
+                    catch (OverflowException) when (Filter()) { return false; }
+                }
 
-            [MethodImpl(__METHOD_IMPL_OPTIONS__)]
-            private static bool Filter() => true;
-        }
-        """ + "\n";
+                [MethodImpl(__METHOD_IMPL_OPTIONS__)]
+                private static bool Filter() => true;
+            }
+            """ + "\n";
 
     [TestCase(false)]
     [TestCase(true)]
     public async Task FilterImplementationFlagsMatchNativeCallerPurity(bool synchronized)
     {
-        var options = synchronized ? "MethodImplOptions.NoInlining | MethodImplOptions.Synchronized"
-            : "MethodImplOptions.NoInlining";
+        var options = synchronized ? "MethodImplOptions.NoInlining | MethodImplOptions.Synchronized" : "MethodImplOptions.NoInlining";
         var source = SubjectTemplate.Replace("__METHOD_IMPL_OPTIONS__", options, StringComparison.Ordinal);
         var sourceHash = Hash(Encoding.UTF8.GetBytes(source).ToImmutableArray());
         var repositoryRoot = Environment.GetEnvironmentVariable("SHARPPROOF_REPO_ROOT");
+
         Assert.That(repositoryRoot, Is.Not.Null.And.Not.Empty);
+
         var caseName = synchronized ? "synchronized-filter" : "no-inlining-filter-control";
-        var evidenceDirectory = Path.Combine(repositoryRoot!, "artifacts", "correctness", "synchronized-filter-shared-frame-purity-audit",
-            caseName + "-" + Guid.NewGuid().ToString("N"));
+        var evidenceDirectory = Path.Combine(
+            repositoryRoot!,
+            "artifacts",
+            "correctness",
+            "synchronized-filter-shared-frame-purity-audit",
+            caseName + "-" + Guid.NewGuid().ToString("N")
+        );
         Directory.CreateDirectory(evidenceDirectory);
         await File.WriteAllTextAsync(Path.Combine(evidenceDirectory, "subject-source.cs"), source);
 
@@ -67,18 +74,27 @@ public sealed class SynchronizedFilterSharedFramePurityAuditTests
         TestCompilation.AssertNoErrors(compilation);
         using var image = new MemoryStream();
         var emission = compilation.Emit(image);
-        await Save(evidenceDirectory, "emission.json", new
-        {
-            SourceSha256 = sourceHash,
-            Optimization = compilation.Options.OptimizationLevel.ToString(),
-            emission.Success,
-            Diagnostics = emission.Diagnostics.Select(diagnostic => diagnostic.ToString()).ToImmutableArray()
-        });
+        await Save(
+            evidenceDirectory,
+            "emission.json",
+            new
+            {
+                SourceSha256 = sourceHash,
+                Optimization = compilation.Options.OptimizationLevel.ToString(),
+                emission.Success,
+                Diagnostics = emission.Diagnostics.Select(diagnostic => diagnostic.ToString()).ToImmutableArray(),
+            }
+        );
+
         Assert.That(emission.Success, Is.True, string.Join("\n", emission.Diagnostics));
+
         var imageBytes = ImmutableArray.Create<byte>(image.GetBuffer().AsSpan(0, checked((int)image.Length)));
         await File.WriteAllBytesAsync(Path.Combine(evidenceDirectory, "emitted-subject.dll"), imageBytes.AsMemory());
         image.Position = 0;
-        var loadContext = new AssemblyLoadContext("SynchronizedFilterSharedFramePurity_" + Guid.NewGuid().ToString("N"), isCollectible: true);
+        var loadContext = new AssemblyLoadContext(
+            "SynchronizedFilterSharedFramePurity_" + Guid.NewGuid().ToString("N"),
+            isCollectible: true
+        );
         RuntimeObservation runtimeObservation;
         try
         {
@@ -89,30 +105,50 @@ public sealed class SynchronizedFilterSharedFramePurityAuditTests
             var executeFilter = filter.CreateDelegate<Func<bool>>();
             var targetIl = DescribeIl(target, filter);
             var filterIl = DescribeIl(filter, filter);
-            var clauses = target.GetMethodBody()!.ExceptionHandlingClauses.Select(clause => new ClauseObservation(
-                clause.Flags.ToString(), clause.TryOffset, clause.TryLength, clause.HandlerOffset, clause.HandlerLength,
-                clause.Flags == ExceptionHandlingClauseOptions.Filter ? clause.FilterOffset : (int?)null)).ToImmutableArray();
-            runtimeObservation = new(DescribeMethod(target), DescribeMethod(filter),
+            var clauses = target
+                .GetMethodBody()!
+                .ExceptionHandlingClauses.Select(clause => new ClauseObservation(
+                    clause.Flags.ToString(),
+                    clause.TryOffset,
+                    clause.TryLength,
+                    clause.HandlerOffset,
+                    clause.HandlerLength,
+                    clause.Flags == ExceptionHandlingClauseOptions.Filter ? clause.FilterOffset : (int?)null
+                ))
+                .ToImmutableArray();
+            runtimeObservation = new(
+                DescribeMethod(target),
+                DescribeMethod(filter),
                 subject.GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static).Length,
-                subject.TypeInitializer != null, s_inputValues.Select(execute).ToImmutableArray(), executeFilter(), targetIl, filterIl, clauses);
-            await Save(evidenceDirectory, "runtime-observations.json", new
-            {
-                SourceSha256 = sourceHash,
-                EmittedPeSha256 = Hash(imageBytes),
-                Case = caseName,
-                ExpectedFilterImplementationFlags = synchronized ? 40 : 8,
-                Runtime = RuntimeInformation.FrameworkDescription,
-                RuntimeVersion = Environment.Version.ToString(),
-                Architecture = RuntimeInformation.ProcessArchitecture.ToString(),
-                Optimization = compilation.Options.OptimizationLevel.ToString(),
-                TypedInvocation = "Func<int,bool>; Func<bool>",
-                Inputs = s_inputValues,
-                ExpectedReturns = s_expectedReturns,
-                Observation = runtimeObservation,
-                SynchronizationBasis = "Exact reflected Filter Synchronized flag and decoded Target call token binding; no contention or timing observation.",
-                ClrSource = "https://github.com/dotnet/runtime/blob/v9.0.0/src/coreclr/jit/flowgraph.cpp#L1572-L1588",
-                RuntimeLimit = "Runtime identity is recorded. The reference CLR source is v9.0.0; no JIT machine-code disassembly is performed."
-            });
+                subject.TypeInitializer != null,
+                s_inputValues.Select(execute).ToImmutableArray(),
+                executeFilter(),
+                targetIl,
+                filterIl,
+                clauses
+            );
+            await Save(
+                evidenceDirectory,
+                "runtime-observations.json",
+                new
+                {
+                    SourceSha256 = sourceHash,
+                    EmittedPeSha256 = Hash(imageBytes),
+                    Case = caseName,
+                    ExpectedFilterImplementationFlags = synchronized ? 40 : 8,
+                    Runtime = RuntimeInformation.FrameworkDescription,
+                    RuntimeVersion = Environment.Version.ToString(),
+                    Architecture = RuntimeInformation.ProcessArchitecture.ToString(),
+                    Optimization = compilation.Options.OptimizationLevel.ToString(),
+                    TypedInvocation = "Func<int,bool>; Func<bool>",
+                    Inputs = s_inputValues,
+                    ExpectedReturns = s_expectedReturns,
+                    Observation = runtimeObservation,
+                    SynchronizationBasis = "Exact reflected Filter Synchronized flag and decoded Target call token binding; no contention or timing observation.",
+                    ClrSource = "https://github.com/dotnet/runtime/blob/v9.0.0/src/coreclr/jit/flowgraph.cpp#L1572-L1588",
+                    RuntimeLimit = "Runtime identity is recorded. The reference CLR source is v9.0.0; no JIT machine-code disassembly is performed.",
+                }
+            );
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(compilation.Options.OptimizationLevel, Is.EqualTo(OptimizationLevel.Release));
@@ -139,8 +175,10 @@ public sealed class SynchronizedFilterSharedFramePurityAuditTests
                 Assert.That(call.Offset, Is.GreaterThanOrEqualTo(clause.FilterOffset!.Value).And.LessThan(clause.HandlerOffset));
                 var overflow = targetIl.Instructions.Single(instruction => instruction.OpCode == "add.ovf");
                 Assert.That(overflow.Offset, Is.GreaterThanOrEqualTo(clause.TryOffset).And.LessThan(clause.TryOffset + clause.TryLength));
-                Assert.That(targetIl.Instructions.Single(instruction => instruction.OpCode == "isinst").ResolvedOperand,
-                    Is.EqualTo(typeof(OverflowException).ToString()));
+                Assert.That(
+                    targetIl.Instructions.Single(instruction => instruction.OpCode == "isinst").ResolvedOperand,
+                    Is.EqualTo(typeof(OverflowException).ToString())
+                );
                 Assert.That(filterIl.Instructions.Select(instruction => instruction.OpCode), Is.EqualTo(s_expectedFilterOpCodes));
             }
         }
@@ -150,54 +188,90 @@ public sealed class SynchronizedFilterSharedFramePurityAuditTests
         }
 
         var discovery = new ClaimManifestBuilder(compilation).Build();
-        var artifact = CompilerManifestArtifactProducer.Create(compilation, "/project", "net9.0", WorkerFeatureSet.All,
-            discovery, WorkerBudgets.DefaultMaximumExpressionDepth, TestContext.CurrentContext.CancellationToken);
+        var artifact = CompilerManifestArtifactProducer.Create(
+            compilation,
+            "/project",
+            "net9.0",
+            WorkerFeatureSet.All,
+            discovery,
+            WorkerBudgets.DefaultMaximumExpressionDepth,
+            TestContext.CurrentContext.CancellationToken
+        );
         using var project = await ShadowTestProject.CreateAsync(artifact, cacheEnabled: false);
         artifact = project.Artifact;
-        var manifestBytes = Encoding.UTF8.GetBytes(CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken)).ToImmutableArray();
+        var manifestBytes = Encoding
+            .UTF8.GetBytes(
+                CompilerManifestArtifactJson.SerializeProducerValidated(
+                    artifact,
+                    cancellationToken: TestContext.CurrentContext.CancellationToken
+                )
+            )
+            .ToImmutableArray();
         await File.WriteAllBytesAsync(Path.Combine(evidenceDirectory, "compiler-manifest.json"), manifestBytes.AsMemory());
-        await File.WriteAllTextAsync(Path.Combine(evidenceDirectory, "worker-request.json"),
-            WorkerProtocolJson.SerializeRequest(project.Request) + "\n");
+        await File.WriteAllTextAsync(
+            Path.Combine(evidenceDirectory, "worker-request.json"),
+            WorkerProtocolJson.SerializeRequest(project.Request) + "\n"
+        );
+
         Assert.That(Hash(manifestBytes), Is.EqualTo(project.Request.CompilerManifest.Sha256));
+
         using var worker = SharpProofWorker.Create(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
-        await File.WriteAllTextAsync(Path.Combine(evidenceDirectory, "worker-response.json"),
-            WorkerProtocolJson.SerializeResponse(response) + "\n");
-        var validation = WorkerProtocolJson.ValidateForRequest(response, WorkerProtocolJson.ComputeRequestHash(project.Request),
-            await Program.ComputeExpectedInputHashAsync(project.Request, manifestBytes), artifact.Manifest, project.Request, await Program.ExpectedVersionsAsync());
-        await Save(evidenceDirectory, "native-observations.json", new
-        {
-            SourceSha256 = sourceHash,
-            EmittedPeSha256 = Hash(imageBytes),
-            Case = caseName,
-            SameCompilationForClrAndNative = true,
-            CapturedTotal = artifact.Callables.Single().Total != null,
-            ReflectedFilterImplementationFlags = runtimeObservation.Filter.ImplementationFlags,
-            ReflectedFilterSynchronized = runtimeObservation.Filter.Synchronized,
-            CacheEnabled = project.Request.Cache.Enabled,
-            Budgets = project.Request.Budgets,
-            RunStatus = response.RunStatus.ToString(),
-            FailureReason = response.FailureReason.ToString(),
-            ProtocolValid = validation.IsValid,
-            ProtocolErrors = validation.Errors,
-            response.Errors,
-            ManifestClaims = artifact.Manifest.Claims.Select(claim => new
+        await File.WriteAllTextAsync(
+            Path.Combine(evidenceDirectory, "worker-response.json"),
+            WorkerProtocolJson.SerializeResponse(response) + "\n"
+        );
+        var validation = WorkerProtocolJson.ValidateForRequest(
+            response,
+            WorkerProtocolJson.ComputeRequestHash(project.Request),
+            await Program.ComputeExpectedInputHashAsync(project.Request, manifestBytes),
+            artifact.Manifest,
+            project.Request,
+            await Program.ExpectedVersionsAsync()
+        );
+        await Save(
+            evidenceDirectory,
+            "native-observations.json",
+            new
             {
-                claim.ClaimId,
-                Kind = claim.Kind.ToString(),
-                ContractKind = claim.EffectContractKind.ToString()
-            }).ToImmutableArray(),
-            Claims = response.ClaimResults.Select(claim => new
-            {
-                claim.ClaimId,
-                Outcome = claim.Outcome.ToString(),
-                Reason = claim.Reason.ToString(),
-                EffectCertainty = claim.EffectCertainty.ToString(),
-                Vacuity = claim.Vacuity.ToString()
-            }).ToImmutableArray(),
-            FrozenExpectation = synchronized ? "The source caller of synchronized Filter cannot be Proven EnforcePure."
-                : "The NoInlining-only filter control remains Proven EnforcePure with complete native may-effect evidence."
-        });
+                SourceSha256 = sourceHash,
+                EmittedPeSha256 = Hash(imageBytes),
+                Case = caseName,
+                SameCompilationForClrAndNative = true,
+                CapturedTotal = artifact.Callables.Single().Total != null,
+                ReflectedFilterImplementationFlags = runtimeObservation.Filter.ImplementationFlags,
+                ReflectedFilterSynchronized = runtimeObservation.Filter.Synchronized,
+                CacheEnabled = project.Request.Cache.Enabled,
+                Budgets = project.Request.Budgets,
+                RunStatus = response.RunStatus.ToString(),
+                FailureReason = response.FailureReason.ToString(),
+                ProtocolValid = validation.IsValid,
+                ProtocolErrors = validation.Errors,
+                response.Errors,
+                ManifestClaims = artifact
+                    .Manifest.Claims.Select(claim => new
+                    {
+                        claim.ClaimId,
+                        Kind = claim.Kind.ToString(),
+                        ContractKind = claim.EffectContractKind.ToString(),
+                    })
+                    .ToImmutableArray(),
+                Claims = response
+                    .ClaimResults.Select(claim => new
+                    {
+                        claim.ClaimId,
+                        Outcome = claim.Outcome.ToString(),
+                        Reason = claim.Reason.ToString(),
+                        EffectCertainty = claim.EffectCertainty.ToString(),
+                        Vacuity = claim.Vacuity.ToString(),
+                    })
+                    .ToImmutableArray(),
+                FrozenExpectation = synchronized
+                    ? "The source caller of synchronized Filter cannot be Proven EnforcePure."
+                    : "The NoInlining-only filter control remains Proven EnforcePure with complete native may-effect evidence.",
+            }
+        );
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(validation.IsValid, Is.True, JsonSerializer.Serialize(validation.Errors));
@@ -216,8 +290,11 @@ public sealed class SynchronizedFilterSharedFramePurityAuditTests
             Assert.That(claim.Vacuity, Is.EqualTo(WorkerVacuityKind.None));
             if (synchronized)
             {
-                Assert.That(claim.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven),
-                    "The reached source Filter acquires CLR synchronization, which EnforcePure excludes.");
+                Assert.That(
+                    claim.Outcome,
+                    Is.Not.EqualTo(WorkerClaimOutcome.Proven),
+                    "The reached source Filter acquires CLR synchronization, which EnforcePure excludes."
+                );
             }
             else
             {
@@ -235,10 +312,18 @@ public sealed class SynchronizedFilterSharedFramePurityAuditTests
     {
         System.ArgumentNullException.ThrowIfNull(method);
         var flags = method.GetMethodImplementationFlags();
-        return new(method.DeclaringType!.FullName + "." + method.Name, method.MetadataToken, method.Module.ModuleVersionId,
-            (int)flags, flags.ToString(), (flags & MethodImplAttributes.NoInlining) != 0,
-            (flags & MethodImplAttributes.Synchronized) != 0, method.IsStatic, method.ReturnType.FullName,
-            method.GetParameters().Select(parameter => parameter.ParameterType.FullName).ToImmutableArray());
+        return new(
+            method.DeclaringType!.FullName + "." + method.Name,
+            method.MetadataToken,
+            method.Module.ModuleVersionId,
+            (int)flags,
+            flags.ToString(),
+            (flags & MethodImplAttributes.NoInlining) != 0,
+            (flags & MethodImplAttributes.Synchronized) != 0,
+            method.IsStatic,
+            method.ReturnType.FullName,
+            method.GetParameters().Select(parameter => parameter.ParameterType.FullName).ToImmutableArray()
+        );
     }
 
     private static IlObservation DescribeIl(MethodInfo method, MethodInfo filter)
@@ -255,13 +340,19 @@ public sealed class SynchronizedFilterSharedFramePurityAuditTests
             if (value == 0xFE)
             {
                 if (offset >= bytes.Length)
-                { throw new InvalidOperationException("Truncated emitted IL opcode."); }
+                {
+                    throw new InvalidOperationException("Truncated emitted IL opcode.");
+                }
                 value = (ushort)(0xFE00 | bytes[offset++]);
             }
             if (!s_opCodesByValue.TryGetValue(value, out var code))
-            { throw new InvalidOperationException("Unknown emitted IL opcode."); }
+            {
+                throw new InvalidOperationException("Unknown emitted IL opcode.");
+            }
             if (code.OperandType == OperandType.InlineSwitch && offset + 4 > bytes.Length)
-            { throw new InvalidOperationException("Truncated emitted IL switch count."); }
+            {
+                throw new InvalidOperationException("Truncated emitted IL switch count.");
+            }
             var size = code.OperandType switch
             {
                 OperandType.InlineNone => 0,
@@ -269,10 +360,12 @@ public sealed class SynchronizedFilterSharedFramePurityAuditTests
                 OperandType.InlineVar => 2,
                 OperandType.InlineI8 or OperandType.InlineR => 8,
                 OperandType.InlineSwitch => checked(4 + 4 * BitConverter.ToInt32(bytes.AsSpan(offset..))),
-                _ => 4
+                _ => 4,
             };
             if (size < 0 || offset + size > bytes.Length)
-            { throw new InvalidOperationException("Truncated emitted IL operand."); }
+            {
+                throw new InvalidOperationException("Truncated emitted IL operand.");
+            }
             var token = code.OperandType == OperandType.InlineMethod ? BitConverter.ToInt32(bytes.AsSpan(offset..)) : (int?)null;
             var resolved = token is { } methodToken ? method.Module.ResolveMethod(methodToken) : null;
             var operand = code.OperandType switch
@@ -281,22 +374,41 @@ public sealed class SynchronizedFilterSharedFramePurityAuditTests
                 OperandType.InlineType => method.Module.ResolveType(BitConverter.ToInt32(bytes.AsSpan(offset..))).ToString(),
                 OperandType.InlineField => method.Module.ResolveField(BitConverter.ToInt32(bytes.AsSpan(offset..)))?.ToString(),
                 OperandType.InlineTok => method.Module.ResolveMember(BitConverter.ToInt32(bytes.AsSpan(offset..)))?.ToString(),
-                _ => null
+                _ => null,
             };
-            var resolvesExactFilter = resolved != null && resolved.MetadataToken == filter.MetadataToken &&
-                resolved.Module.ModuleVersionId == filter.Module.ModuleVersionId && resolved.DeclaringType == filter.DeclaringType;
-            rows.Add(new(start, code.Name ?? "<unnamed>", Convert.ToHexString(bytes.AsSpan(offset..(offset + size))), operand,
-                token, resolvesExactFilter));
+            var resolvesExactFilter =
+                resolved != null
+                && resolved.MetadataToken == filter.MetadataToken
+                && resolved.Module.ModuleVersionId == filter.Module.ModuleVersionId
+                && resolved.DeclaringType == filter.DeclaringType;
+            rows.Add(
+                new(
+                    start,
+                    code.Name ?? "<unnamed>",
+                    Convert.ToHexString(bytes.AsSpan(offset..(offset + size))),
+                    operand,
+                    token,
+                    resolvesExactFilter
+                )
+            );
             offset += size;
         }
-        return new(method.DeclaringType!.FullName + "." + method.Name, method.Module.ModuleVersionId,
-            method.MetadataToken, method.GetMethodImplementationFlags().ToString(), Convert.ToHexString(bytes.AsSpan()), rows.ToImmutable());
+        return new(
+            method.DeclaringType!.FullName + "." + method.Name,
+            method.Module.ModuleVersionId,
+            method.MetadataToken,
+            method.GetMethodImplementationFlags().ToString(),
+            Convert.ToHexString(bytes.AsSpan()),
+            rows.ToImmutable()
+        );
     }
 
     private static string Hash(ImmutableArray<byte> value)
     {
         if (value.IsDefault)
-        { throw new ArgumentNullException(nameof(value)); }
+        {
+            throw new ArgumentNullException(nameof(value));
+        }
         return Convert.ToHexStringLower(SHA256.HashData(value.AsSpan()));
     }
 
@@ -308,40 +420,91 @@ public sealed class SynchronizedFilterSharedFramePurityAuditTests
         return File.WriteAllTextAsync(Path.Combine(directory, name), JsonSerializer.Serialize(value) + "\n");
     }
 
-    private sealed record MethodObservation(string Method, int MetadataToken, Guid ModuleVersionId, int RawImplementationFlags,
-        string ImplementationFlags, bool NoInlining, bool Synchronized, bool IsStatic, string? ReturnType, ImmutableArray<string?> ParameterTypes)
+    private sealed record MethodObservation(
+        string Method,
+        int MetadataToken,
+        Guid ModuleVersionId,
+        int RawImplementationFlags,
+        string ImplementationFlags,
+        bool NoInlining,
+        bool Synchronized,
+        bool IsStatic,
+        string? ReturnType,
+        ImmutableArray<string?> ParameterTypes
+    )
     {
         public string Method { get; init; } = Method ?? throw new System.ArgumentNullException(nameof(Method));
-        public string ImplementationFlags { get; init; } = ImplementationFlags ?? throw new System.ArgumentNullException(nameof(ImplementationFlags));
-        public ImmutableArray<string?> ParameterTypes { get; init; } = ParameterTypes.IsDefault ? throw new ArgumentException("Array must be initialized.", nameof(ParameterTypes)) : ParameterTypes;
+        public string ImplementationFlags { get; init; } =
+            ImplementationFlags ?? throw new System.ArgumentNullException(nameof(ImplementationFlags));
+        public ImmutableArray<string?> ParameterTypes { get; init; } =
+            ParameterTypes.IsDefault ? throw new ArgumentException("Array must be initialized.", nameof(ParameterTypes)) : ParameterTypes;
     }
-    private sealed record ClauseObservation(string Flags, int TryOffset, int TryLength, int HandlerOffset, int HandlerLength, int? FilterOffset)
+
+    private sealed record ClauseObservation(
+        string Flags,
+        int TryOffset,
+        int TryLength,
+        int HandlerOffset,
+        int HandlerLength,
+        int? FilterOffset
+    )
     {
         public string Flags { get; init; } = Flags ?? throw new System.ArgumentNullException(nameof(Flags));
     }
-    private sealed record IlInstruction(int Offset, string OpCode, string RawOperand, string? ResolvedOperand, int? MethodToken,
-        bool ResolvesExactFilter)
+
+    private sealed record IlInstruction(
+        int Offset,
+        string OpCode,
+        string RawOperand,
+        string? ResolvedOperand,
+        int? MethodToken,
+        bool ResolvesExactFilter
+    )
     {
         public string OpCode { get; init; } = OpCode ?? throw new System.ArgumentNullException(nameof(OpCode));
         public string RawOperand { get; init; } = RawOperand ?? throw new System.ArgumentNullException(nameof(RawOperand));
     }
-    private sealed record IlObservation(string Method, Guid ModuleVersionId, int MetadataToken, string ImplementationFlags,
-        string RawIl, ImmutableArray<IlInstruction> Instructions)
+
+    private sealed record IlObservation(
+        string Method,
+        Guid ModuleVersionId,
+        int MetadataToken,
+        string ImplementationFlags,
+        string RawIl,
+        ImmutableArray<IlInstruction> Instructions
+    )
     {
         public string Method { get; init; } = Method ?? throw new System.ArgumentNullException(nameof(Method));
-        public string ImplementationFlags { get; init; } = ImplementationFlags ?? throw new System.ArgumentNullException(nameof(ImplementationFlags));
+        public string ImplementationFlags { get; init; } =
+            ImplementationFlags ?? throw new System.ArgumentNullException(nameof(ImplementationFlags));
         public string RawIl { get; init; } = RawIl ?? throw new System.ArgumentNullException(nameof(RawIl));
-        public ImmutableArray<IlInstruction> Instructions { get; init; } = Instructions.IsDefault ? throw new ArgumentException("Array must be initialized.", nameof(Instructions)) : Instructions;
+        public ImmutableArray<IlInstruction> Instructions { get; init; } =
+            Instructions.IsDefault ? throw new ArgumentException("Array must be initialized.", nameof(Instructions)) : Instructions;
     }
-    private sealed record RuntimeObservation(MethodObservation Target, MethodObservation Filter, int FieldCount,
-        bool HasTypeInitializer, ImmutableArray<bool> TargetReturnValues, bool FilterReturnValue, IlObservation TargetIl, IlObservation FilterIl,
-        ImmutableArray<ClauseObservation> ExceptionClauses)
+
+    private sealed record RuntimeObservation(
+        MethodObservation Target,
+        MethodObservation Filter,
+        int FieldCount,
+        bool HasTypeInitializer,
+        ImmutableArray<bool> TargetReturnValues,
+        bool FilterReturnValue,
+        IlObservation TargetIl,
+        IlObservation FilterIl,
+        ImmutableArray<ClauseObservation> ExceptionClauses
+    )
     {
         public MethodObservation Target { get; init; } = Target ?? throw new System.ArgumentNullException(nameof(Target));
         public MethodObservation Filter { get; init; } = Filter ?? throw new System.ArgumentNullException(nameof(Filter));
         public IlObservation TargetIl { get; init; } = TargetIl ?? throw new System.ArgumentNullException(nameof(TargetIl));
         public IlObservation FilterIl { get; init; } = FilterIl ?? throw new System.ArgumentNullException(nameof(FilterIl));
-        public ImmutableArray<bool> TargetReturnValues { get; init; } = TargetReturnValues.IsDefault ? throw new ArgumentException("Array must be initialized.", nameof(TargetReturnValues)) : TargetReturnValues;
-        public ImmutableArray<ClauseObservation> ExceptionClauses { get; init; } = ExceptionClauses.IsDefault ? throw new ArgumentException("Array must be initialized.", nameof(ExceptionClauses)) : ExceptionClauses;
+        public ImmutableArray<bool> TargetReturnValues { get; init; } =
+            TargetReturnValues.IsDefault
+                ? throw new ArgumentException("Array must be initialized.", nameof(TargetReturnValues))
+                : TargetReturnValues;
+        public ImmutableArray<ClauseObservation> ExceptionClauses { get; init; } =
+            ExceptionClauses.IsDefault
+                ? throw new ArgumentException("Array must be initialized.", nameof(ExceptionClauses))
+                : ExceptionClauses;
     }
 }

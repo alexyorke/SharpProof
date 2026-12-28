@@ -41,6 +41,7 @@ public sealed class StringSpanLoweringTests
     {
         using var subject = TypedProgramSubject.Create(member, Types);
         var lowering = Lower(subject);
+
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
     }
 
@@ -48,8 +49,12 @@ public sealed class StringSpanLoweringTests
     [Test]
     public void TheBuiltInSpanConversionLowersToo()
     {
-        using var subject = TypedProgramSubject.Create("void Target(Sink k, string s) { k.Virt(s); }", Types,
-            languageVersion: Microsoft.CodeAnalysis.CSharp.LanguageVersion.Latest);
+        using var subject = TypedProgramSubject.Create(
+            "void Target(Sink k, string s) { k.Virt(s); }",
+            Types,
+            languageVersion: Microsoft.CodeAnalysis.CSharp.LanguageVersion.Latest
+        );
+
         Assert.That(Lower(subject).IsExact, Is.True);
     }
 
@@ -61,6 +66,7 @@ public sealed class StringSpanLoweringTests
     public void AnotherUseKeepsItsRefusal(string member)
     {
         using var subject = TypedProgramSubject.Create(member, Types);
+
         Assert.That(Lower(subject).IsExact, Is.False);
     }
 
@@ -69,10 +75,19 @@ public sealed class StringSpanLoweringTests
     public void ACalleeThatIsNotExpandedTakesTheSpan()
     {
         using var subject = TypedProgramSubject.Create("void Target(string s) { Sink.Stat(s); }", Types, admitsUnknownCalls: true);
-        var session = TotalSourceCallSession.CreatePrepared(subject.Compilation, static _ => true, null,
-            TestContext.CurrentContext.CancellationToken, opaqueCalls: true, refusesExpansion: true, unknownInitializerCalls: true);
-        var lowering = new RoslynTotalProgramLowerer(subject.Context, TestContext.CurrentContext.CancellationToken, session)
-            .Lower(subject.Graph);
+        var session = TotalSourceCallSession.CreatePrepared(
+            subject.Compilation,
+            static _ => true,
+            null,
+            TestContext.CurrentContext.CancellationToken,
+            opaqueCalls: true,
+            refusesExpansion: true,
+            unknownInitializerCalls: true
+        );
+        var lowering = new RoslynTotalProgramLowerer(subject.Context, TestContext.CurrentContext.CancellationToken, session).Lower(
+            subject.Graph
+        );
+
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
     }
 
@@ -80,14 +95,19 @@ public sealed class StringSpanLoweringTests
     public void WithoutUnknownCallsTheConversionIsNotLowered()
     {
         using var subject = TypedProgramSubject.Create("void Target(Sink k) { k.Virt(\"a\"); }", Types);
+
         Assert.That(Lower(subject, opaqueCalls: false).IsExact, Is.False);
     }
 
     private static FrontendProgramLoweringResult Lower(TypedProgramSubject subject, bool opaqueCalls = true)
     {
-        var session = TotalSourceCallSession.CreatePrepared(subject.Compilation, static _ => true, null,
-            TestContext.CurrentContext.CancellationToken, opaqueCalls: opaqueCalls);
-        return new RoslynTotalProgramLowerer(subject.Context, TestContext.CurrentContext.CancellationToken, session)
-            .Lower(subject.Graph);
+        var session = TotalSourceCallSession.CreatePrepared(
+            subject.Compilation,
+            static _ => true,
+            null,
+            TestContext.CurrentContext.CancellationToken,
+            opaqueCalls: opaqueCalls
+        );
+        return new RoslynTotalProgramLowerer(subject.Context, TestContext.CurrentContext.CancellationToken, session).Lower(subject.Graph);
     }
 }

@@ -11,9 +11,7 @@ public sealed class CompilerEffectClaimArtifactCodecTests
     [Test]
     public void SealRejectsNullArtifact()
     {
-        Assert.That(
-            (Action)(() => CompilerEffectClaimArtifactCodec.Seal(null!)),
-            Throws.ArgumentNullException);
+        Assert.That((Action)(() => CompilerEffectClaimArtifactCodec.Seal(null!)), Throws.ArgumentNullException);
     }
 
     [Test]
@@ -24,8 +22,6 @@ public sealed class CompilerEffectClaimArtifactCodecTests
             Constraint = new CompilerEffectConstraintArtifact { AllowedExceptionTypes = default },
         };
 
-        Assert.That(
-            (Action)(() => CompilerEffectClaimArtifactCodec.Seal(artifact)),
-            Throws.TypeOf<InvalidDataException>());
+        Assert.That((Action)(() => CompilerEffectClaimArtifactCodec.Seal(artifact)), Throws.TypeOf<InvalidDataException>());
     }
 }

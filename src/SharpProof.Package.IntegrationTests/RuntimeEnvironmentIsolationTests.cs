@@ -7,18 +7,15 @@ public static class StartupHook
     {
         var temporaryDirectory = Environment.GetEnvironmentVariable("TMPDIR");
         var arguments = Environment.GetCommandLineArgs().ToImmutableArray();
-        if (string.IsNullOrWhiteSpace(temporaryDirectory) ||
-            arguments.Length == 0 ||
-            !string.Equals(
-                Path.GetFileName(arguments[0]),
-                Path.GetFileName(temporaryDirectory) + ".dll",
-                StringComparison.Ordinal))
+        if (
+            string.IsNullOrWhiteSpace(temporaryDirectory)
+            || arguments.Length == 0
+            || !string.Equals(Path.GetFileName(arguments[0]), Path.GetFileName(temporaryDirectory) + ".dll", StringComparison.Ordinal)
+        )
         {
             return;
         }
-        File.WriteAllText(
-            Path.Combine(temporaryDirectory, "startup-hook-loaded"),
-            "loaded");
+        File.WriteAllText(Path.Combine(temporaryDirectory, "startup-hook-loaded"), "loaded");
     }
 }
 
@@ -36,10 +33,10 @@ namespace SharpProof.Package.Test
         [TestCase("DOTNET", false, false)]
         [TestCase("dotnet", true, false)]
         [TestCase("other.exe", true, false)]
-        public void DirectMuxerNameMatchesTheHostPlatform(
-            string fileName, bool isWindows, bool expected)
+        public void DirectMuxerNameMatchesTheHostPlatform(string fileName, bool isWindows, bool expected)
         {
             System.ArgumentNullException.ThrowIfNull(fileName);
+
             Assert.That(DotNetMuxer.IsFileName(fileName, isWindows), Is.EqualTo(expected));
         }
 
@@ -47,57 +44,50 @@ namespace SharpProof.Package.Test
         public void DotNetRootAcceptsItsTrailingSeparatorAndRejectsOtherDirectories()
         {
             var root = Path.GetDirectoryName(Environment.ProcessPath)!;
-            Assert.That(TrustedChildEnvironment.FindUnsafeRuntimeVariable(name =>
-                name == "DOTNET_ROOT" ? Path.TrimEndingDirectorySeparator(root) + Path.DirectorySeparatorChar : null), Is.Null);
-            Assert.That(TrustedChildEnvironment.FindUnsafeRuntimeVariable(name =>
-                name == "DOTNET_ROOT" ? Path.Combine(root, "different") : null), Is.EqualTo("DOTNET_ROOT"));
+
+            Assert.That(
+                TrustedChildEnvironment.FindUnsafeRuntimeVariable(name =>
+                    name == "DOTNET_ROOT" ? Path.TrimEndingDirectorySeparator(root) + Path.DirectorySeparatorChar : null
+                ),
+                Is.Null
+            );
+            Assert.That(
+                TrustedChildEnvironment.FindUnsafeRuntimeVariable(name => name == "DOTNET_ROOT" ? Path.Combine(root, "different") : null),
+                Is.EqualTo("DOTNET_ROOT")
+            );
         }
 
         [Test]
         public void MuxerPathComparisonFollowsTheHostPlatform()
         {
-            Assert.That("C:\\DOTNET\\dotnet.exe".Equals(
-                "c:\\dotnet\\dotnet.exe", DotNetMuxer.PathComparison(true)), Is.True);
-            Assert.That("/opt/DotNet/dotnet".Equals(
-                "/opt/dotnet/dotnet", DotNetMuxer.PathComparison(false)), Is.False);
+            Assert.That("C:\\DOTNET\\dotnet.exe".Equals("c:\\dotnet\\dotnet.exe", DotNetMuxer.PathComparison(true)), Is.True);
+            Assert.That("/opt/DotNet/dotnet".Equals("/opt/dotnet/dotnet", DotNetMuxer.PathComparison(false)), Is.False);
         }
 
         [TestCase("SharpProof.Worker")]
-        public async Task ProductRuntimeExecutablesDoNotLoadStartupHooks(
-            string project)
+        public async Task ProductRuntimeExecutablesDoNotLoadStartupHooks(string project)
         {
             System.ArgumentNullException.ThrowIfNull(project);
+
             TestRepository.RequireCanonicalContainer();
 
             using var temporary = new TempDirectory("sharp-hook-");
             var hookDirectory = Path.Combine(temporary.FullName, project);
             Directory.CreateDirectory(hookDirectory);
-            var markerPath = Path.Combine(
-                hookDirectory,
-                "startup-hook-loaded");
+            var markerPath = Path.Combine(hookDirectory, "startup-hook-loaded");
             var assemblyPath = ProductBuildOutputs.RuntimeAssemblyPath(project);
-            var dotnetHostPath = Environment.ProcessPath ??
-                throw new InvalidOperationException(
-                    "The current dotnet host path is unavailable.");
-            var startInfo = ProcessRunner.CreateStartInfo(
-                hookDirectory,
-                dotnetHostPath,
-                [assemblyPath]);
-            startInfo.Environment["DOTNET_STARTUP_HOOKS"] =
-                typeof(global::StartupHook).Assembly.Location;
+            var dotnetHostPath = Environment.ProcessPath
+                ?? throw new InvalidOperationException("The current dotnet host path is unavailable.");
+            var startInfo = ProcessRunner.CreateStartInfo(hookDirectory, dotnetHostPath, [assemblyPath]);
+            startInfo.Environment["DOTNET_STARTUP_HOOKS"] = typeof(global::StartupHook).Assembly.Location;
             startInfo.Environment["TMPDIR"] = hookDirectory;
 
-            var result = await ProcessRunner.RunCapturedAsync(
-                startInfo,
-                TestContext.CurrentContext.CancellationToken);
+            var result = await ProcessRunner.RunCapturedAsync(startInfo, TestContext.CurrentContext.CancellationToken);
 
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(result.ExitCode, Is.Not.Zero);
-                Assert.That(
-                    File.Exists(markerPath),
-                    Is.False,
-                    "Startup hooks must be disabled before the product entry point runs.");
+                Assert.That(File.Exists(markerPath), Is.False, "Startup hooks must be disabled before the product entry point runs.");
             }
         }
 
@@ -126,36 +116,34 @@ namespace SharpProof.Package.Test
             inheritedEnvironmentBuilder["SHARPPROOF_UNTRUSTED"] = "must-not-pass";
             var inheritedEnvironment = inheritedEnvironmentBuilder.ToImmutable();
             const string script =
-                "test \"$PATH\" = /usr/bin:/bin && " +
-                "test \"$HOME\" = \"$TMPDIR\" && " +
-                "test \"$SHARPPROOF_CONTAINER\" = 1 && " +
-                "test \"$SHARPPROOF_CONTAINER_CONTRACT\" = /etc/sharpproof/container-contract.json && " +
-                "test \"$SHARPPROOF_NATIVE_ROOT\" = /opt/sharpproof/native && " +
-                "test \"$DOTNET_CLI_TELEMETRY_OPTOUT\" = 1 && " +
-                "test \"$DOTNET_SYSTEM_GLOBALIZATION_INVARIANT\" = 1 && " +
-                "test -z \"${DOTNET_STARTUP_HOOKS+x}\" && " +
-                "test -z \"${DOTNET_ADDITIONAL_DEPS+x}\" && " +
-                "test -z \"${DOTNET_SHARED_STORE+x}\" && " +
-                "test -z \"${DOTNET_ROLL_FORWARD+x}\" && " +
-                "test -z \"${DOTNET_HOST_PATH+x}\" && " +
-                "test -z \"${LD_PRELOAD+x}\" && " +
-                "test -z \"${LD_LIBRARY_PATH+x}\" && " +
-                "test -z \"${LD_AUDIT+x}\" && " +
-                "test -z \"${SHARPPROOF_UNTRUSTED+x}\"";
+                "test \"$PATH\" = /usr/bin:/bin && "
+                + "test \"$HOME\" = \"$TMPDIR\" && "
+                + "test \"$SHARPPROOF_CONTAINER\" = 1 && "
+                + "test \"$SHARPPROOF_CONTAINER_CONTRACT\" = /etc/sharpproof/container-contract.json && "
+                + "test \"$SHARPPROOF_NATIVE_ROOT\" = /opt/sharpproof/native && "
+                + "test \"$DOTNET_CLI_TELEMETRY_OPTOUT\" = 1 && "
+                + "test \"$DOTNET_SYSTEM_GLOBALIZATION_INVARIANT\" = 1 && "
+                + "test -z \"${DOTNET_STARTUP_HOOKS+x}\" && "
+                + "test -z \"${DOTNET_ADDITIONAL_DEPS+x}\" && "
+                + "test -z \"${DOTNET_SHARED_STORE+x}\" && "
+                + "test -z \"${DOTNET_ROLL_FORWARD+x}\" && "
+                + "test -z \"${DOTNET_HOST_PATH+x}\" && "
+                + "test -z \"${LD_PRELOAD+x}\" && "
+                + "test -z \"${LD_LIBRARY_PATH+x}\" && "
+                + "test -z \"${LD_AUDIT+x}\" && "
+                + "test -z \"${SHARPPROOF_UNTRUSTED+x}\"";
 
             var startInfo = new System.Diagnostics.ProcessStartInfo("/bin/sh")
             {
                 UseShellExecute = false,
-                WorkingDirectory = temporary.FullName
+                WorkingDirectory = temporary.FullName,
             };
             startInfo.ArgumentList.Add("-c");
             startInfo.ArgumentList.Add(script);
-            TrustedChildEnvironment.Apply(
-                startInfo,
-                validatedDotNetHostPath: null,
-                name => inheritedEnvironment.GetValueOrDefault(name));
+            TrustedChildEnvironment.Apply(startInfo, validatedDotNetHostPath: null, name => inheritedEnvironment.GetValueOrDefault(name));
             using var process = System.Diagnostics.Process.Start(startInfo)!;
             await process.WaitForExitAsync(TestContext.CurrentContext.CancellationToken).WaitAsync(TimeSpan.FromSeconds(5));
+
             Assert.That(process.ExitCode, Is.Zero);
         }
 
@@ -168,12 +156,9 @@ namespace SharpProof.Package.Test
             inheritedEnvironmentBuilder["DOTNET_STARTUP_HOOKS"] = "/tmp/injected-hook.dll";
             var inheritedEnvironment = inheritedEnvironmentBuilder.ToImmutable();
             var startInfo = new System.Diagnostics.ProcessStartInfo();
-            TrustedChildEnvironment.Apply(
-                startInfo,
-                "/trusted/dotnet/dotnet",
-                name => inheritedEnvironment.TryGetValue(name, out var value)
-                    ? value
-                    : null);
+            TrustedChildEnvironment.Apply(startInfo, "/trusted/dotnet/dotnet", name =>
+                inheritedEnvironment.TryGetValue(name, out var value) ? value : null
+            );
 
             using (Assert.EnterMultipleScope())
             {
@@ -199,6 +184,7 @@ namespace SharpProof.Package.Test
             var inherited = inheritedBuilder.ToImmutable();
             var startInfo = new System.Diagnostics.ProcessStartInfo();
             TrustedChildEnvironment.Apply(startInfo, null, inherited.GetValueOrDefault);
+
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(startInfo.Environment["SystemRoot"], Is.EqualTo("C:\\Windows"));
@@ -217,11 +203,11 @@ namespace SharpProof.Package.Test
         public void InvalidDotNetMuxerPathIsRejectedWithoutChangingChildEnvironment(string path)
         {
             System.ArgumentNullException.ThrowIfNull(path);
+
             var startInfo = new System.Diagnostics.ProcessStartInfo();
             startInfo.Environment["MARKER"] = "unchanged";
 
-            Assert.Throws<InvalidOperationException>((Action)(() =>
-                TrustedChildEnvironment.Apply(startInfo, path, _ => null)));
+            Assert.Throws<InvalidOperationException>((Action)(() => TrustedChildEnvironment.Apply(startInfo, path, _ => null)));
             Assert.That(startInfo.Environment["MARKER"], Is.EqualTo("unchanged"));
         }
 
@@ -230,16 +216,17 @@ namespace SharpProof.Package.Test
         public void UnsafeRuntimeOverridesAreIdentifiedBeforeLaunch(string variable)
         {
             System.ArgumentNullException.ThrowIfNull(variable);
+
             var inheritedEnvironmentBuilder = ImmutableDictionary.CreateBuilder<string, string?>(StringComparer.Ordinal);
             inheritedEnvironmentBuilder[variable] = "/untrusted/dotnet";
             var inheritedEnvironment = inheritedEnvironmentBuilder.ToImmutable();
 
             Assert.That(
-                TrustedChildEnvironment.FindUnsafeRuntimeVariable(
-                    name => inheritedEnvironment.TryGetValue(name, out var value)
-                        ? value
-                        : null),
-                Is.EqualTo(variable));
+                TrustedChildEnvironment.FindUnsafeRuntimeVariable(name =>
+                    inheritedEnvironment.TryGetValue(name, out var value) ? value : null
+                ),
+                Is.EqualTo(variable)
+            );
         }
     }
 }

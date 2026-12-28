@@ -69,7 +69,9 @@ public sealed class InitializedStaticWriteTests
     public async Task AdmittedInitializerStaticsAreWritten(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
+
         var result = await ResultAsync(member);
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
@@ -87,8 +89,14 @@ public sealed class InitializedStaticWriteTests
     public async Task TheWriteIsAnEffect(string member, bool refuted)
     {
         System.ArgumentNullException.ThrowIfNull(member);
+
         var result = await ResultAsync(member);
-        Assert.That(result.Outcome, Is.EqualTo(refuted ? WorkerClaimOutcome.Refuted : WorkerClaimOutcome.Unknown), result.Reason.ToString());
+
+        Assert.That(
+            result.Outcome,
+            Is.EqualTo(refuted ? WorkerClaimOutcome.Refuted : WorkerClaimOutcome.Unknown),
+            result.Reason.ToString()
+        );
     }
 
     // A later read does not see the initializer's value, nor a known value
@@ -109,12 +117,18 @@ public sealed class InitializedStaticWriteTests
     [TestCase("[ZeroAllocations] public static void M(int x) { Loud.Count = x; }")]
     [TestCase("[DoesNotThrow] public static void M() { Loud.Count++; }")]
     [TestCase("[EnforcePure] public static void M(int x) { Loud.Count += x; }")]
-    [TestCase("public static int M(Box b, int x) { Contract.Requires(b != null); Contract.Ensures(Contract.Result<int>() == 1); int before = b.Value; Loud.Count = x; return before == b.Value ? 1 : 0; }")]
-    [TestCase("public static int M(Box b) { Contract.Requires(b != null); Contract.Ensures(Contract.Result<int>() == 1); int before = b.Value; Loud.Count++; return before == b.Value ? 1 : 0; }")]
+    [TestCase(
+        "public static int M(Box b, int x) { Contract.Requires(b != null); Contract.Ensures(Contract.Result<int>() == 1); int before = b.Value; Loud.Count = x; return before == b.Value ? 1 : 0; }"
+    )]
+    [TestCase(
+        "public static int M(Box b) { Contract.Requires(b != null); Contract.Ensures(Contract.Result<int>() == 1); int before = b.Value; Loud.Count++; return before == b.Value ? 1 : 0; }"
+    )]
     public async Task TheWriteStaysConservative(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
+
         var result = await ResultAsync(member);
+
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
@@ -128,6 +142,7 @@ public sealed class InitializedStaticWriteTests
     public async Task ACustomGetterIsNotSkipped(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
+
         const string guarded = """
             using SharpProof.Attributes;
             public static class Guarded
@@ -139,13 +154,24 @@ public sealed class InitializedStaticWriteTests
                 public int Count { get => throw new System.InvalidOperationException(); set; }
             }
             """;
-        var compilation = TestCompilation.Create("FieldBacked", [("Subject.cs", guarded + " public static class C { " + member + " }")],
-            Microsoft.CodeAnalysis.CSharp.LanguageVersion.Preview);
+        var compilation = TestCompilation.Create(
+            "FieldBacked",
+            [("Subject.cs", guarded + " public static class C { " + member + " }")],
+            Microsoft.CodeAnalysis.CSharp.LanguageVersion.Preview
+        );
         TestCompilation.AssertNoErrors(compilation);
-        var artifact = SharpProof.CompilerCollector.CompilerManifestArtifactProducer.Create(compilation, "/project", "net9.0", WorkerFeatureSet.All,
-            new SharpProof.CompilerCollector.ClaimManifestBuilder(compilation).Build(), WorkerBudgets.DefaultMaximumExpressionDepth, TestContext.CurrentContext.CancellationToken);
+        var artifact = SharpProof.CompilerCollector.CompilerManifestArtifactProducer.Create(
+            compilation,
+            "/project",
+            "net9.0",
+            WorkerFeatureSet.All,
+            new SharpProof.CompilerCollector.ClaimManifestBuilder(compilation).Build(),
+            WorkerBudgets.DefaultMaximumExpressionDepth,
+            TestContext.CurrentContext.CancellationToken
+        );
         using var project = await ShadowTestProject.CreateAsync(artifact);
         var result = await ResultAsync(project);
+
         Assert.That(result.Outcome, Is.AnyOf(WorkerClaimOutcome.Unknown, WorkerClaimOutcome.Refuted), result.Reason.ToString());
     }
 
@@ -158,17 +184,25 @@ public sealed class InitializedStaticWriteTests
     public async Task AReadonlyStaticKeepsItsValue(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
+
         var result = await ResultAsync(member);
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    [TestCase("public static int M(InitializedBox b, int x) { Contract.Requires(b != null); Contract.Ensures(Contract.Result<int>() == x); b.Value = x; return b.Value; }")]
-    [TestCase("public static int M(InitializedBox b) { Contract.Requires(b != null); Contract.Ensures(Contract.Result<int>() == 5); b.Value = 4; return ++b.Value; }")]
+    [TestCase(
+        "public static int M(InitializedBox b, int x) { Contract.Requires(b != null); Contract.Ensures(Contract.Result<int>() == x); b.Value = x; return b.Value; }"
+    )]
+    [TestCase(
+        "public static int M(InitializedBox b) { Contract.Requires(b != null); Contract.Ensures(Contract.Result<int>() == 5); b.Value = 4; return ++b.Value; }"
+    )]
     [TestCase("[DoesNotThrow] public static void M(InitializedBox b) { Contract.Requires(b != null); b.Value = 1; }")]
     public async Task AnInstanceWriteDoesNotRunTheOwnersStaticConstructor(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
+
         var result = await ResultAsync(member);
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
@@ -177,7 +211,9 @@ public sealed class InitializedStaticWriteTests
     public async Task AnInstanceWriteCanFaultOrChangeCallerState(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
+
         var result = await ResultAsync(member);
+
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
@@ -194,8 +230,10 @@ public sealed class InitializedStaticWriteTests
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
-        var claim = response.Manifest.Claims.Single(static claim => claim.CallableId.Contains("C.M", StringComparison.Ordinal) &&
-            claim.Kind is WorkerClaimKind.Postcondition or WorkerClaimKind.Effect);
+        var claim = response.Manifest.Claims.Single(static claim =>
+            claim.CallableId.Contains("C.M", StringComparison.Ordinal)
+            && claim.Kind is WorkerClaimKind.Postcondition or WorkerClaimKind.Effect
+        );
         return response.ClaimResults.Single(result => result.ClaimId == claim.ClaimId);
     }
 }

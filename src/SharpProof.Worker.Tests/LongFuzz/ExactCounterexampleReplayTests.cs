@@ -32,9 +32,13 @@ public sealed class ExactCounterexampleReplayTests
     public async Task ReportedWorkerInputsAreReplayedThroughCompiledCSharp()
     {
         var counts = ImmutableDictionary.CreateBuilder<string, int>(StringComparer.Ordinal);
-        var result = await AnalyzerPipelineLongFuzzTests.RunCase(Source, ContractClaimProgramGenerator.Ensures,
-            key => { ArgumentNullException.ThrowIfNull(key); counts[key] = counts.GetValueOrDefault(key) + 1; });
+        var result = await AnalyzerPipelineLongFuzzTests.RunCase(Source, ContractClaimProgramGenerator.Ensures, key =>
+        {
+            ArgumentNullException.ThrowIfNull(key);
+            counts[key] = counts.GetValueOrDefault(key) + 1;
+        });
         var observedCounts = counts.ToImmutable();
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted.ToString()), result.Reason);
@@ -50,7 +54,9 @@ public sealed class ExactCounterexampleReplayTests
     {
         ArgumentNullException.ThrowIfNull(x);
         ArgumentNullException.ThrowIfNull(expected);
+
         var result = Replay(Source, Model(x));
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(result.Status.ToString(), Is.EqualTo(expected), result.Detail);
@@ -61,8 +67,8 @@ public sealed class ExactCounterexampleReplayTests
     [Test]
     public void ThrowingDoesNotFalsifyANormalReturnPostcondition()
     {
-        var source = Source.Replace("return x == 123456789 ? 1 : 0;", "throw new System.Exception();",
-            StringComparison.Ordinal);
+        var source = Source.Replace("return x == 123456789 ? 1 : 0;", "throw new System.Exception();", StringComparison.Ordinal);
+
         Assert.That(Replay(source, Model()).Status, Is.EqualTo(ExactReplayStatus.Mismatch));
     }
 
@@ -75,13 +81,16 @@ public sealed class ExactCounterexampleReplayTests
     public void ReconstructsStringsWithoutChangingUtf16CodeUnits(string literal)
     {
         ArgumentNullException.ThrowIfNull(literal);
+
         var model = Model().ToBuilder();
         model[3] = model[3] with { Kind = "String" };
         model[3] = model[3] with { Value = literal };
-        var source = Source.Replace("Contract.Requires(s == null);", "", StringComparison.Ordinal)
+        var source = Source
+            .Replace("Contract.Requires(s == null);", "", StringComparison.Ordinal)
             .Replace(" && s == null", "", StringComparison.Ordinal)
             .Replace("x == 123456789 ? 1 : 0", "s == " + literal + " ? 1 : 0", StringComparison.Ordinal);
         var result = Replay(source, model.ToImmutable());
+
         Assert.That(result.Status, Is.EqualTo(ExactReplayStatus.Reproduced), result.Detail);
     }
 
@@ -95,9 +104,11 @@ public sealed class ExactCounterexampleReplayTests
     public void MalformedStringDisplaysCannotBecomeReplacementInputs(string encoded)
     {
         ArgumentNullException.ThrowIfNull(encoded);
+
         var model = Model().ToBuilder();
         model[3] = model[3] with { Kind = "String" };
         model[3] = model[3] with { Value = encoded };
+
         Assert.That(Replay(Source, model.ToImmutable()).Status, Is.EqualTo(ExactReplayStatus.InvalidModel));
     }
 
@@ -107,6 +118,7 @@ public sealed class ExactCounterexampleReplayTests
         var model = Model().ToBuilder();
         model.Reverse();
         var result = Replay(Source, model.ToImmutable());
+
         Assert.That(result.Status, Is.EqualTo(ExactReplayStatus.Reproduced), result.Detail);
     }
 
@@ -123,10 +135,12 @@ public sealed class ExactCounterexampleReplayTests
         model[3] = model[3] with { Kind = "String" };
         model[3] = model[3] with { Value = "\"" + (char)codeUnit + "\"" };
         var literal = "\"\\u" + codeUnit.ToString("x4", System.Globalization.CultureInfo.InvariantCulture) + "\"";
-        var source = Source.Replace("Contract.Requires(s == null);", "", StringComparison.Ordinal)
+        var source = Source
+            .Replace("Contract.Requires(s == null);", "", StringComparison.Ordinal)
             .Replace(" && s == null", "", StringComparison.Ordinal)
             .Replace("x == 123456789 ? 1 : 0", "s == " + literal + " ? 1 : 0", StringComparison.Ordinal);
         var result = Replay(source, model.ToImmutable());
+
         Assert.That(result.Status, Is.EqualTo(ExactReplayStatus.Reproduced), result.Detail);
     }
 
@@ -136,9 +150,11 @@ public sealed class ExactCounterexampleReplayTests
     {
         ArgumentNullException.ThrowIfNull(kind);
         ArgumentNullException.ThrowIfNull(value);
+
         var model = Model().ToBuilder();
         model[2] = model[2] with { Kind = kind };
         model[2] = model[2] with { Value = value };
+
         Assert.That(Replay(Source, model.ToImmutable()).Status, Is.EqualTo(ExactReplayStatus.Unsupported));
     }
 
@@ -152,6 +168,7 @@ public sealed class ExactCounterexampleReplayTests
     public void InvalidModelsCannotPassReplay(string mutation)
     {
         ArgumentNullException.ThrowIfNull(mutation);
+
         var model = Model().ToBuilder();
         switch (mutation)
         {
@@ -178,6 +195,7 @@ public sealed class ExactCounterexampleReplayTests
                 model[3] = model[3] with { Value = "unquoted" };
                 break;
         }
+
         Assert.That(Replay(Source, model.ToImmutable()).Status, Is.EqualTo(ExactReplayStatus.InvalidModel));
     }
 
@@ -187,8 +205,10 @@ public sealed class ExactCounterexampleReplayTests
         using (Assert.EnterMultipleScope())
         {
             Assert.That(Replay(Source, []).Status, Is.EqualTo(ExactReplayStatus.Unsupported));
-            Assert.That(ExactCounterexampleReplay.Run(Source, ContractClaimProgramGenerator.DoesNotThrow, Model()).Status,
-                Is.EqualTo(ExactReplayStatus.Unsupported));
+            Assert.That(
+                ExactCounterexampleReplay.Run(Source, ContractClaimProgramGenerator.DoesNotThrow, Model()).Status,
+                Is.EqualTo(ExactReplayStatus.Unsupported)
+            );
         }
     }
 
@@ -202,7 +222,9 @@ public sealed class ExactCounterexampleReplayTests
     {
         ArgumentNullException.ThrowIfNull(source);
         if (model.IsDefault)
-        { throw new ArgumentException("Array must be initialized.", nameof(model)); }
+        {
+            throw new ArgumentException("Array must be initialized.", nameof(model));
+        }
         return ExactCounterexampleReplay.Run(source, ContractClaimProgramGenerator.Ensures, model);
     }
 
@@ -211,10 +233,30 @@ public sealed class ExactCounterexampleReplayTests
         ArgumentNullException.ThrowIfNull(x);
         return
         [
-            new() { Variable = "parameter:0", Kind = "Integer", Value = x },
-            new() { Variable = "parameter:1", Kind = "Integer", Value = "-987654321" },
-            new() { Variable = "parameter:2", Kind = "Null", Value = "null" },
-            new() { Variable = "parameter:3", Kind = "Null", Value = "null" }
+            new()
+            {
+                Variable = "parameter:0",
+                Kind = "Integer",
+                Value = x,
+            },
+            new()
+            {
+                Variable = "parameter:1",
+                Kind = "Integer",
+                Value = "-987654321",
+            },
+            new()
+            {
+                Variable = "parameter:2",
+                Kind = "Null",
+                Value = "null",
+            },
+            new()
+            {
+                Variable = "parameter:3",
+                Kind = "Null",
+                Value = "null",
+            },
         ];
     }
 }

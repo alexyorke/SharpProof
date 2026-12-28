@@ -16,14 +16,17 @@ internal sealed class NativeBackendSemanticsAdmissionTests
         // source claim publication.
         var factory = new IrFactory();
         var site = factory.CreateOperation("native-semantics-admission");
-        var query = new VerificationQuery(factory, [], new Goal(factory,
-            factory.Boolean(predicate), ProofDiagnosticKind.Precondition, new SourceLocationId(site.Value)));
+        var query = new VerificationQuery(
+            factory,
+            [],
+            new Goal(factory, factory.Boolean(predicate), ProofDiagnosticKind.Precondition, new SourceLocationId(site.Value))
+        );
         using var backend = new NativeCallableBackend(new IrSmtBackendOptions(WorkerBudgets.DefaultQueryRlimit));
         var result = await backend.CheckAsync(query, TestContext.CurrentContext.CancellationToken);
+
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(result.Status, Is.EqualTo(
-                predicate ? BackendCheckStatus.Unsatisfiable : BackendCheckStatus.Satisfiable));
+            Assert.That(result.Status, Is.EqualTo(predicate ? BackendCheckStatus.Unsatisfiable : BackendCheckStatus.Satisfiable));
             Assert.That(result.FailureReason, Is.EqualTo(BackendFailureReason.None));
             Assert.That(backend.ConsumedResourceCount, Is.GreaterThan(0));
         }

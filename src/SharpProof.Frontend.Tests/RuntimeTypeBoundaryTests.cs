@@ -13,6 +13,7 @@ public sealed class RuntimeTypeBoundaryTests
     public void TheTestIsNotExact(string members)
     {
         System.ArgumentNullException.ThrowIfNull(members);
+
         using var subject = TypedProgramSubject.Create(members);
 
         Assert.That(subject.LowerSourceCalls().IsExact, Is.False);

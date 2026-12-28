@@ -10,16 +10,10 @@ public sealed class ContractApiCatalogTests
     {
         Assert.That(
             ContractApiCatalog.Methods.Select(static method => method.Name),
-            Is.EqualTo([
-                "Requires",
-                "Ensures",
-                "Assume",
-                "Old",
-                "Result",
-                "ValueAtReturn"]));
+            Is.EqualTo(["Requires", "Ensures", "Assume", "Old", "Result", "ValueAtReturn"])
+        );
         Assert.That(
-            ContractApiCatalog.Attributes.Select(
-                static attribute => attribute.MetadataName),
+            ContractApiCatalog.Attributes.Select(static attribute => attribute.MetadataName),
             Is.EqualTo([
                 "SharpProof.Attributes.ContractForAttribute",
                 "SharpProof.Attributes.EnforcePureAttribute",
@@ -36,25 +30,26 @@ public sealed class ContractApiCatalogTests
                 "SharpProof.Attributes.PositiveAttribute",
                 "SharpProof.Attributes.InRangeAttribute",
                 "SharpProof.Attributes.SharpProofSuppressAttribute",
-                "SharpProof.Attributes.SharpProofTrustedAttribute"]));
+                "SharpProof.Attributes.SharpProofTrustedAttribute",
+            ])
+        );
         Assert.That(
             ContractApiMetadata.AttributeMetadataNames,
-            Is.EqualTo(ContractApiCatalog.Attributes.Select(
-                static attribute => attribute.MetadataName)));
+            Is.EqualTo(ContractApiCatalog.Attributes.Select(static attribute => attribute.MetadataName))
+        );
     }
 
     [Test]
     public async Task GeneratedCatalogContainsNoLookupAlgorithms()
     {
-        var source = await File.ReadAllTextAsync(Path.Combine(
-            TestRepository.FindRoot(),
-            "src/SharpProof.Frontend",
-            "ContractApiMetadata.cs"), TestContext.CurrentContext.CancellationToken);
+        var source = await File.ReadAllTextAsync(
+            Path.Combine(TestRepository.FindRoot(), "src/SharpProof.Frontend", "ContractApiMetadata.cs"),
+            TestContext.CurrentContext.CancellationToken
+        );
 
         Assert.That(source, Does.Not.Contain("foreach"));
         Assert.That(source, Does.Not.Contain("TryGetMethod"));
         Assert.That(source, Does.Not.Contain("TryGetAttribute"));
         Assert.That(source, Does.Not.Contain("IsClosedAttributeTypeName"));
     }
-
 }

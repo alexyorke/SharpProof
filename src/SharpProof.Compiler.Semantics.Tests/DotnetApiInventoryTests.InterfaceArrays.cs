@@ -1,6 +1,6 @@
 using System.Collections.Immutable;
-using Microsoft.CodeAnalysis.Operations;
 using Microsoft.CodeAnalysis.FlowAnalysis;
+using Microsoft.CodeAnalysis.Operations;
 using SharpProof.Frontend;
 using SharpProof.Ir;
 
@@ -31,7 +31,9 @@ public sealed partial class DotnetApiInventoryTests
 
     private sealed class BoundsProbeCulture : System.Globalization.CultureInfo
     {
-        public BoundsProbeCulture() : base("en-US") { }
+        public BoundsProbeCulture()
+            : base("en-US") { }
+
         public bool Armed;
         public bool ThrowFromName;
         public int[] Values { get; } = [17];
@@ -43,16 +45,20 @@ public sealed partial class DotnetApiInventoryTests
                 {
                     Values[0] = 37;
                     if (ThrowFromName)
-                    { throw new InvalidOperationException("culture callback"); }
+                    {
+                        throw new InvalidOperationException("culture callback");
+                    }
                 }
                 return base.Name;
             }
         }
     }
+
     [Test]
     public async Task InterfaceArrayAdmissionRejectsDerivedInterfacesAliasesAndReferenceCovariance()
     {
-        var tree = CSharpSyntaxTree.ParseText("""
+        var tree = CSharpSyntaxTree.ParseText(
+            """
             public interface Derived : System.Collections.Generic.IList<int> { }
             public static class GuardProbe {
                 public static int A(int[] values) => ((Derived)(System.Collections.Generic.IList<int>)values)[0];
@@ -64,32 +70,72 @@ public sealed partial class DotnetApiInventoryTests
                 public static int G(int[] values) => ((object)values as System.Collections.Generic.IList<uint>).Count;
                 public static int H(int[] values) => (values as System.Collections.Generic.ICollection<int>).Count;
             }
-            """);
-        var paths = ((string?)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") ?? throw new InvalidOperationException("Runtime references unavailable.")).Split(Path.PathSeparator).ToImmutableArray();
-        var compilation = CSharpCompilation.Create("InterfaceArrayAdmission", [tree], paths.Select(path => MetadataReference.CreateFromFile(path)), new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+            """
+        );
+        var paths = (
+            (string?)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")
+            ?? throw new InvalidOperationException("Runtime references unavailable.")
+        )
+            .Split(Path.PathSeparator)
+            .ToImmutableArray();
+        var compilation = CSharpCompilation.Create(
+            "InterfaceArrayAdmission",
+            [tree],
+            paths.Select(path => MetadataReference.CreateFromFile(path)),
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
+
         Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+
         var model = compilation.GetSemanticModel(tree);
-        foreach (var method in (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>())
+        foreach (
+            var method in (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+                .DescendantNodes()
+                .OfType<MethodDeclarationSyntax>()
+        )
         {
-            var property = (Microsoft.CodeAnalysis.Operations.IPropertyReferenceOperation)model.GetOperation(method.ExpressionBody!.Expression)!;
-            Assert.That(CSharpOperationSemantics.ArrayCollectionReceiver(property) != null, Is.EqualTo(method.Identifier.ValueText is "E" or "F" or "H"));
+            var property = (Microsoft.CodeAnalysis.Operations.IPropertyReferenceOperation)
+                model.GetOperation(method.ExpressionBody!.Expression)!;
+            Assert.That(
+                CSharpOperationSemantics.ArrayCollectionReceiver(property) != null,
+                Is.EqualTo(method.Identifier.ValueText is "E" or "F" or "H")
+            );
         }
     }
 
     [Test]
     public async Task SourceDefinedInterfaceNamesDoNotAcquireFrameworkArraySemantics()
     {
-        var tree = CSharpSyntaxTree.ParseText("""
+        var tree = CSharpSyntaxTree.ParseText(
+            """
             namespace System.Collections.Generic { public interface ICollection<T> { int Count { get; } } }
             public static class GuardProbe {
                 public static int A(System.Collections.Generic.ICollection<int> values) => values.Count;
             }
-            """);
-        var paths = ((string?)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") ?? throw new InvalidOperationException("Runtime references unavailable.")).Split(Path.PathSeparator).ToImmutableArray();
-        var compilation = CSharpCompilation.Create("InterfaceArraySpoof", [tree], paths.Select(path => MetadataReference.CreateFromFile(path)), new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+            """
+        );
+        var paths = (
+            (string?)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")
+            ?? throw new InvalidOperationException("Runtime references unavailable.")
+        )
+            .Split(Path.PathSeparator)
+            .ToImmutableArray();
+        var compilation = CSharpCompilation.Create(
+            "InterfaceArraySpoof",
+            [tree],
+            paths.Select(path => MetadataReference.CreateFromFile(path)),
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
+
         Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
-        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
-        var property = (Microsoft.CodeAnalysis.Operations.IPropertyReferenceOperation)compilation.GetSemanticModel(tree).GetOperation(syntax.ExpressionBody!.Expression)!;
+
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+            .DescendantNodes()
+            .OfType<MethodDeclarationSyntax>()
+            .Single();
+        var property = (Microsoft.CodeAnalysis.Operations.IPropertyReferenceOperation)
+            compilation.GetSemanticModel(tree).GetOperation(syntax.ExpressionBody!.Expression)!;
+
         Assert.That(CSharpOperationSemantics.IsArrayCollectionDeclaration(property.Property), Is.False);
         Assert.That(CSharpOperationSemantics.ArrayCollectionReceiver(property), Is.Null);
     }
@@ -97,19 +143,51 @@ public sealed partial class DotnetApiInventoryTests
     [Test]
     public async Task InterfaceArraySourceSkeletonRetainsBoundsEffectsWithoutOpaqueCalls()
     {
-        var tree = CSharpSyntaxTree.ParseText("public static class Probe { public static int Check(int index) { int[] values = new int[1]; return " + "((System.Collections.Generic.IList<int>)values)[index]; } }");
-        var paths = ((string?)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") ?? throw new InvalidOperationException("Runtime references unavailable.")).Split(Path.PathSeparator).ToImmutableArray();
-        var compilation = CSharpCompilation.Create("InterfaceArraySkeleton", [tree], paths.Select(path => MetadataReference.CreateFromFile(path)), new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var tree = CSharpSyntaxTree.ParseText(
+            "public static class Probe { public static int Check(int index) { int[] values = new int[1]; return "
+                + "((System.Collections.Generic.IList<int>)values)[index]; } }"
+        );
+        var paths = (
+            (string?)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")
+            ?? throw new InvalidOperationException("Runtime references unavailable.")
+        )
+            .Split(Path.PathSeparator)
+            .ToImmutableArray();
+        var compilation = CSharpCompilation.Create(
+            "InterfaceArraySkeleton",
+            [tree],
+            paths.Select(path => MetadataReference.CreateFromFile(path)),
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
         var model = compilation.GetSemanticModel(tree);
-        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+            .DescendantNodes()
+            .OfType<MethodDeclarationSyntax>()
+            .Single();
         var factory = new IrFactory();
         var context = new TotalLoweringContext(factory, model.GetDeclaredSymbol(syntax)!);
-        var lowered = RoslynProgramLowering.LowerShadowSourceBody(ControlFlowGraph.Create(syntax, model)!, context, static _ => true, TestContext.CurrentContext.CancellationToken);
+        var lowered = RoslynProgramLowering.LowerShadowSourceBody(
+            ControlFlowGraph.Create(syntax, model)!,
+            context,
+            static _ => true,
+            TestContext.CurrentContext.CancellationToken
+        );
+
         Assert.That(lowered.Classification.IsExact, Is.True);
         Assert.That(lowered.IsShadowCallSkeleton, Is.True);
+
         var instructions = lowered.Program.Blocks.SelectMany(block => block.Instructions).ToImmutableArray();
+
         Assert.That(instructions.OfType<IrCallInstruction>(), Is.Empty);
-        Assert.That(instructions.OfType<IrHavocInstruction>().Any(havoc => factory.GetOperationInfo(havoc.Operation).Description is { } description && factory.GetString(description).EndsWith(":interface-array:bounds", StringComparison.Ordinal)), Is.True);
+        Assert.That(
+            instructions
+                .OfType<IrHavocInstruction>()
+                .Any(havoc =>
+                    factory.GetOperationInfo(havoc.Operation).Description is { } description
+                    && factory.GetString(description).EndsWith(":interface-array:bounds", StringComparison.Ordinal)
+                ),
+            Is.True
+        );
         Assert.That(instructions.OfType<IrWriteInstruction>().Any(write => write.Region == IrWriteRegion.Static), Is.True);
     }
 
@@ -121,25 +199,48 @@ public sealed partial class DotnetApiInventoryTests
     public async Task UnmodeledOperandsRemainIncompleteThroughInterfaceAndComparisonIntrinsics(string kind)
     {
         global::System.ArgumentNullException.ThrowIfNull(kind);
+
         var body = kind switch
         {
             "receiver" => "return ((System.Collections.Generic.IList<int>)UnknownValues())[0];",
             "index" => "return ((System.Collections.Generic.IList<int>)values)[UnknownIndex()];",
             "value" => "((System.Collections.Generic.IList<int>)values)[0] = UnknownIndex(); return 0;",
             "comparison-receiver" => "return UnknownIndex().CompareTo(0);",
-            _ => "return (0).CompareTo(UnknownIndex());"
+            _ => "return (0).CompareTo(UnknownIndex());",
         };
-        var tree = CSharpSyntaxTree.ParseText("public static class Probe { " + "public static int Check(int[] values) { " + body + " } " + "private static int[] UnknownValues() => new int[1]; private static int UnknownIndex() => 0; }");
-        var paths = ((string?)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") ?? throw new InvalidOperationException("Runtime references unavailable.")).Split(Path.PathSeparator).ToImmutableArray();
-        var compilation = CSharpCompilation.Create("IncompleteIntrinsicOperands", [tree], paths.Select(path => MetadataReference.CreateFromFile(path)), new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var tree = CSharpSyntaxTree.ParseText(
+            "public static class Probe { "
+                + "public static int Check(int[] values) { "
+                + body
+                + " } "
+                + "private static int[] UnknownValues() => new int[1]; private static int UnknownIndex() => 0; }"
+        );
+        var paths = (
+            (string?)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")
+            ?? throw new InvalidOperationException("Runtime references unavailable.")
+        )
+            .Split(Path.PathSeparator)
+            .ToImmutableArray();
+        var compilation = CSharpCompilation.Create(
+            "IncompleteIntrinsicOperands",
+            [tree],
+            paths.Select(path => MetadataReference.CreateFromFile(path)),
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
+
         Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+
         var model = compilation.GetSemanticModel(tree);
-        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single(method => method.Identifier.ValueText == "Check");
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+            .DescendantNodes()
+            .OfType<MethodDeclarationSyntax>()
+            .Single(method => method.Identifier.ValueText == "Check");
         var factory = new IrFactory();
         var context = new TotalLoweringContext(factory, model.GetDeclaredSymbol(syntax)!);
         // No callee preparation or opaque-call admission: each source helper
         // remains outside this lowering context and must retain its abstention.
         var lowered = RoslynProgramLowering.LowerCandidate(ControlFlowGraph.Create(syntax, model)!, context);
+
         Assert.That(lowered.IsExact, Is.False);
         if (kind != "value")
         {
@@ -152,47 +253,102 @@ public sealed partial class DotnetApiInventoryTests
     [TestCase("System.Collections.Generic.IList<int> list = values; return list.Count;", true)]
     [TestCase("System.Collections.Generic.IList<int> list = values; list = choose ? values : unknown; return list.Count;", false)]
     [TestCase("System.Collections.Generic.IList<int> list = values; (list, choose) = (unknown, false); return list.Count;", false)]
-    [TestCase("System.Collections.Generic.IList<int> list = values; Escape(ref list); System.Collections.Generic.IList<int> alias = list; return alias.Count; static void Escape(ref System.Collections.Generic.IList<int> item) { }", false)]
+    [TestCase(
+        "System.Collections.Generic.IList<int> list = values; Escape(ref list); System.Collections.Generic.IList<int> alias = list; return alias.Count; static void Escape(ref System.Collections.Generic.IList<int> item) { }",
+        false
+    )]
     [TestCase("System.Collections.Generic.IList<int> list = values; list = unknown; return list.Count;", false)]
-    [TestCase("System.Collections.Generic.IList<int> list = values; System.Collections.Generic.IList<int> other = list; list = other; return list.Count;", false)]
-    [TestCase("System.Collections.Generic.IList<int> list = values; Escape(ref list); return list.Count; static void Escape(ref System.Collections.Generic.IList<int> item) { }", false)]
-    [TestCase("System.Collections.Generic.IList<int> list = values; System.Action action = () => list = unknown; return list.Count;", false)]
+    [TestCase(
+        "System.Collections.Generic.IList<int> list = values; System.Collections.Generic.IList<int> other = list; list = other; return list.Count;",
+        false
+    )]
+    [TestCase(
+        "System.Collections.Generic.IList<int> list = values; Escape(ref list); return list.Count; static void Escape(ref System.Collections.Generic.IList<int> item) { }",
+        false
+    )]
+    [TestCase(
+        "System.Collections.Generic.IList<int> list = values; System.Action action = () => list = unknown; return list.Count;",
+        false
+    )]
     [TestCase("return (choose ? (System.Collections.Generic.IList<int>)values : unknown).Count;", false)]
-    [TestCase("return (choose ? (System.Collections.Generic.IList<int>)values : (System.Collections.Generic.IList<int>)values).Count;", true)]
+    [TestCase(
+        "return (choose ? (System.Collections.Generic.IList<int>)values : (System.Collections.Generic.IList<int>)values).Count;",
+        true
+    )]
     [TestCase("System.Collections.Generic.IList<int> list = values as System.Collections.Generic.IList<int>; return list.Count;", true)]
-    [TestCase("System.Collections.Generic.IList<long> list = (System.Collections.Generic.IList<long>)(System.Collections.Generic.IList<int>)values; return list.Count;", false)]
+    [TestCase(
+        "System.Collections.Generic.IList<long> list = (System.Collections.Generic.IList<long>)(System.Collections.Generic.IList<int>)values; return list.Count;",
+        false
+    )]
     public async Task ReceiverProvenanceRequiresAllDefinitionsAndRejectsEscapes(string body, bool expected)
     {
         global::System.ArgumentNullException.ThrowIfNull(body);
-        var tree = CSharpSyntaxTree.ParseText("public static class Probe { public static int Check(int[] values, System.Collections.Generic.IList<int> unknown, bool choose) { " + body + " } }");
-        var paths = ((string?)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") ?? throw new InvalidOperationException("Runtime references unavailable.")).Split(Path.PathSeparator).ToImmutableArray();
-        var compilation = CSharpCompilation.Create("ReceiverProvenance", [tree], paths.Select(path => MetadataReference.CreateFromFile(path)), new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+
+        var tree = CSharpSyntaxTree.ParseText(
+            "public static class Probe { public static int Check(int[] values, System.Collections.Generic.IList<int> unknown, bool choose) { "
+                + body
+                + " } }"
+        );
+        var paths = (
+            (string?)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")
+            ?? throw new InvalidOperationException("Runtime references unavailable.")
+        )
+            .Split(Path.PathSeparator)
+            .ToImmutableArray();
+        var compilation = CSharpCompilation.Create(
+            "ReceiverProvenance",
+            [tree],
+            paths.Select(path => MetadataReference.CreateFromFile(path)),
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
+
         Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+
         var model = compilation.GetSemanticModel(tree);
-        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+            .DescendantNodes()
+            .OfType<MethodDeclarationSyntax>()
+            .Single();
         var graph = ControlFlowGraph.Create(syntax, model)!;
         var context = new TotalLoweringContext(new IrFactory(), model.GetDeclaredSymbol(syntax)!);
         context.TrackArrayReceivers(graph);
-        var property = graph.Blocks.SelectMany(block => block.Operations.Concat(block.BranchValue == null ? [] : ImmutableArray.Create(block.BranchValue))).SelectMany(operation => operation.DescendantsAndSelf()).OfType<Microsoft.CodeAnalysis.Operations.IPropertyReferenceOperation>().Single();
+        var property = graph
+            .Blocks.SelectMany(block => block.Operations.Concat(block.BranchValue == null ? [] : ImmutableArray.Create(block.BranchValue)))
+            .SelectMany(operation => operation.DescendantsAndSelf())
+            .OfType<Microsoft.CodeAnalysis.Operations.IPropertyReferenceOperation>()
+            .Single();
+
         Assert.That(context.ConcreteArray(property.Instance!) != null, Is.EqualTo(expected));
     }
 
     [Test]
     public async Task ReceiverProvenanceBoundsDeepInterfaceConversions()
     {
-        await ReceiverProvenanceRequiresAllDefinitionsAndRejectsEscapes("return (" + string.Concat(Enumerable.Repeat("(System.Collections.Generic.IList<int>)", 70)) + "values).Count;", false);
+        await ReceiverProvenanceRequiresAllDefinitionsAndRejectsEscapes(
+            "return (" + string.Concat(Enumerable.Repeat("(System.Collections.Generic.IList<int>)", 70)) + "values).Count;",
+            false
+        );
     }
 
     private static bool CheckInterfaceArrayIntrinsic(CSharpCompilation references, string api, bool wrongClaim)
     {
         global::System.ArgumentNullException.ThrowIfNull(api);
-        var actions = api.Contains("ICollection", StringComparison.Ordinal) ? ImmutableArray.Create(
-            "count",
-            "inherited-count",
-            "aliased-count"
-        )
-
-        : ImmutableArray.Create("read", "write", "aliased-read", "aliased-write", "caught-read", "caught-write", "wrong-catch", "post-increment", "pre-decrement", "compound-add", "compound-after-write", "checked-increment");
+        var actions = api.Contains("ICollection", StringComparison.Ordinal)
+            ? ImmutableArray.Create("count", "inherited-count", "aliased-count")
+            : ImmutableArray.Create(
+                "read",
+                "write",
+                "aliased-read",
+                "aliased-write",
+                "caught-read",
+                "caught-write",
+                "wrong-catch",
+                "post-increment",
+                "pre-decrement",
+                "compound-add",
+                "compound-after-write",
+                "checked-increment"
+            );
         foreach (var action in actions)
         {
             var body = action switch
@@ -200,25 +356,36 @@ public sealed partial class DotnetApiInventoryTests
                 "count" => "return ((System.Collections.Generic.ICollection<int>)values).Count;",
                 "inherited-count" => "return ((System.Collections.Generic.IList<int>)values).Count;",
                 "read" => "return ((System.Collections.Generic.IList<int>)values)[index];",
-                "aliased-count" => "System.Collections.Generic.IList<int> list = values; System.Collections.Generic.ICollection<int> collection = list; return collection.Count;",
+                "aliased-count" =>
+                    "System.Collections.Generic.IList<int> list = values; System.Collections.Generic.ICollection<int> collection = list; return collection.Count;",
                 "aliased-read" => "System.Collections.Generic.IList<int> list = values; return list[index];",
                 "aliased-write" => "System.Collections.Generic.IList<int> list = values; list[index] = replacement; return values[index];",
-                "caught-read" => "try { return ((System.Collections.Generic.IList<int>)values)[index]; } catch (System.ArgumentOutOfRangeException) { return 37; }",
-                "caught-write" => "try { ((System.Collections.Generic.IList<int>)values)[index] = replacement; return values[index]; } catch (System.ArgumentException) { return 37; }",
-                "post-increment" => "int before = ((System.Collections.Generic.IList<int>)values)[index]++; return unchecked(before * 31 + values[index]);",
-                "pre-decrement" => "int after = --((System.Collections.Generic.IList<int>)values)[index]; return unchecked(after * 31 + values[index]);",
+                "caught-read" =>
+                    "try { return ((System.Collections.Generic.IList<int>)values)[index]; } catch (System.ArgumentOutOfRangeException) { return 37; }",
+                "caught-write" =>
+                    "try { ((System.Collections.Generic.IList<int>)values)[index] = replacement; return values[index]; } catch (System.ArgumentException) { return 37; }",
+                "post-increment" =>
+                    "int before = ((System.Collections.Generic.IList<int>)values)[index]++; return unchecked(before * 31 + values[index]);",
+                "pre-decrement" =>
+                    "int after = --((System.Collections.Generic.IList<int>)values)[index]; return unchecked(after * 31 + values[index]);",
                 "compound-add" => "return unchecked(((System.Collections.Generic.IList<int>)values)[index] += replacement);",
-                "compound-after-write" => "((System.Collections.Generic.IList<int>)values)[index] += (((System.Collections.Generic.IList<int>)values)[index] = replacement); return values[index];",
+                "compound-after-write" =>
+                    "((System.Collections.Generic.IList<int>)values)[index] += (((System.Collections.Generic.IList<int>)values)[index] = replacement); return values[index];",
                 "checked-increment" => "return checked(++((System.Collections.Generic.IList<int>)values)[index]);",
-                "wrong-catch" => "try { return ((System.Collections.Generic.IList<int>)values)[index]; } catch (System.IndexOutOfRangeException) { return 37; }",
-                _ => "((System.Collections.Generic.IList<int>)values)[index] = replacement; return values[index];"
+                "wrong-catch" =>
+                    "try { return ((System.Collections.Generic.IList<int>)values)[index]; } catch (System.IndexOutOfRangeException) { return 37; }",
+                _ => "((System.Collections.Generic.IList<int>)values)[index] = replacement; return values[index];",
             };
-            var tree = CSharpSyntaxTree.ParseText("public static class Probe { public static int Check(int[] values, int index, int replacement) { " + body + " } }");
+            var tree = CSharpSyntaxTree.ParseText(
+                "public static class Probe { public static int Check(int[] values, int index, int replacement) { " + body + " } }"
+            );
             var compilation = references.AddSyntaxTrees(tree);
             if (compilation.GetDiagnostics().Any(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error))
             {
                 if (!wrongClaim)
-                { throw new InvalidOperationException(action + ": compilation error"); }
+                {
+                    throw new InvalidOperationException(action + ": compilation error");
+                }
                 return false;
             }
 
@@ -230,29 +397,16 @@ public sealed partial class DotnetApiInventoryTests
             if (!lowered.IsExact)
             {
                 if (!wrongClaim)
-                { throw new InvalidOperationException(action + ": " + lowered.Classification.Abstention); }
+                {
+                    throw new InvalidOperationException(action + ": " + lowered.Classification.Abstention);
+                }
                 return false;
             }
 
-            foreach (var values in ImmutableArray.Create<int[]?>(
-                null,
-                [],
-                [17],
-                [int.MinValue, 0, int.MaxValue]
-            )
-
-            )
+            foreach (var values in ImmutableArray.Create<int[]?>(null, [], [17], [int.MinValue, 0, int.MaxValue]))
             {
-                foreach (var index in ImmutableArray.Create(
-                    int.MinValue,
-                    -1,
-                    0,
-                    1,
-                    (values?.Length ?? 1) - 1,
-                    values?.Length ?? 0,
-                    int.MaxValue
-                )
-
+                foreach (
+                    var index in ImmutableArray.Create(int.MinValue, -1, 0, 1, (values?.Length ?? 1) - 1, values?.Length ?? 0, int.MaxValue)
                 )
                 {
                     const int replacement = -37;
@@ -273,13 +427,26 @@ public sealed partial class DotnetApiInventoryTests
                                 break;
                             case "caught-read":
                                 try
-                                { expected = ((IList<int>)runtime!)[index]; }
-                                catch (ArgumentOutOfRangeException) { expected = 37; handledBounds = true; }
+                                {
+                                    expected = ((IList<int>)runtime!)[index];
+                                }
+                                catch (ArgumentOutOfRangeException)
+                                {
+                                    expected = 37;
+                                    handledBounds = true;
+                                }
                                 break;
                             case "caught-write":
                                 try
-                                { ((IList<int>)runtime!)[index] = replacement; expected = runtime![index]; }
-                                catch (ArgumentException) { expected = 37; handledBounds = true; }
+                                {
+                                    ((IList<int>)runtime!)[index] = replacement;
+                                    expected = runtime![index];
+                                }
+                                catch (ArgumentException)
+                                {
+                                    expected = 37;
+                                    handledBounds = true;
+                                }
                                 break;
                             case "post-increment":
                                 var before = ((IList<int>)runtime!)[index]++;
@@ -301,8 +468,13 @@ public sealed partial class DotnetApiInventoryTests
                                 break;
                             case "wrong-catch":
                                 try
-                                { expected = ((IList<int>)runtime!)[index]; }
-                                catch (IndexOutOfRangeException) { expected = 37; }
+                                {
+                                    expected = ((IList<int>)runtime!)[index];
+                                }
+                                catch (IndexOutOfRangeException)
+                                {
+                                    expected = 37;
+                                }
                                 break;
                             case "aliased-read":
                             case "read":
@@ -314,19 +486,33 @@ public sealed partial class DotnetApiInventoryTests
                                 break;
                         }
                     }
-                    catch (Exception exception) when (exception is NullReferenceException or ArgumentOutOfRangeException or OverflowException)
+                    catch (Exception exception)
+                        when (exception is NullReferenceException or ArgumentOutOfRangeException or OverflowException)
                     {
                         fault = exception;
                     }
 
                     var parameters = context.Parameters;
                     var arrayType = factory.GetVariableInfo(parameters[0].Entry).Type;
-                    var arrayValue = values == null ? factory.CreateNullValue(arrayType) : factory.CreateSequenceValue(arrayType, values.Select(value => factory.CreateIntegerValue(value)));
-                    var replay = new IrProgramInterpreter(factory).Execute(lowered.Program, global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(parameters[0].Entry, arrayValue).SetItem(parameters[1].Entry, factory.CreateIntegerValue(index)).SetItem(parameters[2].Entry, factory.CreateIntegerValue(replacement)), 10000, new IrProgramReplayOptions(_ => factory.CreateBooleanValue(false)));
+                    var arrayValue =
+                        values == null
+                            ? factory.CreateNullValue(arrayType)
+                            : factory.CreateSequenceValue(arrayType, values.Select(value => factory.CreateIntegerValue(value)));
+                    var replay = new IrProgramInterpreter(factory).Execute(
+                        lowered.Program,
+                        global::System
+                            .Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(parameters[0].Entry, arrayValue)
+                            .SetItem(parameters[1].Entry, factory.CreateIntegerValue(index))
+                            .SetItem(parameters[2].Entry, factory.CreateIntegerValue(replacement)),
+                        10000,
+                        new IrProgramReplayOptions(_ => factory.CreateBooleanValue(false))
+                    );
                     if (replay.ConsumedApproximation && !handledBounds && fault is not ArgumentOutOfRangeException)
                     {
                         if (!wrongClaim)
-                        { throw new InvalidOperationException(action + ": unexpected approximation at " + index); }
+                        {
+                            throw new InvalidOperationException(action + ": unexpected approximation at " + index);
+                        }
                         return false;
                     }
 
@@ -335,21 +521,58 @@ public sealed partial class DotnetApiInventoryTests
                         if (values != null && !runtime!.SequenceEqual(values))
                         {
                             if (!wrongClaim)
-                            { throw new InvalidOperationException(action + ": runtime fault changed array at " + index); }
+                            {
+                                throw new InvalidOperationException(action + ": runtime fault changed array at " + index);
+                            }
                             return false;
                         }
 
-                        if (replay.Status != IrProgramExecutionStatus.Exception || replay.Exception?.Kind != (fault is NullReferenceException ? IrExceptionKind.NullReference : fault is OverflowException ? IrExceptionKind.Overflow : IrExceptionKind.ArgumentOutOfRange))
+                        if (
+                            replay.Status != IrProgramExecutionStatus.Exception
+                            || replay.Exception?.Kind
+                                != (
+                                    fault is NullReferenceException ? IrExceptionKind.NullReference
+                                    : fault is OverflowException ? IrExceptionKind.Overflow
+                                    : IrExceptionKind.ArgumentOutOfRange
+                                )
+                        )
                         {
                             if (!wrongClaim)
-                            { throw new InvalidOperationException(action + ": fault index=" + index + ", expected=" + fault.GetType().Name + ", status=" + replay.Status + ", actual=" + replay.Exception?.Kind); }
+                            {
+                                throw new InvalidOperationException(
+                                    action
+                                        + ": fault index="
+                                        + index
+                                        + ", expected="
+                                        + fault.GetType().Name
+                                        + ", status="
+                                        + replay.Status
+                                        + ", actual="
+                                        + replay.Exception?.Kind
+                                );
+                            }
                             return false;
                         }
                     }
-                    else if (replay.Status != IrProgramExecutionStatus.Returned || replay.ReturnValue?.Integer != expected + (wrongClaim ? 1L : 0L))
+                    else if (
+                        replay.Status != IrProgramExecutionStatus.Returned
+                        || replay.ReturnValue?.Integer != expected + (wrongClaim ? 1L : 0L)
+                    )
                     {
                         if (!wrongClaim)
-                        { throw new InvalidOperationException(action + ": index=" + index + ", expected=" + expected + ", status=" + replay.Status + ", actual=" + replay.ReturnValue?.Integer); }
+                        {
+                            throw new InvalidOperationException(
+                                action
+                                    + ": index="
+                                    + index
+                                    + ", expected="
+                                    + expected
+                                    + ", status="
+                                    + replay.Status
+                                    + ", actual="
+                                    + replay.ReturnValue?.Integer
+                            );
+                        }
                         return false;
                     }
                 }

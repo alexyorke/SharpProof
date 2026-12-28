@@ -16,19 +16,28 @@ namespace SharpProof.Gates.Test;
 [TestFixture]
 public sealed class OssAuditSchedulingTests
 {
-
     private const string InputRootVariable = "SHARPPROOF_OSS_AUDIT_INPUT_ROOT";
 
     private const string OneFrameworkVariable = "SHARPPROOF_OSS_AUDIT_ONE_FRAMEWORK";
 
     private static readonly string[] NewestFrameworkProjects =
     [
-        "One [net10.0]", "Two [net10.0]", "Three [net10.0]", "Core [net10.0]", "Plugin [net10.0]",
+        "One [net10.0]",
+        "Two [net10.0]",
+        "Three [net10.0]",
+        "Core [net10.0]",
+        "Plugin [net10.0]",
     ];
 
     private static readonly string[] ProjectsInOrder =
     [
-        "One [net10.0]", "One [net8.0]", "Two [net10.0]", "Three [net10.0]", "Core [net10.0]", "Core [net9.0]", "Plugin [net10.0]",
+        "One [net10.0]",
+        "One [net8.0]",
+        "Two [net10.0]",
+        "Three [net10.0]",
+        "Core [net10.0]",
+        "Core [net9.0]",
+        "Plugin [net10.0]",
     ];
 
     private static readonly int[] SkippedPerRepository = [1, 0];
@@ -48,7 +57,15 @@ public sealed class OssAuditSchedulingTests
         var root = Path.Combine(directory.FullName, "root");
         var inputs = Path.Combine(directory.FullName, "inputs");
         await WriteManifestAsync(root, "alpha", "beta");
-        await WriteExtractionAsync(inputs, "alpha", ("One", "net10.0"), ("One", "net8.0"), ("Two", "net10.0"), ("Skipped.Tests", "net10.0"), ("Three", "net10.0"));
+        await WriteExtractionAsync(
+            inputs,
+            "alpha",
+            ("One", "net10.0"),
+            ("One", "net8.0"),
+            ("Two", "net10.0"),
+            ("Skipped.Tests", "net10.0"),
+            ("Three", "net10.0")
+        );
         await WriteExtractionAsync(inputs, "beta", ("Core", "net10.0"), ("Core", "net9.0"), ("Plugin", "net10.0"));
 
         var first = await RunAsync(root, inputs);
@@ -65,9 +82,15 @@ public sealed class OssAuditSchedulingTests
 
         // Every project is in the report, repositories in order and each one's projects in the order of their dumps.
         var projects = first.Methods.Select(static line => (string)JsonNode.Parse(line)!["Project"]!).Distinct().ToArray();
+
         Assert.That(projects, Is.EqualTo(ProjectsInOrder));
-        Assert.That(JsonNode.Parse(first.Summary)!["Repositories"]!.AsArray().Select(static repository => (int)repository!["SkippedNonProduct"]!).ToArray(),
-            Is.EqualTo(SkippedPerRepository));
+        Assert.That(
+            JsonNode.Parse(first.Summary)!["Repositories"]!
+                .AsArray()
+                .Select(static repository => (int)repository!["SkippedNonProduct"]!)
+                .ToArray(),
+            Is.EqualTo(SkippedPerRepository)
+        );
     }
 
     [Test]
@@ -77,7 +100,15 @@ public sealed class OssAuditSchedulingTests
         var root = Path.Combine(directory.FullName, "root");
         var inputs = Path.Combine(directory.FullName, "inputs");
         await WriteManifestAsync(root, "alpha", "beta");
-        await WriteExtractionAsync(inputs, "alpha", ("One", "net10.0"), ("One", "net8.0"), ("Two", "net10.0"), ("Skipped.Tests", "net10.0"), ("Three", "net10.0"));
+        await WriteExtractionAsync(
+            inputs,
+            "alpha",
+            ("One", "net10.0"),
+            ("One", "net8.0"),
+            ("Two", "net10.0"),
+            ("Skipped.Tests", "net10.0"),
+            ("Three", "net10.0")
+        );
         await WriteExtractionAsync(inputs, "beta", ("Core", "net10.0"), ("Core", "net9.0"), ("Plugin", "net10.0"));
         var full = await RunAsync(root, inputs);
         var report = Path.Combine(root, "artifacts", "oss-audit-report");
@@ -91,6 +122,7 @@ public sealed class OssAuditSchedulingTests
         var quick = await RunAsync(root, inputs, oneFramework: true);
 
         var projects = quick.Methods.Select(static line => (string)JsonNode.Parse(line)!["Project"]!).Distinct().ToArray();
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(quick.Exit, Is.Zero, quick.Log);
@@ -124,10 +156,14 @@ public sealed class OssAuditSchedulingTests
         var inputs = Path.Combine(directory.FullName, "inputs");
         await WriteManifestAsync(root, "alpha");
         await WriteExtractionAsync(inputs, "alpha", ("One", "net10.0"), ("Two", "net10.0"));
-        await File.WriteAllTextAsync(Path.Combine(inputs, "alpha", "projects", "01-Two-net10.0.txt"), "no key and no list\n",
-            TestContext.CurrentContext.CancellationToken);
+        await File.WriteAllTextAsync(
+            Path.Combine(inputs, "alpha", "projects", "01-Two-net10.0.txt"),
+            "no key and no list\n",
+            TestContext.CurrentContext.CancellationToken
+        );
 
         Func<Task> run = async () => _ = await RunAsync(root, inputs);
+
         await Assert.ThatAsync(run, Throws.TypeOf<InvalidDataException>());
     }
 
@@ -146,20 +182,26 @@ public sealed class OssAuditSchedulingTests
         var token = TestContext.CurrentContext.CancellationToken;
         await WriteHashedAsync(repository, "files", gsharpInput, "package foreign"u8.ToArray());
         await WriteHashedAsync(repository, "files", mixedInput, "package mixed"u8.ToArray());
-        await File.WriteAllTextAsync(Path.Combine(projects, "02-Gsharp-net10.0.txt"),
-            $"PROJECT=/work/src/alpha/Gsharp/Gsharp.csproj\nTFM=net10.0\nASSEMBLY=Gsharp\nCOMPILE={gsharpInput}\n", token);
+        await File.WriteAllTextAsync(
+            Path.Combine(projects, "02-Gsharp-net10.0.txt"),
+            $"PROJECT=/work/src/alpha/Gsharp/Gsharp.csproj\nTFM=net10.0\nASSEMBLY=Gsharp\nCOMPILE={gsharpInput}\n",
+            token
+        );
         await File.AppendAllTextAsync(Path.Combine(projects, "01-Mixed-net10.0.txt"), $"COMPILE={mixedInput}\n", token);
 
         var run = await RunAsync(root, inputs);
         var report = JsonNode.Parse(run.Summary)!;
         var auditedProjects = run.Methods.Select(static line => (string)JsonNode.Parse(line)!["Project"]!).Distinct().ToArray();
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(run.Exit, Is.Zero, run.Log);
             Assert.That(auditedProjects, Is.EqualTo(AuditedCSharpProjects));
             Assert.That((int)report["Total"]!["CompileErrors"]!, Is.Zero);
-            Assert.That(report["Total"]!["UnauditedProjects"]!.AsArray().Select(static item => (string)item!),
-                Is.EqualTo(UnsupportedLanguageProjects));
+            Assert.That(
+                report["Total"]!["UnauditedProjects"]!.AsArray().Select(static item => (string)item!),
+                Is.EqualTo(UnsupportedLanguageProjects)
+            );
         }
     }
 
@@ -178,8 +220,13 @@ public sealed class OssAuditSchedulingTests
             var exit = await OssAudit.RunAsync(root, [], new RepositoryLogger(log, log), TestContext.CurrentContext.CancellationToken);
             var report = Path.Combine(root, "artifacts", "oss-audit-report");
             var summary = await File.ReadAllTextAsync(Path.Combine(report, "summary.json"), TestContext.CurrentContext.CancellationToken);
-            return new AuditRun(exit, output.ToString(), await LinesAsync(Path.Combine(report, "methods.jsonl")), await LinesAsync(Path.Combine(report, "non-methods.jsonl")),
-                Strip(JsonNode.Parse(summary)!).ToJsonString());
+            return new AuditRun(
+                exit,
+                output.ToString(),
+                await LinesAsync(Path.Combine(report, "methods.jsonl")),
+                await LinesAsync(Path.Combine(report, "non-methods.jsonl")),
+                Strip(JsonNode.Parse(summary)!).ToJsonString()
+            );
         }
         finally
         {
@@ -191,7 +238,12 @@ public sealed class OssAuditSchedulingTests
     // The times differ between runs; everything else must not.
     private static async Task<List<string>> LinesAsync(string path)
     {
-        return [.. (await File.ReadAllLinesAsync(path, TestContext.CurrentContext.CancellationToken)).Select(static line => Strip(JsonNode.Parse(line)!).ToJsonString())];
+        return
+        [
+            .. (await File.ReadAllLinesAsync(path, TestContext.CurrentContext.CancellationToken)).Select(static line =>
+                Strip(JsonNode.Parse(line)!).ToJsonString()
+            ),
+        ];
     }
 
     private static JsonNode Strip(JsonNode node)
@@ -199,8 +251,12 @@ public sealed class OssAuditSchedulingTests
         switch (node)
         {
             case JsonObject value:
-                foreach (var name in value.Select(static pair => pair.Key).Where(static key => key.EndsWith("Ms", StringComparison.Ordinal) ||
-                    key is "Milliseconds" or "SlowestMethod").ToArray())
+                foreach (
+                    var name in value
+                        .Select(static pair => pair.Key)
+                        .Where(static key => key.EndsWith("Ms", StringComparison.Ordinal) || key is "Milliseconds" or "SlowestMethod")
+                        .ToArray()
+                )
                 {
                     _ = value.Remove(name);
                 }
@@ -232,8 +288,11 @@ public sealed class OssAuditSchedulingTests
     {
         var directory = Path.Combine(root, "tests", "oss-corpus");
         _ = Directory.CreateDirectory(directory);
-        await File.WriteAllTextAsync(Path.Combine(directory, "sources.json"),
-            "{ \"sources\": [" + string.Join(",", ids.Select(static id => "{ \"id\": \"" + id + "\" }")) + "] }", TestContext.CurrentContext.CancellationToken);
+        await File.WriteAllTextAsync(
+            Path.Combine(directory, "sources.json"),
+            "{ \"sources\": [" + string.Join(",", ids.Select(static id => "{ \"id\": \"" + id + "\" }")) + "] }",
+            TestContext.CurrentContext.CancellationToken
+        );
     }
 
     // Each project compiles its own files, so the repositories differ in what they report, and a
@@ -243,9 +302,18 @@ public sealed class OssAuditSchedulingTests
         var repository = Path.Combine(inputs, id);
         var dumps = Path.Combine(repository, "projects");
         _ = Directory.CreateDirectory(dumps);
-        await File.WriteAllTextAsync(Path.Combine(repository, "build-status.txt"), "build\t0\n", TestContext.CurrentContext.CancellationToken);
+        await File.WriteAllTextAsync(
+            Path.Combine(repository, "build-status.txt"),
+            "build\t0\n",
+            TestContext.CurrentContext.CancellationToken
+        );
         const string corePath = "/refs/Core.dll";
-        await WriteHashedAsync(repository, "refs", corePath, await File.ReadAllBytesAsync(typeof(object).Assembly.Location, TestContext.CurrentContext.CancellationToken));
+        await WriteHashedAsync(
+            repository,
+            "refs",
+            corePath,
+            await File.ReadAllBytesAsync(typeof(object).Assembly.Location, TestContext.CurrentContext.CancellationToken)
+        );
         for (var index = 0; index < projects.Length; index++)
         {
             var (name, framework) = projects[index];
@@ -256,19 +324,33 @@ public sealed class OssAuditSchedulingTests
                 _ = body.Append(CultureInfo.InvariantCulture, $"public static int M{method}(int x) {{ return x + {method}; }}\n");
             }
 
-            _ = body.Append("public static int Loop(int x) { var total = 0; for (var i = 0; i < x; i++) { total += i; } return total; } } }\n");
+            _ = body.Append(
+                "public static int Loop(int x) { var total = 0; for (var i = 0; i < x; i++) { total += i; } return total; } } }\n"
+            );
             await WriteHashedAsync(repository, "files", source, Encoding.UTF8.GetBytes(body.ToString()));
             var others = new StringBuilder();
             for (var file = 0; file < 8; file++)
             {
                 var other = $"/work/src/{id}/{name}/{framework}/Other{file}.cs";
-                await WriteHashedAsync(repository, "files", other, Encoding.UTF8.GetBytes(string.Create(CultureInfo.InvariantCulture,
-                    $"namespace N{index} {{ public static class D{file} {{ public static int M(int x) {{ return x * {file}; }} }} }}\n")));
+                await WriteHashedAsync(
+                    repository,
+                    "files",
+                    other,
+                    Encoding.UTF8.GetBytes(
+                        string.Create(
+                            CultureInfo.InvariantCulture,
+                            $"namespace N{index} {{ public static class D{file} {{ public static int M(int x) {{ return x * {file}; }} }} }}\n"
+                        )
+                    )
+                );
                 _ = others.Append(CultureInfo.InvariantCulture, $"COMPILE={other}\n");
             }
 
-            await File.WriteAllTextAsync(Path.Combine(dumps, $"{index:D2}-{name}-{framework}.txt"),
-                $"PROJECT=/work/src/{id}/{name}/{name}.csproj\nTFM={framework}\nASSEMBLY={name}\nLANG=default\nCOMPILE={source}\n{others}REF={corePath}\n", TestContext.CurrentContext.CancellationToken);
+            await File.WriteAllTextAsync(
+                Path.Combine(dumps, $"{index:D2}-{name}-{framework}.txt"),
+                $"PROJECT=/work/src/{id}/{name}/{name}.csproj\nTFM={framework}\nASSEMBLY={name}\nLANG=default\nCOMPILE={source}\n{others}REF={corePath}\n",
+                TestContext.CurrentContext.CancellationToken
+            );
         }
     }
 
@@ -276,7 +358,11 @@ public sealed class OssAuditSchedulingTests
     {
         var target = Path.Combine(repository, folder);
         _ = Directory.CreateDirectory(target);
-        await File.WriteAllBytesAsync(Path.Combine(target, Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(logicalPath)))), bytes, TestContext.CurrentContext.CancellationToken);
+        await File.WriteAllBytesAsync(
+            Path.Combine(target, Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(logicalPath)))),
+            bytes,
+            TestContext.CurrentContext.CancellationToken
+        );
     }
 
     private sealed record AuditRun(int Exit, string Log, List<string> Methods, List<string> Others, string Summary);

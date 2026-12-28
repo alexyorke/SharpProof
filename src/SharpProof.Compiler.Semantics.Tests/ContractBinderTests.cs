@@ -13,15 +13,12 @@ namespace SharpProof.Compiler.Semantics.Test;
 [TestFixture]
 internal sealed class ContractBinderTests
 {
-
     [TestCase(false)]
     [TestCase(true)]
     public void LongTupleCompanionPreservesLogicalElementCount(bool extraElement)
     {
         const string targetTuple = "(int, int, int, int, int, int, int, int)";
-        var companionTuple = extraElement
-            ? "(int, int, int, int, int, int, int, int, int)"
-            : targetTuple;
+        var companionTuple = extraElement ? "(int, int, int, int, int, int, int, int, int)" : targetTuple;
         var subject = ContractSubject.Create(
             $$"""
             using SharpProof.Attributes;
@@ -35,12 +32,14 @@ internal sealed class ContractBinderTests
                     return 0;
                 }
             }
-            """);
+            """
+        );
         var result = subject.Bind("Target", "Read");
 
-        Assert.That(result.Failure, Is.EqualTo(extraElement
-            ? ContractBindingFailure.CompanionSignatureMismatch
-            : ContractBindingFailure.None));
+        Assert.That(
+            result.Failure,
+            Is.EqualTo(extraElement ? ContractBindingFailure.CompanionSignatureMismatch : ContractBindingFailure.None)
+        );
         Assert.That(result.IsSuccess, Is.EqualTo(!extraElement));
         if (!extraElement)
         {
@@ -68,12 +67,14 @@ internal sealed class ContractBinderTests
                     return value;
                 }
             }
-            """);
+            """
+        );
         var result = subject.Bind("Target", "Read");
 
-        Assert.That(result.Failure, Is.EqualTo(staticContainer
-            ? ContractBindingFailure.None
-            : ContractBindingFailure.CompanionSignatureMismatch));
+        Assert.That(
+            result.Failure,
+            Is.EqualTo(staticContainer ? ContractBindingFailure.None : ContractBindingFailure.CompanionSignatureMismatch)
+        );
         Assert.That(result.IsSuccess, Is.EqualTo(staticContainer));
         if (staticContainer)
         {
@@ -91,6 +92,7 @@ internal sealed class ContractBinderTests
     public void NotNullDoesNotTurnPointerSignaturesIntoReferenceContracts(string type)
     {
         System.ArgumentNullException.ThrowIfNull(type);
+
         var subject = ContractSubject.Create(
             $$"""
             using SharpProof.Attributes;
@@ -99,7 +101,8 @@ internal sealed class ContractBinderTests
                 public static void Unannotated({{type}} value) {}
             }
             """,
-            allowUnsafe: true);
+            allowUnsafe: true
+        );
 
         var rejected = subject.Bind("Target", "Annotated");
         var control = subject.Bind("Target", "Unannotated");
@@ -112,13 +115,11 @@ internal sealed class ContractBinderTests
     [TestCase("-0.0", "0.0", false)]
     [TestCase("0.0", "-0.0", false)]
     [TestCase("-0.0", "-0.0", true)]
-    public void DoubleDefaultBitsControlCompanionResolution(
-        string targetDefault,
-        string companionDefault,
-        bool expectedSuccess)
+    public void DoubleDefaultBitsControlCompanionResolution(string targetDefault, string companionDefault, bool expectedSuccess)
     {
         System.ArgumentNullException.ThrowIfNull(companionDefault);
         System.ArgumentNullException.ThrowIfNull(targetDefault);
+
         var subject = ContractSubject.Create(
             $$"""
             using SharpProof.Attributes;
@@ -132,16 +133,16 @@ internal sealed class ContractBinderTests
                     double value = {{companionDefault}}) {
                 }
             }
-            """);
+            """
+        );
 
         var result = subject.Bind("Target", "Read");
 
         Assert.That(result.IsSuccess, Is.EqualTo(expectedSuccess));
         Assert.That(
             result.Failure,
-            Is.EqualTo(expectedSuccess
-                ? ContractBindingFailure.None
-                : ContractBindingFailure.CompanionSignatureMismatch));
+            Is.EqualTo(expectedSuccess ? ContractBindingFailure.None : ContractBindingFailure.CompanionSignatureMismatch)
+        );
     }
 
     // A default value matches by its exact bits: a float's sign of zero and a decimal's scale
@@ -160,11 +161,13 @@ internal sealed class ContractBinderTests
         string type,
         string targetDefault,
         string companionDefault,
-        bool expectedSuccess)
+        bool expectedSuccess
+    )
     {
         System.ArgumentNullException.ThrowIfNull(type);
         System.ArgumentNullException.ThrowIfNull(companionDefault);
         System.ArgumentNullException.ThrowIfNull(targetDefault);
+
         var subject = ContractSubject.Create(
             $$"""
             using SharpProof.Attributes;
@@ -178,16 +181,16 @@ internal sealed class ContractBinderTests
                     {{type}} value = {{companionDefault}}) {
                 }
             }
-            """);
+            """
+        );
 
         var result = subject.Bind("Target", "Read");
 
         Assert.That(result.IsSuccess, Is.EqualTo(expectedSuccess));
         Assert.That(
             result.Failure,
-            Is.EqualTo(expectedSuccess
-                ? ContractBindingFailure.None
-                : ContractBindingFailure.CompanionSignatureMismatch));
+            Is.EqualTo(expectedSuccess ? ContractBindingFailure.None : ContractBindingFailure.CompanionSignatureMismatch)
+        );
     }
 
     // Only a class or an interface, or an unbound generic of one, can be the target of a companion.
@@ -203,6 +206,7 @@ internal sealed class ContractBinderTests
     public void OnlyAClassOrInterfaceIsACompanionTarget(string target, bool expectedTarget, bool expectedOpen)
     {
         System.ArgumentNullException.ThrowIfNull(target);
+
         var subject = ContractSubject.Create(
             $$"""
             using SharpProof.Attributes;
@@ -214,7 +218,8 @@ internal sealed class ContractBinderTests
             public delegate void Del();
             [ContractFor(typeof({{target}}))]
             public static class Companion { }
-            """);
+            """
+        );
 
         var attribute = subject.Compilation.GetTypeByMetadataName("Companion")!.GetAttributes().Single();
 
@@ -228,8 +233,7 @@ internal sealed class ContractBinderTests
     [Test]
     public void FunctionPointerConventionOrderBindsExactCompanion()
     {
-        const string source =
-            """
+        const string source = """
             using SharpProof.Attributes;
             public unsafe interface Target {
                 delegate* unmanaged[Cdecl, SuppressGCTransition]<int, int>
@@ -257,8 +261,7 @@ internal sealed class ContractBinderTests
     [Test]
     public void RefReadonlyParameterBindsExactCompanionWithoutRefKindCollapse()
     {
-        const string source =
-            """
+        const string source = """
             using SharpProof.Attributes;
             public interface Target {
                 void Read(ref readonly int value);
@@ -284,8 +287,7 @@ internal sealed class ContractBinderTests
     [Test]
     public void DirectCompilerBoundContractWinsAndSymbolIdentityRejectsShadows()
     {
-        const string source =
-            """
+        const string source = """
             using SharpProof.Attributes;
             public static class Shadow {
                 public static class Contract {
@@ -313,16 +315,13 @@ internal sealed class ContractBinderTests
         Assert.That(result.Contracts!.UsesCompanion, Is.False);
         Assert.That(result.Contracts.Source.Arity, Is.EqualTo(1));
         Assert.That(result.Contracts.Clauses.Length, Is.EqualTo(1));
-        Assert.That(
-            result.Contracts.Clauses[0].Kind,
-            Is.EqualTo(BoundContractKind.Requires));
+        Assert.That(result.Contracts.Clauses[0].Kind, Is.EqualTo(BoundContractKind.Requires));
     }
 
     [Test]
     public void DirectClauseSourceAlsoWinsForRequiresOnlyBinding()
     {
-        const string source =
-            """
+        const string source = """
             using SharpProof.Attributes;
             public static class Target {
                 public static long Read(long value) {
@@ -351,8 +350,7 @@ internal sealed class ContractBinderTests
     [Test]
     public void RequiresBindingIgnoresUnrelatedClausePlacementFailures()
     {
-        const string source =
-            """
+        const string source = """
             using SharpProof.Attributes;
             public static class Target {
                 public static void InvalidEnsures(int value) {
@@ -371,29 +369,20 @@ internal sealed class ContractBinderTests
 
         using (Assert.EnterMultipleScope())
         {
-            foreach (var methodName in ImmutableArray.Create("InvalidEnsures",
-                         "InvalidAssume"
-))
+            foreach (var methodName in ImmutableArray.Create("InvalidEnsures", "InvalidAssume"))
             {
                 var full = subject.Bind("Target", methodName);
                 var requires = subject.BindRequires("Target", methodName);
 
-                Assert.That(
-                    full.Failure,
-                    Is.EqualTo(
-                        ContractBindingFailure.InvalidClausePlacement),
-                    methodName);
-                Assert.That(
-                    requires.IsSuccess,
-                    Is.True,
-                    $"{methodName}: {requires.Failure}");
+                Assert.That(full.Failure, Is.EqualTo(ContractBindingFailure.InvalidClausePlacement), methodName);
+                Assert.That(requires.IsSuccess, Is.True, $"{methodName}: {requires.Failure}");
                 if (requires.IsSuccess)
                 {
                     Assert.That(
-                        requires.Contracts!.Clauses.Select(
-                            static clause => clause.Kind),
+                        requires.Contracts!.Clauses.Select(static clause => clause.Kind),
                         Is.EqualTo([BoundContractKind.Requires]),
-                        methodName);
+                        methodName
+                    );
                 }
             }
         }
@@ -402,8 +391,7 @@ internal sealed class ContractBinderTests
     [Test]
     public void InvalidTargetPlacementCannotBeHiddenByAValidCompanion()
     {
-        const string source =
-            """
+        const string source = """
             using SharpProof.Attributes;
             public static class Target {
                 public static long Read(long value) {
@@ -427,16 +415,13 @@ internal sealed class ContractBinderTests
 
         var result = subject.Bind("Target", "Read");
 
-        Assert.That(
-            result.Failure,
-            Is.EqualTo(ContractBindingFailure.InvalidClausePlacement));
+        Assert.That(result.Failure, Is.EqualTo(ContractBindingFailure.InvalidClausePlacement));
     }
 
     [Test]
     public void InvalidDirectIntrinsicCannotBeHiddenByACompanion()
     {
-        const string source =
-            """
+        const string source = """
             using SharpProof.Attributes;
             public sealed class Target {
                 public long Read(long value) {
@@ -454,24 +439,16 @@ internal sealed class ContractBinderTests
             """;
         var subject = ContractSubject.Create(source);
 
-        Assert.That(
-            subject.Bind("Target", "Read").Failure,
-            Is.EqualTo(ContractBindingFailure.ResultOutsideEnsures));
+        Assert.That(subject.Bind("Target", "Read").Failure, Is.EqualTo(ContractBindingFailure.ResultOutsideEnsures));
     }
 
-    [TestCase(
-        "_ = Contract.Result<long>();",
-        ContractBindingFailure.ResultOutsideEnsures)]
-    [TestCase(
-        "_ = Contract.Old(value);",
-        ContractBindingFailure.OldOutsideEnsures)]
-    public void StandaloneIntrinsicsFailClosed(
-        string statement,
-        ContractBindingFailure expected)
+    [TestCase("_ = Contract.Result<long>();", ContractBindingFailure.ResultOutsideEnsures)]
+    [TestCase("_ = Contract.Old(value);", ContractBindingFailure.OldOutsideEnsures)]
+    public void StandaloneIntrinsicsFailClosed(string statement, ContractBindingFailure expected)
     {
         System.ArgumentNullException.ThrowIfNull(statement);
-        var source =
-            """
+
+        var source = """
             using SharpProof.Attributes;
             public static class Target {
                 public static long Read(long value) {
@@ -482,16 +459,13 @@ internal sealed class ContractBinderTests
             """.Replace("STATEMENT", statement, StringComparison.Ordinal);
         var subject = ContractSubject.Create(source);
 
-        Assert.That(
-            subject.Bind("Target", "Read").Failure,
-            Is.EqualTo(expected));
+        Assert.That(subject.Bind("Target", "Read").Failure, Is.EqualTo(expected));
     }
 
     [Test]
     public void TypeCompanionDoesNotHijackConstructorClosedContracts()
     {
-        const string source =
-            """
+        const string source = """
             using SharpProof.Attributes;
             public sealed class Target {
                 public Target([Positive] long value) {
@@ -510,16 +484,13 @@ internal sealed class ContractBinderTests
         Assert.That(result.IsSuccess, Is.True, result.Failure.ToString());
         Assert.That(result.Contracts!.UsesCompanion, Is.False);
         Assert.That(result.Contracts.Clauses, Has.Length.EqualTo(1));
-        Assert.That(
-            result.Contracts.Clauses[0].Evidence,
-            Is.EqualTo(BoundContractEvidence.ClosedAttribute));
+        Assert.That(result.Contracts.Clauses[0].Evidence, Is.EqualTo(BoundContractEvidence.ClosedAttribute));
     }
 
     [Test]
     public void StaticConstructorDirectContractsBind()
     {
-        const string source =
-            """
+        const string source = """
             using SharpProof.Attributes;
             public sealed class Target {
                 static Target() {
@@ -529,22 +500,17 @@ internal sealed class ContractBinderTests
             """;
         var subject = ContractSubject.Create(source);
 
-        var result = subject.BindMethodKind(
-            "Target",
-            MethodKind.StaticConstructor);
+        var result = subject.BindMethodKind("Target", MethodKind.StaticConstructor);
 
         Assert.That(result.IsSuccess, Is.True, result.Failure.ToString());
         Assert.That(result.Contracts!.Clauses, Has.Length.EqualTo(1));
-        Assert.That(
-            result.Contracts.Clauses[0].Kind,
-            Is.EqualTo(BoundContractKind.Ensures));
+        Assert.That(result.Contracts.Clauses[0].Kind, Is.EqualTo(BoundContractKind.Ensures));
     }
 
     [Test]
     public void ExplicitInterfaceImplementationDirectContractsBind()
     {
-        const string source =
-            """
+        const string source = """
             using SharpProof.Attributes;
             public interface ITarget {
                 int Read(int value);
@@ -558,22 +524,17 @@ internal sealed class ContractBinderTests
             """;
         var subject = ContractSubject.Create(source);
 
-        var result = subject.BindMethodKind(
-            "Target",
-            MethodKind.ExplicitInterfaceImplementation);
+        var result = subject.BindMethodKind("Target", MethodKind.ExplicitInterfaceImplementation);
 
         Assert.That(result.IsSuccess, Is.True, result.Failure.ToString());
         Assert.That(result.Contracts!.Clauses, Has.Length.EqualTo(1));
-        Assert.That(
-            result.Contracts.Clauses[0].Kind,
-            Is.EqualTo(BoundContractKind.Requires));
+        Assert.That(result.Contracts.Clauses[0].Kind, Is.EqualTo(BoundContractKind.Requires));
     }
 
     [Test]
     public void NestedCallableClausesDoNotPoisonContainingContracts()
     {
-        const string source =
-            """
+        const string source = """
             using SharpProof.Attributes;
             public static class Target {
                 public static long Read(long value) {
@@ -593,16 +554,13 @@ internal sealed class ContractBinderTests
 
         Assert.That(result.IsSuccess, Is.True, result.Failure.ToString());
         Assert.That(result.Contracts!.Clauses, Has.Length.EqualTo(1));
-        Assert.That(
-            result.Contracts.Clauses[0].Kind,
-            Is.EqualTo(BoundContractKind.Ensures));
+        Assert.That(result.Contracts.Clauses[0].Kind, Is.EqualTo(BoundContractKind.Ensures));
     }
 
     [Test]
     public void ResultWithUnsupportedNullableValueDomainBindsInTotal()
     {
-        const string source =
-            """
+        const string source = """
             using SharpProof.Attributes;
             public static class Target {
                 public static int? Read() {
@@ -614,23 +572,19 @@ internal sealed class ContractBinderTests
             """;
         var subject = ContractSubject.Create(source);
 
-        Assert.That(
-            subject.BindTotal("Target", "Read").Failure,
-            Is.EqualTo(ContractBindingFailure.None));
+        Assert.That(subject.BindTotal("Target", "Read").Failure, Is.EqualTo(ContractBindingFailure.None));
     }
 
     [TestCase("int", "long")]
     [TestCase("uint", "int")]
     [TestCase("string?", "object?")]
     [TestCase("string?", "string")]
-    public void ResultTypeMustExactlyMatchTheCallableReturnType(
-        string returnType,
-        string resultType)
+    public void ResultTypeMustExactlyMatchTheCallableReturnType(string returnType, string resultType)
     {
         System.ArgumentNullException.ThrowIfNull(resultType);
         System.ArgumentNullException.ThrowIfNull(returnType);
-        var source =
-            """
+
+        var source = """
             #nullable enable
             using SharpProof.Attributes;
             public static class Target {
@@ -641,24 +595,19 @@ internal sealed class ContractBinderTests
                     return value;
                 }
             }
-            """
-            .Replace("RETURN", returnType, StringComparison.Ordinal)
-            .Replace("RESULT", resultType, StringComparison.Ordinal);
+            """.Replace("RETURN", returnType, StringComparison.Ordinal).Replace("RESULT", resultType, StringComparison.Ordinal);
         var subject = ContractSubject.Create(source);
 
-        Assert.That(
-            subject.Bind("Target", "Invalid").Failure,
-            Is.EqualTo(ContractBindingFailure.InvalidIntrinsicSignature));
+        Assert.That(subject.Bind("Target", "Invalid").Failure, Is.EqualTo(ContractBindingFailure.InvalidIntrinsicSignature));
     }
 
     [TestCase("float")]
     [TestCase("double")]
-    public void EqualityWithAnUnmodeledValueDomainFailsClosed(
-        string typeName)
+    public void EqualityWithAnUnmodeledValueDomainFailsClosed(string typeName)
     {
         System.ArgumentNullException.ThrowIfNull(typeName);
-        var source =
-            """
+
+        var source = """
             using SharpProof.Attributes;
             public enum Choice { First, Second }
             public static class Target {
@@ -671,9 +620,7 @@ internal sealed class ContractBinderTests
             """.Replace("TYPE", typeName, StringComparison.Ordinal);
         var subject = ContractSubject.Create(source);
 
-        Assert.That(
-            subject.BindTotal("Target", "Echo").Failure,
-            Is.EqualTo(ContractBindingFailure.UnsupportedExpression));
+        Assert.That(subject.BindTotal("Target", "Echo").Failure, Is.EqualTo(ContractBindingFailure.UnsupportedExpression));
     }
 
     [TestCase("ulong")]
@@ -681,12 +628,11 @@ internal sealed class ContractBinderTests
     [TestCase("nuint")]
     [TestCase("decimal")]
     [TestCase("Choice")]
-    public void EqualityOverATotalModeledValueDomainBinds(
-        string typeName)
+    public void EqualityOverATotalModeledValueDomainBinds(string typeName)
     {
         System.ArgumentNullException.ThrowIfNull(typeName);
-        var source =
-            """
+
+        var source = """
             using SharpProof.Attributes;
             public enum Choice { First, Second }
             public static class Target {
@@ -699,16 +645,13 @@ internal sealed class ContractBinderTests
             """.Replace("TYPE", typeName, StringComparison.Ordinal);
         var subject = ContractSubject.Create(source);
 
-        Assert.That(
-            subject.BindTotal("Target", "Echo").Failure,
-            Is.EqualTo(ContractBindingFailure.None));
+        Assert.That(subject.BindTotal("Target", "Echo").Failure, Is.EqualTo(ContractBindingFailure.None));
     }
 
     [Test]
     public void EqualityRetainsTheAdmittedUnsignedIntegerDomain()
     {
-        const string source =
-            """
+        const string source = """
             using SharpProof.Attributes;
             public static class Target {
                 public static uint Echo(uint value) {
@@ -720,46 +663,39 @@ internal sealed class ContractBinderTests
             """;
         var subject = ContractSubject.Create(source);
 
-        Assert.That(
-            subject.Bind("Target", "Echo").IsSuccess,
-            Is.True);
+        Assert.That(subject.Bind("Target", "Echo").IsSuccess, Is.True);
     }
 
-    [TestCase(
-        "Contract.Result<long>() > 0L",
-        ContractBindingFailure.ResultOutsideEnsures)]
-    [TestCase(
-        "Contract.Old(value) > 0L",
-        ContractBindingFailure.OldOutsideEnsures)]
-    public void ResultAndOldOutsideEnsuresFailClosed(
-        string expression,
-        ContractBindingFailure expected)
+    [TestCase("Contract.Result<long>() > 0L", ContractBindingFailure.ResultOutsideEnsures)]
+    [TestCase("Contract.Old(value) > 0L", ContractBindingFailure.OldOutsideEnsures)]
+    public void ResultAndOldOutsideEnsuresFailClosed(string expression, ContractBindingFailure expected)
     {
         System.ArgumentNullException.ThrowIfNull(expression);
+
         var source =
             """
-            using SharpProof.Attributes;
-            public static class Target {
-                public static long Invalid(long value) {
-                    Contract.Requires(
-            """ +
-            expression +
-            """
-                    );
-                    return value;
+                using SharpProof.Attributes;
+                public static class Target {
+                    public static long Invalid(long value) {
+                        Contract.Requires(
+                """
+            + expression
+            + """
+                        );
+                        return value;
+                    }
                 }
-            }
-            """;
+                """;
         var subject = ContractSubject.Create(source);
         var result = subject.Bind("Target", "Invalid");
+
         Assert.That(result.Failure, Is.EqualTo(expected));
     }
 
     [Test]
     public void NestedOldFailsClosed()
     {
-        const string source =
-            """
+        const string source = """
             using SharpProof.Attributes;
             public static class Target {
                 public static long Invalid(long value) {
@@ -769,16 +705,14 @@ internal sealed class ContractBinderTests
             }
             """;
         var subject = ContractSubject.Create(source);
-        Assert.That(
-            subject.Bind("Target", "Invalid").Failure,
-            Is.EqualTo(ContractBindingFailure.NestedOld));
+
+        Assert.That(subject.Bind("Target", "Invalid").Failure, Is.EqualTo(ContractBindingFailure.NestedOld));
     }
 
     [Test]
     public void AssumeIsExplicitEvidenceAndNotARequirement()
     {
-        const string source =
-            """
+        const string source = """
             using SharpProof.Attributes;
             public static class Target {
                 public static long Read(long value, bool established) {
@@ -789,16 +723,18 @@ internal sealed class ContractBinderTests
             """;
         var subject = ContractSubject.Create(source);
         var result = subject.Bind("Target", "Read");
+
         Assert.That(result.IsSuccess, Is.True, result.Failure.ToString());
+
         var clause = result.Contracts!.Clauses.Single();
+
         Assert.That(clause.Kind, Is.EqualTo(BoundContractKind.Assume));
     }
 
     [Test]
     public void ConditionalAndUnaryPostconditionsBindExactly()
     {
-        const string source =
-            """
+        const string source = """
             using SharpProof.Attributes;
             public static class Target {
                 public static long Read(long value, bool choose) {
@@ -821,8 +757,7 @@ internal sealed class ContractBinderTests
     [Test]
     public void NarrowingConversionInAPostconditionBindsInTotal()
     {
-        const string source =
-            """
+        const string source = """
             using SharpProof.Attributes;
             public static class Target {
                 public static long Read(long value) {
@@ -834,16 +769,13 @@ internal sealed class ContractBinderTests
             """;
         var subject = ContractSubject.Create(source);
 
-        Assert.That(
-            subject.BindTotal("Target", "Read").Failure,
-            Is.EqualTo(ContractBindingFailure.None));
+        Assert.That(subject.BindTotal("Target", "Read").Failure, Is.EqualTo(ContractBindingFailure.None));
     }
 
     [Test]
     public void PlacementFailuresAreTypedAndBindingsAreCompilationCached()
     {
-        const string source =
-            """
+        const string source = """
             using SharpProof.Attributes;
             public static class Target {
                 public static long Valid(long value) {
@@ -864,20 +796,16 @@ internal sealed class ContractBinderTests
         var subject = ContractSubject.Create(source);
 
         var first = subject.Bind("Target", "Valid");
+
         Assert.That(subject.Bind("Target", "Valid"), Is.SameAs(first));
-        Assert.That(
-            subject.Bind("Target", "Conditional").Failure,
-            Is.EqualTo(ContractBindingFailure.InvalidClausePlacement));
-        Assert.That(
-            subject.Bind("Target", "Late").Failure,
-            Is.EqualTo(ContractBindingFailure.InvalidClausePlacement));
+        Assert.That(subject.Bind("Target", "Conditional").Failure, Is.EqualTo(ContractBindingFailure.InvalidClausePlacement));
+        Assert.That(subject.Bind("Target", "Late").Failure, Is.EqualTo(ContractBindingFailure.InvalidClausePlacement));
     }
 
     [Test]
     public void ClosedAttributesProduceTypedConditions()
     {
-        const string source =
-            """
+        const string source = """
             using SharpProof.Attributes;
             public static class Target {
                 [return: NonNull]
@@ -888,20 +816,12 @@ internal sealed class ContractBinderTests
             """;
         var subject = ContractSubject.Create(source);
         var result = subject.Bind("Target", "Read");
+
         Assert.That(result.IsSuccess, Is.True, result.Failure.ToString());
         Assert.That(result.Contracts!.Clauses.Length, Is.EqualTo(4));
-        Assert.That(
-            result.Contracts.Clauses.Count(static clause =>
-                clause.Kind == BoundContractKind.Requires),
-            Is.EqualTo(3));
-        Assert.That(
-            result.Contracts.Clauses.Count(static clause =>
-                clause.Kind == BoundContractKind.Ensures),
-            Is.EqualTo(1));
-        Assert.That(
-            result.Contracts.Clauses.All(static clause =>
-                clause.Evidence == BoundContractEvidence.ClosedAttribute),
-            Is.True);
+        Assert.That(result.Contracts.Clauses.Count(static clause => clause.Kind == BoundContractKind.Requires), Is.EqualTo(3));
+        Assert.That(result.Contracts.Clauses.Count(static clause => clause.Kind == BoundContractKind.Ensures), Is.EqualTo(1));
+        Assert.That(result.Contracts.Clauses.All(static clause => clause.Evidence == BoundContractEvidence.ClosedAttribute), Is.True);
     }
 
     [TestCase("sbyte")]
@@ -912,12 +832,11 @@ internal sealed class ContractBinderTests
     [TestCase("int")]
     [TestCase("uint")]
     [TestCase("long")]
-    public void PositiveClosedContractAcceptsEveryCatalogInteger(
-        string typeName)
+    public void PositiveClosedContractAcceptsEveryCatalogInteger(string typeName)
     {
         System.ArgumentNullException.ThrowIfNull(typeName);
-        var source =
-            """
+
+        var source = """
             using SharpProof.Attributes;
             public static class Target {
                 public static TYPE Read([Positive] TYPE value) => value;
@@ -926,18 +845,18 @@ internal sealed class ContractBinderTests
         var subject = ContractSubject.Create(source);
 
         var result = subject.Bind("Target", "Read");
+
         Assert.That(result.IsSuccess, Is.True, result.Failure.ToString());
     }
 
     [TestCase("ulong")]
     [TestCase("nint")]
     [TestCase("nuint")]
-    public void PositiveClosedContractStillRejectsUnmodeledIntegers(
-        string typeName)
+    public void PositiveClosedContractStillRejectsUnmodeledIntegers(string typeName)
     {
         System.ArgumentNullException.ThrowIfNull(typeName);
-        var source =
-            """
+
+        var source = """
             using SharpProof.Attributes;
             public static class Target {
                 public static TYPE Read([Positive] TYPE value) => value;
@@ -945,9 +864,7 @@ internal sealed class ContractBinderTests
             """.Replace("TYPE", typeName, StringComparison.Ordinal);
         var subject = ContractSubject.Create(source);
 
-        Assert.That(
-            subject.Bind("Target", "Read").Failure,
-            Is.EqualTo(ContractBindingFailure.InvalidClosedAttribute));
+        Assert.That(subject.Bind("Target", "Read").Failure, Is.EqualTo(ContractBindingFailure.InvalidClosedAttribute));
     }
 
     [TestCase("Value")]
@@ -958,8 +875,8 @@ internal sealed class ContractBinderTests
     public void NotNullRejectsNonReferenceDomains(string typeName)
     {
         System.ArgumentNullException.ThrowIfNull(typeName);
-        var source =
-            """
+
+        var source = """
             using SharpProof.Attributes;
             public struct Value {
             }
@@ -973,43 +890,34 @@ internal sealed class ContractBinderTests
             """.Replace("TYPE", typeName, StringComparison.Ordinal);
         var subject = ContractSubject.Create(source);
 
-        Assert.That(
-            subject.Bind("Target", "Read").Failure,
-            Is.EqualTo(ContractBindingFailure.InvalidClosedAttribute));
+        Assert.That(subject.Bind("Target", "Read").Failure, Is.EqualTo(ContractBindingFailure.InvalidClosedAttribute));
     }
 
     [TestCase("[NonNull]", "string")]
     [TestCase("[Positive]", "long")]
     [TestCase("[InRange(1, 10)]", "long")]
-    public void ClosedPreconditionRejectsOutParameters(
-        string attribute,
-        string type)
+    public void ClosedPreconditionRejectsOutParameters(string attribute, string type)
     {
         System.ArgumentNullException.ThrowIfNull(attribute);
         System.ArgumentNullException.ThrowIfNull(type);
-        var source =
-            """
+
+        var source = """
             using SharpProof.Attributes;
             public static class Target {
                 public static void Read(ATTRIBUTE out TYPE value) {
                     value = default!;
                 }
             }
-            """
-            .Replace("ATTRIBUTE", attribute, StringComparison.Ordinal)
-            .Replace("TYPE", type, StringComparison.Ordinal);
+            """.Replace("ATTRIBUTE", attribute, StringComparison.Ordinal).Replace("TYPE", type, StringComparison.Ordinal);
         var subject = ContractSubject.Create(source);
 
-        Assert.That(
-            subject.Bind("Target", "Read").Failure,
-            Is.EqualTo(ContractBindingFailure.InvalidClosedAttribute));
+        Assert.That(subject.Bind("Target", "Read").Failure, Is.EqualTo(ContractBindingFailure.InvalidClosedAttribute));
     }
 
     [Test]
     public void NotNullRejectsValueConstrainedTypeParameters()
     {
-        const string source =
-            """
+        const string source = """
             using SharpProof.Attributes;
             public static class Target {
                 public static void Read<T>([NonNull] T value)
@@ -1019,16 +927,13 @@ internal sealed class ContractBinderTests
             """;
         var subject = ContractSubject.Create(source);
 
-        Assert.That(
-            subject.Bind("Target", "Read").Failure,
-            Is.EqualTo(ContractBindingFailure.InvalidClosedAttribute));
+        Assert.That(subject.Bind("Target", "Read").Failure, Is.EqualTo(ContractBindingFailure.InvalidClosedAttribute));
     }
 
     [Test]
     public void NotNullAcceptsReferenceConstrainedTypeParameters()
     {
-        const string source =
-            """
+        const string source = """
             using SharpProof.Attributes;
             public static class Target {
                 public static void Read<T>([NonNull] T value)
@@ -1041,16 +946,13 @@ internal sealed class ContractBinderTests
         var result = subject.Bind("Target", "Read");
 
         Assert.That(result.IsSuccess, Is.True, result.Failure.ToString());
-        Assert.That(
-            result.Contracts!.Clauses.Single().Evidence,
-            Is.EqualTo(BoundContractEvidence.ClosedAttribute));
+        Assert.That(result.Contracts!.Clauses.Single().Evidence, Is.EqualTo(BoundContractEvidence.ClosedAttribute));
     }
 
     [Test]
     public void InvalidClosedReturnContractFailsAtReturnBinding()
     {
-        const string source =
-            """
+        const string source = """
             using SharpProof.Attributes;
             public static class Target {
                 [return: Positive]
@@ -1059,16 +961,13 @@ internal sealed class ContractBinderTests
             """;
         var subject = ContractSubject.Create(source);
 
-        Assert.That(
-            subject.Bind("Target", "Read").Failure,
-            Is.EqualTo(ContractBindingFailure.InvalidClosedAttribute));
+        Assert.That(subject.Bind("Target", "Read").Failure, Is.EqualTo(ContractBindingFailure.InvalidClosedAttribute));
     }
 
     [Test]
     public void VoidReturnClosedContractFailsAtReturnBinding()
     {
-        const string source =
-            """
+        const string source = """
             using SharpProof.Attributes;
             public static class Target {
                 [return: NonNull]
@@ -1083,9 +982,7 @@ internal sealed class ContractBinderTests
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(
-                full.Failure,
-                Is.EqualTo(ContractBindingFailure.InvalidClosedAttribute));
+            Assert.That(full.Failure, Is.EqualTo(ContractBindingFailure.InvalidClosedAttribute));
             Assert.That(requires.IsSuccess, Is.True, requires.Failure.ToString());
             Assert.That(requires.Contracts!.Clauses, Is.Empty);
         }
@@ -1103,11 +1000,11 @@ internal sealed class ContractBinderTests
     [TestCase("first.Count is >= 0 and < 10", "x.Count is >= 0 and < 10", true)]
     [TestCase("first.Count is (> 0 and < 10) or (> 5 and < 15)", "x.Count is (> 0 and < 10) and (> 5 and < 15)", false)]
     [TestCase("Check(v => v)", "Check(w => w)", true)]
-    public void InstanceCompanionRequiresCompareInTheOverriddenMethodFrame(
-        string companionOperand, string overrideOperand, bool same)
+    public void InstanceCompanionRequiresCompareInTheOverriddenMethodFrame(string companionOperand, string overrideOperand, bool same)
     {
         System.ArgumentNullException.ThrowIfNull(companionOperand);
         System.ArgumentNullException.ThrowIfNull(overrideOperand);
+
         var subject = ContractSubject.Create(
             $$"""
             using SharpProof.Attributes;
@@ -1130,23 +1027,25 @@ internal sealed class ContractBinderTests
                     Contract.Requires({{overrideOperand}});
                 }
             }
-            """);
+            """
+        );
         var inherited = subject.BindRequires("Target", "Read");
         var local = subject.BindRequires("Derived", "Read");
 
         Assert.That(inherited.IsSuccess, Is.True, inherited.Failure.ToString());
         Assert.That(local.IsSuccess, Is.True, local.Failure.ToString());
         Assert.That(inherited.Contracts!.UsesCompanion, Is.True);
+
         var inheritedKey = inherited.Contracts.Clauses.Single().ComparisonKey;
         var localKey = local.Contracts!.Clauses.Single().ComparisonKey;
+
         Assert.That(localKey, same ? Is.EqualTo(inheritedKey) : Is.Not.EqualTo(inheritedKey));
     }
 
     [Test]
     public void ExactGenericCompanionIsDiscoveredAndBound()
     {
-        const string source =
-            """
+        const string source = """
             using SharpProof.Attributes;
             public static class Target {
                 public static T Select<T>(T value, bool ok) => value;
@@ -1165,22 +1064,21 @@ internal sealed class ContractBinderTests
             """;
         var subject = ContractSubject.Create(source);
         var result = subject.Bind("Target", "Select");
+
         Assert.That(result.IsSuccess, Is.True, result.Failure.ToString());
         Assert.That(result.Contracts!.UsesCompanion, Is.True);
-        Assert.That(
-            result.Contracts.Clauses.Single().Evidence,
-            Is.EqualTo(BoundContractEvidence.Companion));
+        Assert.That(result.Contracts.Clauses.Single().Evidence, Is.EqualTo(BoundContractEvidence.Companion));
+
         var direct = subject.BindRequires("Target", "Direct");
+
         Assert.That(direct.IsSuccess, Is.True, direct.Failure.ToString());
-        Assert.That(result.Contracts.Clauses.Single().ComparisonKey,
-            Is.EqualTo(direct.Contracts!.Clauses.Single().ComparisonKey));
+        Assert.That(result.Contracts.Clauses.Single().ComparisonKey, Is.EqualTo(direct.Contracts!.Clauses.Single().ComparisonKey));
     }
 
     [Test]
     public void OpenGenericConstraintOrderIsSemanticallyMatched()
     {
-        const string source =
-            """
+        const string source = """
             using SharpProof.Attributes;
             public interface IFirst {
             }
@@ -1213,8 +1111,7 @@ internal sealed class ContractBinderTests
     [Test]
     public void ConstructedNestedGenericTargetSpecializesEveryCompanionLayer()
     {
-        const string source =
-            """
+        const string source = """
             using SharpProof.Attributes;
             public sealed class Outer<TOuter> where TOuter : class {
                 public interface ITarget<TInner> where TInner : struct {
@@ -1251,8 +1148,7 @@ internal sealed class ContractBinderTests
     [Test]
     public void ConstructedNestedGenericTargetIgnoresNonGenericOwnerWrappers()
     {
-        const string source =
-            """
+        const string source = """
             using SharpProof.Attributes;
             public sealed class Outer<TOuter> where TOuter : class {
                 public sealed class Middle {
@@ -1291,8 +1187,7 @@ internal sealed class ContractBinderTests
     [Test]
     public void NonGenericTargetWrapperDoesNotRequireCompanionWrapper()
     {
-        const string source =
-            """
+        const string source = """
             using SharpProof.Attributes;
             public static class Outer {
                 public interface ITarget<T> {
@@ -1317,43 +1212,44 @@ internal sealed class ContractBinderTests
     }
 
     [TestCase(
-        "public static class CompanionOuter<TOuter> where TOuter : struct { " +
-        "[ContractFor(typeof(Outer<>.ITarget<>))] " +
-        "public static class TargetContracts<TInner> { " +
-        "public static void Read(Outer<TOuter>.ITarget<TInner> receiver, TOuter outer, TInner inner) { } } } ")]
+        "public static class CompanionOuter<TOuter> where TOuter : struct { "
+            + "[ContractFor(typeof(Outer<>.ITarget<>))] "
+            + "public static class TargetContracts<TInner> { "
+            + "public static void Read(Outer<TOuter>.ITarget<TInner> receiver, TOuter outer, TInner inner) { } } } "
+    )]
     [TestCase(
-        "[ContractFor(typeof(Outer<>.ITarget<>))] " +
-        "public static class TargetContracts<TOuter, TInner> { " +
-        "public static void Read(Outer<TOuter>.ITarget<TInner> receiver, TOuter outer, TInner inner) { } } ")]
+        "[ContractFor(typeof(Outer<>.ITarget<>))] "
+            + "public static class TargetContracts<TOuter, TInner> { "
+            + "public static void Read(Outer<TOuter>.ITarget<TInner> receiver, TOuter outer, TInner inner) { } } "
+    )]
     [TestCase(
-        "public static class CompanionOuter<TOuter> { " +
-        "[ContractFor(typeof(Outer<>.ITarget<>))] " +
-        "public static class TargetContracts<TInner> { " +
-        "public static void Read(Outer<TInner>.ITarget<TOuter> receiver, TOuter outer, TInner inner) { } } } ")]
+        "public static class CompanionOuter<TOuter> { "
+            + "[ContractFor(typeof(Outer<>.ITarget<>))] "
+            + "public static class TargetContracts<TInner> { "
+            + "public static void Read(Outer<TInner>.ITarget<TOuter> receiver, TOuter outer, TInner inner) { } } } "
+    )]
     public void NestedGenericCompanionLayersMustMatchExactly(string companion)
     {
         System.ArgumentNullException.ThrowIfNull(companion);
+
         var source =
             """
-            using SharpProof.Attributes;
-            public sealed class Outer<TOuter> {
-                public interface ITarget<TInner> {
-                    void Read(TOuter outer, TInner inner);
+                using SharpProof.Attributes;
+                public sealed class Outer<TOuter> {
+                    public interface ITarget<TInner> {
+                        void Read(TOuter outer, TInner inner);
+                    }
                 }
-            }
-            """ + companion;
+                """ + companion;
         var subject = ContractSubject.Create(source);
 
-        Assert.That(
-            subject.Bind("Outer`1+ITarget`1", "Read").Failure,
-            Is.EqualTo(ContractBindingFailure.CompanionSignatureMismatch));
+        Assert.That(subject.Bind("Outer`1+ITarget`1", "Read").Failure, Is.EqualTo(ContractBindingFailure.CompanionSignatureMismatch));
     }
 
     [Test]
     public void ClosedNestedTargetRejectsOpenContainingCompanionLayer()
     {
-        const string source =
-            """
+        const string source = """
             using SharpProof.Attributes;
             public sealed class Outer<TOuter> {
                 public interface ITarget<TInner> {
@@ -1380,18 +1276,17 @@ internal sealed class ContractBinderTests
 
         Assert.That(
             subject.BindCallRequires("Caller", "Call", "Read").Failure,
-            Is.EqualTo(ContractBindingFailure.CompanionSignatureMismatch));
+            Is.EqualTo(ContractBindingFailure.CompanionSignatureMismatch)
+        );
     }
 
     [TestCase("Left", ContractBindingFailure.None)]
     [TestCase("Other", ContractBindingFailure.CompanionSignatureMismatch)]
-    public void TupleElementNamesAreMatchedExactly(
-        string companionElementName,
-        ContractBindingFailure expected)
+    public void TupleElementNamesAreMatchedExactly(string companionElementName, ContractBindingFailure expected)
     {
         System.ArgumentNullException.ThrowIfNull(companionElementName);
-        var source =
-            """
+
+        var source = """
             #nullable enable
             using SharpProof.Attributes;
             public interface ITarget {
@@ -1409,18 +1304,13 @@ internal sealed class ContractBinderTests
                     return value;
                 }
             }
-            """.Replace(
-                "ELEMENT",
-                companionElementName,
-                StringComparison.Ordinal);
+            """.Replace("ELEMENT", companionElementName, StringComparison.Ordinal);
         var subject = ContractSubject.Create(source);
 
         var result = subject.Bind("ITarget", "Read");
 
         Assert.That(result.Failure, Is.EqualTo(expected));
-        Assert.That(
-            result.IsSuccess,
-            Is.EqualTo(expected == ContractBindingFailure.None));
+        Assert.That(result.IsSuccess, Is.EqualTo(expected == ContractBindingFailure.None));
     }
 
     [TestCase(
@@ -1436,7 +1326,8 @@ internal sealed class ContractBinderTests
                 ITarget receiver,
                 string value) => value;
         }
-        """)]
+        """
+    )]
     [TestCase(
         """
         using SharpProof.Attributes;
@@ -1449,7 +1340,8 @@ internal sealed class ContractBinderTests
                 ITarget receiver,
                 ref int value) => value;
         }
-        """)]
+        """
+    )]
     [TestCase(
         """
         using SharpProof.Attributes;
@@ -1463,7 +1355,8 @@ internal sealed class ContractBinderTests
                 int value) {
             }
         }
-        """)]
+        """
+    )]
     [TestCase(
         """
         using SharpProof.Attributes;
@@ -1481,22 +1374,21 @@ internal sealed class ContractBinderTests
                 Outer<string>.Leaf value) {
             }
         }
-        """)]
+        """
+    )]
     public void ExactMemberShapeMismatchesFailClosed(string source)
     {
         System.ArgumentNullException.ThrowIfNull(source);
+
         var subject = ContractSubject.Create(source);
 
-        Assert.That(
-            subject.Bind("ITarget", "Read").Failure,
-            Is.EqualTo(ContractBindingFailure.CompanionSignatureMismatch));
+        Assert.That(subject.Bind("ITarget", "Read").Failure, Is.EqualTo(ContractBindingFailure.CompanionSignatureMismatch));
     }
 
     [Test]
     public void NestedGenericOwnerScopesDoNotAliasByOrdinal()
     {
-        const string source =
-            """
+        const string source = """
             using SharpProof.Attributes;
             public sealed class Outer<TOuter> {
                 public interface ITarget<TInner> {
@@ -1513,16 +1405,13 @@ internal sealed class ContractBinderTests
             """;
         var subject = ContractSubject.Create(source);
 
-        Assert.That(
-            subject.Bind("Outer`1+ITarget`1", "Read").Failure,
-            Is.EqualTo(ContractBindingFailure.CompanionSignatureMismatch));
+        Assert.That(subject.Bind("Outer`1+ITarget`1", "Read").Failure, Is.EqualTo(ContractBindingFailure.CompanionSignatureMismatch));
     }
 
     [Test]
     public void StaticAndInstanceOverloadCollapseFailsAsAmbiguous()
     {
-        const string source =
-            """
+        const string source = """
             using SharpProof.Attributes;
             public interface ITarget {
                 void Act(int value);
@@ -1537,19 +1426,15 @@ internal sealed class ContractBinderTests
         var subject = ContractSubject.Create(source);
 
         Assert.That(
-            subject.Bind(
-                "ITarget",
-                "Act",
-                parameterCount: 1,
-                isStatic: false).Failure,
-            Is.EqualTo(ContractBindingFailure.AmbiguousCompanion));
+            subject.Bind("ITarget", "Act", parameterCount: 1, isStatic: false).Failure,
+            Is.EqualTo(ContractBindingFailure.AmbiguousCompanion)
+        );
     }
 
     [Test]
     public void LookalikeContractForAttributeIsIgnored()
     {
-        const string source =
-            """
+        const string source = """
             using System;
             using SharpProof.Attributes;
             using ContractForAttribute = Lookalike.ContractForAttribute;
@@ -1581,15 +1466,12 @@ internal sealed class ContractBinderTests
     [Test]
     public void SourceShadowedRuntimeContractApiCannotBecomeProofEvidence()
     {
-        var source = ContractIntrinsicValidationFixtures
-            .SourceShadowedRuntimeContract("Target");
+        var source = ContractIntrinsicValidationFixtures.SourceShadowedRuntimeContract("Target");
         var subject = ContractSubject.Create(source);
 
         var result = subject.Bind("Target", "Read");
 
-        Assert.That(
-            result.Failure,
-            Is.EqualTo(ContractBindingFailure.ContractApiUnavailable));
+        Assert.That(result.Failure, Is.EqualTo(ContractBindingFailure.ContractApiUnavailable));
     }
 
     [Test]
@@ -1601,7 +1483,8 @@ internal sealed class ContractBinderTests
                 public static void Analyze() {
                 }
             }
-            """);
+            """
+        );
         var foreign = ContractSubject.Create(
             """
             using SharpProof.Attributes;
@@ -1610,17 +1493,15 @@ internal sealed class ContractBinderTests
                     Contract.Requires(condition);
                 }
             }
-            """);
+            """
+        );
 
-        var result = owner.Bind(
-            foreign.GetMethod("Foreign", "Analyze"));
+        var result = owner.Bind(foreign.GetMethod("Foreign", "Analyze"));
 
         using (Assert.EnterMultipleScope())
         {
             Assert.That(result.IsSuccess, Is.False);
-            Assert.That(
-                result.Failure,
-                Is.EqualTo(ContractBindingFailure.UnsupportedTarget));
+            Assert.That(result.Failure, Is.EqualTo(ContractBindingFailure.UnsupportedTarget));
             Assert.That(result.Contracts, Is.Null);
         }
     }
@@ -1632,7 +1513,8 @@ internal sealed class ContractBinderTests
             public static long Other(long value) => value;
         }
         """,
-        ContractBindingFailure.MissingCompanion)]
+        ContractBindingFailure.MissingCompanion
+    )]
     [TestCase(
         """
         [ContractFor(typeof(Target))]
@@ -1640,7 +1522,8 @@ internal sealed class ContractBinderTests
             public static long Read(string value) => 0L;
         }
         """,
-        ContractBindingFailure.CompanionSignatureMismatch)]
+        ContractBindingFailure.CompanionSignatureMismatch
+    )]
     [TestCase(
         """
         [ContractFor(typeof(Target))]
@@ -1652,21 +1535,21 @@ internal sealed class ContractBinderTests
             public static long Read(long value) => value;
         }
         """,
-        ContractBindingFailure.AmbiguousCompanion)]
-    public void InvalidCompanionShapesFailClosed(
-        string companion,
-        ContractBindingFailure expected)
+        ContractBindingFailure.AmbiguousCompanion
+    )]
+    public void InvalidCompanionShapesFailClosed(string companion, ContractBindingFailure expected)
     {
         System.ArgumentNullException.ThrowIfNull(companion);
+
         var source =
             """
-            using SharpProof.Attributes;
-            public static class Target {
-                public static long Read(long value) => value;
-            }
-            """ +
-            companion;
+                using SharpProof.Attributes;
+                public static class Target {
+                    public static long Read(long value) => value;
+                }
+                """ + companion;
         var subject = ContractSubject.Create(source);
+
         Assert.That(subject.Bind("Target", "Read").Failure, Is.EqualTo(expected));
     }
 
@@ -1674,16 +1557,16 @@ internal sealed class ContractBinderTests
     public async Task ProductionBinderContainsNoTextualOrSpeculativeBindingEscapeHatches()
     {
         var root = TestRepository.FindRoot();
-        var files = Directory.GetFiles(
-            Path.Combine(root, "src/SharpProof.Compiler.Semantics/Contracts"),
-            "*.cs",
-            SearchOption.AllDirectories).ToImmutableArray();
-        var forbidden = ImmutableArray.Create("SyntaxFactory.",
+        var files = Directory
+            .GetFiles(Path.Combine(root, "src/SharpProof.Compiler.Semantics/Contracts"), "*.cs", SearchOption.AllDirectories)
+            .ToImmutableArray();
+        var forbidden = ImmutableArray.Create(
+            "SyntaxFactory.",
             "ParseExpression(",
             "ParseStatement(",
             "GetSpeculative",
             "ToDisplayString("
-);
+        );
         foreach (var file in files)
         {
             var text = await File.ReadAllTextAsync(file, TestContext.CurrentContext.CancellationToken);
@@ -1705,26 +1588,16 @@ internal sealed class ContractBinderTests
             _binder = new ContractBinder(compilation);
         }
 
-        internal CSharpCompilation Compilation
-        {
-            get;
-        }
+        internal CSharpCompilation Compilation { get; }
 
-        internal static ContractSubject Create(
-            string source,
-            bool allowUnsafe = false)
+        internal static ContractSubject Create(string source, bool allowUnsafe = false)
         {
             System.ArgumentNullException.ThrowIfNull(source);
-            var compilation = TestCompilation.Create(
-                "Contracts",
-                source,
-                allowUnsafe);
+            var compilation = TestCompilation.Create("Contracts", source, allowUnsafe);
             return new ContractSubject(compilation);
         }
 
-        internal ContractBindingResult Bind(
-            string typeName,
-            string methodName)
+        internal ContractBindingResult Bind(string typeName, string methodName)
         {
             System.ArgumentNullException.ThrowIfNull(methodName);
             System.ArgumentNullException.ThrowIfNull(typeName);
@@ -1733,9 +1606,7 @@ internal sealed class ContractBinderTests
         }
 
         // Expression semantics belong to the Total binder.
-        internal TotalContractBindingResult BindTotal(
-            string typeName,
-            string methodName)
+        internal TotalContractBindingResult BindTotal(string typeName, string methodName)
         {
             System.ArgumentNullException.ThrowIfNull(methodName);
             System.ArgumentNullException.ThrowIfNull(typeName);
@@ -1750,25 +1621,15 @@ internal sealed class ContractBinderTests
             return _binder.Bind(method);
         }
 
-        internal ContractBindingResult Bind(
-            string typeName,
-            string methodName,
-            int parameterCount,
-            bool isStatic)
+        internal ContractBindingResult Bind(string typeName, string methodName, int parameterCount, bool isStatic)
         {
             System.ArgumentNullException.ThrowIfNull(methodName);
             System.ArgumentNullException.ThrowIfNull(typeName);
-            var method = GetMethod(
-                typeName,
-                methodName,
-                parameterCount,
-                isStatic);
+            var method = GetMethod(typeName, methodName, parameterCount, isStatic);
             return _binder.Bind(method);
         }
 
-        internal ContractBindingResult BindRequires(
-            string typeName,
-            string methodName)
+        internal ContractBindingResult BindRequires(string typeName, string methodName)
         {
             System.ArgumentNullException.ThrowIfNull(methodName);
             System.ArgumentNullException.ThrowIfNull(typeName);
@@ -1778,84 +1639,55 @@ internal sealed class ContractBinderTests
 
         internal ContractBindingResult BindConstructor(string typeName)
         {
-            var type = Compilation.GetTypeByMetadataName(typeName) ??
-                       throw new InvalidOperationException(typeName);
-            var constructor = type.InstanceConstructors.Single(
-                static method => !method.IsImplicitlyDeclared);
+            var type = Compilation.GetTypeByMetadataName(typeName) ?? throw new InvalidOperationException(typeName);
+            var constructor = type.InstanceConstructors.Single(static method => !method.IsImplicitlyDeclared);
             return _binder.Bind(constructor);
         }
 
-        internal ContractBindingResult BindMethodKind(
-            string typeName,
-            MethodKind methodKind)
+        internal ContractBindingResult BindMethodKind(string typeName, MethodKind methodKind)
         {
-            var type = Compilation.GetTypeByMetadataName(typeName) ??
-                       throw new InvalidOperationException(typeName);
-            var method = type.GetMembers()
-                .OfType<IMethodSymbol>()
-                .Single(candidate => candidate.MethodKind == methodKind);
+            var type = Compilation.GetTypeByMetadataName(typeName) ?? throw new InvalidOperationException(typeName);
+            var method = type.GetMembers().OfType<IMethodSymbol>().Single(candidate => candidate.MethodKind == methodKind);
             return _binder.Bind(method);
         }
 
-        internal ContractBindingResult BindCallRequires(
-            string callerTypeName,
-            string callerMethodName,
-            string calledMethodName)
+        internal ContractBindingResult BindCallRequires(string callerTypeName, string callerMethodName, string calledMethodName)
         {
             System.ArgumentNullException.ThrowIfNull(calledMethodName);
             System.ArgumentNullException.ThrowIfNull(callerMethodName);
             System.ArgumentNullException.ThrowIfNull(callerTypeName);
             var caller = GetMethod(callerTypeName, callerMethodName);
-            var declaration = caller.DeclaringSyntaxReferences
-                .Single()
-                .GetSyntax();
-            var invocation = declaration.DescendantNodes()
+            var declaration = caller.DeclaringSyntaxReferences.Single().GetSyntax();
+            var invocation = declaration
+                .DescendantNodes()
                 .OfType<InvocationExpressionSyntax>()
                 .Single(candidate =>
                     candidate.Expression switch
                     {
-                        MemberAccessExpressionSyntax member =>
-                            member.Name.Identifier.ValueText ==
-                            calledMethodName,
-                        SimpleNameSyntax name =>
-                            name.Identifier.ValueText == calledMethodName,
-                        _ => false
-                    });
-            var model = Compilation.GetSemanticModel(
-                invocation.SyntaxTree);
-            var target = model.GetSymbolInfo(invocation).Symbol as
-                IMethodSymbol ??
-                throw new InvalidOperationException(calledMethodName);
+                        MemberAccessExpressionSyntax member => member.Name.Identifier.ValueText == calledMethodName,
+                        SimpleNameSyntax name => name.Identifier.ValueText == calledMethodName,
+                        _ => false,
+                    }
+                );
+            var model = Compilation.GetSemanticModel(invocation.SyntaxTree);
+            var target = model.GetSymbolInfo(invocation).Symbol as IMethodSymbol ?? throw new InvalidOperationException(calledMethodName);
             return _binder.BindRequires(target);
         }
 
-        internal IMethodSymbol GetMethod(
-            string typeName,
-            string methodName)
+        internal IMethodSymbol GetMethod(string typeName, string methodName)
         {
             System.ArgumentNullException.ThrowIfNull(methodName);
-            var type = Compilation.GetTypeByMetadataName(typeName) ??
-                       throw new InvalidOperationException(typeName);
-            return type.GetMembers(methodName)
-                .OfType<IMethodSymbol>()
-                .Single();
+            var type = Compilation.GetTypeByMetadataName(typeName) ?? throw new InvalidOperationException(typeName);
+            return type.GetMembers(methodName).OfType<IMethodSymbol>().Single();
         }
 
-        private IMethodSymbol GetMethod(
-            string typeName,
-            string methodName,
-            int parameterCount,
-            bool isStatic)
+        private IMethodSymbol GetMethod(string typeName, string methodName, int parameterCount, bool isStatic)
         {
             System.ArgumentNullException.ThrowIfNull(methodName);
-            var type = Compilation.GetTypeByMetadataName(typeName) ??
-                       throw new InvalidOperationException(typeName);
+            var type = Compilation.GetTypeByMetadataName(typeName) ?? throw new InvalidOperationException(typeName);
             return type.GetMembers(methodName)
                 .OfType<IMethodSymbol>()
-                .Single(method =>
-                    method.Parameters.Length == parameterCount &&
-                    method.IsStatic == isStatic);
+                .Single(method => method.Parameters.Length == parameterCount && method.IsStatic == isStatic);
         }
-
     }
 }

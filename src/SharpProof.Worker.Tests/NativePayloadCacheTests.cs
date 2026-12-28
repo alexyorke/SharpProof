@@ -25,59 +25,73 @@ public sealed class NativePayloadCacheTests
         var overrideRoots = NativePayloadCache.ResolveCacheRoots(
             isWindows: false,
             name => name == HostEnvironmentVariables.NativeCacheDir ? "/custom/cache" : null,
-            static () => temp);
+            static () => temp
+        );
+
         Assert.That(overrideRoots, Is.EqualTo(ImmutableArray.Create("/custom/cache", Path.Combine(temp, "sharpproof-native"))));
 
         var deduplicatedRoots = NativePayloadCache.ResolveCacheRoots(
             isWindows: false,
             name => name == HostEnvironmentVariables.NativeCacheDir ? Path.Combine(temp, "sharpproof-native") : null,
-            static () => temp);
+            static () => temp
+        );
+
         Assert.That(deduplicatedRoots, Is.EqualTo(ImmutableArray.Create(Path.Combine(temp, "sharpproof-native"))));
 
         var winLocalAppData = NativePayloadCache.ResolveCacheRoots(
             isWindows: true,
             name => name == HostEnvironmentVariables.LocalAppData ? "/win/local" : null,
-            static () => temp);
+            static () => temp
+        );
+
         Assert.That(winLocalAppData[0], Is.EqualTo(Path.Combine("/win/local", "SharpProof", "native")));
 
         var winUserProfile = NativePayloadCache.ResolveCacheRoots(
             isWindows: true,
             name => name == "USERPROFILE" ? "/win/user" : null,
-            static () => temp);
+            static () => temp
+        );
+
         Assert.That(winUserProfile[0], Is.EqualTo(Path.Combine("/win/user", ".cache", "sharpproof", "native")));
 
-        var winTempOnly = NativePayloadCache.ResolveCacheRoots(
-            isWindows: true,
-            static _ => null,
-            static () => temp);
+        var winTempOnly = NativePayloadCache.ResolveCacheRoots(isWindows: true, static _ => null, static () => temp);
+
         Assert.That(winTempOnly, Is.EqualTo(ImmutableArray.Create(Path.Combine(temp, "sharpproof-native"))));
 
         var unixXdg = NativePayloadCache.ResolveCacheRoots(
             isWindows: false,
-            name => name switch
-            {
-                HostEnvironmentVariables.XdgCacheHome => "/xdg/cache",
-                "HOME" => "/home/ignored",
-                _ => null
-            },
-            static () => temp);
+            name =>
+                name switch
+                {
+                    HostEnvironmentVariables.XdgCacheHome => "/xdg/cache",
+                    "HOME" => "/home/ignored",
+                    _ => null,
+                },
+            static () => temp
+        );
+
         Assert.That(unixXdg[0], Is.EqualTo(Path.Combine("/xdg/cache", "sharpproof", "native")));
 
         var unixRelativeXdgFallsBackToHome = NativePayloadCache.ResolveCacheRoots(
             isWindows: false,
-            name => name switch
-            {
-                HostEnvironmentVariables.XdgCacheHome => "relative/xdg",
-                "HOME" => "/home/user",
-                _ => null
-            },
-            static () => temp);
+            name =>
+                name switch
+                {
+                    HostEnvironmentVariables.XdgCacheHome => "relative/xdg",
+                    "HOME" => "/home/user",
+                    _ => null,
+                },
+            static () => temp
+        );
+
         Assert.That(unixRelativeXdgFallsBackToHome[0], Is.EqualTo(Path.Combine("/home/user", ".cache", "sharpproof", "native")));
 
         var unixTempOnly = NativePayloadCache.ResolveCacheRoots(
             isWindows: false,
             name => name == "HOME" ? "relative/home" : null,
-            static () => temp);
+            static () => temp
+        );
+
         Assert.That(unixTempOnly, Is.EqualTo(ImmutableArray.Create(Path.Combine(temp, "sharpproof-native"))));
     }
 
@@ -107,15 +121,18 @@ public sealed class NativePayloadCacheTests
         var tempRoot = Path.Combine(directory.FullName, "temp");
 
         string cachedPath;
-        using (var first = NativePayloadCache.OpenVerifiedNativeLibrary(
-            nativePath,
-            payloadBytes.Length,
-            digest,
-            "missing",
-            "mismatch",
-            name => name == HostEnvironmentVariables.NativeCacheDir ? cacheRoot : null,
-            () => tempRoot,
-            isWindows: false))
+        using (
+            var first = NativePayloadCache.OpenVerifiedNativeLibrary(
+                nativePath,
+                payloadBytes.Length,
+                digest,
+                "missing",
+                "mismatch",
+                name => name == HostEnvironmentVariables.NativeCacheDir ? cacheRoot : null,
+                () => tempRoot,
+                isWindows: false
+            )
+        )
         {
             cachedPath = first.Name;
             Assert.That(cachedPath, Is.EqualTo(Path.Combine(cacheRoot, digest, "libz3.so")));
@@ -126,30 +143,36 @@ public sealed class NativePayloadCacheTests
         }
 
         // Second call hits the SHA-256 cache directly.
-        using (var second = NativePayloadCache.OpenVerifiedNativeLibrary(
-            nativePath,
-            payloadBytes.Length,
-            digest,
-            "missing",
-            "mismatch",
-            name => name == HostEnvironmentVariables.NativeCacheDir ? cacheRoot : null,
-            () => tempRoot,
-            isWindows: false))
+        using (
+            var second = NativePayloadCache.OpenVerifiedNativeLibrary(
+                nativePath,
+                payloadBytes.Length,
+                digest,
+                "missing",
+                "mismatch",
+                name => name == HostEnvironmentVariables.NativeCacheDir ? cacheRoot : null,
+                () => tempRoot,
+                isWindows: false
+            )
+        )
         {
             Assert.That(second.Name, Is.EqualTo(cachedPath));
         }
 
         // Windows extraction path skips Unix chmod and still verifies.
         var winCacheRoot = Path.Combine(directory.FullName, "win-cache");
-        using (var winStream = NativePayloadCache.OpenVerifiedNativeLibrary(
-            nativePath,
-            payloadBytes.Length,
-            digest,
-            "missing",
-            "mismatch",
-            name => name == HostEnvironmentVariables.NativeCacheDir ? winCacheRoot : null,
-            () => tempRoot,
-            isWindows: true))
+        using (
+            var winStream = NativePayloadCache.OpenVerifiedNativeLibrary(
+                nativePath,
+                payloadBytes.Length,
+                digest,
+                "missing",
+                "mismatch",
+                name => name == HostEnvironmentVariables.NativeCacheDir ? winCacheRoot : null,
+                () => tempRoot,
+                isWindows: true
+            )
+        )
         {
             Assert.That(winStream.Name, Is.EqualTo(Path.Combine(winCacheRoot, digest, "libz3.so")));
         }
@@ -157,10 +180,18 @@ public sealed class NativePayloadCacheTests
         // Corrupted cache entries (wrong size, wrong bytes, or unreadable) auto-heal.
         File.SetUnixFileMode(cachedPath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
         await File.WriteAllBytesAsync(cachedPath, [1, 2], TestContext.CurrentContext.CancellationToken);
-        using (var healedSize = NativePayloadCache.OpenVerifiedNativeLibrary(
-            nativePath, payloadBytes.Length, digest, "missing", "mismatch",
-            name => name == HostEnvironmentVariables.NativeCacheDir ? cacheRoot : null,
-            () => tempRoot, isWindows: false))
+        using (
+            var healedSize = NativePayloadCache.OpenVerifiedNativeLibrary(
+                nativePath,
+                payloadBytes.Length,
+                digest,
+                "missing",
+                "mismatch",
+                name => name == HostEnvironmentVariables.NativeCacheDir ? cacheRoot : null,
+                () => tempRoot,
+                isWindows: false
+            )
+        )
         {
             Assert.That(healedSize.Length, Is.EqualTo(payloadBytes.Length));
         }
@@ -169,10 +200,18 @@ public sealed class NativePayloadCacheTests
         var mutated = (byte[])payloadBytes.Clone();
         mutated[0] ^= 0xff;
         await File.WriteAllBytesAsync(cachedPath, mutated, TestContext.CurrentContext.CancellationToken);
-        using (var healedHash = NativePayloadCache.OpenVerifiedNativeLibrary(
-            nativePath, payloadBytes.Length, digest, "missing", "mismatch",
-            name => name == HostEnvironmentVariables.NativeCacheDir ? cacheRoot : null,
-            () => tempRoot, isWindows: false))
+        using (
+            var healedHash = NativePayloadCache.OpenVerifiedNativeLibrary(
+                nativePath,
+                payloadBytes.Length,
+                digest,
+                "missing",
+                "mismatch",
+                name => name == HostEnvironmentVariables.NativeCacheDir ? cacheRoot : null,
+                () => tempRoot,
+                isWindows: false
+            )
+        )
         {
             Assert.That(healedHash.Length, Is.EqualTo(payloadBytes.Length));
         }
@@ -181,9 +220,15 @@ public sealed class NativePayloadCacheTests
         try
         {
             using var healedUnreadable = NativePayloadCache.OpenVerifiedNativeLibrary(
-                nativePath, payloadBytes.Length, digest, "missing", "mismatch",
+                nativePath,
+                payloadBytes.Length,
+                digest,
+                "missing",
+                "mismatch",
                 name => name == HostEnvironmentVariables.NativeCacheDir ? cacheRoot : null,
-                () => tempRoot, isWindows: false);
+                () => tempRoot,
+                isWindows: false
+            );
             Assert.That(healedUnreadable.Length, Is.EqualTo(payloadBytes.Length));
         }
         finally
@@ -205,32 +250,70 @@ public sealed class NativePayloadCacheTests
         var tempRoot = Path.Combine(directory.FullName, "temp");
 
         // Invalid pins fail immediately.
-        Assert.Throws<InvalidDataException>((Action)(() =>
-            NativePayloadCache.OpenVerifiedNativeLibrary("/unused", 0, digest, "missing", "mismatch")));
-        Assert.Throws<InvalidDataException>((Action)(() =>
-            NativePayloadCache.OpenVerifiedNativeLibrary("/unused", payloadBytes.Length, "not-a-sha", "missing", "mismatch")));
+        Assert.Throws<InvalidDataException>(
+            (Action)(() => NativePayloadCache.OpenVerifiedNativeLibrary("/unused", 0, digest, "missing", "mismatch"))
+        );
+        Assert.Throws<InvalidDataException>(
+            (Action)(() => NativePayloadCache.OpenVerifiedNativeLibrary("/unused", payloadBytes.Length, "not-a-sha", "missing", "mismatch"))
+        );
 
         // Direct missing file helper.
-        var missingDirect = Assert.Throws<InvalidDataException>((Action)(() =>
-            NativePayloadCache.OpenVerifiedFile(Path.Combine(directory.FullName, "absent.so"), payloadBytes.Length, digest, "missing", "mismatch")));
+        var missingDirect = Assert.Throws<InvalidDataException>(
+            (Action)(
+                () =>
+                    NativePayloadCache.OpenVerifiedFile(
+                        Path.Combine(directory.FullName, "absent.so"),
+                        payloadBytes.Length,
+                        digest,
+                        "missing",
+                        "mismatch"
+                    )
+            )
+        );
         Assert.That(missingDirect!.InnerException, Is.TypeOf<FileNotFoundException>());
 
         // Oversized Brotli stream (exceeds expectedBytes) is aborted during bounded read.
         var oversizedPath = Path.Combine(directory.FullName, "oversized", "libz3.so");
         Directory.CreateDirectory(Path.GetDirectoryName(oversizedPath)!);
         await WriteBrotliAsync(oversizedPath + ".br", [.. payloadBytes, 1, 2, 3]);
-        Assert.Throws<InvalidDataException>((Action)(() =>
-            NativePayloadCache.OpenVerifiedNativeLibrary(oversizedPath, payloadBytes.Length, digest, "missing", "mismatch",
-                name => name == HostEnvironmentVariables.NativeCacheDir ? cacheRoot : null, () => tempRoot, isWindows: false)));
+
+        Assert.Throws<InvalidDataException>(
+            (Action)(
+                () =>
+                    NativePayloadCache.OpenVerifiedNativeLibrary(
+                        oversizedPath,
+                        payloadBytes.Length,
+                        digest,
+                        "missing",
+                        "mismatch",
+                        name => name == HostEnvironmentVariables.NativeCacheDir ? cacheRoot : null,
+                        () => tempRoot,
+                        isWindows: false
+                    )
+            )
+        );
         Assert.That(Directory.EnumerateFiles(Path.Combine(cacheRoot, digest), "*.tmp"), Is.Empty);
 
         // Truncated Brotli output (fewer bytes than expectedBytes) is rejected.
         var truncatedPath = Path.Combine(directory.FullName, "truncated", "libz3.so");
         Directory.CreateDirectory(Path.GetDirectoryName(truncatedPath)!);
         await WriteBrotliAsync(truncatedPath + ".br", payloadBytes[..5]);
-        Assert.Throws<InvalidDataException>((Action)(() =>
-            NativePayloadCache.OpenVerifiedNativeLibrary(truncatedPath, payloadBytes.Length, digest, "missing", "mismatch",
-                name => name == HostEnvironmentVariables.NativeCacheDir ? cacheRoot : null, () => tempRoot, isWindows: false)));
+
+        Assert.Throws<InvalidDataException>(
+            (Action)(
+                () =>
+                    NativePayloadCache.OpenVerifiedNativeLibrary(
+                        truncatedPath,
+                        payloadBytes.Length,
+                        digest,
+                        "missing",
+                        "mismatch",
+                        name => name == HostEnvironmentVariables.NativeCacheDir ? cacheRoot : null,
+                        () => tempRoot,
+                        isWindows: false
+                    )
+            )
+        );
 
         // Wrong digest with exact byte count is rejected.
         var wrongDigestPath = Path.Combine(directory.FullName, "wrong-digest", "libz3.so");
@@ -238,17 +321,43 @@ public sealed class NativePayloadCacheTests
         var altered = (byte[])payloadBytes.Clone();
         altered[0] ^= 1;
         await WriteBrotliAsync(wrongDigestPath + ".br", altered);
-        Assert.Throws<InvalidDataException>((Action)(() =>
-            NativePayloadCache.OpenVerifiedNativeLibrary(wrongDigestPath, payloadBytes.Length, digest, "missing", "mismatch",
-                name => name == HostEnvironmentVariables.NativeCacheDir ? cacheRoot : null, () => tempRoot, isWindows: false)));
+
+        Assert.Throws<InvalidDataException>(
+            (Action)(
+                () =>
+                    NativePayloadCache.OpenVerifiedNativeLibrary(
+                        wrongDigestPath,
+                        payloadBytes.Length,
+                        digest,
+                        "missing",
+                        "mismatch",
+                        name => name == HostEnvironmentVariables.NativeCacheDir ? cacheRoot : null,
+                        () => tempRoot,
+                        isWindows: false
+                    )
+            )
+        );
 
         // Corrupt Brotli framing fails closed.
         var corruptPath = Path.Combine(directory.FullName, "corrupt", "libz3.so");
         Directory.CreateDirectory(Path.GetDirectoryName(corruptPath)!);
         await File.WriteAllBytesAsync(corruptPath + ".br", [0xff, 0xff, 0xff, 0xff], TestContext.CurrentContext.CancellationToken);
-        Assert.Throws<InvalidDataException>((Action)(() =>
-            NativePayloadCache.OpenVerifiedNativeLibrary(corruptPath, payloadBytes.Length, digest, "missing", "mismatch",
-                name => name == HostEnvironmentVariables.NativeCacheDir ? cacheRoot : null, () => tempRoot, isWindows: false)));
+
+        Assert.Throws<InvalidDataException>(
+            (Action)(
+                () =>
+                    NativePayloadCache.OpenVerifiedNativeLibrary(
+                        corruptPath,
+                        payloadBytes.Length,
+                        digest,
+                        "missing",
+                        "mismatch",
+                        name => name == HostEnvironmentVariables.NativeCacheDir ? cacheRoot : null,
+                        () => tempRoot,
+                        isWindows: false
+                    )
+            )
+        );
     }
 
     [Test]
@@ -265,30 +374,50 @@ public sealed class NativePayloadCacheTests
         var parallelCache = Path.Combine(directory.FullName, "parallel-cache");
         var parallelTemp = Path.Combine(directory.FullName, "parallel-temp");
         var token = TestContext.CurrentContext.CancellationToken;
-        var tasks = Enumerable.Range(0, 8).Select(_ => Task.Run(async () =>
-        {
-            using var stream = NativePayloadCache.OpenVerifiedNativeLibrary(
-                nativePath, payloadBytes.Length, digest, "missing", "mismatch",
-                name => name == HostEnvironmentVariables.NativeCacheDir ? parallelCache : null,
-                () => parallelTemp, isWindows: false);
-            var actual = new byte[payloadBytes.Length];
-            await stream.ReadExactlyAsync(actual, token);
-            return actual;
-        })).ToArray();
+        var tasks = Enumerable
+            .Range(0, 8)
+            .Select(_ =>
+                Task.Run(async () =>
+                {
+                    using var stream = NativePayloadCache.OpenVerifiedNativeLibrary(
+                        nativePath,
+                        payloadBytes.Length,
+                        digest,
+                        "missing",
+                        "mismatch",
+                        name => name == HostEnvironmentVariables.NativeCacheDir ? parallelCache : null,
+                        () => parallelTemp,
+                        isWindows: false
+                    );
+                    var actual = new byte[payloadBytes.Length];
+                    await stream.ReadExactlyAsync(actual, token);
+                    return actual;
+                })
+            )
+            .ToArray();
         var results = await Task.WhenAll(tasks);
+
         Assert.That(results, Is.All.EqualTo(payloadBytes));
 
         // Simulated concurrent File.Move race where winner already populated the destination.
         var raceCache = Path.Combine(directory.FullName, "race-cache");
-        using (var recovered = NativePayloadCache.OpenVerifiedNativeLibrary(
-            nativePath, payloadBytes.Length, digest, "missing", "mismatch",
-            name => name == HostEnvironmentVariables.NativeCacheDir ? raceCache : null,
-            () => parallelTemp, isWindows: false,
-            moveFile: (source, destination) =>
-            {
-                File.Copy(source, destination, overwrite: true);
-                throw new IOException("Simulated sharing violation after winner populated cache.");
-            }))
+        using (
+            var recovered = NativePayloadCache.OpenVerifiedNativeLibrary(
+                nativePath,
+                payloadBytes.Length,
+                digest,
+                "missing",
+                "mismatch",
+                name => name == HostEnvironmentVariables.NativeCacheDir ? raceCache : null,
+                () => parallelTemp,
+                isWindows: false,
+                moveFile: (source, destination) =>
+                {
+                    File.Copy(source, destination, overwrite: true);
+                    throw new IOException("Simulated sharing violation after winner populated cache.");
+                }
+            )
+        )
         {
             Assert.That(recovered.Name, Is.EqualTo(Path.Combine(raceCache, digest, "libz3.so")));
         }
@@ -297,19 +426,27 @@ public sealed class NativePayloadCacheTests
         var failedMovePrimary = Path.Combine(directory.FullName, "failed-move-primary");
         var failedMoveFallback = Path.Combine(directory.FullName, "failed-move-temp");
         var moveAttempts = 0;
-        using (var movedToFallback = NativePayloadCache.OpenVerifiedNativeLibrary(
-            nativePath, payloadBytes.Length, digest, "missing", "mismatch",
-            name => name == HostEnvironmentVariables.NativeCacheDir ? failedMovePrimary : null,
-            () => failedMoveFallback, isWindows: false,
-            moveFile: (source, destination) =>
-            {
-                moveAttempts++;
-                if (moveAttempts == 1)
+        using (
+            var movedToFallback = NativePayloadCache.OpenVerifiedNativeLibrary(
+                nativePath,
+                payloadBytes.Length,
+                digest,
+                "missing",
+                "mismatch",
+                name => name == HostEnvironmentVariables.NativeCacheDir ? failedMovePrimary : null,
+                () => failedMoveFallback,
+                isWindows: false,
+                moveFile: (source, destination) =>
                 {
-                    throw new IOException("Simulated move failure in primary cache.");
+                    moveAttempts++;
+                    if (moveAttempts == 1)
+                    {
+                        throw new IOException("Simulated move failure in primary cache.");
+                    }
+                    File.Move(source, destination, overwrite: true);
                 }
-                File.Move(source, destination, overwrite: true);
-            }))
+            )
+        )
         {
             Assert.That(movedToFallback.Name, Is.EqualTo(Path.Combine(failedMoveFallback, "sharpproof-native", digest, "libz3.so")));
         }
@@ -322,20 +459,38 @@ public sealed class NativePayloadCacheTests
         File.SetUnixFileMode(readOnlyPrimary, UnixFileMode.UserRead | UnixFileMode.UserExecute);
         try
         {
-            using (var fallbackStream = NativePayloadCache.OpenVerifiedNativeLibrary(
-                nativePath, payloadBytes.Length, digest, "missing", "mismatch",
-                name => name == HostEnvironmentVariables.NativeCacheDir ? readOnlyPrimary : null,
-                () => parallelTemp, isWindows: false))
+            using (
+                var fallbackStream = NativePayloadCache.OpenVerifiedNativeLibrary(
+                    nativePath,
+                    payloadBytes.Length,
+                    digest,
+                    "missing",
+                    "mismatch",
+                    name => name == HostEnvironmentVariables.NativeCacheDir ? readOnlyPrimary : null,
+                    () => parallelTemp,
+                    isWindows: false
+                )
+            )
             {
                 Assert.That(fallbackStream.Name, Is.EqualTo(Path.Combine(parallelTemp, "sharpproof-native", digest, "libz3.so")));
             }
 
             File.SetUnixFileMode(readOnlyTemp, UnixFileMode.UserRead | UnixFileMode.UserExecute);
-            Assert.Throws<InvalidDataException>((Action)(() =>
-                NativePayloadCache.OpenVerifiedNativeLibrary(
-                    nativePath, payloadBytes.Length, digest, "missing", "mismatch",
-                    name => name == HostEnvironmentVariables.NativeCacheDir ? readOnlyPrimary : null,
-                    () => readOnlyTemp, isWindows: false)));
+            Assert.Throws<InvalidDataException>(
+                (Action)(
+                    () =>
+                        NativePayloadCache.OpenVerifiedNativeLibrary(
+                            nativePath,
+                            payloadBytes.Length,
+                            digest,
+                            "missing",
+                            "mismatch",
+                            name => name == HostEnvironmentVariables.NativeCacheDir ? readOnlyPrimary : null,
+                            () => readOnlyTemp,
+                            isWindows: false
+                        )
+                )
+            );
         }
         finally
         {
@@ -357,14 +512,17 @@ public sealed class NativePayloadCacheTests
 
         var managedBytes = Encoding.UTF8.GetBytes("shared-managed-z3");
         var managedSha = Convert.ToHexStringLower(SHA256.HashData(managedBytes));
-        await File.WriteAllBytesAsync(Path.Combine(sharedWorker, "Microsoft.Z3.dll"), managedBytes, TestContext.CurrentContext.CancellationToken);
+        await File.WriteAllBytesAsync(
+            Path.Combine(sharedWorker, "Microsoft.Z3.dll"),
+            managedBytes,
+            TestContext.CurrentContext.CancellationToken
+        );
 
         var nativeBytes = Encoding.UTF8.GetBytes("compressed-native-z3");
         var nativeSha = Convert.ToHexStringLower(SHA256.HashData(nativeBytes));
-        foreach (var (rid, fileName) in ImmutableArray.Create(
-            ("linux-x64", "libz3.so"),
-            ("osx-x64", "libz3.dylib"),
-            ("freebsd-x64", "libz3.so")))
+        foreach (
+            var (rid, fileName) in ImmutableArray.Create(("linux-x64", "libz3.so"), ("osx-x64", "libz3.dylib"), ("freebsd-x64", "libz3.so"))
+        )
         {
             var nativeDir = Path.Combine(tools, "native", rid);
             Directory.CreateDirectory(nativeDir);
@@ -372,31 +530,40 @@ public sealed class NativePayloadCacheTests
         }
 
         var pin = new { libraryBytes = nativeBytes.Length, librarySha256 = nativeSha };
-        var catalog = JsonSerializer.SerializeToUtf8Bytes(new
-        {
-            z3 = new
+        var catalog = JsonSerializer.SerializeToUtf8Bytes(
+            new
             {
-                version = "4.12.2",
-                libraryBytes = pin.libraryBytes,
-                librarySha256 = pin.librarySha256,
-                managedAssemblyBytes = managedBytes.Length,
-                managedAssemblySha256 = managedSha,
-                linuxArm64 = pin,
-                linuxMuslX64 = pin,
-                linuxMuslArm64 = pin,
-                freebsdX64 = pin,
-                freebsdArm64 = pin
-            },
-            macos = new { arm64 = pin, x64 = pin },
-            support = new { verifierPackageId = "SharpProof.Verifier" }
-        });
+                z3 = new
+                {
+                    version = "4.12.2",
+                    libraryBytes = pin.libraryBytes,
+                    librarySha256 = pin.librarySha256,
+                    managedAssemblyBytes = managedBytes.Length,
+                    managedAssemblySha256 = managedSha,
+                    linuxArm64 = pin,
+                    linuxMuslX64 = pin,
+                    linuxMuslArm64 = pin,
+                    freebsdX64 = pin,
+                    freebsdArm64 = pin,
+                },
+                macos = new { arm64 = pin, x64 = pin },
+                support = new { verifierPackageId = "SharpProof.Verifier" },
+            }
+        );
 
         var previousCache = Environment.GetEnvironmentVariable(HostEnvironmentVariables.NativeCacheDir);
         Environment.SetEnvironmentVariable(HostEnvironmentVariables.NativeCacheDir, cacheDir);
         try
         {
             var hostAssembly = Path.Combine(net10, "SharpProof.Host.dll");
-            var linux = new LinuxHostContract(true, Architecture.X64, Architecture.X64, hostAssembly, () => new MemoryStream(catalog), "linux-x64");
+            var linux = new LinuxHostContract(
+                true,
+                Architecture.X64,
+                Architecture.X64,
+                hostAssembly,
+                () => new MemoryStream(catalog),
+                "linux-x64"
+            );
             var mac = new MacOsHostContract(true, Architecture.X64, Architecture.X64, hostAssembly, () => new MemoryStream(catalog));
             var freeBsd = new FreeBsdHostContract(true, Architecture.X64, Architecture.X64, hostAssembly, () => new MemoryStream(catalog));
             using (Assert.EnterMultipleScope())
@@ -430,7 +597,10 @@ public sealed class NativePayloadCacheTests
             Assert.That(PackageAssemblyResolver.TryGetPackageToolsDirectory("relative/tools/net10/a.dll", out _), Is.False);
             Assert.That(PackageAssemblyResolver.TryGetPackageToolsDirectory("/other/net10/a.dll", out _), Is.False);
             Assert.That(PackageAssemblyResolver.TryGetPackageToolsDirectory("/tools/net9/a.dll", out _), Is.False);
-            Assert.That(PackageAssemblyResolver.TryGetPackageToolsDirectory(Path.Combine(net10, "SharpProof.Host.dll"), out var resolvedTools), Is.True);
+            Assert.That(
+                PackageAssemblyResolver.TryGetPackageToolsDirectory(Path.Combine(net10, "SharpProof.Host.dll"), out var resolvedTools),
+                Is.True
+            );
             Assert.That(resolvedTools, Is.EqualTo(tools));
 
             Assert.That(PackageAssemblyResolver.ResolveSharedAssemblyPath(tools, null), Is.Null);
@@ -448,7 +618,8 @@ public sealed class NativePayloadCacheTests
             "SharpProof.ResolverProbe.Test",
             [Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText("public static class ResolverProbe { }")],
             [Microsoft.CodeAnalysis.MetadataReference.CreateFromFile(typeof(object).Assembly.Location)],
-            new Microsoft.CodeAnalysis.CSharp.CSharpCompilationOptions(Microsoft.CodeAnalysis.OutputKind.DynamicallyLinkedLibrary));
+            new Microsoft.CodeAnalysis.CSharp.CSharpCompilationOptions(Microsoft.CodeAnalysis.OutputKind.DynamicallyLinkedLibrary)
+        );
         using (var probeStream = File.Create(sharedProbe))
         {
             var emit = compilation.Emit(probeStream);
@@ -475,7 +646,9 @@ public sealed class NativePayloadCacheTests
 
             var loaded = context.LoadFromAssemblyName(new AssemblyName("SharpProof.ResolverProbe.Test"));
             Assert.That(loaded.Location, Is.EqualTo(sharedProbe));
-            Assert.Throws<FileNotFoundException>((Action)(() => context.LoadFromAssemblyName(new AssemblyName("SharpProof.NonExistent.Test"))));
+            Assert.Throws<FileNotFoundException>(
+                (Action)(() => context.LoadFromAssemblyName(new AssemblyName("SharpProof.NonExistent.Test")))
+            );
         }
         finally
         {

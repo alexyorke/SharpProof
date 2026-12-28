@@ -67,6 +67,7 @@ public sealed class BaseConstructorChainAdmissionTests
     public void BaseChainsMustBeSourceClasses(string name, bool expected)
     {
         var type = Type(name);
+
         Assert.That(CSharpOperationSemantics.HasSourceBaseChain(type, TestContext.CurrentContext.CancellationToken), Is.EqualTo(expected));
     }
 
@@ -75,11 +76,18 @@ public sealed class BaseConstructorChainAdmissionTests
     {
         var cancellationToken = TestContext.CurrentContext.CancellationToken;
         var leaf = Type("Leaf").InstanceConstructors.Single();
+
         Assert.That(CSharpOperationSemantics.IsDirectObjectConstructor(leaf, true, cancellationToken), Is.True);
         Assert.That(CSharpOperationSemantics.IsDirectObjectConstructor(leaf, false, cancellationToken), Is.False);
         Assert.That(CSharpOperationSemantics.IsPlainConstructor(leaf, cancellationToken), Is.False);
-        Assert.That(CSharpOperationSemantics.IsDirectObjectConstructor(Type("Below").InstanceConstructors.Single(), true, cancellationToken), Is.False);
-        Assert.That(CSharpOperationSemantics.IsDirectObjectConstructor(Type("OnPrimary").InstanceConstructors.Single(), true, cancellationToken), Is.False);
+        Assert.That(
+            CSharpOperationSemantics.IsDirectObjectConstructor(Type("Below").InstanceConstructors.Single(), true, cancellationToken),
+            Is.False
+        );
+        Assert.That(
+            CSharpOperationSemantics.IsDirectObjectConstructor(Type("OnPrimary").InstanceConstructors.Single(), true, cancellationToken),
+            Is.False
+        );
     }
 
     [TestCase("Root", true, "")]
@@ -93,7 +101,13 @@ public sealed class BaseConstructorChainAdmissionTests
     public void ImplicitBaseCallsBindOneParameterlessConstructor(string name, bool expected, string target)
     {
         System.ArgumentNullException.ThrowIfNull(target);
-        var admitted = CSharpOperationSemantics.TryImplicitBaseConstructor(Type(name), TestContext.CurrentContext.CancellationToken, out var constructor);
+
+        var admitted = CSharpOperationSemantics.TryImplicitBaseConstructor(
+            Type(name),
+            TestContext.CurrentContext.CancellationToken,
+            out var constructor
+        );
+
         Assert.That(admitted, Is.EqualTo(expected));
         if (admitted)
         {
@@ -111,8 +125,9 @@ public sealed class BaseConstructorChainAdmissionTests
     public void RecordConstructorsMustRunOnlyTheirDeclaredBody(string name, bool expected)
     {
         var token = TestContext.CurrentContext.CancellationToken;
-        var constructor = Type(name).InstanceConstructors.Single(static candidate =>
-            !candidate.IsImplicitlyDeclared && candidate.Parameters.Length == 1);
+        var constructor = Type(name)
+            .InstanceConstructors.Single(static candidate => !candidate.IsImplicitlyDeclared && candidate.Parameters.Length == 1);
+
         Assert.That(CSharpOperationSemantics.IsPlainConstructor(constructor, token), Is.EqualTo(expected));
         Assert.That(CSharpOperationSemantics.IsDirectObjectConstructor(constructor, true, token), Is.EqualTo(expected));
     }
@@ -141,12 +156,15 @@ public sealed class BaseConstructorChainAdmissionTests
         var constructor = Type(name).InstanceConstructors.Single(static method => method.Parameters.IsEmpty);
         var syntax = await constructor.DeclaringSyntaxReferences.Single().GetSyntaxAsync(token);
         var graph = SourceBodyGraphs.CreateGraph(syntax, constructor, Compilation.GetSemanticModel(syntax.SyntaxTree), token);
+
         Assert.That(graph != null, Is.EqualTo(expected));
         if (graph != null)
         {
-            var call = graph.Blocks.SelectMany(static block => block.Operations)
+            var call = graph
+                .Blocks.SelectMany(static block => block.Operations)
                 .SelectMany(static operation => operation.DescendantsAndSelf())
-                .OfType<IInvocationOperation>().Single();
+                .OfType<IInvocationOperation>()
+                .Single();
             Assert.That(CSharpOperationSemantics.IsChainedConstructorCall(call, constructor), Is.True);
         }
     }
@@ -162,27 +180,40 @@ public sealed class BaseConstructorChainAdmissionTests
     public void VirtualMembersOfThisAreDispatches(string name, bool expected)
     {
         var constructor = Type(name).InstanceConstructors.First(static candidate => candidate.Parameters.IsEmpty);
-        Assert.That(CSharpOperationSemantics.ConstructorDispatchesOnThis(constructor, Compilation, TestContext.CurrentContext.CancellationToken),
-            Is.EqualTo(expected));
+
+        Assert.That(
+            CSharpOperationSemantics.ConstructorDispatchesOnThis(constructor, Compilation, TestContext.CurrentContext.CancellationToken),
+            Is.EqualTo(expected)
+        );
     }
 
     [Test]
     public void DispatchIsAssumedWithoutTheDeclaringCompilation()
     {
         var cancellationToken = TestContext.CurrentContext.CancellationToken;
-        Assert.That(CSharpOperationSemantics.ConstructorDispatchesOnThis(Type("D7").InstanceConstructors[0], null, cancellationToken), Is.True);
-        Assert.That(CSharpOperationSemantics.ConstructorDispatchesOnThis(Type("OnTwice").InstanceConstructors.Single(), null, cancellationToken), Is.False);
+
+        Assert.That(
+            CSharpOperationSemantics.ConstructorDispatchesOnThis(Type("D7").InstanceConstructors[0], null, cancellationToken),
+            Is.True
+        );
+        Assert.That(
+            CSharpOperationSemantics.ConstructorDispatchesOnThis(Type("OnTwice").InstanceConstructors.Single(), null, cancellationToken),
+            Is.False
+        );
     }
 
     [Test]
     public void BaseConstructorCallsNameTheDirectSourceBase()
     {
         var root = Type("Root").InstanceConstructors.Single();
+
         Assert.That(CSharpOperationSemantics.IsSourceBaseConstructorCall(root, Type("Mid")), Is.True);
         Assert.That(CSharpOperationSemantics.IsSourceBaseConstructorCall(root, Type("Leaf")), Is.False);
         Assert.That(CSharpOperationSemantics.IsSourceBaseConstructorCall(root, Type("Root")), Is.False);
         Assert.That(CSharpOperationSemantics.IsSourceBaseConstructorCall(root, null), Is.False);
+
         var exception = Type("Below").BaseType!.BaseType!.InstanceConstructors.First(static candidate => candidate.Parameters.IsEmpty);
+
         Assert.That(CSharpOperationSemantics.IsSourceBaseConstructorCall(exception, Type("OverException")), Is.False);
     }
 
@@ -191,14 +222,23 @@ public sealed class BaseConstructorChainAdmissionTests
     public void PartialDerivedConstructionKeepsItsOpaqueCallBoundary(string typeInitializer, bool hasOpaqueCall)
     {
         System.ArgumentNullException.ThrowIfNull(typeInitializer);
-        using var subject = TypedProgramSubject.Create("object Target() => new Split();",
-            "public class Root { } public partial class Split : Root { public Split() { } " + typeInitializer + " } " +
-            "public partial class Split { private readonly int value = 3; }");
+
+        using var subject = TypedProgramSubject.Create(
+            "object Target() => new Split();",
+            "public class Root { } public partial class Split : Root { public Split() { } "
+                + typeInitializer
+                + " } "
+                + "public partial class Split { private readonly int value = 3; }"
+        );
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+
         Assert.That(lowering.IsExact, Is.EqualTo(hasOpaqueCall));
         if (hasOpaqueCall)
         {
-            Assert.That(lowering.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>(), Has.Exactly(1).Items);
+            Assert.That(
+                lowering.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>(),
+                Has.Exactly(1).Items
+            );
         }
     }
 
@@ -207,19 +247,29 @@ public sealed class BaseConstructorChainAdmissionTests
     public void RejectedImplicitBaseChainCanUseAnOpaqueConstruction(string chain)
     {
         System.ArgumentNullException.ThrowIfNull(chain);
-        using var subject = TypedProgramSubject.Create("object Target() => new Leaf();",
-            "public class Root { static Root() { System.Console.WriteLine(1); } public Root() { } } " + chain);
+
+        using var subject = TypedProgramSubject.Create(
+            "object Target() => new Leaf();",
+            "public class Root { static Root() { System.Console.WriteLine(1); } public Root() { } } " + chain
+        );
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+
         Assert.That(lowering.IsExact, Is.True);
-        var effects = lowering.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>()
+
+        var effects = lowering
+            .Program.Blocks.SelectMany(static block => block.Instructions)
+            .OfType<IrCallInstruction>()
             .Select(call => IrOpaqueCallSite.Effects(subject.Context.Factory, call.Operation));
+
         Assert.That(effects, Is.EquivalentTo(new[] { IrOpaqueCallEffects.All, IrOpaqueCallEffects.Writes }));
     }
 
     [Test]
     public async Task DelegatingRootEvaluatesArgumentsThenInitializersThenBodiesOnOneReceiver()
     {
-        using var subject = TypedProgramSubject.Create("int Target() => 0;", """
+        using var subject = TypedProgramSubject.Create(
+            "int Target() => 0;",
+            """
             public sealed class C {
                 private int seed = 1;
                 private int inner, middle, outer;
@@ -227,7 +277,8 @@ public sealed class BaseConstructorChainAdmissionTests
                 private C(int value) : this(value, 2) { middle = inner + 1; }
                 private C(int value, int increment) { inner = seed + value + increment; }
             }
-            """);
+            """
+        );
         var token = TestContext.CurrentContext.CancellationToken;
         var type = subject.Compilation.GetTypeByMetadataName("C")!;
         var constructor = type.InstanceConstructors.Single(static member => member.Parameters.IsEmpty);
@@ -237,34 +288,53 @@ public sealed class BaseConstructorChainAdmissionTests
         var context = new TotalLoweringContext(subject.Factory, constructor) { AdmitsUnknownInitializerCalls = true };
         context.ModelReceiver();
         var lowered = RoslynProgramLowering.LowerCandidate(graph, context, static _ => true, null, token, opaqueCalls: true);
+
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+
         var factory = subject.Factory;
         var receiver = context.Receiver!.Entry;
         var instance = new object();
-        var inputs = ImmutableDictionary<IrVarId, IrValue>.Empty.Add(receiver,
-            factory.CreateReferenceValue(factory.GetVariableInfo(receiver).Type, instance));
+        var inputs = ImmutableDictionary<IrVarId, IrValue>.Empty.Add(
+            receiver,
+            factory.CreateReferenceValue(factory.GetVariableInfo(receiver).Type, instance)
+        );
         var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
+
         Assert.That(factory.GetString(factory.GetMemberInfo(call.Member).Name), Does.Contain("Read"));
+
         var options = new IrProgramReplayOptions(request =>
         {
             var resultType = factory.GetVariableInfo(request.Variable).Type;
             return factory.GetTypeInfo(resultType).Kind == IrTypeKind.Boolean
-                ? factory.CreateBooleanValue(false) : factory.CreateIntegerValue(resultType, 5L);
+                ? factory.CreateBooleanValue(false)
+                : factory.CreateIntegerValue(resultType, 5L);
         });
         var result = new IrProgramInterpreter(factory).Execute(lowered.Program, inputs, 1000, options, token);
+
         Assert.That(result.Status, Is.EqualTo(IrProgramExecutionStatus.Returned), result.Unsupported?.Detail);
-        var fields = lowered.Program.Blocks.SelectMany(static block => block.Instructions)
-            .OfType<IrWriteInstruction>().Where(static write => write.IsFieldStore)
-            .ToDictionary(write => factory.GetString(factory.GetMemberInfo(write.Field!.Value).Name),
-                write => result.Heap!.Fields[(instance, write.Field!.Value)].Integer);
+
+        var fields = lowered
+            .Program.Blocks.SelectMany(static block => block.Instructions)
+            .OfType<IrWriteInstruction>()
+            .Where(static write => write.IsFieldStore)
+            .ToDictionary(
+                write => factory.GetString(factory.GetMemberInfo(write.Field!.Value).Name),
+                write => result.Heap!.Fields[(instance, write.Field!.Value)].Integer
+            );
+
         Assert.That(fields.Count, Is.EqualTo(4));
+
         var outer = IrFieldSites.Prefix + CompilerIdentityBridge.CreateSymbolDisplay(type.GetMembers("outer").Single());
+
         Assert.That(fields[outer], Is.EqualTo(10));
     }
 
-    private static readonly CSharpCompilation Compilation = CSharpCompilation.Create("Chains",
+    private static readonly CSharpCompilation Compilation = CSharpCompilation.Create(
+        "Chains",
         [CSharpSyntaxTree.ParseText(Source, new CSharpParseOptions(LanguageVersion.CSharp12))],
-        TestMetadataReferences.Platform, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        TestMetadataReferences.Platform,
+        new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+    );
 
     private static INamedTypeSymbol Type(string name)
     {

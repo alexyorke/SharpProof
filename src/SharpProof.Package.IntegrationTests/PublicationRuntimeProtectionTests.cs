@@ -14,6 +14,7 @@ public sealed class PublicationRuntimeProtectionTests
     public async System.Threading.Tasks.Task CleanRejectsRuntimeCollisionsBeforeDeletingAnyPublication(string collision)
     {
         ArgumentNullException.ThrowIfNull(collision);
+
         using var fixture = new Fixture();
         await fixture.WriteFilesAsync();
         var protectedPath = collision == "managed" ? fixture.Worker : fixture.Native;
@@ -25,13 +26,19 @@ public sealed class PublicationRuntimeProtectionTests
             ResultPath = collision == "staging" ? "result.json" : protectedPath,
             ManifestPath = "manifest.json",
             WorkerPath = fixture.Worker,
-            CompilerManifestStagingPath = collision == "staging" ? protectedPath : null
+            CompilerManifestStagingPath = collision == "staging" ? protectedPath : null,
         };
 
         Assert.That(task.Execute(), Is.False);
         Assert.That(await File.ReadAllTextAsync(protectedPath, TestContext.CurrentContext.CancellationToken), Is.EqualTo("runtime"));
-        Assert.That(await File.ReadAllTextAsync(Path.Combine(fixture.Root, "request.json"), TestContext.CurrentContext.CancellationToken), Is.EqualTo("request"));
-        Assert.That(await File.ReadAllTextAsync(Path.Combine(fixture.Root, "result.json"), TestContext.CurrentContext.CancellationToken), Is.EqualTo("result"));
+        Assert.That(
+            await File.ReadAllTextAsync(Path.Combine(fixture.Root, "request.json"), TestContext.CurrentContext.CancellationToken),
+            Is.EqualTo("request")
+        );
+        Assert.That(
+            await File.ReadAllTextAsync(Path.Combine(fixture.Root, "result.json"), TestContext.CurrentContext.CancellationToken),
+            Is.EqualTo("result")
+        );
     }
 
     [TestCase(false, false)]
@@ -45,13 +52,20 @@ public sealed class PublicationRuntimeProtectionTests
         var task = fixture.Invalidation();
         var protectedPath = native ? fixture.Native : fixture.Worker;
         if (capture)
-        { task.InvocationManifestPath = protectedPath; }
+        {
+            task.InvocationManifestPath = protectedPath;
+        }
         else
-        { task.ResultPath = protectedPath; }
+        {
+            task.ResultPath = protectedPath;
+        }
 
         Assert.That(task.Execute(), Is.False);
         Assert.That(await File.ReadAllTextAsync(protectedPath, TestContext.CurrentContext.CancellationToken), Is.EqualTo("runtime"));
-        Assert.That(await File.ReadAllTextAsync(Path.Combine(fixture.Root, "result.json"), TestContext.CurrentContext.CancellationToken), Is.EqualTo("result"));
+        Assert.That(
+            await File.ReadAllTextAsync(Path.Combine(fixture.Root, "result.json"), TestContext.CurrentContext.CancellationToken),
+            Is.EqualTo("result")
+        );
     }
 
     [TestCase(false)]
@@ -71,7 +85,7 @@ public sealed class PublicationRuntimeProtectionTests
                 RequestPath = "request.json",
                 ResultPath = "result.json",
                 ManifestPath = "manifest.json",
-                WorkerPath = worker
+                WorkerPath = worker,
             }.Execute()
             : invalidation.Execute();
 
@@ -97,15 +111,21 @@ public sealed class PublicationRuntimeProtectionTests
                 RequestPath = "request.json",
                 ResultPath = fixture.Native,
                 ManifestPath = "manifest.json",
-                WorkerPath = fixture.Worker
+                WorkerPath = fixture.Worker,
             }.Execute()
             : invalidation.Execute();
 
         Assert.That(succeeded, Is.False);
         Assert.That(fixture.Engine.Errors.Single().Message, Does.Contain("inside the worker runtime"));
         Assert.That(await File.ReadAllTextAsync(fixture.Native, TestContext.CurrentContext.CancellationToken), Is.EqualTo("runtime"));
-        Assert.That(await File.ReadAllTextAsync(Path.Combine(fixture.Root, "request.json"), TestContext.CurrentContext.CancellationToken), Is.EqualTo("request"));
-        Assert.That(await File.ReadAllTextAsync(Path.Combine(fixture.Root, "result.json"), TestContext.CurrentContext.CancellationToken), Is.EqualTo("result"));
+        Assert.That(
+            await File.ReadAllTextAsync(Path.Combine(fixture.Root, "request.json"), TestContext.CurrentContext.CancellationToken),
+            Is.EqualTo("request")
+        );
+        Assert.That(
+            await File.ReadAllTextAsync(Path.Combine(fixture.Root, "result.json"), TestContext.CurrentContext.CancellationToken),
+            Is.EqualTo("result")
+        );
     }
 
     [Test]
@@ -121,7 +141,10 @@ public sealed class PublicationRuntimeProtectionTests
         Assert.That(task.Execute(), Is.False);
         Assert.That(fixture.Engine.Errors.Single().Message, Does.Contain("inside the worker runtime"));
         Assert.That(await File.ReadAllTextAsync(worker, TestContext.CurrentContext.CancellationToken), Is.EqualTo("runtime"));
-        Assert.That(await File.ReadAllTextAsync(Path.Combine(fixture.Root, "result.json"), TestContext.CurrentContext.CancellationToken), Is.EqualTo("result"));
+        Assert.That(
+            await File.ReadAllTextAsync(Path.Combine(fixture.Root, "result.json"), TestContext.CurrentContext.CancellationToken),
+            Is.EqualTo("result")
+        );
     }
 
     [TestCase("compiler")]
@@ -133,6 +156,7 @@ public sealed class PublicationRuntimeProtectionTests
     public async System.Threading.Tasks.Task CaptureManifestAliasesAreRejectedBeforeInvalidation(string collision)
     {
         ArgumentNullException.ThrowIfNull(collision);
+
         using var fixture = new Fixture();
         await fixture.WriteFilesAsync();
         var task = fixture.Invalidation();
@@ -147,7 +171,7 @@ public sealed class PublicationRuntimeProtectionTests
             "nonce" => "capture.request",
             "receipt" => "capture.request.completed",
             "invocation" => "invocation-request.json",
-            _ => throw new ArgumentOutOfRangeException(nameof(collision))
+            _ => throw new ArgumentOutOfRangeException(nameof(collision)),
         };
         task.CompilerOutputPaths = [new TaskItem("consumer.dll")];
         task.CompilerInputPaths = [new TaskItem("Subject.cs")];
@@ -156,7 +180,10 @@ public sealed class PublicationRuntimeProtectionTests
 
         Assert.That(task.Execute(), Is.False);
         Assert.That(await File.ReadAllTextAsync(protectedPath, TestContext.CurrentContext.CancellationToken), Is.EqualTo("protected"));
-        Assert.That(await File.ReadAllTextAsync(Path.Combine(fixture.Root, "result.json"), TestContext.CurrentContext.CancellationToken), Is.EqualTo("result"));
+        Assert.That(
+            await File.ReadAllTextAsync(Path.Combine(fixture.Root, "result.json"), TestContext.CurrentContext.CancellationToken),
+            Is.EqualTo("result")
+        );
     }
 
     [TestCase("Subject.cs")]
@@ -165,6 +192,7 @@ public sealed class PublicationRuntimeProtectionTests
     public async System.Threading.Tasks.Task CaptureManifestCannotReplaceTheTargetOfACompilerInputSymlink(string inputName)
     {
         ArgumentNullException.ThrowIfNull(inputName);
+
         using var fixture = new Fixture();
         await fixture.WriteFilesAsync();
         var target = Path.Combine(fixture.Root, "capture.json");
@@ -176,12 +204,17 @@ public sealed class PublicationRuntimeProtectionTests
         task.CompilerInputPaths = [new TaskItem(inputName)];
 
         Assert.That(task.Execute(), Is.False);
-        Assert.That(fixture.Engine.Errors.Single().Message,
-            Is.EqualTo("SharpProof publication and capture paths must not alias compiler inputs."));
+        Assert.That(
+            fixture.Engine.Errors.Single().Message,
+            Is.EqualTo("SharpProof publication and capture paths must not alias compiler inputs.")
+        );
         Assert.That(await File.ReadAllBytesAsync(target, TestContext.CurrentContext.CancellationToken), Is.EqualTo(original));
         Assert.That(await File.ReadAllBytesAsync(input, TestContext.CurrentContext.CancellationToken), Is.EqualTo(original));
         Assert.That(new FileInfo(input).LinkTarget, Is.EqualTo("capture.json"));
-        Assert.That(await File.ReadAllTextAsync(Path.Combine(fixture.Root, "result.json"), TestContext.CurrentContext.CancellationToken), Is.EqualTo("result"));
+        Assert.That(
+            await File.ReadAllTextAsync(Path.Combine(fixture.Root, "result.json"), TestContext.CurrentContext.CancellationToken),
+            Is.EqualTo("result")
+        );
     }
 
     [Test]
@@ -200,8 +233,14 @@ public sealed class PublicationRuntimeProtectionTests
         task.CompilerInputPaths = [new TaskItem(source)];
 
         Assert.That(task.Execute(), Is.True);
-        Assert.That(await File.ReadAllTextAsync(source, TestContext.CurrentContext.CancellationToken), Is.EqualTo("public class Subject { }"));
-        Assert.That(await File.ReadAllTextAsync(capture, TestContext.CurrentContext.CancellationToken), Is.EqualTo(task.CompilerCaptureNonce));
+        Assert.That(
+            await File.ReadAllTextAsync(source, TestContext.CurrentContext.CancellationToken),
+            Is.EqualTo("public class Subject { }")
+        );
+        Assert.That(
+            await File.ReadAllTextAsync(capture, TestContext.CurrentContext.CancellationToken),
+            Is.EqualTo(task.CompilerCaptureNonce)
+        );
         Assert.That(new FileInfo(capture).LinkTarget, Is.Null);
     }
 
@@ -237,8 +276,7 @@ public sealed class PublicationRuntimeProtectionTests
         var alias = first.ToUpperInvariant();
 
         Assert.That(PublicationPaths.IsWithin(alias, root, comparison), Is.True);
-        Assert.That(PublicationLease.LockFileName(alias, comparison),
-            Is.EqualTo(PublicationLease.LockFileName(first, comparison)));
+        Assert.That(PublicationLease.LockFileName(alias, comparison), Is.EqualTo(PublicationLease.LockFileName(first, comparison)));
         Assert.That(PublicationPaths.IsWithin(root + "-other", root, comparison), Is.False);
     }
 
@@ -279,7 +317,7 @@ public sealed class PublicationRuntimeProtectionTests
                 InvocationManifestPath = "capture.json",
                 WorkerPath = Worker,
                 LauncherPath = Worker,
-                WorkerProtocolPath = Path.Combine(Root, "tools", "net10", "SharpProof.Worker.Protocol.dll")
+                WorkerProtocolPath = Path.Combine(Root, "tools", "net10", "SharpProof.Worker.Protocol.dll"),
             };
         }
 

@@ -28,23 +28,49 @@ internal sealed partial class WorkerTests
             """;
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(source);
         CompilerManifestArtifactJson.DeserializePrepared(
-            CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken), out var preparations, cancellationToken: TestContext.CurrentContext.CancellationToken);
+            CompilerManifestArtifactJson.SerializeProducerValidated(
+                artifact,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            ),
+            out var preparations,
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
         var preparation = preparations.Single();
+
         Assert.That(preparation.IsSuccess, Is.True, preparation.FailureReason.ToString());
         Assert.That(preparation.Total, Is.Not.Null);
+
         var total = preparation.Total!;
+
         Assert.That(total.IsBodyAbstraction, Is.False);
         Assert.That(total.EffectsCompleteAtEntry, Is.True);
-        Assert.That(total.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrHavocInstruction>()
-            .Any(instruction => instruction.Origin == IrHavocOrigin.Approximation), Is.False);
+        Assert.That(
+            total
+                .Program.Blocks.SelectMany(block => block.Instructions)
+                .OfType<IrHavocInstruction>()
+                .Any(instruction => instruction.Origin == IrHavocOrigin.Approximation),
+            Is.False
+        );
         Assert.That(total.Clauses.Count(clause => clause.Kind == CompilerContractKind.Requires), Is.EqualTo(1));
+
         var actualGoals = total.Clauses.Where(clause => clause.Kind == CompilerContractKind.Ensures).ToImmutableArray();
+
         Assert.That(actualGoals, Has.Length.EqualTo(2));
         Assert.That(actualGoals.Select(goal => goal.ClaimId), Is.EquivalentTo(preparation.Entry.ClaimIds));
+
         var candidate = PassiveCallableArtifactAdapter.Enroll(preparation);
+
         Assert.That(candidate, Is.Not.Null);
-        Assert.That(PassiveCallableVcBuilder.TryBuild(candidate!, out var plan, out var failure, cancellationToken: TestContext.CurrentContext.CancellationToken), Is.True,
-            failure.ToString());
+        Assert.That(
+            PassiveCallableVcBuilder.TryBuild(
+                candidate!,
+                out var plan,
+                out var failure,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            ),
+            Is.True,
+            failure.ToString()
+        );
         Assert.That(plan!.CallableId, Is.EqualTo(preparation.Entry.CallableId));
         Assert.That(plan.EnsuresCount, Is.EqualTo(actualGoals.Length));
         ContainerNativeLibrary.InstallZ3ResolverRequired(typeof(Microsoft.Z3.Context).Assembly);
@@ -53,16 +79,24 @@ internal sealed partial class WorkerTests
         for (var ordinal = 0; ordinal < plan.EnsuresCount; ordinal++)
         {
             var checkedGoal = await solver.VerifyEnsuresAsync(ordinal, cancellationToken: TestContext.CurrentContext.CancellationToken);
-            Assert.That(checkedGoal.Outcome, broken ? Is.TypeOf<RefutedOutcome>() : Is.TypeOf<ProvenOutcome>(),
-                checkedGoal.Reason.ToString());
+            Assert.That(
+                checkedGoal.Outcome,
+                broken ? Is.TypeOf<RefutedOutcome>() : Is.TypeOf<ProvenOutcome>(),
+                checkedGoal.Reason.ToString()
+            );
             Assert.That(checkedGoal.Reason, Is.EqualTo(WorkerClaimReason.None));
             if (broken)
-            { Assert.That(checkedGoal.EntryModel, Is.Not.Empty); }
+            {
+                Assert.That(checkedGoal.EntryModel, Is.Not.Empty);
+            }
             else
-            { Assert.That(checkedGoal.Core, Is.Not.Empty); }
+            {
+                Assert.That(checkedGoal.Core, Is.Not.Empty);
+            }
             checkedIdBuilder.Add(actualGoals[ordinal].ClaimId!);
         }
         var checkedIds = checkedIdBuilder.ToImmutable();
+
         Assert.That(checkedIds, Is.EquivalentTo(preparation.Entry.ClaimIds));
         Assert.That(checkedIds.Distinct().Count(), Is.EqualTo(plan.EnsuresCount));
 
@@ -70,15 +104,21 @@ internal sealed partial class WorkerTests
         var request = await project.CreateRequestAsync(cacheEnabled: false);
         using var worker = SharpProofWorker.Create(request.Budgets);
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
             Assert.That(response.Errors, Is.Empty);
             Assert.That(response.ClaimResults, Has.Length.EqualTo(2));
             Assert.That(response.ClaimResults.Select(result => result.ClaimId).Distinct().Count(), Is.EqualTo(2));
-            Assert.That(response.ClaimResults.All(result => result.Outcome == (broken
-                ? WorkerClaimOutcome.Refuted : WorkerClaimOutcome.Proven) &&
-                result.Reason == WorkerClaimReason.None && result.Vacuity == WorkerVacuityKind.None), Is.True);
+            Assert.That(
+                response.ClaimResults.All(result =>
+                    result.Outcome == (broken ? WorkerClaimOutcome.Refuted : WorkerClaimOutcome.Proven)
+                    && result.Reason == WorkerClaimReason.None
+                    && result.Vacuity == WorkerVacuityKind.None
+                ),
+                Is.True
+            );
             Assert.That(response.CallableResults.Single().Coverage, Is.EqualTo(WorkerCallableCoverage.Complete));
             Assert.That(WorkerProtocolJson.Validate(response).IsValid, Is.True);
         }

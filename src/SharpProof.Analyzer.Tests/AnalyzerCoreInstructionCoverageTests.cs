@@ -21,13 +21,15 @@ public sealed class AnalyzerCoreInstructionCoverageTests
         builder.Return(entry, factory.CreateOperation(), factory.Variable(value));
         var program = builder.Build();
         var concrete = new IrProgramInterpreter(factory).Execute(program).ReturnValue!.Integer;
-        var result = new CoreIrAdvisoryInterpreter(program, [value])
-            .Run(ImmutableDictionary<IrVarId, IntervalValue>.Empty);
+        var result = new CoreIrAdvisoryInterpreter(program, [value]).Run(ImmutableDictionary<IrVarId, IntervalValue>.Empty);
+
         Assert.That(concrete, Is.EqualTo(3));
         Assert.That(result.Accepted, Is.True);
         Assert.That(result.Gaps, Does.Contain("unsupported instruction"));
         Assert.That(result.RequireOutput(0).HasGap, Is.True);
+
         var domain = new CoreIrAdvisoryDomain(factory, [value]);
+
         Assert.That(domain.Get(result.RequireOutput(0), value).Contains(concrete), Is.True);
     }
 
@@ -41,10 +43,17 @@ public sealed class AnalyzerCoreInstructionCoverageTests
         builder.Assume(entry, factory.CreateOperation(), factory.Variable(flag));
         builder.Return(entry, factory.CreateOperation(), factory.Variable(flag));
         var program = builder.Build();
-        var result = new CoreIrAdvisoryInterpreter(program, [flag])
-            .Run(ImmutableDictionary<IrVarId, IntervalValue>.Empty);
-        var concrete = new IrProgramInterpreter(factory).Execute(program,
-            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(flag, factory.CreateBooleanValue(true))).ReturnValue!.Boolean;
+        var result = new CoreIrAdvisoryInterpreter(program, [flag]).Run(ImmutableDictionary<IrVarId, IntervalValue>.Empty);
+        var concrete = new IrProgramInterpreter(factory)
+            .Execute(
+                program,
+                global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(
+                    flag,
+                    factory.CreateBooleanValue(true)
+                )
+            )
+            .ReturnValue!.Boolean;
+
         Assert.That(concrete, Is.True);
         Assert.That(result.Accepted, Is.True);
         Assert.That(result.Gaps, Is.Empty);
@@ -68,9 +77,9 @@ public sealed class AnalyzerCoreInstructionCoverageTests
         builder.Assign(entry, factory.CreateOperation(), output, expression);
         builder.Return(entry, factory.CreateOperation(), factory.Variable(output));
         var program = builder.Build();
-        var result = new CoreIrAdvisoryInterpreter(program, [input, output])
-            .Run(ImmutableDictionary<IrVarId, IntervalValue>.Empty);
+        var result = new CoreIrAdvisoryInterpreter(program, [input, output]).Run(ImmutableDictionary<IrVarId, IntervalValue>.Empty);
         var concrete = new IrProgramInterpreter(factory).Execute(program).ReturnValue!.Integer;
+
         Assert.That(concrete, Is.EqualTo(130));
         Assert.That(result.Accepted, Is.True);
         Assert.That(result.Gaps, Does.Contain("term depth"));
@@ -94,8 +103,8 @@ public sealed class AnalyzerCoreInstructionCoverageTests
         builder.Assign(entry, factory.CreateOperation(), output, expression);
         builder.Return(entry, factory.CreateOperation(), factory.Variable(output));
         var program = builder.Build();
-        var result = new CoreIrAdvisoryInterpreter(program, [flag, output])
-            .Run(ImmutableDictionary<IrVarId, IntervalValue>.Empty);
+        var result = new CoreIrAdvisoryInterpreter(program, [flag, output]).Run(ImmutableDictionary<IrVarId, IntervalValue>.Empty);
+
         Assert.That(result.Accepted, Is.True);
         Assert.That(result.Gaps, Does.Contain("term depth"));
         Assert.That(result.RequireOutput(0).HasGap, Is.True);
@@ -104,8 +113,15 @@ public sealed class AnalyzerCoreInstructionCoverageTests
         Assert.That(result.RequireOutput(0).Cardinality[output].Length.Contains(5), Is.True);
         foreach (var condition in ImmutableArray.Create(false, true))
         {
-            var concrete = new IrProgramInterpreter(factory).Execute(program,
-                global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(flag, factory.CreateBooleanValue(condition))).ReturnValue!;
+            var concrete = new IrProgramInterpreter(factory)
+                .Execute(
+                    program,
+                    global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(
+                        flag,
+                        factory.CreateBooleanValue(condition)
+                    )
+                )
+                .ReturnValue!;
             Assert.That(concrete.Kind, Is.EqualTo(condition ? IrValueKind.String : IrValueKind.Null));
             if (condition)
             {
@@ -124,12 +140,17 @@ public sealed class AnalyzerCoreInstructionCoverageTests
         var builder = new IrProgramBuilder(factory);
         var entry = builder.CreateBlock();
         builder.Assign(entry, factory.CreateOperation(), flag, factory.Boolean(condition));
-        builder.Assign(entry, factory.CreateOperation(), value,
-            factory.Conditional(factory.Variable(flag), factory.Integer(9), factory.Integer(-4)));
+        builder.Assign(
+            entry,
+            factory.CreateOperation(),
+            value,
+            factory.Conditional(factory.Variable(flag), factory.Integer(9), factory.Integer(-4))
+        );
         builder.Return(entry, factory.CreateOperation(), factory.Variable(value));
         var program = builder.Build();
         var result = new CoreIrAdvisoryInterpreter(program, [flag, value]).Run(ImmutableDictionary<IrVarId, IntervalValue>.Empty);
         var concrete = new IrProgramInterpreter(factory).Execute(program).ReturnValue!.Integer;
+
         Assert.That(result.Gaps, Is.Empty);
         Assert.That(result.RequireOutput(0).Values[value].SingletonValue, Is.EqualTo(concrete));
     }
@@ -144,10 +165,15 @@ public sealed class AnalyzerCoreInstructionCoverageTests
         var builder = new IrProgramBuilder(factory);
         var entry = builder.CreateBlock();
         builder.Assign(entry, factory.CreateOperation(), flag, factory.Boolean(condition));
-        builder.Assign(entry, factory.CreateOperation(), value,
-            factory.Conditional(factory.Variable(flag), factory.String("value"), factory.Null(factory.StringType)));
+        builder.Assign(
+            entry,
+            factory.CreateOperation(),
+            value,
+            factory.Conditional(factory.Variable(flag), factory.String("value"), factory.Null(factory.StringType))
+        );
         builder.Return(entry, factory.CreateOperation(), factory.Variable(value));
         var result = new CoreIrAdvisoryInterpreter(builder.Build(), [flag, value]).Run(ImmutableDictionary<IrVarId, IntervalValue>.Empty);
+
         Assert.That(result.Gaps, Is.Empty);
         Assert.That(result.RequireOutput(0).Nullness[value], Is.EqualTo(condition ? NullnessValue.NonNull : NullnessValue.Null));
     }
@@ -166,13 +192,19 @@ public sealed class AnalyzerCoreInstructionCoverageTests
         builder.Return(whenFalse, factory.CreateOperation(), factory.Variable(flag));
         var program = builder.Build();
         var result = new CoreIrAdvisoryInterpreter(program, [flag]).Run(ImmutableDictionary<IrVarId, IntervalValue>.Empty);
+
         Assert.That(result.Gaps, Is.Empty);
         Assert.That(result.RequireOutput(1).Values[flag].SingletonValue, Is.Zero);
         Assert.That(result.RequireOutput(2).Values[flag].SingletonValue, Is.EqualTo(1));
         foreach (var input in ImmutableArray.Create(false, true))
         {
-            var concrete = new IrProgramInterpreter(factory).Execute(program,
-                global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(flag, factory.CreateBooleanValue(input)));
+            var concrete = new IrProgramInterpreter(factory).Execute(
+                program,
+                global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(
+                    flag,
+                    factory.CreateBooleanValue(input)
+                )
+            );
             Assert.That(concrete.ReturnValue!.Boolean, Is.EqualTo(input));
         }
     }
@@ -183,6 +215,7 @@ public sealed class AnalyzerCoreInstructionCoverageTests
     public void UnmodeledInstructionsForgetAnEarlierConstant(string instruction, string gap)
     {
         System.ArgumentNullException.ThrowIfNull(gap);
+
         var factory = new IrFactory();
         var value = factory.CreateVariable("value", factory.IntegerType);
         var member = factory.GetOrCreateMember(factory.CreateIdentity(), factory.ObjectType, "Value", factory.IntegerType, true, []);
@@ -205,10 +238,13 @@ public sealed class AnalyzerCoreInstructionCoverageTests
         }
         builder.Return(entry, factory.CreateOperation(), factory.Variable(value));
         var result = new CoreIrAdvisoryInterpreter(builder.Build(), [value]).Run(ImmutableDictionary<IrVarId, IntervalValue>.Empty);
+
         Assert.That(result.Accepted, Is.True);
         Assert.That(result.Gaps, Does.Contain(gap));
+
         var state = result.RequireOutput(0);
         var domain = new CoreIrAdvisoryDomain(factory, [value]);
+
         Assert.That(state.HasGap, Is.True);
         Assert.That(domain.Get(state, value).LowerBound, Is.EqualTo(int.MinValue));
         Assert.That(domain.Get(state, value).UpperBound, Is.EqualTo(int.MaxValue));
@@ -225,6 +261,7 @@ public sealed class AnalyzerCoreInstructionCoverageTests
         builder.Assign(entry, factory.CreateOperation(), value, factory.PureOpaque(member, null));
         builder.Return(entry, factory.CreateOperation(), factory.Variable(value));
         var result = new CoreIrAdvisoryInterpreter(builder.Build(), [value]).Run(ImmutableDictionary<IrVarId, IntervalValue>.Empty);
+
         Assert.That(result.Accepted, Is.True);
         Assert.That(result.Gaps, Does.Contain("unsupported reference term"));
         Assert.That(result.RequireOutput(0).Nullness[value], Is.EqualTo(NullnessValue.MaybeNull));

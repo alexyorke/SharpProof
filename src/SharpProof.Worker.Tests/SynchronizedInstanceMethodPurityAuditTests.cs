@@ -18,31 +18,38 @@ namespace SharpProof.Worker.Test;
 public sealed class SynchronizedInstanceMethodPurityAuditTests
 {
     private static readonly ImmutableArray<int> s_inputValues = [-7, 0, 42];
-    private const string SubjectTemplate = """
-        using System.Runtime.CompilerServices;
-        using SharpProof.Attributes;
+    private const string SubjectTemplate =
+        """
+            using System.Runtime.CompilerServices;
+            using SharpProof.Attributes;
 
-        public sealed class Subject
-        {
-            [EnforcePure]
-            [MethodImpl(__METHOD_IMPL_OPTIONS__)]
-            public int Target(int value) => value;
-        }
-        """ + "\n";
+            public sealed class Subject
+            {
+                [EnforcePure]
+                [MethodImpl(__METHOD_IMPL_OPTIONS__)]
+                public int Target(int value) => value;
+            }
+            """ + "\n";
 
     [TestCase(false)]
     [TestCase(true)]
     public async Task ClosedInstanceSynchronizationMatchesNativePurity(bool synchronized)
     {
-        var options = synchronized ? "MethodImplOptions.NoInlining | MethodImplOptions.Synchronized"
-            : "MethodImplOptions.NoInlining";
+        var options = synchronized ? "MethodImplOptions.NoInlining | MethodImplOptions.Synchronized" : "MethodImplOptions.NoInlining";
         var source = SubjectTemplate.Replace("__METHOD_IMPL_OPTIONS__", options, StringComparison.Ordinal);
         var sourceHash = Hash(Encoding.UTF8.GetBytes(source).ToImmutableArray());
         var repositoryRoot = Environment.GetEnvironmentVariable("SHARPPROOF_REPO_ROOT");
+
         Assert.That(repositoryRoot, Is.Not.Null.And.Not.Empty);
+
         var caseName = synchronized ? "synchronized" : "no-inlining-control";
-        var evidenceDirectory = Path.Combine(repositoryRoot!, "artifacts", "correctness", "synchronized-instance-method-own-purity-audit",
-            caseName + "-" + Guid.NewGuid().ToString("N"));
+        var evidenceDirectory = Path.Combine(
+            repositoryRoot!,
+            "artifacts",
+            "correctness",
+            "synchronized-instance-method-own-purity-audit",
+            caseName + "-" + Guid.NewGuid().ToString("N")
+        );
         Directory.CreateDirectory(evidenceDirectory);
         await File.WriteAllTextAsync(Path.Combine(evidenceDirectory, "subject-source.cs"), source);
 
@@ -51,14 +58,20 @@ public sealed class SynchronizedInstanceMethodPurityAuditTests
         TestCompilation.AssertNoErrors(compilation);
         using var image = new MemoryStream();
         var emission = compilation.Emit(image);
-        await Save(evidenceDirectory, "emission.json", new
-        {
-            SourceSha256 = sourceHash,
-            Optimization = compilation.Options.OptimizationLevel.ToString(),
-            emission.Success,
-            Diagnostics = emission.Diagnostics.Select(diagnostic => diagnostic.ToString()).ToImmutableArray()
-        });
+        await Save(
+            evidenceDirectory,
+            "emission.json",
+            new
+            {
+                SourceSha256 = sourceHash,
+                Optimization = compilation.Options.OptimizationLevel.ToString(),
+                emission.Success,
+                Diagnostics = emission.Diagnostics.Select(diagnostic => diagnostic.ToString()).ToImmutableArray(),
+            }
+        );
+
         Assert.That(emission.Success, Is.True, string.Join("\n", emission.Diagnostics));
+
         var imageBytes = ImmutableArray.Create<byte>(image.GetBuffer().AsSpan(0, checked((int)image.Length)));
         await File.WriteAllBytesAsync(Path.Combine(evidenceDirectory, "emitted-subject.dll"), imageBytes.AsMemory());
         image.Position = 0;
@@ -72,9 +85,18 @@ public sealed class SynchronizedInstanceMethodPurityAuditTests
             var method = subject.GetMethod("Target", BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)!;
             var flags = method.GetMethodImplementationFlags();
             var execute = method.CreateDelegate<Func<int, int>>(instance);
-            closedBinding = new(method.MetadataToken, execute.Method.MetadataToken, method.Module.ModuleVersionId,
-                execute.Method.Module.ModuleVersionId, ReferenceEquals(execute.Target, instance), execute.Target?.GetType() == subject,
-                execute.Method.DeclaringType == subject, (int)execute.Method.GetMethodImplementationFlags(), method.Name, execute.Method.Name);
+            closedBinding = new(
+                method.MetadataToken,
+                execute.Method.MetadataToken,
+                method.Module.ModuleVersionId,
+                execute.Method.Module.ModuleVersionId,
+                ReferenceEquals(execute.Target, instance),
+                execute.Target?.GetType() == subject,
+                execute.Method.DeclaringType == subject,
+                (int)execute.Method.GetMethodImplementationFlags(),
+                method.Name,
+                execute.Method.Name
+            );
             runtimeObservation = new(
                 (int)flags,
                 flags.ToString(),
@@ -87,25 +109,30 @@ public sealed class SynchronizedInstanceMethodPurityAuditTests
                 subject.TypeInitializer != null,
                 s_inputValues.Select(execute).ToImmutableArray(),
                 Convert.ToHexStringLower(method.GetMethodBody()!.GetILAsByteArray()!),
-                subject.Module.ModuleVersionId.ToString("D"));
-            await Save(evidenceDirectory, "runtime-observations.json", new
-            {
-                SourceSha256 = sourceHash,
-                EmittedPeSha256 = Hash(imageBytes),
-                Case = caseName,
-                ExpectedSynchronized = synchronized,
-                Runtime = RuntimeInformation.FrameworkDescription,
-                RuntimeVersion = Environment.Version.ToString(),
-                Architecture = RuntimeInformation.ProcessArchitecture.ToString(),
-                Optimization = compilation.Options.OptimizationLevel.ToString(),
-                TypedInvocation = "Closed Func<int,int> bound to the same emitted Subject instance",
-                Inputs = s_inputValues,
-                Observation = runtimeObservation,
-                ClosedDelegateBinding = closedBinding,
-                SynchronizationBasis = "Reflected Synchronized flag and CLR runtime source semantics; no contention or timing observation.",
-                ClrSource = "https://github.com/dotnet/runtime/blob/v9.0.0/src/coreclr/jit/flowgraph.cpp#L1572-L1588",
-                RuntimeLimit = "Runtime identity is recorded. The reference CLR source is v9.0.0; no JIT machine-code disassembly is performed."
-            });
+                subject.Module.ModuleVersionId.ToString("D")
+            );
+            await Save(
+                evidenceDirectory,
+                "runtime-observations.json",
+                new
+                {
+                    SourceSha256 = sourceHash,
+                    EmittedPeSha256 = Hash(imageBytes),
+                    Case = caseName,
+                    ExpectedSynchronized = synchronized,
+                    Runtime = RuntimeInformation.FrameworkDescription,
+                    RuntimeVersion = Environment.Version.ToString(),
+                    Architecture = RuntimeInformation.ProcessArchitecture.ToString(),
+                    Optimization = compilation.Options.OptimizationLevel.ToString(),
+                    TypedInvocation = "Closed Func<int,int> bound to the same emitted Subject instance",
+                    Inputs = s_inputValues,
+                    Observation = runtimeObservation,
+                    ClosedDelegateBinding = closedBinding,
+                    SynchronizationBasis = "Reflected Synchronized flag and CLR runtime source semantics; no contention or timing observation.",
+                    ClrSource = "https://github.com/dotnet/runtime/blob/v9.0.0/src/coreclr/jit/flowgraph.cpp#L1572-L1588",
+                    RuntimeLimit = "Runtime identity is recorded. The reference CLR source is v9.0.0; no JIT machine-code disassembly is performed.",
+                }
+            );
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(compilation.Options.OptimizationLevel, Is.EqualTo(OptimizationLevel.Release));
@@ -136,56 +163,92 @@ public sealed class SynchronizedInstanceMethodPurityAuditTests
         }
 
         var discovery = new ClaimManifestBuilder(compilation).Build();
-        var artifact = CompilerManifestArtifactProducer.Create(compilation, "/project", "net9.0", WorkerFeatureSet.All,
-            discovery, WorkerBudgets.DefaultMaximumExpressionDepth, TestContext.CurrentContext.CancellationToken);
+        var artifact = CompilerManifestArtifactProducer.Create(
+            compilation,
+            "/project",
+            "net9.0",
+            WorkerFeatureSet.All,
+            discovery,
+            WorkerBudgets.DefaultMaximumExpressionDepth,
+            TestContext.CurrentContext.CancellationToken
+        );
         using var project = await ShadowTestProject.CreateAsync(artifact, cacheEnabled: false);
         artifact = project.Artifact;
-        var manifestBytes = Encoding.UTF8.GetBytes(CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken)).ToImmutableArray();
+        var manifestBytes = Encoding
+            .UTF8.GetBytes(
+                CompilerManifestArtifactJson.SerializeProducerValidated(
+                    artifact,
+                    cancellationToken: TestContext.CurrentContext.CancellationToken
+                )
+            )
+            .ToImmutableArray();
         await File.WriteAllBytesAsync(Path.Combine(evidenceDirectory, "compiler-manifest.json"), manifestBytes.AsMemory());
-        await File.WriteAllTextAsync(Path.Combine(evidenceDirectory, "worker-request.json"),
-            WorkerProtocolJson.SerializeRequest(project.Request) + "\n");
+        await File.WriteAllTextAsync(
+            Path.Combine(evidenceDirectory, "worker-request.json"),
+            WorkerProtocolJson.SerializeRequest(project.Request) + "\n"
+        );
+
         Assert.That(Hash(manifestBytes), Is.EqualTo(project.Request.CompilerManifest.Sha256));
+
         using var worker = SharpProofWorker.Create(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
-        await File.WriteAllTextAsync(Path.Combine(evidenceDirectory, "worker-response.json"),
-            WorkerProtocolJson.SerializeResponse(response) + "\n");
-        var validation = WorkerProtocolJson.ValidateForRequest(response, WorkerProtocolJson.ComputeRequestHash(project.Request),
-            await Program.ComputeExpectedInputHashAsync(project.Request, manifestBytes), artifact.Manifest, project.Request, await Program.ExpectedVersionsAsync());
-        await Save(evidenceDirectory, "native-observations.json", new
-        {
-            SourceSha256 = sourceHash,
-            EmittedPeSha256 = Hash(imageBytes),
-            Case = caseName,
-            SameCompilationForClrAndNative = true,
-            CapturedTotal = artifact.Callables.Single().Total != null,
-            CapturedReceiver = artifact.Callables.Single().Total?.HasReceiver,
-            ClosedDelegateBinding = closedBinding,
-            ReflectedImplementationFlags = runtimeObservation.ImplementationFlags,
-            ReflectedSynchronized = runtimeObservation.Synchronized,
-            CacheEnabled = project.Request.Cache.Enabled,
-            Budgets = project.Request.Budgets,
-            RunStatus = response.RunStatus.ToString(),
-            FailureReason = response.FailureReason.ToString(),
-            ProtocolValid = validation.IsValid,
-            ProtocolErrors = validation.Errors,
-            response.Errors,
-            ManifestClaims = artifact.Manifest.Claims.Select(claim => new
+        await File.WriteAllTextAsync(
+            Path.Combine(evidenceDirectory, "worker-response.json"),
+            WorkerProtocolJson.SerializeResponse(response) + "\n"
+        );
+        var validation = WorkerProtocolJson.ValidateForRequest(
+            response,
+            WorkerProtocolJson.ComputeRequestHash(project.Request),
+            await Program.ComputeExpectedInputHashAsync(project.Request, manifestBytes),
+            artifact.Manifest,
+            project.Request,
+            await Program.ExpectedVersionsAsync()
+        );
+        await Save(
+            evidenceDirectory,
+            "native-observations.json",
+            new
             {
-                claim.ClaimId,
-                Kind = claim.Kind.ToString(),
-                ContractKind = claim.EffectContractKind.ToString()
-            }).ToImmutableArray(),
-            Claims = response.ClaimResults.Select(claim => new
-            {
-                claim.ClaimId,
-                Outcome = claim.Outcome.ToString(),
-                Reason = claim.Reason.ToString(),
-                EffectCertainty = claim.EffectCertainty.ToString(),
-                Vacuity = claim.Vacuity.ToString()
-            }).ToImmutableArray(),
-            FrozenExpectation = synchronized ? "The synchronized instance source method cannot be Proven EnforcePure."
-                : "The NoInlining-only control remains Proven EnforcePure with complete native may-effect evidence."
-        });
+                SourceSha256 = sourceHash,
+                EmittedPeSha256 = Hash(imageBytes),
+                Case = caseName,
+                SameCompilationForClrAndNative = true,
+                CapturedTotal = artifact.Callables.Single().Total != null,
+                CapturedReceiver = artifact.Callables.Single().Total?.HasReceiver,
+                ClosedDelegateBinding = closedBinding,
+                ReflectedImplementationFlags = runtimeObservation.ImplementationFlags,
+                ReflectedSynchronized = runtimeObservation.Synchronized,
+                CacheEnabled = project.Request.Cache.Enabled,
+                Budgets = project.Request.Budgets,
+                RunStatus = response.RunStatus.ToString(),
+                FailureReason = response.FailureReason.ToString(),
+                ProtocolValid = validation.IsValid,
+                ProtocolErrors = validation.Errors,
+                response.Errors,
+                ManifestClaims = artifact
+                    .Manifest.Claims.Select(claim => new
+                    {
+                        claim.ClaimId,
+                        Kind = claim.Kind.ToString(),
+                        ContractKind = claim.EffectContractKind.ToString(),
+                    })
+                    .ToImmutableArray(),
+                Claims = response
+                    .ClaimResults.Select(claim => new
+                    {
+                        claim.ClaimId,
+                        Outcome = claim.Outcome.ToString(),
+                        Reason = claim.Reason.ToString(),
+                        EffectCertainty = claim.EffectCertainty.ToString(),
+                        Vacuity = claim.Vacuity.ToString(),
+                    })
+                    .ToImmutableArray(),
+                FrozenExpectation = synchronized
+                    ? "The synchronized instance source method cannot be Proven EnforcePure."
+                    : "The NoInlining-only control remains Proven EnforcePure with complete native may-effect evidence.",
+            }
+        );
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(validation.IsValid, Is.True, JsonSerializer.Serialize(validation.Errors));
@@ -206,8 +269,11 @@ public sealed class SynchronizedInstanceMethodPurityAuditTests
             Assert.That(claim.Vacuity, Is.EqualTo(WorkerVacuityKind.None));
             if (synchronized)
             {
-                Assert.That(claim.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven),
-                    "CLR synchronization is excluded by EnforcePure, even when the written body only returns its input.");
+                Assert.That(
+                    claim.Outcome,
+                    Is.Not.EqualTo(WorkerClaimOutcome.Proven),
+                    "CLR synchronization is excluded by EnforcePure, even when the written body only returns its input."
+                );
             }
             else
             {
@@ -225,7 +291,9 @@ public sealed class SynchronizedInstanceMethodPurityAuditTests
     private static string Hash(ImmutableArray<byte> value)
     {
         if (value.IsDefault)
-        { throw new ArgumentNullException(nameof(value)); }
+        {
+            throw new ArgumentNullException(nameof(value));
+        }
         return Convert.ToHexStringLower(SHA256.HashData(value.AsSpan()));
     }
 
@@ -237,22 +305,47 @@ public sealed class SynchronizedInstanceMethodPurityAuditTests
         return File.WriteAllTextAsync(Path.Combine(directory, name), JsonSerializer.Serialize(value) + "\n");
     }
 
-    private sealed record ClosedDelegateObservation(int ReflectedMethodToken, int DelegateMethodToken,
-        Guid ReflectedModuleVersionId, Guid DelegateModuleVersionId, bool DelegateTargetIsEmittedInstance,
-        bool DelegateTargetTypeIsSubject, bool DelegateDeclaringTypeIsSubject, int DelegateImplementationFlags,
-        string ReflectedMethodName, string DelegateMethodName)
+    private sealed record ClosedDelegateObservation(
+        int ReflectedMethodToken,
+        int DelegateMethodToken,
+        Guid ReflectedModuleVersionId,
+        Guid DelegateModuleVersionId,
+        bool DelegateTargetIsEmittedInstance,
+        bool DelegateTargetTypeIsSubject,
+        bool DelegateDeclaringTypeIsSubject,
+        int DelegateImplementationFlags,
+        string ReflectedMethodName,
+        string DelegateMethodName
+    )
     {
-        public string ReflectedMethodName { get; init; } = ReflectedMethodName ?? throw new System.ArgumentNullException(nameof(ReflectedMethodName));
-        public string DelegateMethodName { get; init; } = DelegateMethodName ?? throw new System.ArgumentNullException(nameof(DelegateMethodName));
+        public string ReflectedMethodName { get; init; } =
+            ReflectedMethodName ?? throw new System.ArgumentNullException(nameof(ReflectedMethodName));
+        public string DelegateMethodName { get; init; } =
+            DelegateMethodName ?? throw new System.ArgumentNullException(nameof(DelegateMethodName));
     }
-    private sealed record RuntimeObservation(int RawImplementationFlags, string ImplementationFlags, bool NoInlining,
-        bool Synchronized, bool IsStatic, bool ReturnsInt32, ImmutableArray<string?> ParameterTypes, int FieldCount,
-        bool HasTypeInitializer, ImmutableArray<int> ReturnValues, string IlHex, string ModuleVersionId)
+
+    private sealed record RuntimeObservation(
+        int RawImplementationFlags,
+        string ImplementationFlags,
+        bool NoInlining,
+        bool Synchronized,
+        bool IsStatic,
+        bool ReturnsInt32,
+        ImmutableArray<string?> ParameterTypes,
+        int FieldCount,
+        bool HasTypeInitializer,
+        ImmutableArray<int> ReturnValues,
+        string IlHex,
+        string ModuleVersionId
+    )
     {
-        public string ImplementationFlags { get; init; } = ImplementationFlags ?? throw new System.ArgumentNullException(nameof(ImplementationFlags));
+        public string ImplementationFlags { get; init; } =
+            ImplementationFlags ?? throw new System.ArgumentNullException(nameof(ImplementationFlags));
         public string IlHex { get; init; } = IlHex ?? throw new System.ArgumentNullException(nameof(IlHex));
         public string ModuleVersionId { get; init; } = ModuleVersionId ?? throw new System.ArgumentNullException(nameof(ModuleVersionId));
-        public ImmutableArray<string?> ParameterTypes { get; init; } = ParameterTypes.IsDefault ? throw new ArgumentException("Array must be initialized.", nameof(ParameterTypes)) : ParameterTypes;
-        public ImmutableArray<int> ReturnValues { get; init; } = ReturnValues.IsDefault ? throw new ArgumentException("Array must be initialized.", nameof(ReturnValues)) : ReturnValues;
+        public ImmutableArray<string?> ParameterTypes { get; init; } =
+            ParameterTypes.IsDefault ? throw new ArgumentException("Array must be initialized.", nameof(ParameterTypes)) : ParameterTypes;
+        public ImmutableArray<int> ReturnValues { get; init; } =
+            ReturnValues.IsDefault ? throw new ArgumentException("Array must be initialized.", nameof(ReturnValues)) : ReturnValues;
     }
 }

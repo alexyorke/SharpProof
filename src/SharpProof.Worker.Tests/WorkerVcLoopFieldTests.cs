@@ -9,8 +9,7 @@ namespace SharpProof.Worker.Test;
 [TestFixture]
 public sealed class WorkerVcLoopFieldTests
 {
-    private const string Source =
-        """
+    private const string Source = """
         using SharpProof.Attributes;
         public sealed class Counter {
             private int count;
@@ -94,7 +93,9 @@ public sealed class WorkerVcLoopFieldTests
     public void LoopFieldPostconditionIsProven(string method)
     {
         System.ArgumentNullException.ThrowIfNull(method);
+
         var claim = Claim(method);
+
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());
     }
 
@@ -109,9 +110,11 @@ public sealed class WorkerVcLoopFieldTests
         System.ArgumentNullException.ThrowIfNull(method);
         var response = s_response!;
         var name = "M:Counter." + method;
-        var callable = response.Manifest.Callables.Single(callable => callable.CallableId == name ||
-            callable.CallableId.StartsWith(name + "(", StringComparison.Ordinal) ||
-            callable.CallableId.StartsWith(name + "~", StringComparison.Ordinal));
+        var callable = response.Manifest.Callables.Single(callable =>
+            callable.CallableId == name
+            || callable.CallableId.StartsWith(name + "(", StringComparison.Ordinal)
+            || callable.CallableId.StartsWith(name + "~", StringComparison.Ordinal)
+        );
         return response.ClaimResults.Single(result => callable.ClaimIds.Contains(result.ClaimId));
     }
 }

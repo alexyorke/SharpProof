@@ -16,15 +16,19 @@ public sealed class CorpusRatchetParserTests
         using var document = JsonDocument.Parse(await ReadReviewedJsonAsync());
         var root = document.RootElement;
         var actual = CorpusInputParsers.ReadUnknownReasonRatchet(root);
+
         Assert.That(actual.MinimumSupportedCases, Is.EqualTo(root.GetProperty("minimumSupportedCases").GetInt32()));
         Assert.That(actual.MinimumSupportedOpenSourceMethods, Is.EqualTo(root.GetProperty("minimumSupportedOpenSourceMethods").GetInt32()));
         Assert.That(actual.MaximumTotalUnknown, Is.EqualTo(root.GetProperty("maximumTotalUnknown").GetInt32()));
+
         var reasons = root.GetProperty("maximumByReason").EnumerateObject().ToImmutableArray();
+
         Assert.That(actual.MaximumByReason.Count, Is.EqualTo(reasons.Length));
         foreach (var reason in reasons)
         {
             Assert.That(actual.MaximumByReason[reason.Name], Is.EqualTo(reason.Value.GetInt32()));
         }
+
         Assert.That(actual.MaximumByReason.KeyComparer, Is.SameAs(StringComparer.Ordinal));
     }
 
@@ -36,6 +40,7 @@ public sealed class CorpusRatchetParserTests
     public async Task RatchetPropertiesAreRequired(string property)
     {
         System.ArgumentNullException.ThrowIfNull(property);
+
         var json = await ReviewedInputAsync();
         json.Remove(property);
         AssertError(json, $"Corpus JSON is missing required property '{property}'.");
@@ -55,6 +60,7 @@ public sealed class CorpusRatchetParserTests
     public async Task ThresholdsCannotBeNegative(string property)
     {
         System.ArgumentNullException.ThrowIfNull(property);
+
         var json = await ReviewedInputAsync();
         json[property] = -1;
         AssertError(json, "Corpus support minima and Unknown maxima cannot be negative.");
@@ -74,8 +80,9 @@ public sealed class CorpusRatchetParserTests
             "minimumSupportedCases" => actual.MinimumSupportedCases,
             "minimumSupportedOpenSourceMethods" => actual.MinimumSupportedOpenSourceMethods,
             "maximumTotalUnknown" => actual.MaximumTotalUnknown,
-            _ => throw new ArgumentOutOfRangeException(nameof(property))
+            _ => throw new ArgumentOutOfRangeException(nameof(property)),
         };
+
         Assert.That(threshold, Is.Zero);
     }
 
@@ -108,6 +115,7 @@ public sealed class CorpusRatchetParserTests
         reasons[reason] = 0;
         using var document = JsonDocument.Parse(json.ToJsonString());
         var actual = CorpusInputParsers.ReadUnknownReasonRatchet(document.RootElement);
+
         Assert.That(actual.MaximumByReason[reason], Is.Zero);
     }
 
@@ -143,15 +151,17 @@ public sealed class CorpusRatchetParserTests
             writer.WriteEndObject();
         }
         using var document = JsonDocument.Parse(Encoding.UTF8.GetString(stream.GetBuffer().AsSpan(0, checked((int)stream.Length))));
-        var error = Assert.Throws<InvalidDataException>((Action)(() =>
-            CorpusInputParsers.ReadUnknownReasonRatchet(document.RootElement)));
+
+        var error = Assert.Throws<InvalidDataException>((Action)(() => CorpusInputParsers.ReadUnknownReasonRatchet(document.RootElement)));
         Assert.That(error!.Message, Is.EqualTo($"Duplicate corpus Unknown reason: {duplicate}."));
     }
 
     private static Task<string> ReadReviewedJsonAsync()
     {
-        return File.ReadAllTextAsync(Path.Combine(
-            RepositoryLayout.FindRoot(), "tests/SharpProof.Gates", "Corpus", "unknown-reason-ratchet.json"), TestContext.CurrentContext.CancellationToken);
+        return File.ReadAllTextAsync(
+            Path.Combine(RepositoryLayout.FindRoot(), "tests/SharpProof.Gates", "Corpus", "unknown-reason-ratchet.json"),
+            TestContext.CurrentContext.CancellationToken
+        );
     }
 
     private static async Task<JsonObject> ReviewedInputAsync()
@@ -164,8 +174,7 @@ public sealed class CorpusRatchetParserTests
         System.ArgumentNullException.ThrowIfNull(json);
         System.ArgumentNullException.ThrowIfNull(message);
         using var document = JsonDocument.Parse(json.ToJsonString());
-        var error = Assert.Throws<InvalidDataException>((Action)(() =>
-            CorpusInputParsers.ReadUnknownReasonRatchet(document.RootElement)));
+        var error = Assert.Throws<InvalidDataException>((Action)(() => CorpusInputParsers.ReadUnknownReasonRatchet(document.RootElement)));
         Assert.That(error!.Message, Is.EqualTo(message));
     }
 }

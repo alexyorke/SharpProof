@@ -24,13 +24,12 @@ public sealed class IrCSharpDifferentialOracleTests
             Assert.That(
                 result.Status,
                 Is.AnyOf(DifferentialStatus.Agreement, DifferentialStatus.Undefined),
-                $"case {index}: {result.Detail}; term " +
-                new IrPrinter(factory).Print(generated.Term));
+                $"case {index}: {result.Detail}; term " + new IrPrinter(factory).Print(generated.Term)
+            );
         }
         var categories = categoryBuilder.ToImmutable();
-        Assert.That(
-            categories,
-            Is.EquivalentTo(Enum.GetValues<GeneratedIrCategory>()));
+
+        Assert.That(categories, Is.EquivalentTo(Enum.GetValues<GeneratedIrCategory>()));
     }
 
     [Test]
@@ -43,9 +42,7 @@ public sealed class IrCSharpDifferentialOracleTests
         for (var index = 0; index < 20; index++)
         {
             var term = factory.Integer(index);
-            var result = oracle.Compare(
-                term,
-                global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty);
+            var result = oracle.Compare(term, global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty);
             Assert.That(result.Status, Is.EqualTo(DifferentialStatus.Agreement));
         }
 
@@ -75,14 +72,15 @@ public sealed class IrCSharpDifferentialOracleTests
         var oracle = new IrCSharpDifferentialOracle(factory);
         var createProgram = typeof(IrCSharpDifferentialOracle).GetMethod(
             "TryCreateProgram",
-            BindingFlags.Instance | BindingFlags.NonPublic)!;
+            BindingFlags.Instance | BindingFlags.NonPublic
+        )!;
         object?[] arguments =
         [
             term,
-            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(input,factory.CreateIntegerValue(0)),
+            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(input, factory.CreateIntegerValue(0)),
             null,
             null,
-            null
+            null,
         ];
 
         var created = (bool)createProgram.Invoke(oracle, arguments)!;
@@ -91,10 +89,7 @@ public sealed class IrCSharpDifferentialOracleTests
         using (Assert.EnterMultipleScope())
         {
             Assert.That(created, Is.True, arguments[4] as string);
-            Assert.That(
-                program.Length,
-                Is.LessThan((sharedLayers + 1) * 512),
-                "A compact shared DAG must not be expanded into a tree.");
+            Assert.That(program.Length, Is.LessThan((sharedLayers + 1) * 512), "A compact shared DAG must not be expanded into a tree.");
         }
     }
 
@@ -104,19 +99,15 @@ public sealed class IrCSharpDifferentialOracleTests
         var factory = new IrFactory();
         var dangerous = factory.Binary(
             IrBinaryOperator.Equal,
-            factory.Binary(
-                IrBinaryOperator.Divide,
-                factory.Integer(1),
-                factory.Integer(0)),
-            factory.Integer(0));
-        var term = factory.Binary(
-            IrBinaryOperator.AndAlso,
-            factory.Boolean(false),
-            dangerous);
+            factory.Binary(IrBinaryOperator.Divide, factory.Integer(1), factory.Integer(0)),
+            factory.Integer(0)
+        );
+        var term = factory.Binary(IrBinaryOperator.AndAlso, factory.Boolean(false), dangerous);
 
         var result = new IrCSharpDifferentialOracle(factory).Compare(
             term,
-            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty);
+            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty
+        );
 
         Assert.That(result.Status, Is.EqualTo(DifferentialStatus.Agreement));
         Assert.That(result.Interpreted.Value!.Boolean, Is.False);
@@ -126,17 +117,13 @@ public sealed class IrCSharpDifferentialOracleTests
     public void OpaqueTermsAbstain()
     {
         var factory = new IrFactory();
-        var member = factory.GetOrCreateMember(
-            factory.CreateIdentity(),
-            factory.ObjectType,
-            "Opaque",
-            factory.IntegerType,
-            isStatic: true);
+        var member = factory.GetOrCreateMember(factory.CreateIdentity(), factory.ObjectType, "Opaque", factory.IntegerType, isStatic: true);
         var term = factory.PureOpaque(member, receiver: null);
 
         var result = new IrCSharpDifferentialOracle(factory).Compare(
             term,
-            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty);
+            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty
+        );
 
         Assert.That(result.Status, Is.EqualTo(DifferentialStatus.Abstained));
     }
@@ -144,33 +131,27 @@ public sealed class IrCSharpDifferentialOracleTests
     [TestCase(InvalidBindingKind.Null)]
     [TestCase(InvalidBindingKind.Boolean)]
     [TestCase(InvalidBindingKind.Text)]
-    public void InvalidVariableBindingAbstainsWithoutEscaping(
-        InvalidBindingKind kind)
+    public void InvalidVariableBindingAbstainsWithoutEscaping(InvalidBindingKind kind)
     {
         var factory = new IrFactory();
         var (type, binding) = kind switch
         {
             InvalidBindingKind.Null => (factory.IntegerType, (IrValue)null!),
-            InvalidBindingKind.Boolean => (
-                factory.IntegerType,
-                factory.CreateBooleanValue(true)),
-            _ => (factory.ObjectType, factory.CreateStringValue("text"))
+            InvalidBindingKind.Boolean => (factory.IntegerType, factory.CreateBooleanValue(true)),
+            _ => (factory.ObjectType, factory.CreateStringValue("text")),
         };
         var value = factory.CreateVariable("value", type);
 
         var result = new IrCSharpDifferentialOracle(factory).Compare(
             factory.Variable(value),
-            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(value, binding));
+            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(value, binding)
+        );
 
         using (Assert.EnterMultipleScope())
         {
             Assert.That(result.Status, Is.EqualTo(DifferentialStatus.Abstained));
-            Assert.That(
-                result.Interpreted.Status,
-                Is.EqualTo(IrEvaluationStatus.Unsupported));
-            Assert.That(
-                result.Interpreted.Unsupported!.Reason,
-                Is.EqualTo(IrUnsupportedReason.InvalidVariableValue));
+            Assert.That(result.Interpreted.Status, Is.EqualTo(IrEvaluationStatus.Unsupported));
+            Assert.That(result.Interpreted.Unsupported!.Reason, Is.EqualTo(IrUnsupportedReason.InvalidVariableValue));
         }
     }
 
@@ -181,22 +162,33 @@ public sealed class IrCSharpDifferentialOracleTests
         var sequenceType = factory.GetOrCreateSequenceType(factory.IntegerType);
         var values = factory.CreateVariable("values", sequenceType);
         var index = factory.CreateVariable("index", factory.IntegerType);
-        var term = factory.SequenceAccess(
-            factory.Variable(values),
-            factory.Variable(index));
+        var term = factory.SequenceAccess(factory.Variable(values), factory.Variable(index));
         var oracle = new IrCSharpDifferentialOracle(factory);
 
         var value = oracle.Compare(
             term,
-            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(values, factory.CreateSequenceValue(
-                    sequenceType,
-                    [factory.CreateIntegerValue(17)])).SetItem(index, factory.CreateIntegerValue(0)));
+            global::System
+                .Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(
+                    values,
+                    factory.CreateSequenceValue(sequenceType, [factory.CreateIntegerValue(17)])
+                )
+                .SetItem(index, factory.CreateIntegerValue(0))
+        );
         var outOfRange = oracle.Compare(
             term,
-            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(values, factory.CreateSequenceValue(sequenceType, [])).SetItem(index, factory.CreateIntegerValue(0)));
+            global::System
+                .Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(
+                    values,
+                    factory.CreateSequenceValue(sequenceType, [])
+                )
+                .SetItem(index, factory.CreateIntegerValue(0))
+        );
         var nullReceiver = oracle.Compare(
             term,
-            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(values, factory.CreateNullValue(sequenceType)).SetItem(index, factory.CreateIntegerValue(0)));
+            global::System
+                .Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(values, factory.CreateNullValue(sequenceType))
+                .SetItem(index, factory.CreateIntegerValue(0))
+        );
 
         using (Assert.EnterMultipleScope())
         {
@@ -224,31 +216,40 @@ public sealed class IrCSharpDifferentialOracleTests
 
         var empty = oracle.Compare(
             factory.Variable(integerValues),
-            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(integerValues, factory.CreateSequenceValue(integers, [])));
+            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(
+                integerValues,
+                factory.CreateSequenceValue(integers, [])
+            )
+        );
         var scalarElements = oracle.Compare(
             factory.Variable(integerValues),
-            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(integerValues, factory.CreateSequenceValue(
-                    integers,
-                    [factory.CreateIntegerValue(17)])));
+            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(
+                integerValues,
+                factory.CreateSequenceValue(integers, [factory.CreateIntegerValue(17)])
+            )
+        );
         var nestedElements = oracle.Compare(
             factory.Variable(nestedValues),
-            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(nestedValues, factory.CreateSequenceValue(
+            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(
+                nestedValues,
+                factory.CreateSequenceValue(
                     nested,
-                    [
-                        factory.CreateSequenceValue(
-                            integers,
-                            [factory.CreateIntegerValue(1)]),
-                        factory.CreateSequenceValue(integers, [])
-                    ])));
+                    [factory.CreateSequenceValue(integers, [factory.CreateIntegerValue(1)]), factory.CreateSequenceValue(integers, [])]
+                )
+            )
+        );
         var nullElement = oracle.Compare(
             factory.Variable(stringValues),
-            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(stringValues, factory.CreateSequenceValue(
-                    strings,
-                    [factory.CreateNullValue(factory.StringType)])));
+            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(
+                stringValues,
+                factory.CreateSequenceValue(strings, [factory.CreateNullValue(factory.StringType)])
+            )
+        );
 
         Assert.That(
             ImmutableArray.Create(empty.Status, scalarElements.Status, nestedElements.Status, nullElement.Status),
-            Is.All.EqualTo(DifferentialStatus.Agreement));
+            Is.All.EqualTo(DifferentialStatus.Agreement)
+        );
     }
 
     [Test]
@@ -257,18 +258,14 @@ public sealed class IrCSharpDifferentialOracleTests
         const int sharedDepth = 18;
         var factory = new IrFactory();
         var sequenceType = factory.GetOrCreateSequenceType(factory.IntegerType);
-        IrValue interpreted = factory.CreateSequenceValue(
-            sequenceType,
-            [factory.CreateIntegerValue(1), factory.CreateIntegerValue(1)]);
+        IrValue interpreted = factory.CreateSequenceValue(sequenceType, [factory.CreateIntegerValue(1), factory.CreateIntegerValue(1)]);
         object actual = new int[] { 1, 1 };
         var runtimeType = typeof(int[]);
 
         for (var depth = 0; depth < sharedDepth; depth++)
         {
             sequenceType = factory.GetOrCreateSequenceType(sequenceType);
-            interpreted = factory.CreateSequenceValue(
-                sequenceType,
-                [interpreted, interpreted]);
+            interpreted = factory.CreateSequenceValue(sequenceType, [interpreted, interpreted]);
             var shared = Array.CreateInstance(runtimeType, 2);
             shared.SetValue(actual, 0);
             shared.SetValue(actual, 1);
@@ -278,11 +275,9 @@ public sealed class IrCSharpDifferentialOracleTests
 
         var valuesAgree = typeof(IrCSharpDifferentialOracle).GetMethod(
             "ValuesAgree",
-            System.Reflection.BindingFlags.NonPublic |
-            System.Reflection.BindingFlags.Static)!;
-        _ = valuesAgree.Invoke(
-            null,
-            [factory.CreateIntegerValue(1), 1]);
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static
+        )!;
+        _ = valuesAgree.Invoke(null, [factory.CreateIntegerValue(1), 1]);
         var allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
 
         var agrees = (bool)valuesAgree.Invoke(null, [interpreted, actual])!;
@@ -299,15 +294,13 @@ public sealed class IrCSharpDifferentialOracleTests
     {
         Null,
         Boolean,
-        Text
+        Text,
     }
 
     private static int CountGeneratedOracleAssemblies()
     {
-        return AppDomain.CurrentDomain.GetAssemblies()
-            .Count(static assembly =>
-                assembly.GetName().Name?.StartsWith(
-                    "SharpProofOracle_",
-                    StringComparison.Ordinal) == true);
+        return AppDomain
+            .CurrentDomain.GetAssemblies()
+            .Count(static assembly => assembly.GetName().Name?.StartsWith("SharpProofOracle_", StringComparison.Ordinal) == true);
     }
 }

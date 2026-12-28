@@ -13,8 +13,11 @@ public sealed class ExceptionalFrameworkCultureTests
     public void ResourceCallbacksPreventClosedEffectAndExceptionBounds(string identifier)
     {
         ArgumentNullException.ThrowIfNull(identifier);
-        var template = ApiSpecTable.Default.Templates.Single(row => row is null
-            ? throw new ArgumentNullException(nameof(row)) : row.Target.WitnessIdentifier == identifier);
+
+        var template = ApiSpecTable.Default.Templates.Single(row =>
+            row is null ? throw new ArgumentNullException(nameof(row)) : row.Target.WitnessIdentifier == identifier
+        );
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(template.Facets.Effects.Effects, Is.EqualTo(SpecEffect.Unknown));
@@ -65,6 +68,7 @@ public sealed class ExceptionalFrameworkCultureTests
             culture.Armed = false;
             CultureInfo.CurrentUICulture = previous;
         }
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(culture.Reads, fault ? Is.GreaterThan(0) : Is.Zero);
@@ -75,8 +79,10 @@ public sealed class ExceptionalFrameworkCultureTests
             }
             else
             {
-                var expected = callbackThrows ? typeof(FormatException)
-                    : nullable ? typeof(InvalidOperationException) : typeof(OverflowException);
+                var expected =
+                    callbackThrows ? typeof(FormatException)
+                    : nullable ? typeof(InvalidOperationException)
+                    : typeof(OverflowException);
                 Assert.That(observed, Is.TypeOf(expected));
             }
         }
@@ -88,6 +94,7 @@ public sealed class ExceptionalFrameworkCultureTests
     public void RuntimeFaultsConsultAmbientCulture(string fault)
     {
         ArgumentNullException.ThrowIfNull(fault);
+
         var previous = CultureInfo.CurrentUICulture;
         var culture = new CallbackCulture(false);
         Exception? observed = null;
@@ -102,6 +109,7 @@ public sealed class ExceptionalFrameworkCultureTests
             culture.Armed = false;
             CultureInfo.CurrentUICulture = previous;
         }
+
         Assert.That(observed, Is.Not.Null);
         Assert.That(culture.Reads, Is.GreaterThan(0), observed!.GetType().Name);
     }
@@ -119,7 +127,7 @@ public sealed class ExceptionalFrameworkCultureTests
             {
                 "string-index" => text[text.Length],
                 "array-index" => values[values.Length],
-                _ => 1 / divisor
+                _ => 1 / divisor,
             };
         }
         catch (IndexOutOfRangeException exception)
@@ -152,7 +160,9 @@ public sealed class ExceptionalFrameworkCultureTests
                 {
                     Reads++;
                     if (throws)
-                    { throw new FormatException("resource culture callback"); }
+                    {
+                        throw new FormatException("resource culture callback");
+                    }
                 }
                 return base.Name;
             }

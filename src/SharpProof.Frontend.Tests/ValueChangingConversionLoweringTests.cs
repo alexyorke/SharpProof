@@ -21,8 +21,10 @@ public sealed class ValueChangingConversionLoweringTests
     public void ValueChangingConversionsLower(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
+
         using var subject = TypedProgramSubject.Create(member);
         var result = subject.LowerSourceCalls(false, opaqueCalls: true);
+
         Assert.That(result.IsExact, Is.True, result.Classification.Abstention.ToString());
     }
 
@@ -32,8 +34,10 @@ public sealed class ValueChangingConversionLoweringTests
     public void OtherConversionsStayUnsupported(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
+
         using var subject = TypedProgramSubject.Create(member);
         var result = subject.LowerSourceCalls(false, opaqueCalls: true);
+
         Assert.That(result.IsExact, Is.False);
     }
 }

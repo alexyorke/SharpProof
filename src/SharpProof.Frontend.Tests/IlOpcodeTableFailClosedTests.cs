@@ -14,8 +14,10 @@ public sealed class IlOpcodeTableFailClosedTests
     public void UnknownComparisonOpcodeAbstains(string code)
     {
         var factory = new IrFactory();
+
         Assert.Throws<RoslynTotalProgramLowerer.RegionIncompleteException>(
-            (System.Action)(() => _ = RoslynTotalProgramLowerer.IlComparison(factory, code, factory.Integer(1), factory.Integer(2))));
+            (System.Action)(() => _ = RoslynTotalProgramLowerer.IlComparison(factory, code, factory.Integer(1), factory.Integer(2)))
+        );
     }
 
     [TestCase("Bogus")]
@@ -24,7 +26,9 @@ public sealed class IlOpcodeTableFailClosedTests
     public void UnknownArithmeticOpcodeAbstains(string code)
     {
         var factory = new IrFactory();
+
         Assert.Throws<RoslynTotalProgramLowerer.RegionIncompleteException>(
-            (System.Action)(() => _ = RoslynTotalProgramLowerer.IlArithmetic(factory, code, factory.Integer(1), factory.Integer(2))));
+            (System.Action)(() => _ = RoslynTotalProgramLowerer.IlArithmetic(factory, code, factory.Integer(1), factory.Integer(2)))
+        );
     }
 }

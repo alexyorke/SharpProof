@@ -23,7 +23,9 @@ public sealed class LinuxHostContractTests
     {
         ArgumentNullException.ThrowIfNull(rid);
         ArgumentNullException.ThrowIfNull(expectedPlatform);
+
         var contract = new LinuxHostContract(true, architecture, architecture, runtimeIdentifier: rid).ValidateRequired();
+
         Assert.That(contract.Platform, Is.EqualTo(expectedPlatform));
         Assert.That(contract.Z3LibraryBytes, Is.GreaterThan(0));
         Assert.That(contract.Z3LibrarySha256, Does.Match("^[0-9a-f]{64}$"));
@@ -38,7 +40,9 @@ public sealed class LinuxHostContractTests
     public void UnsupportedHostsFailBeforePayloadLoading(bool linux, Architecture host, Architecture process, string rid)
     {
         ArgumentNullException.ThrowIfNull(rid);
+
         var contract = new LinuxHostContract(linux, host, process, runtimeIdentifier: rid);
+
         Assert.Throws<PlatformNotSupportedException>((Action)(() => contract.ValidateRequired()));
     }
 
@@ -46,8 +50,11 @@ public sealed class LinuxHostContractTests
     public void MissingAndMalformedCatalogsCannotAdmitAHost()
     {
         var missing = new LinuxHostContract(openToolchain: static () => null);
+
         Assert.Throws<InvalidDataException>((Action)(() => missing.ValidateRequired()));
+
         var malformed = new LinuxHostContract(openToolchain: static () => new MemoryStream(Encoding.UTF8.GetBytes("{")));
+
         Assert.Catch<JsonException>((Action)(() => malformed.ValidateRequired()));
     }
 
@@ -60,10 +67,12 @@ public sealed class LinuxHostContractTests
     {
         ArgumentNullException.ThrowIfNull(property);
         ArgumentNullException.ThrowIfNull(jsonValue);
+
         using var payload = await Payload.CreateAsync();
         var catalog = JsonNode.Parse(payload.Catalog)!;
         catalog["z3"]![property] = JsonNode.Parse(jsonValue);
         payload.Catalog = catalog.ToJsonString();
+
         Assert.Throws<InvalidDataException>((Action)(() => payload.Contract.ValidateRequired()));
     }
 
@@ -74,7 +83,9 @@ public sealed class LinuxHostContractTests
     public void PayloadResolutionRequiresTheExactPackageClosure(string location)
     {
         ArgumentNullException.ThrowIfNull(location);
+
         var contract = new LinuxHostContract(assemblyLocation: location);
+
         Assert.Throws<InvalidDataException>((Action)(() => contract.ResolveZ3LibraryRequired()));
     }
 
@@ -85,6 +96,7 @@ public sealed class LinuxHostContractTests
     public async Task NativeAndManagedPayloadsAreVerifiedFromTheSelectedPackageClosure(Architecture architecture, bool musl)
     {
         using var payload = await Payload.CreateAsync(architecture, musl: musl);
+
         Assert.That(payload.Contract.ResolveZ3LibraryRequired(), Is.EqualTo(payload.NativePath));
         Assert.That(payload.Contract.GetZ3LibrarySha256Required(), Is.EqualTo(payload.NativeDigest));
     }
@@ -95,6 +107,7 @@ public sealed class LinuxHostContractTests
     {
         using var payload = await Payload.CreateAsync();
         File.Delete(managed ? payload.ManagedPath : payload.NativePath);
+
         var error = Assert.Throws<InvalidDataException>((Action)(() => payload.Contract.ResolveZ3LibraryRequired()));
         Assert.That(error!.Message, Does.Contain("payload is missing"));
     }
@@ -104,6 +117,7 @@ public sealed class LinuxHostContractTests
     {
         using var payload = await Payload.CreateAsync();
         Directory.Delete(Path.GetDirectoryName(payload.NativePath)!, recursive: true);
+
         Assert.Throws<InvalidDataException>((Action)(() => payload.Contract.ResolveZ3LibraryRequired()));
     }
 
@@ -125,6 +139,7 @@ public sealed class LinuxHostContractTests
             bytes[0] ^= 1;
         }
         await File.WriteAllBytesAsync(path, bytes, TestContext.CurrentContext.CancellationToken);
+
         var error = Assert.Throws<InvalidDataException>((Action)(() => payload.Contract.LoadZ3LibraryRequired()));
         Assert.That(error!.Message, Does.Contain("pinned digest"));
     }
@@ -132,7 +147,10 @@ public sealed class LinuxHostContractTests
     [Test]
     public async Task LoaderUsesTheVerifiedDescriptorEvenIfThePathIsReplaced()
     {
-        using var payload = await Payload.CreateAsync(nativeBytes: (await File.ReadAllBytesAsync(ContainerContract.ResolveZ3LibraryRequired(), TestContext.CurrentContext.CancellationToken)).ToImmutableArray(),
+        using var payload = await Payload.CreateAsync(
+            nativeBytes: (
+                await File.ReadAllBytesAsync(ContainerContract.ResolveZ3LibraryRequired(), TestContext.CurrentContext.CancellationToken)
+            ).ToImmutableArray(),
             loadVerified: static stream =>
             {
                 ArgumentNullException.ThrowIfNull(stream);
@@ -140,7 +158,8 @@ public sealed class LinuxHostContractTests
                 File.Delete(path);
                 File.WriteAllText(path, "unverified replacement");
                 return ContainerContract.LoadVerifiedZ3Library(stream, isWindows: false);
-            });
+            }
+        );
         var handle = payload.Contract.LoadZ3LibraryRequired();
         try
         {
@@ -155,7 +174,11 @@ public sealed class LinuxHostContractTests
     [Test]
     public async Task DefaultLoaderLoadsTheValidatedNativePayload()
     {
-        using var payload = await Payload.CreateAsync(nativeBytes: (await File.ReadAllBytesAsync(ContainerContract.ResolveZ3LibraryRequired(), TestContext.CurrentContext.CancellationToken)).ToImmutableArray());
+        using var payload = await Payload.CreateAsync(
+            nativeBytes: (
+                await File.ReadAllBytesAsync(ContainerContract.ResolveZ3LibraryRequired(), TestContext.CurrentContext.CancellationToken)
+            ).ToImmutableArray()
+        );
         var handle = payload.Contract.LoadZ3LibraryRequired();
         try
         {
@@ -199,12 +222,18 @@ public sealed class LinuxHostContractTests
         internal string Catalog;
         internal LinuxHostContract Contract { get; }
 
-        internal static async Task<Payload> CreateAsync(Architecture architecture = Architecture.X64, ImmutableArray<byte>? nativeBytes = null,
-            Func<FileStream, IntPtr>? loadVerified = null, bool musl = false)
+        internal static async Task<Payload> CreateAsync(
+            Architecture architecture = Architecture.X64,
+            ImmutableArray<byte>? nativeBytes = null,
+            Func<FileStream, IntPtr>? loadVerified = null,
+            bool musl = false
+        )
         {
             var nativeImage = nativeBytes ?? Encoding.UTF8.GetBytes("native payload").ToImmutableArray();
             if (nativeImage.IsDefault)
-            { throw new ArgumentNullException(nameof(nativeBytes)); }
+            {
+                throw new ArgumentNullException(nameof(nativeBytes));
+            }
             var managedBytes = Encoding.UTF8.GetBytes("managed payload").ToImmutableArray();
             var payload = new Payload(architecture, nativeImage, managedBytes, loadVerified, musl);
             try
@@ -221,15 +250,20 @@ public sealed class LinuxHostContractTests
             }
         }
 
-        private Payload(Architecture architecture, ImmutableArray<byte> nativeImage, ImmutableArray<byte> managedBytes,
-            Func<FileStream, IntPtr>? loadVerified, bool musl)
+        private Payload(
+            Architecture architecture,
+            ImmutableArray<byte> nativeImage,
+            ImmutableArray<byte> managedBytes,
+            Func<FileStream, IntPtr>? loadVerified,
+            bool musl
+        )
         {
             var rid = (architecture, musl) switch
             {
                 (Architecture.Arm64, true) => "linux-musl-arm64",
                 (Architecture.Arm64, false) => "linux-arm64",
                 (_, true) => "linux-musl-x64",
-                _ => "linux-x64"
+                _ => "linux-x64",
             };
             NativePath = Path.Combine(root, "tools", "native", rid, "libz3.so");
             ManagedPath = Path.Combine(root, "tools", "net10", "Microsoft.Z3.dll");
@@ -237,24 +271,32 @@ public sealed class LinuxHostContractTests
             Directory.CreateDirectory(Path.GetDirectoryName(ManagedPath)!);
             NativeDigest = Convert.ToHexStringLower(SHA256.HashData(nativeImage.AsSpan()));
             var pin = new { libraryBytes = nativeImage.Length, librarySha256 = NativeDigest };
-            Catalog = JsonSerializer.Serialize(new
-            {
-                z3 = new
+            Catalog = JsonSerializer.Serialize(
+                new
                 {
-                    version = "4.12.2",
-                    libraryBytes = pin.libraryBytes,
-                    librarySha256 = pin.librarySha256,
-                    managedAssemblyBytes = managedBytes.Length,
-                    managedAssemblySha256 = Convert.ToHexStringLower(SHA256.HashData(managedBytes.AsSpan())),
-                    linuxArm64 = pin,
-                    linuxMuslX64 = pin,
-                    linuxMuslArm64 = pin
-                },
-                support = new { verifierPackageId = "SharpProof.Verifier" }
-            });
-            Contract = new LinuxHostContract(true, architecture, architecture,
+                    z3 = new
+                    {
+                        version = "4.12.2",
+                        libraryBytes = pin.libraryBytes,
+                        librarySha256 = pin.librarySha256,
+                        managedAssemblyBytes = managedBytes.Length,
+                        managedAssemblySha256 = Convert.ToHexStringLower(SHA256.HashData(managedBytes.AsSpan())),
+                        linuxArm64 = pin,
+                        linuxMuslX64 = pin,
+                        linuxMuslArm64 = pin,
+                    },
+                    support = new { verifierPackageId = "SharpProof.Verifier" },
+                }
+            );
+            Contract = new LinuxHostContract(
+                true,
+                architecture,
+                architecture,
                 Path.Combine(root, "tools", "net10", "SharpProof.Host.dll"),
-                () => new MemoryStream(Encoding.UTF8.GetBytes(Catalog)), rid, loadVerified);
+                () => new MemoryStream(Encoding.UTF8.GetBytes(Catalog)),
+                rid,
+                loadVerified
+            );
         }
 
         public void Dispose()

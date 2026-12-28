@@ -36,8 +36,10 @@ public sealed class ControlFlowGeneratorCompileRegressionTests
         if (seed == 251258)
         {
             Assert.That(source, Does.Contain("int L1() {"));
-            Assert.That(source.IndexOf("int L1() {", StringComparison.Ordinal),
-                Is.LessThan(source.IndexOf("for (int __flowExit = 0;", StringComparison.Ordinal)));
+            Assert.That(
+                source.IndexOf("int L1() {", StringComparison.Ordinal),
+                Is.LessThan(source.IndexOf("for (int __flowExit = 0;", StringComparison.Ordinal))
+            );
         }
         if (seed == 251414)
         {
@@ -49,10 +51,8 @@ public sealed class ControlFlowGeneratorCompileRegressionTests
             Assert.That(source, Does.Contain("for (int i = 0; i < 2; i++) { if (x == 3) break; }"));
         }
 
-        var errors = compilation.GetDiagnostics()
-            .Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
-            .ToImmutableArray();
-        Assert.That(errors, Is.Empty,
-            $"seed {seed}: {string.Join(" | ", errors.Select(diagnostic => diagnostic.ToString()))}\n{source}");
+        var errors = compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error).ToImmutableArray();
+
+        Assert.That(errors, Is.Empty, $"seed {seed}: {string.Join(" | ", errors.Select(diagnostic => diagnostic.ToString()))}\n{source}");
     }
 }

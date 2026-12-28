@@ -33,15 +33,21 @@ public sealed class RootReferenceParameterTests
         }
         """;
 
-    [TestCase("[DoesNotThrow] public static bool M(int x, out int half) { if (x % 2 != 0) { half = 0; return false; } half = x / 2; return true; }")]
+    [TestCase(
+        "[DoesNotThrow] public static bool M(int x, out int half) { if (x % 2 != 0) { half = 0; return false; } half = x / 2; return true; }"
+    )]
     [TestCase("[DoesNotThrow] public static void M(ref int x) { x = x + 1; }")]
     [TestCase("[DoesNotThrow] public static void M(ref int x) { x++; x += 2; }")]
     [TestCase("[ZeroAllocations] public static void M(ref int a, ref int b) { var t = a; a = b; b = t; }")]
     [TestCase("[DoesNotThrow] public static void M(ref string s) { s = null; }")]
     [TestCase("[DoesNotThrow] public static int M(int x, out bool even) { even = x % 2 == 0; return x; }")]
-    [TestCase("[DoesNotThrow] public static bool M(string[] a, out string v) { if (a != null && a.Length > 0) { v = a[0]; return true; } v = null; return false; }")]
+    [TestCase(
+        "[DoesNotThrow] public static bool M(string[] a, out string v) { if (a != null && a.Length > 0) { v = a[0]; return true; } v = null; return false; }"
+    )]
     // A type-parameter value is opaque but can be stored and returned.
-    [TestCase("[DoesNotThrow] public static bool M<T>(T x, bool ok, out T v) where T : class { if (ok) { v = x; return true; } v = null; return false; }")]
+    [TestCase(
+        "[DoesNotThrow] public static bool M<T>(T x, bool ok, out T v) where T : class { if (ok) { v = x; return true; } v = null; return false; }"
+    )]
     [TestCase("[DoesNotThrow] public static bool M<T>(T x, out T v) { v = x; return true; }")]
     [TestCase("[ZeroAllocations] public static void M<T>(ref T a, ref T b) { var t = a; a = b; b = t; }")]
     [TestCase("[DoesNotThrow] public static Opaque<int> M(ref Opaque<int> x) => x;")]
@@ -79,7 +85,9 @@ public sealed class RootReferenceParameterTests
     public async Task ReferenceParametersAreModeled(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
+
         var result = await ResultAsync(member);
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
@@ -95,10 +103,18 @@ public sealed class RootReferenceParameterTests
     // but the verifier can lose the payload stored in it.
     [TestCase("[DoesNotThrow] public static int M(ref int? x) { x = 1; return 1 / x.GetValueOrDefault(); }")]
     [TestCase("[DoesNotThrow] public static int M(ref int? x, ref int? y) { x = 1; y = null; return 1 / x.GetValueOrDefault(); }")]
-    [TestCase("[DoesNotThrow] public static int M(ref int? x, ref int? y) { x = 1; try { y = null; throw new System.Exception(); } catch { return 1 / x.GetValueOrDefault(); } }")]
-    [TestCase("[DoesNotThrow] public static int M(in int? x, ref int? y) { if (x != 1) return 0; y = null; return 1 / x.GetValueOrDefault(); }")]
-    [TestCase("[DoesNotThrow] public static int M(in int? x, ref int? y) { if (x != 1) return 0; return 1 / x.GetValueOrDefault((y = null) ?? 0); }")]
-    [TestCase("[DoesNotThrow] public static int M(ref int? x, int?[] a) { x = 1; if (a != null && a.Length > 0) a[0] = null; return 1 / x.GetValueOrDefault(); }")]
+    [TestCase(
+        "[DoesNotThrow] public static int M(ref int? x, ref int? y) { x = 1; try { y = null; throw new System.Exception(); } catch { return 1 / x.GetValueOrDefault(); } }"
+    )]
+    [TestCase(
+        "[DoesNotThrow] public static int M(in int? x, ref int? y) { if (x != 1) return 0; y = null; return 1 / x.GetValueOrDefault(); }"
+    )]
+    [TestCase(
+        "[DoesNotThrow] public static int M(in int? x, ref int? y) { if (x != 1) return 0; return 1 / x.GetValueOrDefault((y = null) ?? 0); }"
+    )]
+    [TestCase(
+        "[DoesNotThrow] public static int M(ref int? x, int?[] a) { x = 1; if (a != null && a.Length > 0) a[0] = null; return 1 / x.GetValueOrDefault(); }"
+    )]
     [TestCase("[DoesNotThrow] public static int M(ref int? x, System.Action f) { x = 1; f(); return 1 / x.GetValueOrDefault(); }")]
     [TestCase("[DoesNotThrow] public static int M(ref int? x, ref int? y) { x = 1; return 1 / x.GetValueOrDefault((y = null) ?? 0); }")]
     [TestCase("[EnforcePure] public static void M(out int? x) { x = null; }")]
@@ -106,7 +122,9 @@ public sealed class RootReferenceParameterTests
     public async Task ModeledReferenceStoresAreNotProven(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
+
         var result = await ResultAsync(member);
+
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
@@ -115,14 +133,18 @@ public sealed class RootReferenceParameterTests
     [TestCase("[DoesNotThrow] public static int M(out Cell x, ref int n) { n = 1; x = default; return 1 / n; }")]
     [TestCase("[DoesNotThrow] public static int M(out Cell x, out Cell y) { x = new Cell(1); y = default; return 1 / x.Number; }")]
     [TestCase("[DoesNotThrow] public static int M(out Cell x, ref Cell y) { x = new Cell(1); y = default; return 1 / x.Number; }")]
-    [TestCase("[DoesNotThrow] public static int M(out Cell x, Cell[] a) { x = new Cell(1); if (a != null && a.Length > 0) { a[0] = default; } return 1 / x.Number; }")]
+    [TestCase(
+        "[DoesNotThrow] public static int M(out Cell x, Cell[] a) { x = new Cell(1); if (a != null && a.Length > 0) { a[0] = default; } return 1 / x.Number; }"
+    )]
     [TestCase("[DoesNotThrow] public static int M(out Cell x, System.Action a) { x = new Cell(1); a(); return 1 / x.Number; }")]
     [TestCase("[EnforcePure] public static void M(out Cell x) { x = default; }")]
     [TestCase("[EnforcePure] public static void M(int v, out Cell x) { S.TryCell(v, out x); }")]
     public async Task ModeledOutStoresAreNotProven(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
+
         var result = await ResultAsync(member);
+
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
         Assert.That(result.Reason, Is.Not.EqualTo(WorkerClaimReason.UnsupportedCallable), "the member must lower");
     }
@@ -139,23 +161,33 @@ public sealed class RootReferenceParameterTests
     public async Task UnmodeledOutStructUsesAreNotProven(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
+
         var result = await ResultAsync(member);
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.Reason.ToString());
     }
 
     // M(ref v, ref v, a) makes x five; M(ref S.F, a) does the same through a
     // static store; a store through the parameter writes the caller's state.
-    [TestCase("[DoesNotThrow] public static int M(ref int x, ref int y, int[] a) { x = 0; y = 5; return a != null && a.Length == 1 ? a[x] : 0; }")]
+    [TestCase(
+        "[DoesNotThrow] public static int M(ref int x, ref int y, int[] a) { x = 0; y = 5; return a != null && a.Length == 1 ? a[x] : 0; }"
+    )]
     [TestCase("[DoesNotThrow] public static int M(ref int x, int[] a) { x = 0; S.F = 5; return a != null && a.Length == 1 ? a[x] : 0; }")]
-    [TestCase("[DoesNotThrow] public static int M(ref int x, int[] a) { x = 0; if (a != null && a.Length == 1) { a[0] = 5; return a[x]; } return 0; }")]
+    [TestCase(
+        "[DoesNotThrow] public static int M(ref int x, int[] a) { x = 0; if (a != null && a.Length == 1) { a[0] = 5; return a[x]; } return 0; }"
+    )]
     [TestCase("public static int M(ref int a, ref int b) { Contract.Ensures(Contract.Result<int>() == 1); a = 1; b = 2; return a; }")]
     [TestCase("[EnforcePure] public static void M(out int x) { x = 7; }")]
     [TestCase("[EnforcePure] public static void M<T>(out T x) { x = default; }")]
     // A by-reference opaque struct can be caller state, and another
     // by-reference parameter can name a field inside that same struct.
     [TestCase("[EnforcePure] public static void M(ref Opaque<int> x, Opaque<int> y) { x = y; }")]
-    [TestCase("[DoesNotThrow] public static int M(ref Opaque<int> x, ref int field, Opaque<int> replacement) { field = 1; x = replacement; return 1 / field; }")]
-    [TestCase("[DoesNotThrow] public static int M(ref Opaque<int> x, ref int field, Opaque<int> replacement) { field = 1; S.SetOpaque(ref x, replacement); return 1 / field; }")]
+    [TestCase(
+        "[DoesNotThrow] public static int M(ref Opaque<int> x, ref int field, Opaque<int> replacement) { field = 1; x = replacement; return 1 / field; }"
+    )]
+    [TestCase(
+        "[DoesNotThrow] public static int M(ref Opaque<int> x, ref int field, Opaque<int> replacement) { field = 1; S.SetOpaque(ref x, replacement); return 1 / field; }"
+    )]
     // A root's by-reference parameter is not forwarded to a copy-backed
     // callee: M(ref v, ref v) makes a and b one variable, and a is 1.
     [TestCase("[DoesNotThrow] public static int M(ref int x, ref int y) { return S.Split(ref x, ref y); }")]
@@ -163,8 +195,12 @@ public sealed class RootReferenceParameterTests
     [TestCase("[EnforcePure] public static bool M(int x, out int half) { return S.TryHalf(x, out half); }")]
     // The same aliases through a callee that shares the parameter:
     // M(ref v, ref v, a), M(ref S.F, a) and M(in S.F, a) index a[5].
-    [TestCase("[DoesNotThrow] public static int M(ref int x, ref int y, int[] a) { S.Set(ref x, 0); S.Set(ref y, 5); return a != null && a.Length == 1 ? a[x] : 0; }")]
-    [TestCase("[DoesNotThrow] public static int M(ref int x, int[] a) { S.ZeroThenStore(ref x); return a != null && a.Length == 1 ? a[x] : 0; }")]
+    [TestCase(
+        "[DoesNotThrow] public static int M(ref int x, ref int y, int[] a) { S.Set(ref x, 0); S.Set(ref y, 5); return a != null && a.Length == 1 ? a[x] : 0; }"
+    )]
+    [TestCase(
+        "[DoesNotThrow] public static int M(ref int x, int[] a) { S.ZeroThenStore(ref x); return a != null && a.Length == 1 ? a[x] : 0; }"
+    )]
     [TestCase("[DoesNotThrow] public static int M(in int x, int[] a) { return S.StoreThenIndex(x, a); }")]
     // A callee that shares the parameter shares it again with its own callee.
     [TestCase("[DoesNotThrow] public static int M(ref int x, int[] a) { S.Through(ref x); return a != null && a.Length == 1 ? a[x] : 0; }")]
@@ -172,15 +208,23 @@ public sealed class RootReferenceParameterTests
     [TestCase("[EnforcePure] public static bool M(int x, out int half) { half = x / 2; return x % 2 == 0; }")]
     // A framework call that writes the root's own by-reference parameter is an
     // unknown call: it forgets the parameter and every other one.
-    [TestCase("[EnforcePure] public static bool M(System.Collections.Generic.Dictionary<string, int> d, string k, out int v) { return d.TryGetValue(k, out v); }")]
+    [TestCase(
+        "[EnforcePure] public static bool M(System.Collections.Generic.Dictionary<string, int> d, string k, out int v) { return d.TryGetValue(k, out v); }"
+    )]
     [TestCase("[EnforcePure] public static void M(ref int x) { System.Threading.Interlocked.Increment(ref x); }")]
-    [TestCase("public static int M(ref int x, ref int y) { Contract.Ensures(Contract.Result<int>() == 0); x = 0; System.Threading.Interlocked.Exchange(ref y, 5); return x; }")]
+    [TestCase(
+        "public static int M(ref int x, ref int y) { Contract.Ensures(Contract.Result<int>() == 0); x = 0; System.Threading.Interlocked.Exchange(ref y, 5); return x; }"
+    )]
     [TestCase("static int s; [EnforcePure] public static void M() { System.Threading.Interlocked.Increment(ref s); }")]
-    [TestCase("[DoesNotThrow] public static int M(in int x, ref int y, bool b) { if (x != 1) return 0; return 1 / x.CompareTo(b ? (y = 0) : -1); }")]
+    [TestCase(
+        "[DoesNotThrow] public static int M(in int x, ref int y, bool b) { if (x != 1) return 0; return 1 / x.CompareTo(b ? (y = 0) : -1); }"
+    )]
     public async Task CallerVisibleStoresAreNotProven(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
+
         var result = await ResultAsync(member);
+
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
@@ -188,11 +232,22 @@ public sealed class RootReferenceParameterTests
     public async Task ReadonlyComparableReceiverObservesAnAliasedArgumentStore()
     {
         static int Compare(in int x, ref int y)
-        { return 1 / x.CompareTo(y = 0); }
+        {
+            return 1 / x.CompareTo(y = 0);
+        }
         var input = 1;
-        Assert.Throws<DivideByZeroException>(new Action(() => { _ = Compare(in input, ref input); }));
-        const string member = "[DoesNotThrow] public static int M(in int x, ref int y) { if (x != 1) return 0; return 1 / x.CompareTo(y = 0); }";
+
+        Assert.Throws<DivideByZeroException>(
+            new Action(() =>
+            {
+                _ = Compare(in input, ref input);
+            })
+        );
+
+        const string member =
+            "[DoesNotThrow] public static int M(in int x, ref int y) { if (x != 1) return 0; return 1 / x.CompareTo(y = 0); }";
         var result = await ResultAsync(member);
+
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
@@ -203,7 +258,9 @@ public sealed class RootReferenceParameterTests
     public async Task FaultsAfterReferenceStoresAreRefuted(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
+
         var result = await ResultAsync(member);
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted), result.Reason.ToString());
     }
 
@@ -213,6 +270,7 @@ public sealed class RootReferenceParameterTests
     public async Task OutParameterClausesKeepTheMemoryFreeRule(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
+
         Assert.That((await ResultAsync(member)).Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
     }
 
@@ -223,8 +281,10 @@ public sealed class RootReferenceParameterTests
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
-        var claim = response.Manifest.Claims.Single(static claim => claim.CallableId.Contains("C.M", StringComparison.Ordinal) &&
-            claim.Kind is WorkerClaimKind.Postcondition or WorkerClaimKind.Effect);
+        var claim = response.Manifest.Claims.Single(static claim =>
+            claim.CallableId.Contains("C.M", StringComparison.Ordinal)
+            && claim.Kind is WorkerClaimKind.Postcondition or WorkerClaimKind.Effect
+        );
         return response.ClaimResults.Single(result => result.ClaimId == claim.ClaimId);
     }
 }

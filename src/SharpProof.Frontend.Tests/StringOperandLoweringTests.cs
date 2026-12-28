@@ -7,7 +7,8 @@ namespace SharpProof.Frontend.Test;
 [TestFixture]
 public sealed class StringOperandLoweringTests
 {
-    private const string Types = "public struct P { public override string ToString() => \"p\"; } public enum C { A } public sealed class Box { public string F; }";
+    private const string Types =
+        "public struct P { public override string ToString() => \"p\"; } public enum C { A } public sealed class Box { public string F; }";
 
     [TestCase("string Target(string s, int i) => s + i;")]
     [TestCase("string Target(string s, int i) => i + s;")]
@@ -20,7 +21,9 @@ public sealed class StringOperandLoweringTests
     [TestCase("string Target(string s, C p) => s + p + \"x\";")]
     [TestCase("string Target(C? c, Box b) => \"a\" + c + b.F;")]
     [TestCase("string Target(C? c, bool b) => \"a\" + c + (b ? \"x\" : \"y\");")]
-    [TestCase("string Target(System.IO.DriveInfo drive) => \"volume \" + drive?.Name + \"/\" + drive?.DriveType + \"/\" + drive?.DriveFormat;")]
+    [TestCase(
+        "string Target(System.IO.DriveInfo drive) => \"volume \" + drive?.Name + \"/\" + drive?.DriveType + \"/\" + drive?.DriveFormat;"
+    )]
     [TestCase("string Target<T>(string s, T p) => s + p;")]
     [TestCase("string Target(object o, string s) => \"a\" + o + s;")]
     [TestCase("string Target(object o, object p) => \"a\" + o + \"b\" + p;")]
@@ -38,10 +41,11 @@ public sealed class StringOperandLoweringTests
     public void ShapesLowerExactly(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
+
         using var subject = TypedProgramSubject.Create(member, Types);
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
-        Assert.That(lowering.IsExact, Is.True,
-            string.Join(", ", lowering.Abstentions.Select(static abstention => abstention.Reason)));
+
+        Assert.That(lowering.IsExact, Is.True, string.Join(", ", lowering.Abstentions.Select(static abstention => abstention.Reason)));
     }
 
     // An operand whose ToString may run user code is refused before one it could
@@ -59,8 +63,10 @@ public sealed class StringOperandLoweringTests
     public void UnsafeOrUnmodeledShapesStayRefused(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
+
         using var subject = TypedProgramSubject.Create(member, Types);
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+
         Assert.That(lowering.IsExact, Is.False);
     }
 
@@ -72,10 +78,17 @@ public sealed class StringOperandLoweringTests
     {
         const string member = "string Target(Runner runner, string s) { return runner.Run(s, 1); }";
         using var subject = TypedProgramSubject.Create(member, "public sealed class Runner { " + callee + " }");
-        var session = TotalSourceCallSession.CreatePrepared(subject.Compilation, static _ => true, null,
-            TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
-        var lowered = new RoslynTotalProgramLowerer(subject.Context, TestContext.CurrentContext.CancellationToken, session)
-            .Lower(subject.Graph);
+        var session = TotalSourceCallSession.CreatePrepared(
+            subject.Compilation,
+            static _ => true,
+            null,
+            TestContext.CurrentContext.CancellationToken,
+            opaqueCalls: true
+        );
+        var lowered = new RoslynTotalProgramLowerer(subject.Context, TestContext.CurrentContext.CancellationToken, session).Lower(
+            subject.Graph
+        );
+
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
     }
 
@@ -87,10 +100,11 @@ public sealed class StringOperandLoweringTests
     public void FormattableStringsLowerExactly(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
+
         using var subject = TypedProgramSubject.Create(member, Types);
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
-        Assert.That(lowering.IsExact, Is.True,
-            string.Join(", ", lowering.Abstentions.Select(static abstention => abstention.Reason)));
+
+        Assert.That(lowering.IsExact, Is.True, string.Join(", ", lowering.Abstentions.Select(static abstention => abstention.Reason)));
     }
 
     [TestCase("System.FormattableString Target(string s) => $\"{(nint)s.Length + 1}\";")]
@@ -98,7 +112,9 @@ public sealed class StringOperandLoweringTests
     public void FormattableStringsWithAnUnmodeledHoleStayRefused(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
+
         using var subject = TypedProgramSubject.Create(member, Types);
+
         Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
     }
 
@@ -107,10 +123,13 @@ public sealed class StringOperandLoweringTests
     public void AFormattableStringHasNoInterpolationParts()
     {
         using var subject = TypedProgramSubject.Create("System.FormattableString Target(string s) => $\"a{s}\";");
-        var syntax = subject.Compilation.SyntaxTrees.SelectMany(static tree => tree.GetRoot().DescendantNodes())
-            .OfType<Microsoft.CodeAnalysis.CSharp.Syntax.InterpolatedStringExpressionSyntax>().Single();
-        var operation = (Microsoft.CodeAnalysis.Operations.IInterpolatedStringOperation)subject.Compilation
-            .GetSemanticModel(syntax.SyntaxTree).GetOperation(syntax)!;
+        var syntax = subject
+            .Compilation.SyntaxTrees.SelectMany(static tree => tree.GetRoot().DescendantNodes())
+            .OfType<Microsoft.CodeAnalysis.CSharp.Syntax.InterpolatedStringExpressionSyntax>()
+            .Single();
+        var operation = (Microsoft.CodeAnalysis.Operations.IInterpolatedStringOperation)
+            subject.Compilation.GetSemanticModel(syntax.SyntaxTree).GetOperation(syntax)!;
+
         Assert.That(CSharpOperationSemantics.InterpolationParts(operation).IsDefault, Is.True);
     }
 
@@ -120,7 +139,9 @@ public sealed class StringOperandLoweringTests
     public void AFormattingCallNeedsUnknownCalls(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
+
         using var subject = TypedProgramSubject.Create(member, Types);
+
         Assert.That(subject.LowerSourceCalls(false, opaqueCalls: false).IsExact, Is.False);
     }
 }

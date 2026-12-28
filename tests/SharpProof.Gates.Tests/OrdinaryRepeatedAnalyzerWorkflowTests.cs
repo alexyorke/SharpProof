@@ -12,19 +12,33 @@ public sealed class OrdinaryRepeatedAnalyzerWorkflowTests
     [Test]
     public async Task RepeatedRealAnalysisCombinesTheSameCompilerMethodOutcome()
     {
-        var compilation = AnalyzerGateHost.CreateCompilation("""
+        var compilation = AnalyzerGateHost.CreateCompilation(
+            """
             using SharpProof.Attributes;
             public static class RepeatedAnalysis {
                 [EnforcePure] public static int Identity(int value) => value;
             }
-            """, "OrdinaryRepeatedAnalysis", includeExternalEffectsFixture: false);
+            """,
+            "OrdinaryRepeatedAnalysis",
+            includeExternalEffectsFixture: false
+        );
+
         Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+
         var factory = new RecordingFactory(compilation);
-        var first = await AnalyzerGateHost.AnalyzeAsync(compilation, new SharpProofAnalyzer(factory),
-            "effects", cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var first = await AnalyzerGateHost.AnalyzeAsync(
+            compilation,
+            new SharpProofAnalyzer(factory),
+            "effects",
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
         var initial = factory.Snapshot();
-        var second = await AnalyzerGateHost.AnalyzeAsync(compilation, new SharpProofAnalyzer(factory),
-            "effects", cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var second = await AnalyzerGateHost.AnalyzeAsync(
+            compilation,
+            new SharpProofAnalyzer(factory),
+            "effects",
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
 
         using (Assert.EnterMultipleScope())
         {
@@ -39,7 +53,8 @@ public sealed class OrdinaryRepeatedAnalyzerWorkflowTests
     private sealed class RecordingFactory(CSharpCompilation compilation)
         : AnalyzerSessionFactoryBase<MethodOutcomeKey>(MethodOutcomeKeyComparer.Instance)
     {
-        private readonly CSharpCompilation _guarded_compilation = compilation ?? throw new System.ArgumentNullException(nameof(compilation));
+        private readonly CSharpCompilation _guarded_compilation = compilation
+            ?? throw new System.ArgumentNullException(nameof(compilation));
         internal int RecordCount { get; private set; }
 
         internal ImmutableArray<AnalyzerSemanticOutcome> Snapshot()
@@ -60,8 +75,18 @@ public sealed class OrdinaryRepeatedAnalyzerWorkflowTests
             Assert.That(canonicalLocation.SourceTree, Is.SameAs(location.SourceTree));
             Assert.That(canonicalLocation.SourceSpan, Is.EqualTo(location.SourceSpan));
             Assert.That(canonical.GetDocumentationCommentId(), Is.EqualTo(method.GetDocumentationCommentId()));
-            RecordOutcome(new(canonical, canonicalLocation.SourceTree, canonicalLocation.SourceTree!.FilePath, 0,
-                canonical.MetadataName, canonical.DeclaredAccessibility, canonicalLocation.SourceSpan.Start), outcome);
+            RecordOutcome(
+                new(
+                    canonical,
+                    canonicalLocation.SourceTree,
+                    canonicalLocation.SourceTree!.FilePath,
+                    0,
+                    canonical.MetadataName,
+                    canonical.DeclaredAccessibility,
+                    canonicalLocation.SourceSpan.Start
+                ),
+                outcome
+            );
         }
     }
 }

@@ -22,26 +22,21 @@ public sealed class ReferencedTypeSymbolsTests
         "ReferencedAssembly:Referenced.First.Outer",
         "ReferencedAssembly:Referenced.First.Outer.Nested",
         "ReferencedAssembly:Referenced.First.Inner.Leaf",
-        "ReferencedAssembly:Referenced.Second.Last"
+        "ReferencedAssembly:Referenced.Second.Last",
     ];
 
     [Test]
     public async Task PreCanceledTraversalStopsInTypeFreeNamespaceTree()
     {
-        var compilation = CreateCompilation(
-            "Cancellation",
-            "namespace A.B.C.D { }", []);
+        var compilation = CreateCompilation("Cancellation", "namespace A.B.C.D { }", []);
         using var cancellation = new CancellationTokenSource();
         await cancellation.CancelAsync();
 
         var exception = Assert.Throws<OperationCanceledException>(
-            (Action)(() => ReferencedTypeSymbols.GetAll(
-                compilation,
-                cancellation.Token).ToImmutableArray()));
+            (Action)(() => ReferencedTypeSymbols.GetAll(compilation, cancellation.Token).ToImmutableArray())
+        );
 
-        Assert.That(
-            exception!.CancellationToken,
-            Is.EqualTo(cancellation.Token));
+        Assert.That(exception!.CancellationToken, Is.EqualTo(cancellation.Token));
     }
 
     [Test]
@@ -55,21 +50,19 @@ public sealed class ReferencedTypeSymbolsTests
                 internal sealed class Marker { }
                 namespace B.C.D { }
             }
-            """, []);
+            """,
+            []
+        );
         using var cancellation = new CancellationTokenSource();
-        using var types = ReferencedTypeSymbols.GetAll(
-            compilation,
-            cancellation.Token).GetEnumerator();
+        using var types = ReferencedTypeSymbols.GetAll(compilation, cancellation.Token).GetEnumerator();
+
         Assert.That(types.MoveNext(), Is.True);
         Assert.That(types.Current.Name, Is.EqualTo("Marker"));
         await cancellation.CancelAsync();
 
-        var exception = Assert.Throws<OperationCanceledException>(
-            (Action)(() => types.MoveNext()));
+        var exception = Assert.Throws<OperationCanceledException>((Action)(() => types.MoveNext()));
 
-        Assert.That(
-            exception!.CancellationToken,
-            Is.EqualTo(cancellation.Token));
+        Assert.That(exception!.CancellationToken, Is.EqualTo(cancellation.Token));
     }
 
     [Test]
@@ -78,12 +71,9 @@ public sealed class ReferencedTypeSymbolsTests
         const int namespaceDepth = 4_096;
         var namespaceName = string.Join(
             ".",
-            Enumerable.Range(0, namespaceDepth)
-                .Select(static index =>
-                    "N" + index.ToString(CultureInfo.InvariantCulture)));
-        var compilation = CreateCompilation(
-            "DeepNamespaces",
-            "namespace " + namespaceName + " { }", []);
+            Enumerable.Range(0, namespaceDepth).Select(static index => "N" + index.ToString(CultureInfo.InvariantCulture))
+        );
+        var compilation = CreateCompilation("DeepNamespaces", "namespace " + namespaceName + " { }", []);
 
         var types = ReferencedTypeSymbols.GetAll(compilation, TestContext.CurrentContext.CancellationToken).ToImmutableArray();
 
@@ -118,7 +108,9 @@ public sealed class ReferencedTypeSymbolsTests
             {
                 internal sealed class Nested { }
             }
-            """, []);
+            """,
+            []
+        );
         var compilation = CreateCompilation(
             "ConsumerAssembly",
             """
@@ -145,16 +137,15 @@ public sealed class ReferencedTypeSymbolsTests
                 internal sealed class Nested { }
             }
             """,
-            [referenced.ToMetadataReference()]);
+            [referenced.ToMetadataReference()]
+        );
 
-        var identities = ReferencedTypeSymbols.GetAll(compilation, TestContext.CurrentContext.CancellationToken)
-            .Select(static type =>
-                type.ContainingAssembly.Name + ":" + type.ToDisplayString())
+        var identities = ReferencedTypeSymbols
+            .GetAll(compilation, TestContext.CurrentContext.CancellationToken)
+            .Select(static type => type.ContainingAssembly.Name + ":" + type.ToDisplayString())
             .ToImmutableArray();
 
-        Assert.That(
-            identities,
-            Is.EqualTo(ExpectedTraversalOrder));
+        Assert.That(identities, Is.EqualTo(ExpectedTraversalOrder));
     }
 
     [Test]
@@ -162,17 +153,16 @@ public sealed class ReferencedTypeSymbolsTests
     {
         var compilation = CSharpCompilation.Create(
             "FilteredTraversal",
-            [CSharpSyntaxTree.ParseText(
-                "namespace Consumer { internal sealed class Marker { } }")],
+            [CSharpSyntaxTree.ParseText("namespace Consumer { internal sealed class Marker { } }")],
             TestMetadataReferences.WithSharpProof,
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
-        var contractFor = compilation.GetTypeByMetadataName(
-            "SharpProof.Attributes.ContractForAttribute");
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
+        var contractFor = compilation.GetTypeByMetadataName("SharpProof.Attributes.ContractForAttribute");
 
         Assert.That(contractFor, Is.Not.Null);
-        var types = ReferencedTypeSymbols.GetAllCached(
-                compilation,
-                contractFor!.ContainingAssembly, TestContext.CurrentContext.CancellationToken)
+
+        var types = ReferencedTypeSymbols
+            .GetAllCached(compilation, contractFor!.ContainingAssembly, TestContext.CurrentContext.CancellationToken)
             .Select(static type => type.ToDisplayString())
             .ToImmutableArray();
 
@@ -180,20 +170,19 @@ public sealed class ReferencedTypeSymbolsTests
         Assert.That(types, Does.Not.Contain("object"));
     }
 
-    private static CSharpCompilation CreateCompilation(
-        string assemblyName,
-        string source,
-        ImmutableArray<MetadataReference> references)
+    private static CSharpCompilation CreateCompilation(string assemblyName, string source, ImmutableArray<MetadataReference> references)
     {
         if (references.IsDefault)
-        { throw new ArgumentNullException(nameof(references)); }
+        {
+            throw new ArgumentNullException(nameof(references));
+        }
         System.ArgumentNullException.ThrowIfNull(assemblyName);
         System.ArgumentNullException.ThrowIfNull(source);
         return CSharpCompilation.Create(
             assemblyName,
             [CSharpSyntaxTree.ParseText(source)],
             references,
-            options: new CSharpCompilationOptions(
-                OutputKind.DynamicallyLinkedLibrary));
+            options: new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
     }
 }

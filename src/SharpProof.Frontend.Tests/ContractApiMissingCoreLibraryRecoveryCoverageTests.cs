@@ -16,6 +16,7 @@ public sealed class ContractApiMissingCoreLibraryRecoveryCoverageTests
     public async Task MissingCoreLibraryRejectsAuthenticContractAfterPrimitiveMetadataAdmission()
     {
         var (compilation, contract) = await CreateSubjectAsync(includePlatform: false);
+
         Assert.That(compilation.References.Count(), Is.EqualTo(1));
         Assert.That(compilation.GetTypeByMetadataName("System.Diagnostics.ConditionalAttribute"), Is.Null);
         foreach (var special in ImmutableArray.Create(SpecialType.System_String, SpecialType.System_Boolean, SpecialType.System_Void))
@@ -27,9 +28,12 @@ public sealed class ContractApiMissingCoreLibraryRecoveryCoverageTests
 
         AssertPrimitiveMetadataShape(contract, TypeKind.Error);
         var diagnostics = compilation.GetDiagnostics();
+
         Assert.That(diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => d.Id), Does.Contain("CS0518"));
+
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
+
         Assert.That(emitted.Success, Is.False);
         Assert.That(emitted.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => d.Id), Does.Contain("CS0518"));
 
@@ -37,6 +41,7 @@ public sealed class ContractApiMissingCoreLibraryRecoveryCoverageTests
         // prevent CLR execution; the genuine metadata primitives still reach
         // the conditional-attribute rejection in the production resolver.
         var resolver = ContractApiIdentityResolver.ForCompilation(compilation);
+
         Assert.That(resolver.Contract, Is.Null);
         Assert.That(resolver.Result, Is.Null);
         Assert.That(resolver.Old, Is.Null);
@@ -46,17 +51,23 @@ public sealed class ContractApiMissingCoreLibraryRecoveryCoverageTests
     public async Task FullyReferencedAuthenticContractResolvesAndEmitsTheSameSubject()
     {
         var (compilation, contract) = await CreateSubjectAsync(includePlatform: true);
+
         Assert.That(compilation.GetTypeByMetadataName("System.Diagnostics.ConditionalAttribute"), Is.Not.Null);
         AssertPrimitiveMetadataShape(contract, TypeKind.Struct);
+
         Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+
         var resolver = ContractApiIdentityResolver.ForCompilation(compilation);
+
         Assert.That(SymbolEqualityComparer.Default.Equals(resolver.Contract, contract), Is.True);
         Assert.That(resolver.Result, Is.Not.Null);
         Assert.That(resolver.Old, Is.Not.Null);
 
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
+
         Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+
         var runtime = new AssemblyLoadContext("ContractMissingCoreLibrarySubject", isCollectible: true);
         try
         {
@@ -84,11 +95,19 @@ public sealed class ContractApiMissingCoreLibraryRecoveryCoverageTests
         Assert.That(metadata.GetModules(), Has.Length.EqualTo(1));
         Assert.That(metadata.GetModules()[0].GetModuleVersionId(), Is.EqualTo(assembly.ManifestModule.ModuleVersionId));
         ImmutableArray<MetadataReference> references = includePlatform
-            ? TestMetadataReferences.WithoutSharpProof.Add(reference) : [reference];
-        var tree = CSharpSyntaxTree.ParseText(SubjectSource, new CSharpParseOptions(LanguageVersion.CSharp12),
-            "contract-missing-core-library.cs");
-        var compilation = CSharpCompilation.Create("ContractMissingCoreLibrarySubject", [tree], references,
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release));
+            ? TestMetadataReferences.WithoutSharpProof.Add(reference)
+            : [reference];
+        var tree = CSharpSyntaxTree.ParseText(
+            SubjectSource,
+            new CSharpParseOptions(LanguageVersion.CSharp12),
+            "contract-missing-core-library.cs"
+        );
+        var compilation = CSharpCompilation.Create(
+            "ContractMissingCoreLibrarySubject",
+            [tree],
+            references,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release)
+        );
         var contract = compilation.GetTypeByMetadataName("SharpProof.Attributes.Contract")!;
         Assert.That(contract, Is.Not.Null);
         Assert.That(contract.TypeKind, Is.EqualTo(TypeKind.Class));
@@ -96,14 +115,19 @@ public sealed class ContractApiMissingCoreLibraryRecoveryCoverageTests
         Assert.That(contract.Arity, Is.Zero);
         Assert.That(contract.DeclaringSyntaxReferences, Is.Empty);
         Assert.That(contract.Locations.All(location => location.IsInMetadata), Is.True);
-        Assert.That(SymbolEqualityComparer.Default.Equals(
-            compilation.GetAssemblyOrModuleSymbol(reference), contract.ContainingAssembly), Is.True);
+        Assert.That(
+            SymbolEqualityComparer.Default.Equals(compilation.GetAssemblyOrModuleSymbol(reference), contract.ContainingAssembly),
+            Is.True
+        );
         Assert.That(contract.ContainingAssembly.Identity.Name, Is.EqualTo(assembly.GetName().Name));
         Assert.That(contract.ContainingAssembly.Identity.Version, Is.EqualTo(assembly.GetName().Version));
         Assert.That(contract.ContainingAssembly.Identity.CultureName, Is.Null.Or.Empty);
 
         var model = compilation.GetSemanticModel(tree);
-        var declaration = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var declaration = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+            .DescendantNodes()
+            .OfType<MethodDeclarationSyntax>()
+            .Single();
         var target = (IMethodSymbol)model.GetDeclaredSymbol(declaration)!;
         Assert.That(model.Compilation, Is.SameAs(compilation));
         Assert.That(target.DeclaringSyntaxReferences.Single().SyntaxTree, Is.SameAs(tree));

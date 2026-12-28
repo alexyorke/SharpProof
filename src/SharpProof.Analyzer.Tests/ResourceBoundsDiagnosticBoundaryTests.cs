@@ -15,9 +15,9 @@ public sealed class ResourceBoundsDiagnosticBoundaryTests
     public void DisabledResourceRuleDoesNotRegisterMethodCallbacks()
     {
         var compilation = AnalyzerTestHost.CreateCompilation("class C { void M() {} }", []);
-        var registration = new ResourceRegistration(compilation, new AnalyzerOptions([]),
-            TestContext.CurrentContext.CancellationToken);
+        var registration = new ResourceRegistration(compilation, new AnalyzerOptions([]), TestContext.CurrentContext.CancellationToken);
         ResourceBoundsDiagnostics.Register(registration);
+
         Assert.That(registration.MethodAction, Is.Null);
     }
 
@@ -27,21 +27,32 @@ public sealed class ResourceBoundsDiagnosticBoundaryTests
     {
         var token = TestContext.CurrentContext.CancellationToken;
         var compilation = AnalyzerTestHost.CreateCompilation(
-            "public static class C { public static void Target(int n) { var value=new int[n]; } }", ["SP0060"]);
+            "public static class C { public static void Target(int n) { var value=new int[n]; } }",
+            ["SP0060"]
+        );
         var tree = compilation.SyntaxTrees.Single();
         var original = (await tree.GetRootAsync(token)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var originalModel = compilation.GetSemanticModel(tree);
         var symbol = originalModel.GetDeclaredSymbol(original, token);
+
         Assert.That(symbol, Is.Not.Null);
+
         var declaration = original;
         SemanticModel model = originalModel;
         if (speculative)
         {
             declaration = original.WithBody((BlockSyntax)SyntaxFactory.ParseStatement("{ var replacement=new int[n]; }"));
-            Assert.That(originalModel.TryGetSpeculativeSemanticModelForMethodBody(
-                original.Body!.Statements[0].SpanStart, declaration, out var replacementModel), Is.True);
+            Assert.That(
+                originalModel.TryGetSpeculativeSemanticModelForMethodBody(
+                    original.Body!.Statements[0].SpanStart,
+                    declaration,
+                    out var replacementModel
+                ),
+                Is.True
+            );
             model = replacementModel!;
         }
+
         Assert.That(model.IsSpeculativeSemanticModel, Is.EqualTo(speculative));
         Assert.That(model.Compilation, Is.SameAs(compilation));
         Assert.That(compilation.ContainsSyntaxTree(model.SyntaxTree), Is.EqualTo(!speculative));
@@ -56,12 +67,22 @@ public sealed class ResourceBoundsDiagnosticBoundaryTests
         var reports = new List<Diagnostic>();
         // Roslyn 4.14 has only obsolete public context constructors. Its supported
         // driver API cannot admit the genuine speculative model tested here.
-        var context = new SyntaxNodeAnalysisContext(declaration, symbol, model, options,
-            reports.Add, static diagnostic => diagnostic.Id == "SP0060", token);
+        var context = new SyntaxNodeAnalysisContext(
+            declaration,
+            symbol,
+            model,
+            options,
+            reports.Add,
+            static diagnostic => diagnostic.Id == "SP0060",
+            token
+        );
+
         Assert.That(registration.MethodAction, Is.Not.Null);
         registration.MethodAction!(context);
         if (speculative)
-        { Assert.That(reports, Is.Empty); }
+        {
+            Assert.That(reports, Is.Empty);
+        }
         else
         {
             Assert.That(reports, Has.Count.EqualTo(1));
@@ -73,13 +94,18 @@ public sealed class ResourceBoundsDiagnosticBoundaryTests
     }
 
     private sealed class ResourceRegistration(Compilation compilation, AnalyzerOptions options, CancellationToken token)
-        : CompilationStartAnalysisContext(compilation ?? throw new ArgumentNullException(nameof(compilation)),
-            options ?? throw new ArgumentNullException(nameof(options)), token)
+        : CompilationStartAnalysisContext(
+            compilation ?? throw new ArgumentNullException(nameof(compilation)),
+            options ?? throw new ArgumentNullException(nameof(options)),
+            token
+        )
     {
         internal Action<SyntaxNodeAnalysisContext>? MethodAction { get; private set; }
 
-        public override void RegisterSyntaxNodeAction<TLanguageKindEnum>(Action<SyntaxNodeAnalysisContext> action,
-            ImmutableArray<TLanguageKindEnum> syntaxKinds)
+        public override void RegisterSyntaxNodeAction<TLanguageKindEnum>(
+            Action<SyntaxNodeAnalysisContext> action,
+            ImmutableArray<TLanguageKindEnum> syntaxKinds
+        )
         {
             ArgumentNullException.ThrowIfNull(action);
             Assert.That(syntaxKinds.IsDefault, Is.False);
@@ -105,7 +131,9 @@ public sealed class ResourceBoundsDiagnosticBoundaryTests
             throw new InvalidOperationException("Only the resource syntax-node action is expected.");
         }
 
-        public override void RegisterCodeBlockStartAction<TLanguageKindEnum>(Action<CodeBlockStartAnalysisContext<TLanguageKindEnum>> action)
+        public override void RegisterCodeBlockStartAction<TLanguageKindEnum>(
+            Action<CodeBlockStartAnalysisContext<TLanguageKindEnum>> action
+        )
         {
             ArgumentNullException.ThrowIfNull(action);
             throw new InvalidOperationException("Only the resource syntax-node action is expected.");

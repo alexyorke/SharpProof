@@ -12,10 +12,8 @@ internal sealed class RuntimePremiseIdentityProtocolCoverageTests
     [TestCase((WorkerResourceTaskRuntimeQuantity)999)]
     public void UnknownQuantitiesCannotAcquireAUnitOrScope(WorkerResourceTaskRuntimeQuantity quantity)
     {
-        var unit = Assert.Throws<ArgumentOutOfRangeException>((Action)(() =>
-            ResourceTaskRuntimePremiseIdentity.Unit(quantity)));
-        var scope = Assert.Throws<ArgumentOutOfRangeException>((Action)(() =>
-            ResourceTaskRuntimePremiseIdentity.Scope(quantity)));
+        var unit = Assert.Throws<ArgumentOutOfRangeException>((Action)(() => ResourceTaskRuntimePremiseIdentity.Unit(quantity)));
+        var scope = Assert.Throws<ArgumentOutOfRangeException>((Action)(() => ResourceTaskRuntimePremiseIdentity.Scope(quantity)));
         Assert.That(unit!.ParamName, Is.EqualTo("quantity"));
         Assert.That(scope!.ParamName, Is.EqualTo("quantity"));
     }
@@ -25,20 +23,30 @@ internal sealed class RuntimePremiseIdentityProtocolCoverageTests
     {
         // The collector binds the public enum by integer value; the protocol serializes the
         // internal mirror by name. Both must name the same reviewed deployment for each value.
-        static ImmutableArray<(string Name, int Value)> Members<TEnum>() where TEnum : struct, Enum
+        static ImmutableArray<(string Name, int Value)> Members<TEnum>()
+            where TEnum : struct, Enum
         {
-            return [.. Enum.GetNames<TEnum>().Select(static name => (name, Convert.ToInt32(Enum.Parse<TEnum>(name), System.Globalization.CultureInfo.InvariantCulture)))];
+            return
+            [
+                .. Enum.GetNames<TEnum>()
+                    .Select(static name =>
+                        (name, Convert.ToInt32(Enum.Parse<TEnum>(name), System.Globalization.CultureInfo.InvariantCulture))
+                    ),
+            ];
         }
 
         Assert.That(
             Members<SharpProof.Attributes.ResourceTaskDeploymentProfile>(),
-            Is.EqualTo(Members<WorkerResourceTaskDeploymentProfile>()));
+            Is.EqualTo(Members<WorkerResourceTaskDeploymentProfile>())
+        );
         Assert.That(
             Members<WorkerResourceTaskDeploymentProfile>(),
-            Is.EqualTo(new[] { ("Unspecified", 0), ("CoreClr8032LinuxX64OrdinaryJitStockClosed", 1) }));
+            Is.EqualTo(new[] { ("Unspecified", 0), ("CoreClr8032LinuxX64OrdinaryJitStockClosed", 1) })
+        );
         Assert.That(
             ResourceTaskRuntimePremiseIdentity.DeploymentProfileModel,
-            Is.EqualTo("coreclr-8.0.32-linux-x64-ordinary-jit-stock-closed-v1"));
+            Is.EqualTo("coreclr-8.0.32-linux-x64-ordinary-jit-stock-closed-v1")
+        );
     }
 
     [TestCase(0)]
@@ -47,8 +55,8 @@ internal sealed class RuntimePremiseIdentityProtocolCoverageTests
     public void IncompleteOrExtraInventoriesCannotPublishAnyIdentity(int count)
     {
         var valid = ValidDeclarations();
-        ImmutableArray<WorkerResourceTaskRuntimeDeclaration> quantities = count == 12
-            ? valid.Quantities.Add(valid.Quantities[0]) : [.. valid.Quantities.Take(count)];
+        ImmutableArray<WorkerResourceTaskRuntimeDeclaration> quantities =
+            count == 12 ? valid.Quantities.Add(valid.Quantities[0]) : [.. valid.Quantities.Take(count)];
         AssertCannotPublish(valid with { Quantities = quantities }, "TaskRuntimePremisesIncomplete");
     }
 
@@ -64,7 +72,7 @@ internal sealed class RuntimePremiseIdentityProtocolCoverageTests
             valid.Quantities.SetItem(0, first with { UpperBound = -1 }),
             valid.Quantities.SetItem(0, null!),
             valid.Quantities.SetItem(0, first with { Evidence = " " }),
-            valid.Quantities.SetItem(0, first with { Evidence = "reviewed\nelsewhere" })
+            valid.Quantities.SetItem(0, first with { Evidence = "reviewed\nelsewhere" }),
         ];
         foreach (var quantities in invalidInventories)
         {
@@ -78,11 +86,26 @@ internal sealed class RuntimePremiseIdentityProtocolCoverageTests
         var valid = ValidDeclarations();
         ImmutableArray<WorkerResourceTaskRuntimeDeclarations> invalidDeclarations =
         [
-            valid with { RootCallableId = " " },
-            valid with { RootCallableId = "M:Subject.Target\nM:Other.Target" },
-            valid with { Profile = WorkerResourceTaskDeploymentProfile.Unspecified },
-            valid with { DeploymentManifestSha256 = "not-a-manifest-digest" },
-            valid with { Evidence = " " }
+            valid with
+            {
+                RootCallableId = " ",
+            },
+            valid with
+            {
+                RootCallableId = "M:Subject.Target\nM:Other.Target",
+            },
+            valid with
+            {
+                Profile = WorkerResourceTaskDeploymentProfile.Unspecified,
+            },
+            valid with
+            {
+                DeploymentManifestSha256 = "not-a-manifest-digest",
+            },
+            valid with
+            {
+                Evidence = " ",
+            },
         ];
         foreach (var declarations in invalidDeclarations)
         {
@@ -96,25 +119,44 @@ internal sealed class RuntimePremiseIdentityProtocolCoverageTests
         var valid = ValidDeclarations();
         var owned = valid.Quantities[0];
         var identity = ResourceTaskRuntimePremiseIdentity.QuantityAssumptionId(valid, owned);
+
         Assert.That(ResourceTaskRuntimePremiseIdentity.QuantityAssumptionId(valid, owned with { }), Is.EqualTo(identity));
+
         ImmutableArray<WorkerResourceTaskRuntimeDeclaration> foreignDeclarations =
-        [owned with { UpperBound = owned.UpperBound + 1 }, owned with { Evidence = "different evidence" }];
+        [
+            owned with
+            {
+                UpperBound = owned.UpperBound + 1,
+            },
+            owned with
+            {
+                Evidence = "different evidence",
+            },
+        ];
         foreach (var foreign in foreignDeclarations)
         {
-            var error = Assert.Throws<ArgumentException>((Action)(() =>
-                ResourceTaskRuntimePremiseIdentity.QuantityAssumptionId(valid, foreign)));
+            var error = Assert.Throws<ArgumentException>(
+                (Action)(() => ResourceTaskRuntimePremiseIdentity.QuantityAssumptionId(valid, foreign))
+            );
             Assert.That(error!.ParamName, Is.EqualTo("declaration"));
         }
 
         var changed = valid with { Quantities = valid.Quantities.SetItem(0, foreignDeclarations[0]) };
+
         Assert.That(ResourceTaskRuntimePremiseIdentity.Validate(changed), Is.Null);
         Assert.That(ResourceTaskRuntimePremiseIdentity.QuantityAssumptionId(changed, changed.Quantities[0]), Is.Not.EqualTo(identity));
-        Assert.That(ResourceTaskRuntimePremiseIdentity.DeclarationSha256(changed),
-            Is.Not.EqualTo(ResourceTaskRuntimePremiseIdentity.DeclarationSha256(valid)));
-        Assert.That(ResourceTaskRuntimePremiseIdentity.DeploymentAssumptionId(changed),
-            Is.EqualTo(ResourceTaskRuntimePremiseIdentity.DeploymentAssumptionId(valid)));
-        Assert.That(ResourceTaskRuntimePremiseIdentity.QuantityAssumptionId(changed, changed.Quantities[1]),
-            Is.EqualTo(ResourceTaskRuntimePremiseIdentity.QuantityAssumptionId(valid, valid.Quantities[1])));
+        Assert.That(
+            ResourceTaskRuntimePremiseIdentity.DeclarationSha256(changed),
+            Is.Not.EqualTo(ResourceTaskRuntimePremiseIdentity.DeclarationSha256(valid))
+        );
+        Assert.That(
+            ResourceTaskRuntimePremiseIdentity.DeploymentAssumptionId(changed),
+            Is.EqualTo(ResourceTaskRuntimePremiseIdentity.DeploymentAssumptionId(valid))
+        );
+        Assert.That(
+            ResourceTaskRuntimePremiseIdentity.QuantityAssumptionId(changed, changed.Quantities[1]),
+            Is.EqualTo(ResourceTaskRuntimePremiseIdentity.QuantityAssumptionId(valid, valid.Quantities[1]))
+        );
     }
 
     [TestCase(null)]
@@ -133,11 +175,14 @@ internal sealed class RuntimePremiseIdentityProtocolCoverageTests
     {
         var evidence = new string('e', ResourceTaskRuntimePremiseIdentity.MaximumEvidenceLength);
         var root = new string('r', ResourceTaskRuntimePremiseIdentity.MaximumRootCallableIdLength);
+
         Assert.That(ResourceTaskRuntimePremiseIdentity.IsEvidence(evidence), Is.True);
         Assert.That(ResourceTaskRuntimePremiseIdentity.IsEvidence(evidence + "e"), Is.False);
         Assert.That(ResourceTaskRuntimePremiseIdentity.IsRootCallableId(root), Is.True);
         Assert.That(ResourceTaskRuntimePremiseIdentity.IsRootCallableId(root + "r"), Is.False);
+
         var declarations = ValidDeclarations() with { RootCallableId = root, Evidence = evidence };
+
         Assert.That(ResourceTaskRuntimePremiseIdentity.Validate(declarations), Is.Null);
         Assert.That(ResourceTaskRuntimePremiseIdentity.DeclarationSha256(declarations), Does.Match("^[0-9a-fA-F]{64}$"));
     }
@@ -145,11 +190,22 @@ internal sealed class RuntimePremiseIdentityProtocolCoverageTests
     private static WorkerResourceTaskRuntimeDeclarations ValidDeclarations()
     {
         ImmutableArray<WorkerResourceTaskRuntimeDeclaration> quantities =
-            [.. Enumerable.Range(1, 11).Select(static value => new WorkerResourceTaskRuntimeDeclaration(
-                (WorkerResourceTaskRuntimeQuantity)value, value, "reviewed quantity evidence"))];
-        var declarations = new WorkerResourceTaskRuntimeDeclarations("M:Subject.Target",
+        [
+            .. Enumerable
+                .Range(1, 11)
+                .Select(static value => new WorkerResourceTaskRuntimeDeclaration(
+                    (WorkerResourceTaskRuntimeQuantity)value,
+                    value,
+                    "reviewed quantity evidence"
+                )),
+        ];
+        var declarations = new WorkerResourceTaskRuntimeDeclarations(
+            "M:Subject.Target",
             WorkerResourceTaskDeploymentProfile.CoreClr8032LinuxX64OrdinaryJitStockClosed,
-            new string('a', 64), "reviewed deployment evidence", quantities);
+            new string('a', 64),
+            "reviewed deployment evidence",
+            quantities
+        );
         Assert.That(ResourceTaskRuntimePremiseIdentity.Validate(declarations), Is.Null);
         return declarations;
     }
@@ -159,12 +215,13 @@ internal sealed class RuntimePremiseIdentityProtocolCoverageTests
         ArgumentNullException.ThrowIfNull(declarations);
         ArgumentNullException.ThrowIfNull(reason);
         Assert.That(ResourceTaskRuntimePremiseIdentity.Validate(declarations), Is.EqualTo(reason));
-        var full = Assert.Throws<InvalidDataException>((Action)(() =>
-            ResourceTaskRuntimePremiseIdentity.DeclarationSha256(declarations)));
-        var deployment = Assert.Throws<InvalidDataException>((Action)(() =>
-            ResourceTaskRuntimePremiseIdentity.DeploymentAssumptionId(declarations)));
-        var quantity = Assert.Throws<InvalidDataException>((Action)(() =>
-            ResourceTaskRuntimePremiseIdentity.QuantityAssumptionId(declarations, ValidDeclarations().Quantities[0])));
+        var full = Assert.Throws<InvalidDataException>((Action)(() => ResourceTaskRuntimePremiseIdentity.DeclarationSha256(declarations)));
+        var deployment = Assert.Throws<InvalidDataException>(
+            (Action)(() => ResourceTaskRuntimePremiseIdentity.DeploymentAssumptionId(declarations))
+        );
+        var quantity = Assert.Throws<InvalidDataException>(
+            (Action)(() => ResourceTaskRuntimePremiseIdentity.QuantityAssumptionId(declarations, ValidDeclarations().Quantities[0]))
+        );
         Assert.That(full!.Message, Is.EqualTo(reason));
         Assert.That(deployment!.Message, Is.EqualTo(reason));
         Assert.That(quantity!.Message, Is.EqualTo(reason));

@@ -29,6 +29,7 @@ public sealed class IrStagedCleanupFailureTests
             File.SetUnixFileMode(directory, originalMode);
         }
         AtomicFile.TryDeleteStaged(file);
+
         Assert.That(File.Exists(file), Is.False);
     }
 }

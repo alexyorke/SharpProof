@@ -11,12 +11,15 @@ internal sealed partial class WorkerTests
     {
         using var project = await TestProject.CreateAsync(RefutationSource);
         var request = await project.CreateRequestAsync(cacheEnabled: true);
-        { request = request with { Cache = request.Cache with { Directory = request.Cache.Directory + ("\0") } }; }
+        {
+            request = request with { Cache = request.Cache with { Directory = request.Cache.Directory + ("\0") } };
+        }
         using var worker = SharpProofWorker.Create(request.Budgets);
 
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
 
         AssertClaimVerdict(response, WorkerClaimOutcome.Refuted);
+
         Assert.That(response.Summary.CacheStatus, Is.EqualTo(WorkerCacheStatus.Unavailable));
         Assert.That(WorkerProtocolJson.Validate(response).IsValid, Is.True);
     }
@@ -26,7 +29,9 @@ internal sealed partial class WorkerTests
     {
         using var project = await TestProject.CreateAsync(TautologySource);
         var request = await project.CreateRequestAsync(cacheEnabled: false);
-        { request = request with { CompilerManifest = request.CompilerManifest with { Path = request.CompilerManifest.Path + ("\0") } }; }
+        {
+            request = request with { CompilerManifest = request.CompilerManifest with { Path = request.CompilerManifest.Path + ("\0") } };
+        }
         using var worker = SharpProofWorker.Create(request.Budgets);
 
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -44,7 +49,8 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task ReceiverPreconditionSupportsNativeEffectProof()
     {
-        using var project = await TestProject.CreateAsync("""
+        using var project = await TestProject.CreateAsync(
+            """
             using SharpProof.Attributes;
             public sealed class Subject {
                 [DoesNotThrow]
@@ -53,13 +59,15 @@ internal sealed partial class WorkerTests
                     return value;
                 }
             }
-            """);
+            """
+        );
         var request = await project.CreateRequestAsync(cacheEnabled: false);
         using var worker = SharpProofWorker.Create(request.Budgets);
 
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
 
         AssertClaimVerdict(response, WorkerClaimOutcome.Proven);
+
         Assert.That(WorkerProtocolJson.Validate(response).IsValid, Is.True);
     }
 
@@ -69,13 +77,14 @@ internal sealed partial class WorkerTests
     public async Task BackendQueryExceptionsProduceTypedFailure(string kind, WorkerClaimReason expected)
     {
         System.ArgumentNullException.ThrowIfNull(kind);
+
         using var project = await TestProject.CreateAsync(TautologySource);
         var request = await project.CreateRequestAsync(cacheEnabled: false);
         Exception failure = kind switch
         {
             "missing" => new DllNotFoundException("The backend dependency is unavailable."),
             "cancellation" => new OperationCanceledException("The backend canceled without a caller request."),
-            _ => new InvalidOperationException("The backend failed during its query.")
+            _ => new InvalidOperationException("The backend failed during its query."),
         };
         using var worker = new SharpProofWorker(new QueryExceptionBackend(failure));
 
@@ -98,17 +107,19 @@ internal sealed partial class WorkerTests
         var failure = new AggregateException(new InvalidOperationException("Backend aggregate failure."));
         using var worker = new SharpProofWorker(new QueryExceptionBackend(failure));
 
-        await Assert.ThatAsync(async () =>
-        {
-            await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
-        },
-            Throws.TypeOf<AggregateException>().And.SameAs(failure));
-
+        await Assert.ThatAsync(
+            async () =>
+            {
+                await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
+            },
+            Throws.TypeOf<AggregateException>().And.SameAs(failure)
+        );
     }
 
     private sealed class QueryExceptionBackend(Exception failure) : ISmtBackend
     {
         private readonly Exception _guarded_failure = failure ?? throw new System.ArgumentNullException(nameof(failure));
+
         public Task<BackendCheckResult> CheckAsync(VerificationQuery query, CancellationToken cancellationToken)
         {
             System.ArgumentNullException.ThrowIfNull(query);

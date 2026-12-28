@@ -9,8 +9,7 @@ namespace SharpProof.Analyzer.Test;
 [TestFixture]
 public sealed class RuntimeFlagshipOracleTests
 {
-    private const string Source =
-        """
+    private const string Source = """
         using System;
         using SharpProof.Attributes;
 
@@ -70,40 +69,34 @@ public sealed class RuntimeFlagshipOracleTests
     public async Task AnalyzerVerdictsMatchConcreteFlagshipEffects()
     {
         ImmutableArray<string> enabledIds = ["SP0002", "SP0016", "SP0045", "SP0046"];
-        var compilation = AnalyzerTestHost.CreateCompilation(
-            Source,
-            enabledIds);
+        var compilation = AnalyzerTestHost.CreateCompilation(Source, enabledIds);
 
-        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
-            compilation,
-            "effects");
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(compilation, "effects");
 
         AssertDiagnostics(
-            diagnostics, [("SP0002", "Writes"), ("SP0045", "Allocate"), ("SP0045", "Concatenate"), ("SP0046", "Throws"), ("SP0016", "DisallowedSync"), ("SP0046", "DisallowedException")]);
+            diagnostics,
+            [
+                ("SP0002", "Writes"),
+                ("SP0045", "Allocate"),
+                ("SP0045", "Concatenate"),
+                ("SP0046", "Throws"),
+                ("SP0016", "DisallowedSync"),
+                ("SP0046", "DisallowedException"),
+            ]
+        );
 
         var image = AnalyzerTestHost.EmitImage(compilation);
-        RuntimeAssemblyTestHost.WithRuntimeAssembly(
-            "SharpProof.Analyzer.Test.RuntimeFlagship",
-            image,
-            assembly =>
+        RuntimeAssemblyTestHost.WithRuntimeAssembly("SharpProof.Analyzer.Test.RuntimeFlagship", image, assembly =>
         {
             System.ArgumentNullException.ThrowIfNull(assembly);
-            var fixture = assembly.GetType(
-                    "RuntimeFlagshipFixture",
-                    throwOnError: true)!;
+            var fixture = assembly.GetType("RuntimeFlagshipFixture", throwOnError: true)!;
             var random = new Random(23063);
             var pure = Delegate<Func<int, int>>(fixture, "Pure");
-            var noAllocation = Delegate<Func<int, int>>(
-                fixture,
-                "NoAllocation");
+            var noAllocation = Delegate<Func<int, int>>(fixture, "NoAllocation");
             var noThrow = Delegate<Func<int, int>>(fixture, "NoThrow");
-            var noCapability = Delegate<Func<int, int>>(
-                fixture,
-                "NoCapability");
-            var state = fixture.GetField(
-                    "State",
-                    BindingFlags.Public | BindingFlags.Static) ??
-                throw new InvalidOperationException("State field is missing.");
+            var noCapability = Delegate<Func<int, int>>(fixture, "NoCapability");
+            var state = fixture.GetField("State", BindingFlags.Public | BindingFlags.Static)
+                ?? throw new InvalidOperationException("State field is missing.");
             const int unchangedState = 23063;
             state.SetValue(null, unchangedState);
             for (var index = 0; index < 128; index++)
@@ -123,8 +116,7 @@ public sealed class RuntimeFlagshipOracleTests
                 noAllocationChecksum ^= noAllocation(index);
             }
 
-            var noAllocationBytes =
-                GC.GetAllocatedBytesForCurrentThread() - noAllocationBefore;
+            var noAllocationBytes = GC.GetAllocatedBytesForCurrentThread() - noAllocationBefore;
             Assert.That(noAllocationChecksum, Is.EqualTo(128));
             Assert.That(noAllocationBytes, Is.Zero);
 
@@ -146,9 +138,7 @@ public sealed class RuntimeFlagshipOracleTests
             Assert.That(observedLength, Is.EqualTo(64 * 64));
             Assert.That(allocated, Is.GreaterThanOrEqualTo(64 * 64));
 
-            var concatenate = Delegate<Func<string, string>>(
-                fixture,
-                "Concatenate");
+            var concatenate = Delegate<Func<string, string>>(fixture, "Concatenate");
             _ = concatenate("sharp");
             before = GC.GetAllocatedBytesForCurrentThread();
             observedLength = 0;
@@ -161,12 +151,9 @@ public sealed class RuntimeFlagshipOracleTests
             Assert.That(observedLength, Is.EqualTo(64 * 10));
             Assert.That(allocated, Is.GreaterThan(0));
 
-            AssertThrows<DivideByZeroException>(
-                Delegate<Func<int, int>>(fixture, "Throws"));
-            AssertThrows<DivideByZeroException>(
-                Delegate<Func<int, int>>(fixture, "AllowedException"));
-            AssertThrows<DivideByZeroException>(
-                Delegate<Func<int, int>>(fixture, "DisallowedException"));
+            AssertThrows<DivideByZeroException>(Delegate<Func<int, int>>(fixture, "Throws"));
+            AssertThrows<DivideByZeroException>(Delegate<Func<int, int>>(fixture, "AllowedException"));
+            AssertThrows<DivideByZeroException>(Delegate<Func<int, int>>(fixture, "DisallowedException"));
 
             var gate = new object();
             Delegate<Action<object>>(fixture, "AllowedSync")(gate);
@@ -174,9 +161,7 @@ public sealed class RuntimeFlagshipOracleTests
         });
     }
 
-    private static void AssertDiagnostics(
-        IEnumerable<Diagnostic> diagnostics,
-        ImmutableArray<(string Id, string Method)> expected)
+    private static void AssertDiagnostics(IEnumerable<Diagnostic> diagnostics, ImmutableArray<(string Id, string Method)> expected)
     {
         if (expected.IsDefault)
         {
@@ -184,9 +169,7 @@ public sealed class RuntimeFlagshipOracleTests
         }
         System.ArgumentNullException.ThrowIfNull(diagnostics);
         var actual = diagnostics
-            .Select(static diagnostic =>
-                (diagnostic.Id, Method: ExtractQuotedName(
-                    diagnostic.GetMessage(CultureInfo.InvariantCulture))))
+            .Select(static diagnostic => (diagnostic.Id, Method: ExtractQuotedName(diagnostic.GetMessage(CultureInfo.InvariantCulture))))
             .OrderBy(static item => item.Id, StringComparer.Ordinal)
             .ThenBy(static item => item.Method, StringComparer.Ordinal)
             .ToImmutableArray();
@@ -204,8 +187,7 @@ public sealed class RuntimeFlagshipOracleTests
         var second = first < 0 ? -1 : message.IndexOf('\'', first + 1);
         return first >= 0 && second > first
             ? message.Substring(first + 1, second - first - 1)
-            : throw new InvalidOperationException(
-                "Expected diagnostic message to contain a quoted method name.");
+            : throw new InvalidOperationException("Expected diagnostic message to contain a quoted method name.");
     }
 
     private static void AssertThrows<TException>(Func<int, int> method)
@@ -216,17 +198,12 @@ public sealed class RuntimeFlagshipOracleTests
         Assert.Throws<TException>(invocation);
     }
 
-    private static TDelegate Delegate<TDelegate>(
-        Type fixture,
-        string methodName)
+    private static TDelegate Delegate<TDelegate>(Type fixture, string methodName)
         where TDelegate : Delegate
     {
-        return (fixture.GetMethod(
-                methodName,
-                BindingFlags.Public | BindingFlags.Static) ??
-            throw new InvalidOperationException(
-                $"Runtime method '{methodName}' is missing."))
-        .CreateDelegate<TDelegate>();
+        return (
+            fixture.GetMethod(methodName, BindingFlags.Public | BindingFlags.Static)
+            ?? throw new InvalidOperationException($"Runtime method '{methodName}' is missing.")
+        ).CreateDelegate<TDelegate>();
     }
-
 }

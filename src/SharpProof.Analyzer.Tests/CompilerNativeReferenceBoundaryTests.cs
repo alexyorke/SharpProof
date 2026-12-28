@@ -1,9 +1,9 @@
 using System.Collections.Immutable;
+using System.Reflection.PortableExecutable;
 using Microsoft.CodeAnalysis;
 using NUnit.Framework;
 using SharpProof.CompilerArtifact;
 using SharpProof.CompilerCollector;
-using System.Reflection.PortableExecutable;
 
 namespace SharpProof.Analyzer.Test;
 
@@ -19,11 +19,13 @@ public sealed class CompilerNativeReferenceBoundaryTests
         {
             packageRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".nuget", "packages");
         }
-        var nativePath = Path.Combine(packageRoot, "microsoft.z3", "4.12.2",
-            "runtimes", "win-x64", "native", "libz3.dll");
+        var nativePath = Path.Combine(packageRoot, "microsoft.z3", "4.12.2", "runtimes", "win-x64", "native", "libz3.dll");
+
         Assert.That(File.Exists(nativePath), Is.True, "The pinned package's actual native PE asset must exist.");
+
         var limits = CompilerCompilationCapture.ReferenceCaptureLimits.Default;
         var nativeLength = new FileInfo(nativePath).Length;
+
         Assert.That(nativeLength, Is.GreaterThan(0).And.LessThanOrEqualTo(limits.MaximumModuleBytes));
         using (var nativeFile = File.OpenRead(nativePath))
         using (var nativeImage = new PEReader(nativeFile))
@@ -31,9 +33,12 @@ public sealed class CompilerNativeReferenceBoundaryTests
             Assert.That(nativeImage.HasMetadata, Is.False);
         }
         var compilation = AnalyzerTestHost.CreateCompilation(
-            "public static class Subject { public static int Root(int value) => value; }", []);
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic =>
-            diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+            "public static class Subject { public static int Root(int value) => value; }",
+            []
+        );
+
+        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+
         var image = AnalyzerTestHost.EmitImage(compilation);
         var directory = Path.Combine(Path.GetTempPath(), "SharpProofNativeReference-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
@@ -42,8 +47,9 @@ public sealed class CompilerNativeReferenceBoundaryTests
             var path = Path.Combine(directory, "Subject.dll");
             await File.WriteAllBytesAsync(path, (image).ToArray(), TestContext.CurrentContext.CancellationToken);
             var reference = MetadataReference.CreateFromImage(image, filePath: path);
-            var captured = CompilerCompilationCapture.CaptureReferences([reference],
-                limits, TestContext.CurrentContext.CancellationToken).Single();
+            var captured = CompilerCompilationCapture
+                .CaptureReferences([reference], limits, TestContext.CurrentContext.CancellationToken)
+                .Single();
             var mismatched = MetadataReference.CreateFromImage(image, filePath: nativePath);
             using (Assert.EnterMultipleScope())
             {
@@ -60,15 +66,17 @@ public sealed class CompilerNativeReferenceBoundaryTests
             {
                 using var stream = new MemoryStream((image).ToArray(), writable: false);
                 var assembly = loadContext.LoadFromStream(stream);
-                Assert.That(assembly.GetType("Subject", throwOnError: true)!.GetMethod("Root")!
-                    .Invoke(null, [7]), Is.EqualTo(7));
+                Assert.That(assembly.GetType("Subject", throwOnError: true)!.GetMethod("Root")!.Invoke(null, [7]), Is.EqualTo(7));
             }
             finally
             {
                 loadContext.Unload();
             }
-            var exception = Assert.Throws<InvalidDataException>((Action)(() =>
-                CompilerCompilationCapture.CaptureReferences([mismatched], limits, TestContext.CurrentContext.CancellationToken)));
+            var exception = Assert.Throws<InvalidDataException>(
+                (Action)(
+                    () => CompilerCompilationCapture.CaptureReferences([mismatched], limits, TestContext.CurrentContext.CancellationToken)
+                )
+            );
             Assert.That(exception!.Message, Is.EqualTo("A compiler reference does not contain metadata."));
             Assert.That(new FileInfo(nativePath).Length, Is.EqualTo(nativeLength));
         }

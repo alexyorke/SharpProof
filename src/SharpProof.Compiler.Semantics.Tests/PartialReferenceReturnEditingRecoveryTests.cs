@@ -31,21 +31,25 @@ public sealed class PartialReferenceReturnEditingRecoveryTests
                 public static void Call() { Target.Read(); }
             }
             """;
-        var tree = CSharpSyntaxTree.ParseText(source,
-            new CSharpParseOptions(LanguageVersion.CSharp12,
-                preprocessorSymbols: [SharpProof.Attributes.Contract.ConditionalSymbol]));
+        var tree = CSharpSyntaxTree.ParseText(
+            source,
+            new CSharpParseOptions(LanguageVersion.CSharp12, preprocessorSymbols: [SharpProof.Attributes.Contract.ConditionalSymbol])
+        );
         var compilation = CSharpCompilation.Create(
             "PartialReferenceReturnEditing_" + Guid.NewGuid().ToString("N"),
-            [tree], TestMetadataReferences.WithSharpProof,
-            TestCompilation.CreateOptions(OutputKind.DynamicallyLinkedLibrary,
-                NullableContextOptions.Enable));
+            [tree],
+            TestMetadataReferences.WithSharpProof,
+            TestCompilation.CreateOptions(OutputKind.DynamicallyLinkedLibrary, NullableContextOptions.Enable)
+        );
         var model = compilation.GetSemanticModel(tree);
-        var methods = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>()
-            .Where(syntax => syntax.Identifier.ValueText == "Read").ToImmutableArray();
+        var methods = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+            .DescendantNodes()
+            .OfType<MethodDeclarationSyntax>()
+            .Where(syntax => syntax.Identifier.ValueText == "Read")
+            .ToImmutableArray();
         var definitionSyntax = methods.Single(syntax => syntax.Body == null);
         var implementationSyntax = methods.Single(syntax => syntax.Body != null);
-        var errors = compilation.GetDiagnostics()
-            .Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error).ToImmutableArray();
+        var errors = compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error).ToImmutableArray();
         if (mismatched)
         {
             Assert.That(errors, Has.Length.EqualTo(1));
@@ -61,20 +65,33 @@ public sealed class PartialReferenceReturnEditingRecoveryTests
         }
         var definition = model.GetDeclaredSymbol(definitionSyntax)!;
         var implementation = model.GetDeclaredSymbol(implementationSyntax)!;
+
         Assert.That(definition.PartialImplementationPart, Is.SameAs(implementation));
         Assert.That(implementation.PartialDefinitionPart, Is.SameAs(definition));
-        var call = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<InvocationExpressionSyntax>()
+
+        var call = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+            .DescendantNodes()
+            .OfType<InvocationExpressionSyntax>()
             .Single(syntax => syntax.Expression.ToString() == "Target.Read");
         var callOperation = model.GetOperation(call);
+
         Assert.That(callOperation, Is.InstanceOf<IInvocationOperation>());
+
         var target = ((IInvocationOperation)callOperation!).TargetMethod;
+
         Assert.That(target, Is.SameAs(definition));
+
         var binder = new ContractBinder(compilation);
+
         Assert.That(binder.GetClauseInventory(target).Callable, Is.SameAs(implementation));
+
         var ownImplementation = binder.Bind(implementation);
+
         Assert.That(ownImplementation.IsSuccess, Is.True, ownImplementation.Failure.ToString());
+
         var factory = new IrFactory();
         var result = new TotalContractBinder(compilation, factory).BindTotal(new TotalLoweringContext(factory, target));
+
         // The Total binder rejects constructed partial targets outright.
         Assert.That(result.IsSuccess, Is.False);
     }

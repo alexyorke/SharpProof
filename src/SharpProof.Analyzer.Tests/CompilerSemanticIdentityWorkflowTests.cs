@@ -30,10 +30,13 @@ public sealed class CompilerSemanticIdentityWorkflowTests
                         return {{parameter}};
                     }
                 }
-                """, []);
+                """,
+                []
+            );
             return (await InvocationFingerprintsAsync(compilation)).Single();
         }
         var first = await FingerprintAsync("value", "item");
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(first, Has.Length.EqualTo(64));
@@ -60,10 +63,13 @@ public sealed class CompilerSemanticIdentityWorkflowTests
                         return {{parameter}};
                     }
                 }
-                """, []);
+                """,
+                []
+            );
             return (await InvocationFingerprintsAsync(compilation)).Single();
         }
         var first = await FingerprintAsync("value", "outerItem", "innerItem");
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(first, Has.Length.EqualTo(64));
@@ -89,10 +95,13 @@ public sealed class CompilerSemanticIdentityWorkflowTests
                         return {{parameter}};
                     }
                 }
-                """, []);
+                """,
+                []
+            );
             return InvocationFingerprintsAsync(compilation);
         }
         var first = await FingerprintsAsync("value", "item");
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(first, Has.Length.EqualTo(2));
@@ -122,12 +131,16 @@ public sealed class CompilerSemanticIdentityWorkflowTests
                         return {{parameter}};
                     }
                 }
-                """, []);
+                """,
+                []
+            );
             Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
             Assert.That(AnalyzerTestHost.EmitImage(compilation), Is.Not.Empty);
             var tree = compilation.SyntaxTrees.Single();
             var model = compilation.GetSemanticModel(tree);
-            var ensures = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<InvocationExpressionSyntax>()
+            var ensures = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+                .DescendantNodes()
+                .OfType<InvocationExpressionSyntax>()
                 .Single(invocation => invocation.Expression.ToString() == "Contract.Ensures");
             var operation = (IInvocationOperation)model.GetOperation(ensures)!;
             var foundAnonymousParameter = false;
@@ -137,12 +150,16 @@ public sealed class CompilerSemanticIdentityWorkflowTests
             {
                 var current = pending.Peek();
                 pending = pending.Pop();
-                if (current is IParameterReferenceOperation parameterReference &&
-                    parameterReference.Parameter.ContainingSymbol is IMethodSymbol { MethodKind: MethodKind.AnonymousFunction } owner)
+                if (
+                    current is IParameterReferenceOperation parameterReference
+                    && parameterReference.Parameter.ContainingSymbol is IMethodSymbol { MethodKind: MethodKind.AnonymousFunction } owner
+                )
                 {
                     foundAnonymousParameter = true;
                     var declarations = owner.DeclaringSyntaxReferences.Select(reference => reference.GetSyntax().GetType().Name);
-                    TestContext.Out.WriteLine($"Compiler-owned query parameter: implicit={owner.IsImplicitlyDeclared}, declarations={string.Join(",", declarations)}");
+                    TestContext.Out.WriteLine(
+                        $"Compiler-owned query parameter: implicit={owner.IsImplicitlyDeclared}, declarations={string.Join(",", declarations)}"
+                    );
                 }
                 foreach (var child in current.ChildOperations)
                 {
@@ -154,6 +171,7 @@ public sealed class CompilerSemanticIdentityWorkflowTests
             return SemanticClaimIdentity.CreateInvocationFingerprint(operation, method, method, usesCompanion: false);
         }
         var first = await FingerprintAsync("value", "item");
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(first, Has.Length.EqualTo(64));
@@ -183,10 +201,13 @@ public sealed class CompilerSemanticIdentityWorkflowTests
                         First();
                     }
                 }
-                """, []);
+                """,
+                []
+            );
             return (await InvocationFingerprintsAsync(compilation)).Single();
         }
         var first = await FingerprintAsync("Left", "Right", "Left");
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(first, Has.Length.EqualTo(64));
@@ -200,18 +221,23 @@ public sealed class CompilerSemanticIdentityWorkflowTests
     [TestCase("value > 1.25m", "renamed > 1.25m", "value > 2.25m", "decimal")]
     [TestCase("value is string", "renamed is string", "value is System.Exception", "object")]
     public async Task PredicateConstantsAndTypeTestsRetainTheirSemanticIdentity(
-        string predicate, string renamed, string changed, string type)
+        string predicate,
+        string renamed,
+        string changed,
+        string type
+    )
     {
         System.ArgumentNullException.ThrowIfNull(changed);
         System.ArgumentNullException.ThrowIfNull(predicate);
         System.ArgumentNullException.ThrowIfNull(renamed);
         System.ArgumentNullException.ThrowIfNull(type);
+
         var first = await PredicateFingerprintAsync(predicate, type, "value");
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(first, Has.Length.EqualTo(64));
-            Assert.That(await PredicateFingerprintAsync(renamed, type, "renamed"),
-                Is.EqualTo(first));
+            Assert.That(await PredicateFingerprintAsync(renamed, type, "renamed"), Is.EqualTo(first));
             Assert.That(await PredicateFingerprintAsync(changed, type, "value"), Is.Not.EqualTo(first));
         }
     }
@@ -230,8 +256,11 @@ public sealed class CompilerSemanticIdentityWorkflowTests
                     Contract.Ensures(Second != null);
                 }
             }
-            """, []);
+            """,
+            []
+        );
         var fingerprints = await InvocationFingerprintsAsync(compilation);
+
         Assert.That(fingerprints, Has.Length.EqualTo(2));
         Assert.That(fingerprints[0], Is.Not.EqualTo(fingerprints[1]));
     }
@@ -251,8 +280,11 @@ public sealed class CompilerSemanticIdentityWorkflowTests
                     Local(0);
                 }
             }
-            """, []);
+            """,
+            []
+        );
         var fingerprints = await InvocationFingerprintsAsync(compilation);
+
         Assert.That(fingerprints, Has.Length.EqualTo(2));
         Assert.That(fingerprints[0], Is.Not.EqualTo(fingerprints[1]));
     }
@@ -270,7 +302,9 @@ public sealed class CompilerSemanticIdentityWorkflowTests
                     Contract.Ensures({{predicate}});
                 }
             }
-            """, []);
+            """,
+            []
+        );
         return (await InvocationFingerprintsAsync(compilation)).Single();
     }
 
@@ -284,11 +318,15 @@ public sealed class CompilerSemanticIdentityWorkflowTests
                 using SharpProof.Attributes;
                 int value = 1;
                 Contract.Ensures(value > {{bound}});
-                """, [], filePath: "program.cs");
+                """,
+                [],
+                filePath: "program.cs"
+            );
             compilation = compilation.WithOptions(compilation.Options.WithOutputKind(OutputKind.ConsoleApplication));
             return (await InvocationFingerprintsAsync(compilation)).Single();
         }
         var first = await FingerprintAsync(0);
+
         Assert.That(await FingerprintAsync(0), Is.EqualTo(first));
         Assert.That(await FingerprintAsync(1), Is.Not.EqualTo(first));
     }
@@ -306,10 +344,14 @@ public sealed class CompilerSemanticIdentityWorkflowTests
                     private int Value;
                     internal void Run() { Contract.Ensures(Value > 0); }
                 }
-                """, [], filePath: path);
+                """,
+                [],
+                filePath: path
+            );
             return (await InvocationFingerprintsAsync(compilation)).Single();
         }
         var first = await FingerprintAsync("first.cs");
+
         Assert.That(await FingerprintAsync("first.cs"), Is.EqualTo(first));
         Assert.That(await FingerprintAsync("second.cs"), Is.Not.EqualTo(first));
     }
@@ -330,10 +372,13 @@ public sealed class CompilerSemanticIdentityWorkflowTests
                         return Local();
                     };
                 }
-                """, []);
+                """,
+                []
+            );
             return (await InvocationFingerprintsAsync(compilation)).Single();
         }
         var first = await FingerprintAsync("Work");
+
         Assert.That(await FingerprintAsync("Work"), Is.EqualTo(first));
         Assert.That(await FingerprintAsync("Renamed"), Is.Not.EqualTo(first));
     }
@@ -347,10 +392,13 @@ public sealed class CompilerSemanticIdentityWorkflowTests
             System.ArgumentNullException.ThrowIfNull(inner);
             System.ArgumentNullException.ThrowIfNull(outer);
             System.ArgumentNullException.ThrowIfNull(parameter);
-            var query = $"from {outer} in new[] {{ {parameter} }} select " +
-                (extractInsideSelector
-                    ? $"(from {inner} in new[] {{ {outer} }} select {inner}).Single()"
-                    : $"from {inner} in new[] {{ {outer} }} select {inner}");
+            var query =
+                $"from {outer} in new[] {{ {parameter} }} select "
+                + (
+                    extractInsideSelector
+                        ? $"(from {inner} in new[] {{ {outer} }} select {inner}).Single()"
+                        : $"from {inner} in new[] {{ {outer} }} select {inner}"
+                );
             var result = "(" + query + ").Single()" + (extractInsideSelector ? "" : ".Single()");
             var compilation = AnalyzerTestHost.CreateCompilation(
                 $$"""
@@ -362,16 +410,17 @@ public sealed class CompilerSemanticIdentityWorkflowTests
                         return {{result}};
                     }
                 }
-                """, [], filePath: "query-valued-selector.cs");
-            Assert.That(compilation.GetDiagnostics().Where(static diagnostic =>
-                diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+                """,
+                [],
+                filePath: "query-valued-selector.cs"
+            );
+            Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
             var image = AnalyzerTestHost.EmitImage(compilation);
             var runtime = new System.Runtime.Loader.AssemblyLoadContext("QueryValueControl", isCollectible: true);
             try
             {
                 using var stream = new MemoryStream((image).ToArray(), writable: false);
-                var method = runtime.LoadFromStream(stream).GetType("QueryValueControl", throwOnError: true)!
-                    .GetMethod("Root")!;
+                var method = runtime.LoadFromStream(stream).GetType("QueryValueControl", throwOnError: true)!.GetMethod("Root")!;
                 using (Assert.EnterMultipleScope())
                 {
                     Assert.That(method.Invoke(null, [7]), Is.EqualTo(7));
@@ -385,12 +434,14 @@ public sealed class CompilerSemanticIdentityWorkflowTests
             return (await InvocationFingerprintsAsync(compilation)).Single();
         }
         var first = await FingerprintAsync("value", "outerValue", "innerValue");
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(first, Has.Length.EqualTo(64));
             Assert.That(await FingerprintAsync("renamedValue", "renamedOuter", "renamedInner"), Is.EqualTo(first));
         }
     }
+
     [Test]
     public async Task QueryValuedSelectorSiblingsKeepDistinctRolesAcrossRenames()
     {
@@ -399,8 +450,9 @@ public sealed class CompilerSemanticIdentityWorkflowTests
             System.ArgumentNullException.ThrowIfNull(inner);
             System.ArgumentNullException.ThrowIfNull(outer);
             System.ArgumentNullException.ThrowIfNull(parameter);
-            var result = $"(from {outer} in new[] {{ {parameter} }} select " +
-                $"from {inner} in new[] {{ {outer} }} select {inner}).Single().Single()";
+            var result =
+                $"(from {outer} in new[] {{ {parameter} }} select "
+                + $"from {inner} in new[] {{ {outer} }} select {inner}).Single().Single()";
             var compilation = AnalyzerTestHost.CreateCompilation(
                 $$"""
                 using System.Linq;
@@ -412,16 +464,17 @@ public sealed class CompilerSemanticIdentityWorkflowTests
                         return {{result}};
                     }
                 }
-                """, [], filePath: "query-valued-selector-roles.cs");
-            Assert.That(compilation.GetDiagnostics().Where(static diagnostic =>
-                diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+                """,
+                [],
+                filePath: "query-valued-selector-roles.cs"
+            );
+            Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
             var image = AnalyzerTestHost.EmitImage(compilation);
             var runtime = new System.Runtime.Loader.AssemblyLoadContext("DistinctQueryRoleControl", isCollectible: true);
             try
             {
                 using var stream = new MemoryStream((image).ToArray(), writable: false);
-                var method = runtime.LoadFromStream(stream).GetType("DistinctQueryRoleControl", throwOnError: true)!
-                    .GetMethod("Root")!;
+                var method = runtime.LoadFromStream(stream).GetType("DistinctQueryRoleControl", throwOnError: true)!.GetMethod("Root")!;
                 using (Assert.EnterMultipleScope())
                 {
                     Assert.That(method.Invoke(null, [7]), Is.EqualTo(7));
@@ -435,6 +488,7 @@ public sealed class CompilerSemanticIdentityWorkflowTests
             return InvocationFingerprintsAsync(compilation);
         }
         var first = await FingerprintsAsync("value", "outerValue", "innerValue");
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(first, Has.Length.EqualTo(2));
@@ -443,24 +497,28 @@ public sealed class CompilerSemanticIdentityWorkflowTests
             Assert.That(await FingerprintsAsync("renamedValue", "renamedOuter", "renamedInner"), Is.EqualTo(first));
         }
     }
-    private static async Task<ImmutableArray<string>> InvocationFingerprintsAsync(Microsoft.CodeAnalysis.CSharp.CSharpCompilation compilation)
+
+    private static async Task<ImmutableArray<string>> InvocationFingerprintsAsync(
+        Microsoft.CodeAnalysis.CSharp.CSharpCompilation compilation
+    )
     {
         System.ArgumentNullException.ThrowIfNull(compilation);
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic =>
-            diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         Assert.That(AnalyzerTestHost.EmitImage(compilation), Is.Not.Empty);
         var tree = compilation.SyntaxTrees.Single();
         var model = compilation.GetSemanticModel(tree);
-        return (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<InvocationExpressionSyntax>()
+        return (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+            .DescendantNodes()
+            .OfType<InvocationExpressionSyntax>()
             .Select(syntax => (IInvocationOperation)model.GetOperation(syntax)!)
             .Where(invocation => invocation.TargetMethod.Name == "Ensures")
             .Select(invocation =>
             {
                 System.ArgumentNullException.ThrowIfNull(invocation);
                 var method = (IMethodSymbol)model.GetEnclosingSymbol(invocation.Syntax.SpanStart)!;
-                return SemanticClaimIdentity.CreateInvocationFingerprint(invocation, method, method,
-                    usesCompanion: false);
-            }).ToImmutableArray();
+                return SemanticClaimIdentity.CreateInvocationFingerprint(invocation, method, method, usesCompanion: false);
+            })
+            .ToImmutableArray();
     }
 
     [Test]
@@ -469,6 +527,7 @@ public sealed class CompilerSemanticIdentityWorkflowTests
         var first = await FingerprintAsync("Left", "Right", "Left");
         var renamed = await FingerprintAsync("RenamedLeft", "RenamedRight", "RenamedLeft");
         var second = await FingerprintAsync("Left", "Right", "Right");
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(renamed, Is.EqualTo(first));
@@ -493,17 +552,20 @@ public sealed class CompilerSemanticIdentityWorkflowTests
                     Local();
                 }
             }
-            """, []);
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic =>
-            diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+            """,
+            []
+        );
+        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         var tree = compilation.SyntaxTrees.Single();
         var model = compilation.GetSemanticModel(tree);
-        var local = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<LocalFunctionStatementSyntax>().Single();
+        var local = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+            .DescendantNodes()
+            .OfType<LocalFunctionStatementSyntax>()
+            .Single();
         var method = (IMethodSymbol)model.GetDeclaredSymbol(local)!;
         var syntax = local.DescendantNodes().OfType<InvocationExpressionSyntax>().Single();
         var invocation = (IInvocationOperation)model.GetOperation(syntax)!;
         Assert.That(invocation.TargetMethod.Name, Is.EqualTo("Ensures"));
-        return SemanticClaimIdentity.CreateInvocationFingerprint(invocation, method, method,
-            usesCompanion: false);
+        return SemanticClaimIdentity.CreateInvocationFingerprint(invocation, method, method, usesCompanion: false);
     }
 }

@@ -21,12 +21,21 @@ internal sealed partial class WorkerTests
             """;
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(source);
         CompilerManifestArtifactJson.DeserializePrepared(
-            CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken), out var preparations, cancellationToken: TestContext.CurrentContext.CancellationToken);
+            CompilerManifestArtifactJson.SerializeProducerValidated(
+                artifact,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            ),
+            out var preparations,
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
         var preparation = preparations.Single();
+
         Assert.That(preparation.IsSuccess, Is.True, preparation.FailureReason.ToString());
         Assert.That(preparation.Total, Is.Not.Null);
+
         var total = preparation.Total!;
         var claim = preparation.EffectClaims.Single();
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(claim.ContractKind, Is.EqualTo(WorkerEffectContractKind.AllowedCapabilities));
@@ -35,12 +44,22 @@ internal sealed partial class WorkerTests
             Assert.That(total.IsBodyAbstraction, Is.False);
             Assert.That(total.EffectsCompleteAtEntry, Is.True);
         }
+
         var instructions = total.Program.Blocks.SelectMany(block => block.Instructions).ToImmutableArray();
         var call = instructions.OfType<IrCallInstruction>().Single();
+
         Assert.That(IrOpaqueCallSite.Effects(total.Program.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
-        Assert.That(instructions.OfType<IrHavocInstruction>().Any(instruction =>
-            instruction.Origin == IrHavocOrigin.Approximation), Is.True);
-        var native = await NativeEffectSiteVerifier.VerifyCapabilitiesAsync(preparation, new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
+        Assert.That(
+            instructions.OfType<IrHavocInstruction>().Any(instruction => instruction.Origin == IrHavocOrigin.Approximation),
+            Is.True
+        );
+
+        var native = await NativeEffectSiteVerifier.VerifyCapabilitiesAsync(
+            preparation,
+            new WorkerBudgets(),
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(native.Outcome, Is.Null);
@@ -53,8 +72,8 @@ internal sealed partial class WorkerTests
         var request = await project.CreateRequestAsync(cacheEnabled: false);
         using var worker = SharpProofWorker.Create(request.Budgets);
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
-        var result = AssertClaimVerdict(response, WorkerClaimOutcome.Unknown, WorkerClaimReason.UnsupportedBody,
-            WorkerVacuityKind.None);
+        var result = AssertClaimVerdict(response, WorkerClaimOutcome.Unknown, WorkerClaimReason.UnsupportedBody, WorkerVacuityKind.None);
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));

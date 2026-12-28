@@ -16,8 +16,10 @@ public sealed class UnmodeledStructFieldStoreLoweringTests
     public void TheHolderAndTheValueMustLower(string members, bool exact)
     {
         ArgumentNullException.ThrowIfNull(members);
+
         using var subject = TypedProgramSubject.Create(members, Types);
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+
         Assert.That(lowering.IsExact, Is.EqualTo(exact), lowering.Classification.Abstention.ToString());
     }
 }

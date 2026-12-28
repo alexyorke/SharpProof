@@ -22,16 +22,33 @@ internal sealed partial class NativeSpecifiedCallTests
     {
         ArgumentNullException.ThrowIfNull(key);
         ArgumentNullException.ThrowIfNull(value);
-        await CheckInterfaceArrayEffects("[DoesNotThrow, ZeroAllocations, EnforcePure]",
+
+        await CheckInterfaceArrayEffects(
+            "[DoesNotThrow, ZeroAllocations, EnforcePure]",
             "System.Collections.Generic.KeyValuePair<" + key + ", " + value + "> pair",
-            "return pair." + (readValue ? "Value" : "Key") + ";", true, true, true, result: readValue ? value : key);
+            "return pair." + (readValue ? "Value" : "Key") + ";",
+            true,
+            true,
+            true,
+            result: readValue ? value : key
+        );
     }
+
     [TestCase(false)]
     [TestCase(true)]
     public async Task KeyValuePairGetterPreservesReceiverEvaluationFaults(bool readValue)
     {
-        var preparation = Prepare("[DoesNotThrow] public static int Target(System.Collections.Generic.KeyValuePair<int, int>[] pairs, int index) { return pairs[index]." + (readValue ? "Value" : "Key") + "; }");
-        var verified = await NativeExceptionEffectVerifier.VerifyAsync(preparation, new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var preparation = Prepare(
+            "[DoesNotThrow] public static int Target(System.Collections.Generic.KeyValuePair<int, int>[] pairs, int index) { return pairs[index]."
+                + (readValue ? "Value" : "Key")
+                + "; }"
+        );
+        var verified = await NativeExceptionEffectVerifier.VerifyAsync(
+            preparation,
+            new WorkerBudgets(),
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+
         Assert.That(verified.Outcome, Is.TypeOf<RefutedOutcome>(), verified.Reason.ToString());
     }
 
@@ -39,9 +56,18 @@ internal sealed partial class NativeSpecifiedCallTests
     [TestCase(true)]
     public async Task KeyValuePairGetterPreservesAmbientArrayMutation(bool readValue)
     {
-        var preparation = Prepare("[EnforcePure] public static int Target(System.Collections.Generic.KeyValuePair<int, int> pair, int[] data) { " +
-            "SharpProof.Attributes.Contract.Requires(data != null && data.Length > 0); data[0] = 7; return pair." + (readValue ? "Value" : "Key") + "; }");
-        var verified = await NativeEffectSiteVerifier.VerifyPurityAsync(preparation, new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var preparation = Prepare(
+            "[EnforcePure] public static int Target(System.Collections.Generic.KeyValuePair<int, int> pair, int[] data) { "
+                + "SharpProof.Attributes.Contract.Requires(data != null && data.Length > 0); data[0] = 7; return pair."
+                + (readValue ? "Value" : "Key")
+                + "; }"
+        );
+        var verified = await NativeEffectSiteVerifier.VerifyPurityAsync(
+            preparation,
+            new WorkerBudgets(),
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+
         Assert.That(verified.Outcome, Is.TypeOf<RefutedOutcome>(), verified.Reason.ToString());
     }
 }

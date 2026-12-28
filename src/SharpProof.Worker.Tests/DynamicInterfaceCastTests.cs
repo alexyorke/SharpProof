@@ -33,7 +33,9 @@ public sealed class DynamicInterfaceCastTests
     [TestCase("[DoesNotThrow] public static bool M(object o) => o is IFoo;")]
     [TestCase("[EnforcePure] public static bool M(object o) => o is IFoo;")]
     [TestCase("[ZeroAllocations] public static bool M(object o) => o is IFoo;")]
-    [TestCase("public static bool M(object o) { Contract.Ensures(Contract.Result<bool>()); var a = o is IFoo; var b = o is IFoo; return a == b; }")]
+    [TestCase(
+        "public static bool M(object o) { Contract.Ensures(Contract.Result<bool>()); var a = o is IFoo; var b = o is IFoo; return a == b; }"
+    )]
     [TestCase("[DoesNotThrow] public static bool M(Base o) => o is IFoo;")]
     [TestCase("[DoesNotThrow] public static object M(object o) => o as IFoo;")]
     [TestCase("[EnforcePure] public static object M(object o) => o as IFoo;")]
@@ -49,7 +51,9 @@ public sealed class DynamicInterfaceCastTests
     [TestCase("static bool H(object o) => o is IFoo; [DoesNotThrow] public static bool M(object o) => H(o);")]
     // The program's own object: the answer is its code's, not the C# conversion's.
     [TestCase("public static bool M() { Contract.Ensures(!Contract.Result<bool>()); object o = new Castable(); return o is IFoo; }")]
-    [TestCase("public static bool M() { Contract.Ensures(Contract.Result<bool>()); object o = new Castable(); return (o as IFoo) == null; }")]
+    [TestCase(
+        "public static bool M() { Contract.Ensures(Contract.Result<bool>()); object o = new Castable(); return (o as IFoo) == null; }"
+    )]
     [TestCase("[DoesNotThrow] public static bool M() { object o = new Castable(); return o is IFoo; }")]
     // And a cast that succeeds is not refuted.
     [TestCase("[DoesNotThrow] public static void M() { object o = new Castable(); var f = (IFoo)o; }")]
@@ -59,16 +63,27 @@ public sealed class DynamicInterfaceCastTests
     [TestCase("[DoesNotThrow] public static void M(IFoo f) { IFoo[] a = [f]; }")]
     [TestCase("static void P(params IFoo[] a) { } [DoesNotThrow] public static void M(IFoo f) { P(f); }")]
     [TestCase("[DoesNotThrow] public static void M(IFoo f) { var l = new List<IFoo>(); l.Add(f); }")]
-    [TestCase("public static int M(List<IFoo> a, IFoo f) { Contract.Requires(a != null && a.Count > 0); Contract.Ensures(Contract.Result<int>() > 0); a[0] = f; return a.Count; }")]
-    [TestCase("public static int M(List<IFoo> a, IFoo f) { Contract.Requires(a != null); Contract.Ensures(Contract.Result<int>() > 0); a.Add(f); return a.Count; }")]
-    [TestCase("public static int M(List<IFoo> a, IFoo f) { Contract.Requires(a != null); Contract.Ensures(Contract.Result<int>() > 0); a.Insert(0, f); return a.Count; }")]
+    [TestCase(
+        "public static int M(List<IFoo> a, IFoo f) { Contract.Requires(a != null && a.Count > 0); Contract.Ensures(Contract.Result<int>() > 0); a[0] = f; return a.Count; }"
+    )]
+    [TestCase(
+        "public static int M(List<IFoo> a, IFoo f) { Contract.Requires(a != null); Contract.Ensures(Contract.Result<int>() > 0); a.Add(f); return a.Count; }"
+    )]
+    [TestCase(
+        "public static int M(List<IFoo> a, IFoo f) { Contract.Requires(a != null); Contract.Ensures(Contract.Result<int>() > 0); a.Insert(0, f); return a.Count; }"
+    )]
     [TestCase("[DoesNotThrow] public static void M(IFoo f) { var l = new Stack<IFoo>(); l.Push(f); }")]
     [TestCase("[DoesNotThrow] public static void M(IFoo f) { var l = new Queue<IFoo>(); l.Enqueue(f); }")]
-    [TestCase("public static bool M(Queue<IFoo> q, IFoo f) { Contract.Requires(q != null && q.Count == 0 && f != null); Contract.Ensures(Contract.Result<bool>()); q.Enqueue(f); if (q.Count != 1) return true; return q.Dequeue() == f; }")]
-    [TestCase("public static bool M(Stack<IFoo> s, IFoo f) { Contract.Requires(s != null && s.Count == 0 && f != null); Contract.Ensures(Contract.Result<bool>()); s.Push(f); if (s.Count != 1) return true; return s.Pop() == f; }")]
+    [TestCase(
+        "public static bool M(Queue<IFoo> q, IFoo f) { Contract.Requires(q != null && q.Count == 0 && f != null); Contract.Ensures(Contract.Result<bool>()); q.Enqueue(f); if (q.Count != 1) return true; return q.Dequeue() == f; }"
+    )]
+    [TestCase(
+        "public static bool M(Stack<IFoo> s, IFoo f) { Contract.Requires(s != null && s.Count == 0 && f != null); Contract.Ensures(Contract.Result<bool>()); s.Push(f); if (s.Count != 1) return true; return s.Pop() == f; }"
+    )]
     public async Task ClaimsOverAnInterfaceCheckStayUnknown(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
+
         Assert.That((await ResultAsync(member)).Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
     }
 
@@ -85,7 +100,9 @@ public sealed class DynamicInterfaceCastTests
     public async Task ClaimsThatRunNoObjectCodeAreProven(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
+
         var result = await ResultAsync(member);
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
@@ -96,8 +113,10 @@ public sealed class DynamicInterfaceCastTests
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete), response.FailureReason.ToString());
-        var claim = response.Manifest.Claims.Single(static claim => claim.CallableId.Contains("C.M", StringComparison.Ordinal) &&
-            claim.Kind is WorkerClaimKind.Postcondition or WorkerClaimKind.Effect);
+        var claim = response.Manifest.Claims.Single(static claim =>
+            claim.CallableId.Contains("C.M", StringComparison.Ordinal)
+            && claim.Kind is WorkerClaimKind.Postcondition or WorkerClaimKind.Effect
+        );
         return response.ClaimResults.Single(result => result.ClaimId == claim.ClaimId);
     }
 }

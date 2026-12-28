@@ -26,13 +26,16 @@ public sealed class InterpolatedStringSpliceAllocationTests
     [TestCase("return $\"{(string)(a + e)}{a}\".Length;", "return (a + e + a).Length;")]
     [TestCase("int i = x; return (\"q\" + $\"{i}\").Length;", "int i = x; var t = $\"{i}\"; return (\"q\" + t).Length;")]
     [TestCase("int i = x; return ($\"{i}\" + \"q\" + a).Length;", "int i = x; var t = $\"{i}\"; return (t + \"q\" + a).Length;")]
-    [TestCase("int i = x; string s = a; s += $\"{i}\"; return s.Length;",
-        "int i = x; string s = a; var t = $\"{i}\"; s += t; return s.Length;")]
+    [TestCase(
+        "int i = x; string s = a; s += $\"{i}\"; return s.Length;",
+        "int i = x; string s = a; var t = $\"{i}\"; s += t; return s.Length;"
+    )]
     [TestCase("return $\"{$\"{x}\"}{a}\".Length;", "var t = $\"{x}\"; return $\"{t}{a}\".Length;")]
     public void InterpolationAllocatesAndEvaluatesAsItsSplicedForm(string body, string reference)
     {
         System.ArgumentNullException.ThrowIfNull(body);
         System.ArgumentNullException.ThrowIfNull(reference);
+
         var source = Source(body);
         var explicitSource = Source(reference);
         foreach (var optimization in OptimizationLevels())
@@ -71,8 +74,14 @@ public sealed class InterpolatedStringSpliceAllocationTests
     private static string Source(string body)
     {
         System.ArgumentNullException.ThrowIfNull(body);
-        return "using SharpProof.Attributes; public static class C { [ZeroAllocations] public static int Target(int x) { " +
-            "string a = " + A + "; string e = " + E + "; " + body + " } }";
+        return "using SharpProof.Attributes; public static class C { [ZeroAllocations] public static int Target(int x) { "
+            + "string a = "
+            + A
+            + "; string e = "
+            + E
+            + "; "
+            + body
+            + " } }";
     }
 
     private static (long Bytes, int Value) Measure(string source, OptimizationLevel optimization, int input)
@@ -89,13 +98,19 @@ public sealed class InterpolatedStringSpliceAllocationTests
             var run = context.LoadFromStream(image).GetType("C")!.GetMethod("Target")!.CreateDelegate<Func<int, int>>();
             var value = 0;
             for (var repeat = 0; repeat < 3; repeat++)
-            { value = run(input); }
+            {
+                value = run(input);
+            }
             var before = GC.GetAllocatedBytesForCurrentThread();
             for (var repeat = 0; repeat < 32; repeat++)
-            { value = run(input); }
+            {
+                value = run(input);
+            }
             return ((GC.GetAllocatedBytesForCurrentThread() - before) / 32, value);
         }
         finally
-        { context.Unload(); }
+        {
+            context.Unload();
+        }
     }
 }

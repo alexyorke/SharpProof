@@ -20,17 +20,10 @@ public sealed partial class WorkerMsBuildIntegrationTests
     public async Task VerifierLaunchPreservesPercentCharactersInPaths()
     {
         RequireContainerWorker();
-        using var project = await ConsumerProject.CreateWithPercentPathAsync(
-            IdentitySource, [("TargetFrameworks", "netstandard2.0")]);
-        var requestPath = project.VerifyOutputPath(
-            "netstandard2.0",
-            "request.json");
-        var resultPath = project.VerifyOutputPath(
-            "netstandard2.0",
-            "result.json");
-        var manifestPath = project.VerifyOutputPath(
-            "netstandard2.0",
-            "compiler-manifest.json");
+        using var project = await ConsumerProject.CreateWithPercentPathAsync(IdentitySource, [("TargetFrameworks", "netstandard2.0")]);
+        var requestPath = project.VerifyOutputPath("netstandard2.0", "request.json");
+        var resultPath = project.VerifyOutputPath("netstandard2.0", "result.json");
+        var manifestPath = project.VerifyOutputPath("netstandard2.0", "compiler-manifest.json");
 
         var build = await project.BuildAsync(verify: true, []);
 
@@ -47,38 +40,34 @@ public sealed partial class WorkerMsBuildIntegrationTests
     public async Task LongLocalPublicationPathsWorkInTheContainer()
     {
         RequireContainerWorker();
-        using var project = await ConsumerProject.CreateConfiguredAsync(
-            IdentitySource, [("TargetFrameworks", "netstandard2.0")]);
+        using var project = await ConsumerProject.CreateConfiguredAsync(IdentitySource, [("TargetFrameworks", "netstandard2.0")]);
         var segment = new string('l', 48);
-        var publicationDirectory = Path.Combine(
-            project.Root,
-            segment + "1",
-            segment + "2",
-            segment + "3",
-            segment + "4",
-            segment + "5");
+        var publicationDirectory = Path.Combine(project.Root, segment + "1", segment + "2", segment + "3", segment + "4", segment + "5");
         Directory.CreateDirectory(publicationDirectory);
-        var configuredRequestPath = Path.Combine(
-            publicationDirectory, "request.json");
-        var configuredResultPath = Path.Combine(
-            publicationDirectory, "result.json");
-        var configuredManifestPath = Path.Combine(
-            publicationDirectory, "manifest.json");
-        var effectiveDirectory = Path.Combine(
-            publicationDirectory, "netstandard2.0");
+        var configuredRequestPath = Path.Combine(publicationDirectory, "request.json");
+        var configuredResultPath = Path.Combine(publicationDirectory, "result.json");
+        var configuredManifestPath = Path.Combine(publicationDirectory, "manifest.json");
+        var effectiveDirectory = Path.Combine(publicationDirectory, "netstandard2.0");
         var requestPath = Path.Combine(effectiveDirectory, "request.json");
         var resultPath = Path.Combine(effectiveDirectory, "result.json");
         var manifestPath = Path.Combine(effectiveDirectory, "manifest.json");
         var sarifPath = Path.Combine(publicationDirectory, "result.sarif");
-        var effectiveSarifPath = Path.Combine(
-            publicationDirectory,
-            "netstandard2.0",
-            Path.GetFileName(sarifPath));
+        var effectiveSarifPath = Path.Combine(publicationDirectory, "netstandard2.0", Path.GetFileName(sarifPath));
         var cachePath = Path.Combine(publicationDirectory, "cache");
+
         Assert.That(resultPath.Length, Is.GreaterThan(260));
 
         var dotnet = await project.BuildAsync(
-            verify: true, [("SharpProofVerifyRequestFile", configuredRequestPath), ("SharpProofVerifyResultFile", configuredResultPath), ("SharpProofCompilerManifestFile", configuredManifestPath), ("SharpProofVerifyCacheDirectory", cachePath), ("SharpProofVerifySarifFile", sarifPath)]);
+            verify: true,
+            [
+                ("SharpProofVerifyRequestFile", configuredRequestPath),
+                ("SharpProofVerifyResultFile", configuredResultPath),
+                ("SharpProofCompilerManifestFile", configuredManifestPath),
+                ("SharpProofVerifyCacheDirectory", cachePath),
+                ("SharpProofVerifySarifFile", sarifPath),
+            ]
+        );
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(dotnet.ExitCode, Is.Zero, dotnet.Output);
@@ -94,6 +83,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     {
         RequireContainerWorker();
         using var project = await ConsumerProject.CreateWithLongPathAsync(IdentitySource);
+
         Assert.That(project.Root.Length, Is.GreaterThan(239));
 
         var restore = await project.RestoreAsync([]);
@@ -103,12 +93,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
         {
             Assert.That(restore.ExitCode, Is.Zero, restore.Output);
             Assert.That(build.ExitCode, Is.Zero, build.Output);
-            Assert.That(
-                File.Exists(project.VerifyOutputPath(
-                    "netstandard2.0",
-                    "result.json")),
-                Is.True,
-                build.Output);
+            Assert.That(File.Exists(project.VerifyOutputPath("netstandard2.0", "result.json")), Is.True, build.Output);
         }
     }
 
@@ -116,35 +101,38 @@ public sealed partial class WorkerMsBuildIntegrationTests
     public async Task PublicationStagesAFullSetBeforeCommittingLongSarifBasename()
     {
         RequireContainerWorker();
-        using var project = await ConsumerProject.CreateConfiguredAsync(
-            IdentitySource, [("TargetFrameworks", "netstandard2.0")]);
-        var publicationDirectory = Directory.CreateDirectory(
-            Path.Combine(project.Root, "long-basename-publication"));
-        var configuredRequestPath = Path.Combine(
-            publicationDirectory.FullName, "request.json");
-        var configuredResultPath = Path.Combine(
-            publicationDirectory.FullName, "result.json");
-        var configuredManifestPath = Path.Combine(
-            publicationDirectory.FullName, "compiler-manifest.json");
-        var effectiveDirectory = Path.Combine(
-            publicationDirectory.FullName, "netstandard2.0");
+        using var project = await ConsumerProject.CreateConfiguredAsync(IdentitySource, [("TargetFrameworks", "netstandard2.0")]);
+        var publicationDirectory = Directory.CreateDirectory(Path.Combine(project.Root, "long-basename-publication"));
+        var configuredRequestPath = Path.Combine(publicationDirectory.FullName, "request.json");
+        var configuredResultPath = Path.Combine(publicationDirectory.FullName, "result.json");
+        var configuredManifestPath = Path.Combine(publicationDirectory.FullName, "compiler-manifest.json");
+        var effectiveDirectory = Path.Combine(publicationDirectory.FullName, "netstandard2.0");
         var requestPath = Path.Combine(effectiveDirectory, "request.json");
         var resultPath = Path.Combine(effectiveDirectory, "result.json");
-        var manifestPath = Path.Combine(
-            effectiveDirectory, "compiler-manifest.json");
-        var sarifPath = Path.Combine(
-            publicationDirectory.FullName,
-            new string('s', 220) + ".sarif");
-        var effectiveSarifPath = Path.Combine(
-            publicationDirectory.FullName,
-            "netstandard2.0",
-            Path.GetFileName(sarifPath));
+        var manifestPath = Path.Combine(effectiveDirectory, "compiler-manifest.json");
+        var sarifPath = Path.Combine(publicationDirectory.FullName, new string('s', 220) + ".sarif");
+        var effectiveSarifPath = Path.Combine(publicationDirectory.FullName, "netstandard2.0", Path.GetFileName(sarifPath));
+
         Assert.That(Path.GetFileName(sarifPath).Length, Is.EqualTo(226));
 
         var first = await project.BuildAsync(
-            verify: true, [("SharpProofVerifyRequestFile", configuredRequestPath), ("SharpProofVerifyResultFile", configuredResultPath), ("SharpProofCompilerManifestFile", configuredManifestPath), ("SharpProofVerifySarifFile", sarifPath)]);
+            verify: true,
+            [
+                ("SharpProofVerifyRequestFile", configuredRequestPath),
+                ("SharpProofVerifyResultFile", configuredResultPath),
+                ("SharpProofCompilerManifestFile", configuredManifestPath),
+                ("SharpProofVerifySarifFile", sarifPath),
+            ]
+        );
         var second = await project.BuildAsync(
-            verify: true, [("SharpProofVerifyRequestFile", configuredRequestPath), ("SharpProofVerifyResultFile", configuredResultPath), ("SharpProofCompilerManifestFile", configuredManifestPath), ("SharpProofVerifySarifFile", sarifPath)]);
+            verify: true,
+            [
+                ("SharpProofVerifyRequestFile", configuredRequestPath),
+                ("SharpProofVerifyResultFile", configuredResultPath),
+                ("SharpProofCompilerManifestFile", configuredManifestPath),
+                ("SharpProofVerifySarifFile", sarifPath),
+            ]
+        );
 
         using (Assert.EnterMultipleScope())
         {
@@ -156,10 +144,8 @@ public sealed partial class WorkerMsBuildIntegrationTests
             Assert.That(File.Exists(effectiveSarifPath), Is.True, second.Output);
         }
 
-        var request = WorkerProtocolJson.DeserializeRequest(
-            await File.ReadAllTextAsync(requestPath))!;
-        var response = WorkerProtocolJson.DeserializeResponse(
-            await File.ReadAllTextAsync(resultPath))!;
+        var request = WorkerProtocolJson.DeserializeRequest(await File.ReadAllTextAsync(requestPath))!;
+        var response = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(resultPath))!;
         await AssertPublicationBindingAsync(request, response);
     }
 
@@ -170,27 +156,21 @@ public sealed partial class WorkerMsBuildIntegrationTests
         using var project = await ConsumerProject.CreateAsync(IdentitySource);
 
         var build = await BuildOkAsync(project.BuildAsync(verify: true, []));
+
         Assert.That(File.Exists(project.CompilerManifestPath), Is.True);
+
         var manifest = await File.ReadAllTextAsync(project.CompilerManifestPath);
-        var request = WorkerProtocolJson.DeserializeRequest(
-            await File.ReadAllTextAsync(project.RequestPath))!;
-        var response = WorkerProtocolJson.DeserializeResponse(
-            await File.ReadAllTextAsync(project.ResultPath))!;
+        var request = WorkerProtocolJson.DeserializeRequest(await File.ReadAllTextAsync(project.RequestPath))!;
+        var response = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(project.ResultPath))!;
         await AssertPublicationBindingAsync(request, response);
+
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(
-                project.CompilerManifestPath,
-                Does.Contain(
-                    Path.Combine("Release", "net8.0", "SharpProof")));
-            Assert.That(
-                manifest,
-                Does.Contain("\"schema\":\"SharpProof.CompilerManifest\""));
-            Assert.That(request.CompilerManifest.Path,
-                Does.Contain(Path.Combine("Release", "net8.0", "SharpProof")));
+            Assert.That(project.CompilerManifestPath, Does.Contain(Path.Combine("Release", "net8.0", "SharpProof")));
+            Assert.That(manifest, Does.Contain("\"schema\":\"SharpProof.CompilerManifest\""));
+            Assert.That(request.CompilerManifest.Path, Does.Contain(Path.Combine("Release", "net8.0", "SharpProof")));
             Assert.That(response.ClaimResults, Has.Length.EqualTo(1));
-            Assert.That(response.ClaimResults[0].Outcome,
-                Is.EqualTo(WorkerClaimOutcome.Proven));
+            Assert.That(response.ClaimResults[0].Outcome, Is.EqualTo(WorkerClaimOutcome.Proven));
             Assert.That(manifest, Does.Not.Contain('\r'));
         }
     }
@@ -220,16 +200,20 @@ public sealed partial class WorkerMsBuildIntegrationTests
                 ("TargetFramework", "netstandard2.0"),
                 ("GenerateDocumentationFile", "true"),
                 ("TreatWarningsAsErrors", "true"),
-                ("WarningsAsErrors", "$(WarningsAsErrors);CS8019")
-            ]);
+                ("WarningsAsErrors", "$(WarningsAsErrors);CS8019"),
+            ]
+        );
 
         var build = await BuildOkAsync(project.BuildAsync(verify: true, []));
         var request = WorkerProtocolJson.DeserializeRequest(
-            await File.ReadAllTextAsync(project.VerifyOutputPath("netstandard2.0", "request.json")))!;
+            await File.ReadAllTextAsync(project.VerifyOutputPath("netstandard2.0", "request.json"))
+        )!;
         var response = WorkerProtocolJson.DeserializeResponse(
-            await File.ReadAllTextAsync(project.VerifyOutputPath("netstandard2.0", "result.json")))!;
+            await File.ReadAllTextAsync(project.VerifyOutputPath("netstandard2.0", "result.json"))
+        )!;
         await AssertPublicationBindingAsync(request, response);
         using var manifest = JsonDocument.Parse(await File.ReadAllTextAsync(request.CompilerManifest.Path));
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(build.Output, Does.Not.Contain("CompilationFailure"));
@@ -245,42 +229,35 @@ public sealed partial class WorkerMsBuildIntegrationTests
     {
         RequireContainerWorker();
         using var project = await ConsumerProject.CreateAsync(IdentitySource);
-        var build = await BuildOkAsync(project.BuildAsync(
-            verify: true, [("SharpProofVerifyCacheDirectory", " ")]));
+        var build = await BuildOkAsync(project.BuildAsync(verify: true, [("SharpProofVerifyCacheDirectory", " ")]));
 
-        var request = WorkerProtocolJson.DeserializeRequest(
-            await File.ReadAllTextAsync(project.RequestPath))!;
-        Assert.That(
-            request.Cache.Directory,
-            Is.EqualTo(Path.Combine(
-                Path.GetDirectoryName(project.RequestPath)!, "cache")));
+        var request = WorkerProtocolJson.DeserializeRequest(await File.ReadAllTextAsync(project.RequestPath))!;
+
+        Assert.That(request.Cache.Directory, Is.EqualTo(Path.Combine(Path.GetDirectoryName(project.RequestPath)!, "cache")));
     }
 
     [Test]
     public async Task MultiTargetVerificationPublishesOneBoundTriplePerFramework()
     {
         RequireContainerWorker();
-        using var project = await ConsumerProject.CreateConfiguredAsync(
-            IdentitySource, [("TargetFrameworks", "net8.0;net9.0")]);
+        using var project = await ConsumerProject.CreateConfiguredAsync(IdentitySource, [("TargetFrameworks", "net8.0;net9.0")]);
 
         var build = await BuildOkAsync(project.BuildAsync(verify: true, []));
         foreach (var framework in ImmutableArray.Create("net8.0", "net9.0"))
         {
             var request = WorkerProtocolJson.DeserializeRequest(
-                await File.ReadAllTextAsync(
-                    project.VerifyOutputPath(framework, "request.json")))!;
+                await File.ReadAllTextAsync(project.VerifyOutputPath(framework, "request.json"))
+            )!;
             var response = WorkerProtocolJson.DeserializeResponse(
-                await File.ReadAllTextAsync(
-                    project.VerifyOutputPath(framework, "result.json")))!;
-            _ = await AssertPublicationBindingAsync(
-                request, response);
+                await File.ReadAllTextAsync(project.VerifyOutputPath(framework, "result.json"))
+            )!;
+            _ = await AssertPublicationBindingAsync(request, response);
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(
                     request.CompilerManifest.Path,
-                    Is.EqualTo(Path.GetFullPath(
-                        project.VerifyOutputPath(
-                            framework, "compiler-manifest.json"))));
+                    Is.EqualTo(Path.GetFullPath(project.VerifyOutputPath(framework, "compiler-manifest.json")))
+                );
             }
         }
     }
@@ -290,7 +267,14 @@ public sealed partial class WorkerMsBuildIntegrationTests
     {
         RequireContainerWorker();
         using var project = await ConsumerProject.CreateConfiguredAsync(
-            IdentitySource, [("TargetFrameworks", "net8.0;net9.0"), ("SharpProofVerifyRequestFile", "evidence/request.json"), ("SharpProofVerifyResultFile", "evidence/result.json"), ("SharpProofCompilerManifestFile", "evidence/compiler-manifest.json")]);
+            IdentitySource,
+            [
+                ("TargetFrameworks", "net8.0;net9.0"),
+                ("SharpProofVerifyRequestFile", "evidence/request.json"),
+                ("SharpProofVerifyResultFile", "evidence/result.json"),
+                ("SharpProofCompilerManifestFile", "evidence/compiler-manifest.json"),
+            ]
+        );
 
         var build = await BuildOkAsync(project.BuildAsync(verify: true, []));
         foreach (var framework in ImmutableArray.Create("net8.0", "net9.0"))
@@ -299,15 +283,12 @@ public sealed partial class WorkerMsBuildIntegrationTests
             var requestPath = Path.Combine(directory, "request.json");
             var resultPath = Path.Combine(directory, "result.json");
             var manifestPath = Path.Combine(directory, "compiler-manifest.json");
-            var request = WorkerProtocolJson.DeserializeRequest(
-                await File.ReadAllTextAsync(requestPath))!;
-            var response = WorkerProtocolJson.DeserializeResponse(
-                await File.ReadAllTextAsync(resultPath))!;
+            var request = WorkerProtocolJson.DeserializeRequest(await File.ReadAllTextAsync(requestPath))!;
+            var response = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(resultPath))!;
             _ = await AssertPublicationBindingAsync(request, response);
             using (Assert.EnterMultipleScope())
             {
-                Assert.That(request.CompilerManifest.Path,
-                    Is.EqualTo(Path.GetFullPath(manifestPath)));
+                Assert.That(request.CompilerManifest.Path, Is.EqualTo(Path.GetFullPath(manifestPath)));
                 Assert.That(File.Exists(manifestPath), Is.True, build.Output);
             }
         }
@@ -318,16 +299,14 @@ public sealed partial class WorkerMsBuildIntegrationTests
     {
         RequireContainerWorker();
         using var project = await ConsumerProject.CreateConfiguredAsync(
-            IdentitySource, [("TargetFrameworks", "net8.0;net9.0"), ("SharpProofVerifySarifFile", "evidence/result.sarif")]);
+            IdentitySource,
+            [("TargetFrameworks", "net8.0;net9.0"), ("SharpProofVerifySarifFile", "evidence/result.sarif")]
+        );
 
         var build = await BuildOkAsync(project.BuildAsync(verify: true, []));
         foreach (var framework in ImmutableArray.Create("net8.0", "net9.0"))
         {
-            var sarif = Path.Combine(
-                project.Root,
-                "evidence",
-                framework,
-                "result.sarif");
+            var sarif = Path.Combine(project.Root, "evidence", framework, "result.sarif");
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(File.Exists(sarif), Is.True, build.Output);
@@ -340,21 +319,17 @@ public sealed partial class WorkerMsBuildIntegrationTests
     {
         RequireContainerWorker();
         using var project = await ConsumerProject.CreateConfiguredAsync(
-            IdentitySource, [("TargetFrameworks", "net9.0;net8.0;netstandard2.0")]);
-        var configured = Path.Combine(
-            project.Root,
-            "absolute-evidence",
-            "verification.sarif");
+            IdentitySource,
+            [("TargetFrameworks", "net9.0;net8.0;netstandard2.0")]
+        );
+        var configured = Path.Combine(project.Root, "absolute-evidence", "verification.sarif");
 
-        var first = await BuildOkAsync(project.BuildAsync(
-            verify: true, [("SharpProofVerifySarifFile", configured)]));
+        var first = await BuildOkAsync(project.BuildAsync(verify: true, [("SharpProofVerifySarifFile", configured)]));
         await AssertFrameworkScopedSarifAsync(first.Output);
-        var incremental = await BuildOkAsync(project.BuildAsync(
-            verify: true, [("SharpProofVerifySarifFile", configured)]));
+        var incremental = await BuildOkAsync(project.BuildAsync(verify: true, [("SharpProofVerifySarifFile", configured)]));
         await AssertFrameworkScopedSarifAsync(incremental.Output);
 
-        var rebuilt = await project.RebuildAsync(
-            verify: true, [("SharpProofVerifySarifFile", configured)]);
+        var rebuilt = await project.RebuildAsync(verify: true, [("SharpProofVerifySarifFile", configured)]);
 
         using (Assert.EnterMultipleScope())
         {
@@ -362,9 +337,9 @@ public sealed partial class WorkerMsBuildIntegrationTests
             Assert.That(
                 File.Exists(Path.Combine(project.Root, "obj", "project.assets.json")),
                 Is.True,
-                "Rebuild must preserve and reuse the restored dependency graph.");
-            Assert.That(rebuilt.Output,
-                Does.Not.Contain("Determining projects to restore"));
+                "Rebuild must preserve and reuse the restored dependency graph."
+            );
+            Assert.That(rebuilt.Output, Does.Not.Contain("Determining projects to restore"));
         }
         await AssertFrameworkScopedSarifAsync(rebuilt.Output);
 
@@ -374,11 +349,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
             var markerIdentities = ImmutableArray.CreateBuilder<string>();
             foreach (var framework in ImmutableArray.Create("net9.0", "net8.0", "netstandard2.0"))
             {
-                var sarif = Path.Combine(
-                    project.Root,
-                    "absolute-evidence",
-                    framework,
-                    "verification.sarif");
+                var sarif = Path.Combine(project.Root, "absolute-evidence", framework, "verification.sarif");
                 Assert.That(File.Exists(sarif), Is.True, output);
                 using var document = JsonDocument.Parse(await File.ReadAllTextAsync(sarif, TestContext.CurrentContext.CancellationToken));
                 Assert.That(document.RootElement.GetProperty("runs").GetArrayLength(), Is.EqualTo(1), sarif);
@@ -401,10 +372,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
         using (Assert.EnterMultipleScope())
         {
             Assert.That(build.Output, Does.Contain("SPB031"));
-            Assert.That(
-                build.Output,
-                Does.Contain(
-                    "required final compiler manifest"));
+            Assert.That(build.Output, Does.Contain("required final compiler manifest"));
             Assert.That(File.Exists(project.RequestPath), Is.False);
             Assert.That(File.Exists(project.ResultPath), Is.False);
         }
@@ -415,32 +383,29 @@ public sealed partial class WorkerMsBuildIntegrationTests
     {
         RequireContainerWorker();
         using var project = await ConsumerProject.CreateAsync(IdentitySource);
-        var sarifPath = project.VerifyOutputPath(
-            "net8.0", "stale-result.sarif");
-        var baseline = await BuildOkAsync(project.BuildAsync(
-            verify: true, [("SharpProofVerifySarifFile", sarifPath)]));
+        var sarifPath = project.VerifyOutputPath("net8.0", "stale-result.sarif");
+        var baseline = await BuildOkAsync(project.BuildAsync(verify: true, [("SharpProofVerifySarifFile", sarifPath)]));
         var stableResult = (await File.ReadAllBytesAsync(project.ResultPath)).ToImmutableArray();
 
-        await AssertInvalidatedAsync(
-[            ("_SharpProofCompilerManifestPath",
-                project.CompilerManifestPath + ".missing")]);
-        await AssertInvalidatedAsync(
-[            ("_SharpProofCompilerManifestPath",
-                project.CompilerManifestPath + ".invocation"),             ("SharpProofLauncherPath",
-                project.CompilerManifestPath + ".missing-launcher.dll")]);
-        await AssertInvalidatedAsync(
-[            ("_SharpProofCompilerManifestPath",
-                project.CompilerManifestPath + ".invocation"),             ("SharpProofWorkerPath",
-                project.CompilerManifestPath + ".missing-worker.dll")]);
-        await AssertInvalidatedAsync(
-[            ("_SharpProofCompilerManifestPath",
-                project.CompilerManifestPath + ".invocation"),             ("SharpProofVerifyPolicy", "invalid")]);
-        await AssertInvalidatedAsync(
-[            ("_SharpProofCompilerManifestPath",
-                project.CompilerManifestPath + ".invocation"),             ("SharpProofVerifyQueryRlimit", "0")]);
+        await AssertInvalidatedAsync([("_SharpProofCompilerManifestPath", project.CompilerManifestPath + ".missing")]);
+        await AssertInvalidatedAsync([
+            ("_SharpProofCompilerManifestPath", project.CompilerManifestPath + ".invocation"),
+            ("SharpProofLauncherPath", project.CompilerManifestPath + ".missing-launcher.dll"),
+        ]);
+        await AssertInvalidatedAsync([
+            ("_SharpProofCompilerManifestPath", project.CompilerManifestPath + ".invocation"),
+            ("SharpProofWorkerPath", project.CompilerManifestPath + ".missing-worker.dll"),
+        ]);
+        await AssertInvalidatedAsync([
+            ("_SharpProofCompilerManifestPath", project.CompilerManifestPath + ".invocation"),
+            ("SharpProofVerifyPolicy", "invalid"),
+        ]);
+        await AssertInvalidatedAsync([
+            ("_SharpProofCompilerManifestPath", project.CompilerManifestPath + ".invocation"),
+            ("SharpProofVerifyQueryRlimit", "0"),
+        ]);
 
-        async Task AssertInvalidatedAsync(
-            ImmutableArray<(string Name, string Value)> properties)
+        async Task AssertInvalidatedAsync(ImmutableArray<(string Name, string Value)> properties)
         {
             if (properties.IsDefault)
             {
@@ -454,10 +419,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
             var failure = await project.RunVerificationTargetAsync(propertyBuilder.ToImmutable());
 
             Assert.That(failure.ExitCode, Is.Not.Zero, failure.Output);
-            Assert.That(
-                File.Exists(project.ResultPath),
-                Is.False,
-                failure.Output);
+            Assert.That(File.Exists(project.ResultPath), Is.False, failure.Output);
             Assert.That(File.Exists(sarifPath), Is.False, failure.Output);
         }
     }
@@ -473,7 +435,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
             ("SharpProofCompilerManifestFile", "documentation"),
             ("SharpProofVerifySarifFile", "debug-symbols"),
             ("SharpProofVerifyRequestFile", "reference-assembly"),
-            ("SharpProofCompilerManifestFile", "generated-editorconfig")
+            ("SharpProofCompilerManifestFile", "generated-editorconfig"),
         ];
         foreach (var collision in collisions)
         {
@@ -490,17 +452,10 @@ public sealed partial class WorkerMsBuildIntegrationTests
             Assert.That(
                 build.ExitCode,
                 Is.Not.Zero,
-                $"{collision.PublicationProperty} -> " +
-                $"{collision.OutputKind}{Environment.NewLine}" +
-                build.Output);
-            Assert.That(
-                build.Output,
-                Does.Contain("compiler-owned outputs"),
-                $"{collision.PublicationProperty} -> {collision.OutputKind}");
-            Assert.That(
-                File.Exists(compilerOutput),
-                Is.False,
-                $"{collision.PublicationProperty} -> {collision.OutputKind}");
+                $"{collision.PublicationProperty} -> " + $"{collision.OutputKind}{Environment.NewLine}" + build.Output
+            );
+            Assert.That(build.Output, Does.Contain("compiler-owned outputs"), $"{collision.PublicationProperty} -> {collision.OutputKind}");
+            Assert.That(File.Exists(compilerOutput), Is.False, $"{collision.PublicationProperty} -> {collision.OutputKind}");
         }
 
         using var incremental = await ConsumerProject.CreateAsync(IdentitySource);
@@ -508,28 +463,26 @@ public sealed partial class WorkerMsBuildIntegrationTests
         var targetPath = incremental.CompilerOutputPath("target");
         var targetBytes = (await File.ReadAllBytesAsync(targetPath)).ToImmutableArray();
 
-        var rejected = await incremental.BuildAsync(
-            verify: true, [("SharpProofVerifyResultFile", targetPath)]);
+        var rejected = await incremental.BuildAsync(verify: true, [("SharpProofVerifyResultFile", targetPath)]);
 
         Assert.That(rejected.ExitCode, Is.Not.Zero, rejected.Output);
-        Assert.That(
-            await File.ReadAllBytesAsync(targetPath),
-            Is.EqualTo(targetBytes));
+        Assert.That(await File.ReadAllBytesAsync(targetPath), Is.EqualTo(targetBytes));
     }
 
     [TestCase("intermediate-apphost")]
     [TestCase("final-apphost")]
-    public async Task PublicationRejectsAppHostOutputsBeforeMutation(
-        string outputKind)
+    public async Task PublicationRejectsAppHostOutputsBeforeMutation(string outputKind)
     {
         System.ArgumentNullException.ThrowIfNull(outputKind);
+
         RequireContainerWorker();
         using var project = await ConsumerProject.CreateConfiguredAsync(
-            ExecutableIdentitySource, [("OutputType", "Exe"), ("UseAppHost", "true")]);
+            ExecutableIdentitySource,
+            [("OutputType", "Exe"), ("UseAppHost", "true")]
+        );
         var compilerOutput = project.CompilerOutputPath(outputKind);
 
-        var build = await project.BuildAsync(
-            verify: true, [("SharpProofVerifyResultFile", compilerOutput)]);
+        var build = await project.BuildAsync(verify: true, [("SharpProofVerifyResultFile", compilerOutput)]);
 
         Assert.That(build.ExitCode, Is.Not.Zero, build.Output);
         Assert.That(build.Output, Does.Contain("compiler-owned outputs"));

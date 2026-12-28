@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+
 namespace SharpProof.Compiler.Semantics.Test;
 
 [TestFixture]
@@ -7,17 +8,11 @@ internal sealed class EffectValueValidationTests
     [Test]
     public void ContractMetadataIntegerConversionRejectsInvalidValues()
     {
-        ImmutableArray<object> invalidValues = [
-            new object(),
-            "not-an-integer",
-            decimal.MaxValue
-        ];
+        ImmutableArray<object> invalidValues = [new object(), "not-an-integer", decimal.MaxValue];
 
         foreach (var value in invalidValues)
         {
-            Assert.That(
-                EffectContractMetadata.TryConvertInt64(value, out var result),
-                Is.False);
+            Assert.That(EffectContractMetadata.TryConvertInt64(value, out var result), Is.False);
             Assert.That(result, Is.Zero);
         }
     }
@@ -25,13 +20,9 @@ internal sealed class EffectValueValidationTests
     [TestCase((EffectRegionKind)(-1), 0)]
     [TestCase(EffectRegionKind.Parameter, -1)]
     [TestCase(EffectRegionKind.Receiver, 1)]
-    public void RegionIdentifiersRejectInvalidKindAndOrdinalPairs(
-        EffectRegionKind kind,
-        int ordinal)
+    public void RegionIdentifiersRejectInvalidKindAndOrdinalPairs(EffectRegionKind kind, int ordinal)
     {
-        Assert.Throws<ArgumentOutOfRangeException>(
-            (Action)(() =>
-                _ = new EffectRegionId(kind, ordinal)));
+        Assert.Throws<ArgumentOutOfRangeException>((Action)(() => _ = new EffectRegionId(kind, ordinal)));
     }
 
     [Test]
@@ -41,12 +32,20 @@ internal sealed class EffectValueValidationTests
             EffectAllocationKind allocation = EffectAllocationKind.None,
             EffectTermination termination = EffectTermination.Terminates,
             EffectUncertainty uncertainty = EffectUncertainty.None,
-            EffectAnalysisIncompleteReason incompleteReason = EffectAnalysisIncompleteReason.None)
+            EffectAnalysisIncompleteReason incompleteReason = EffectAnalysisIncompleteReason.None
+        )
         {
             return new EffectSummary(
-                EffectRegionSet.Empty, EffectRegionSet.Empty, allocation,
-                EffectCapabilitySet.Empty, EffectThrowSet.Empty, termination,
-                EffectCompleteness.Complete, uncertainty, incompleteReason);
+                EffectRegionSet.Empty,
+                EffectRegionSet.Empty,
+                allocation,
+                EffectCapabilitySet.Empty,
+                EffectThrowSet.Empty,
+                termination,
+                EffectCompleteness.Complete,
+                uncertainty,
+                incompleteReason
+            );
         }
 
         const EffectAllocationKind allocationMarker = EffectAllocationKind.Unknown & ~EffectAllocationKind.ManagedAndNative;
@@ -57,10 +56,16 @@ internal sealed class EffectValueValidationTests
             ("unreachable termination", () => _ = Summary(termination: EffectTermination.Bottom), "termination"),
             ("unknown uncertainty bit", () => _ = Summary(uncertainty: (EffectUncertainty)(-1)), "uncertainty"),
             ("partial unknown uncertainty", () => _ = Summary(uncertainty: uncertaintyMarker), "uncertainty"),
-            ("unknown incomplete reason", () => _ = Summary(incompleteReason: (EffectAnalysisIncompleteReason)(-1)),
-                "analysisIncompleteReason"),
-            ("complete with incomplete evidence", () => _ = Summary(
-                incompleteReason: EffectAnalysisIncompleteReason.BlockBudgetExceeded), "analysisIncompleteReason")
+            (
+                "unknown incomplete reason",
+                () => _ = Summary(incompleteReason: (EffectAnalysisIncompleteReason)(-1)),
+                "analysisIncompleteReason"
+            ),
+            (
+                "complete with incomplete evidence",
+                () => _ = Summary(incompleteReason: EffectAnalysisIncompleteReason.BlockBudgetExceeded),
+                "analysisIncompleteReason"
+            )
         );
 
         foreach (var (name, construct, parameter) in invalidClaims)

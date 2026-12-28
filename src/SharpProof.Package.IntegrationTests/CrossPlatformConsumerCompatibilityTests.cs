@@ -9,7 +9,10 @@ namespace SharpProof.Package.Test;
 public sealed class CrossPlatformConsumerCompatibilityTests
 {
     private static readonly TempDirectory s_packageCache = TempDirectory.CreateOwned(
-        "SharpProof.CrossPlatformCompat.Test", "package-cache-", "Refusing to remove an unexpected cross-platform compatibility package cache.");
+        "SharpProof.CrossPlatformCompat.Test",
+        "package-cache-",
+        "Refusing to remove an unexpected cross-platform compatibility package cache."
+    );
 
     [OneTimeTearDown]
     public void RemovePackageCache()
@@ -35,7 +38,8 @@ public sealed class CrossPlatformConsumerCompatibilityTests
               </ItemGroup>
             </Project>
             """,
-            new UTF8Encoding(false));
+            new UTF8Encoding(false)
+        );
         await File.WriteAllTextAsync(
             Path.Combine(directory.FullName, "Sample.vb"),
             """
@@ -51,17 +55,16 @@ public sealed class CrossPlatformConsumerCompatibilityTests
                 End Function
             End Class
             """,
-            new UTF8Encoding(false));
+            new UTF8Encoding(false)
+        );
         await WriteNuGetConfigAsync(directory.FullName, feed.Source);
 
-        var restore = await RunDotNetAsync(
-            directory.FullName,
-            ["restore", vbProject, "--packages", s_packageCache.FullName, "--nologo"]);
+        var restore = await RunDotNetAsync(directory.FullName, ["restore", vbProject, "--packages", s_packageCache.FullName, "--nologo"]);
+
         Assert.That(restore.ExitCode, Is.Zero, restore.CombinedOutput);
 
-        var build = await RunDotNetAsync(
-            directory.FullName,
-            ["build", vbProject, "--no-restore", "--nologo"]);
+        var build = await RunDotNetAsync(directory.FullName, ["build", vbProject, "--no-restore", "--nologo"]);
+
         Assert.That(build.ExitCode, Is.Zero, build.CombinedOutput);
     }
 
@@ -71,6 +74,7 @@ public sealed class CrossPlatformConsumerCompatibilityTests
     public async Task CrossTargetRuntimeIdentifierKeepsBuildHostNativeSolverSelection(string targetRid)
     {
         ArgumentNullException.ThrowIfNull(targetRid);
+
         var feed = await PackagedProductFeed.GetAsync();
         using var directory = new TempDirectory("sharpproof-cross-rid-");
         var csProject = Path.Combine(directory.FullName, "Consumer.csproj");
@@ -86,7 +90,8 @@ public sealed class CrossPlatformConsumerCompatibilityTests
               </ItemGroup>
             </Project>
             """,
-            new UTF8Encoding(false));
+            new UTF8Encoding(false)
+        );
         await File.WriteAllTextAsync(
             Path.Combine(directory.FullName, "Subject.cs"),
             """
@@ -100,12 +105,12 @@ public sealed class CrossPlatformConsumerCompatibilityTests
                 }
             }
             """,
-            new UTF8Encoding(false));
+            new UTF8Encoding(false)
+        );
         await WriteNuGetConfigAsync(directory.FullName, feed.Source);
 
-        var restore = await RunDotNetAsync(
-            directory.FullName,
-            ["restore", csProject, "--packages", s_packageCache.FullName, "--nologo"]);
+        var restore = await RunDotNetAsync(directory.FullName, ["restore", csProject, "--packages", s_packageCache.FullName, "--nologo"]);
+
         Assert.That(restore.ExitCode, Is.Zero, restore.CombinedOutput);
 
         var evaluation = await RunDotNetAsync(
@@ -115,12 +120,15 @@ public sealed class CrossPlatformConsumerCompatibilityTests
                 csProject,
                 "-getProperty:_SharpProofVerifierHostSupported,_SharpProofPackageNativeZ3Path",
                 "-p:RuntimeIdentifier=" + targetRid,
-                "--nologo"
-            ]);
+                "--nologo",
+            ]
+        );
+
         Assert.That(evaluation.ExitCode, Is.Zero, evaluation.CombinedOutput);
 
         using var document = JsonDocument.Parse(evaluation.Output);
         var properties = document.RootElement.GetProperty("Properties");
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(properties.GetProperty("_SharpProofVerifierHostSupported").GetString(), Is.EqualTo("true"));
@@ -143,7 +151,8 @@ public sealed class CrossPlatformConsumerCompatibilityTests
               </packageSources>
             </configuration>
             """,
-            new UTF8Encoding(false));
+            new UTF8Encoding(false)
+        );
     }
 
     private static Task<ProcessRunnerResult> RunDotNetAsync(string root, ImmutableArray<string> arguments)

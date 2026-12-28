@@ -32,6 +32,7 @@ public sealed class ExpandedParamsCallTests
     public async Task CallCanChangeWhatItsElementsReachOrThrow(string body, int expected)
     {
         var result = await ResultAsync(body, expected);
+
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
@@ -46,19 +47,27 @@ public sealed class ExpandedParamsCallTests
     public async Task ElementsAreEvaluatedInOrderAfterTheOtherArguments(string body, int expected)
     {
         var result = await ResultAsync(body, expected);
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
     private static async Task<WorkerClaimResult> ResultAsync(string body, int expected)
     {
-        var source = Declarations + "public static class C { public static int M(ILog log) { " +
-            "Contract.Ensures(Contract.Result<int>() == " + expected.ToString(CultureInfo.InvariantCulture) + "); " + body + " } }";
+        var source =
+            Declarations
+            + "public static class C { public static int M(ILog log) { "
+            + "Contract.Ensures(Contract.Result<int>() == "
+            + expected.ToString(CultureInfo.InvariantCulture)
+            + "); "
+            + body
+            + " } }";
         using var project = await ShadowTestProject.CreateAsync(source);
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
-        var claim = response.Manifest.Claims.Single(static claim => claim.CallableId.Contains("C.M", System.StringComparison.Ordinal) &&
-            claim.Kind == WorkerClaimKind.Postcondition);
+        var claim = response.Manifest.Claims.Single(static claim =>
+            claim.CallableId.Contains("C.M", System.StringComparison.Ordinal) && claim.Kind == WorkerClaimKind.Postcondition
+        );
         return response.ClaimResults.Single(result => result.ClaimId == claim.ClaimId);
     }
 }

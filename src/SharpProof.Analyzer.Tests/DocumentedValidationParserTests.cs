@@ -34,7 +34,15 @@ public sealed class DocumentedValidationParserTests
     {
         var documents = new[]
         {
-            "{}", "[]", "true", "false", "null", "0", "-12", "3.5e-2", "1E+3",
+            "{}",
+            "[]",
+            "true",
+            "false",
+            "null",
+            "0",
+            "-12",
+            "3.5e-2",
+            "1E+3",
             "\"a\\u0041\\/\\b\\f\\n\\r\\t\\\"\\\\\"",
             "{\"a\": [1, {\"b\": null}], \"c\": \"d\"}",
             " [ 1 ,\r\n 2 ]  ",
@@ -51,9 +59,29 @@ public sealed class DocumentedValidationParserTests
     {
         var documents = new[]
         {
-            "", "{", "[1,", "tru", "nul", "fals", "{\"a\" 1}", "{\"a\":1,}", "[1 2]",
-            "\"abc", "\"a\\x\"", "\"\\u12\"", "\"\\u12G4\"", "\"a\tb\"", "\"\\",
-            "-", "1.", "1e", "1e+", "{} x", "]", "{\"a\":}", "{1:2}",
+            "",
+            "{",
+            "[1,",
+            "tru",
+            "nul",
+            "fals",
+            "{\"a\" 1}",
+            "{\"a\":1,}",
+            "[1 2]",
+            "\"abc",
+            "\"a\\x\"",
+            "\"\\u12\"",
+            "\"\\u12G4\"",
+            "\"a\tb\"",
+            "\"\\",
+            "-",
+            "1.",
+            "1e",
+            "1e+",
+            "{} x",
+            "]",
+            "{\"a\":}",
+            "{1:2}",
             new string('[', 70) + new string(']', 70),
         };
         foreach (var document in documents)
@@ -73,8 +101,11 @@ public sealed class DocumentedValidationParserTests
             DocumentedValidationSidecar.Named("e-version.json", "{\"openapi\":2}"),
             DocumentedValidationSidecar.Named(
                 "f-openapi.json",
-                "{\"openapi\":\"3.0.1\",\"paths\":{\"/p\":{\"get\":{\"parameters\":[{\"name\":\"a\",\"in\":\"query\",\"schema\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":10}}]}}}}"));
+                "{\"openapi\":\"3.0.1\",\"paths\":{\"/p\":{\"get\":{\"parameters\":[{\"name\":\"a\",\"in\":\"query\",\"schema\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":10}}]}}}}"
+            )
+        );
         var document = OpenApiDocumentReader.Find(files, TestContext.CurrentContext.CancellationToken);
+
         Assert.That(document, Is.Not.Null);
         Assert.That(document!.TryGetParameter("GET", "/p", "a", out var schema), Is.True);
         Assert.That(schema.Minimum, Is.EqualTo(1));
@@ -84,8 +115,8 @@ public sealed class DocumentedValidationParserTests
     [Test]
     public void NoOpenApi3JsonFileMeansNoDocument()
     {
-        var files = ImmutableArray.Create<AdditionalText>(
-            DocumentedValidationSidecar.Named("swagger.json", "{\"swagger\":\"2.0\"}"));
+        var files = ImmutableArray.Create<AdditionalText>(DocumentedValidationSidecar.Named("swagger.json", "{\"swagger\":\"2.0\"}"));
+
         Assert.That(OpenApiDocumentReader.Find(files, TestContext.CurrentContext.CancellationToken), Is.Null);
     }
 
@@ -94,7 +125,9 @@ public sealed class DocumentedValidationParserTests
     {
         var document = OpenApiDocumentReader.Find(
             ImmutableArray.Create<AdditionalText>(DocumentedValidationSidecar.Named("openapi.json", Schemas)),
-            TestContext.CurrentContext.CancellationToken);
+            TestContext.CurrentContext.CancellationToken
+        );
+
         Assert.That(document, Is.Not.Null);
 
         Known(document!, "a", 1, 10);
@@ -108,6 +141,7 @@ public sealed class DocumentedValidationParserTests
         Unknown(document!, "j");
         Nullable(document!, "g");
         Nullable(document!, "h");
+
         Assert.That(document!.TryGetParameter("PUT", "/q", "a", out _), Is.False);
         Assert.That(document.TryGetParameter("GET", "/p", "missing", out var missing), Is.False);
         Assert.That(missing.Unknown, Is.True);
@@ -125,10 +159,13 @@ public sealed class DocumentedValidationParserTests
             """;
         var document = OpenApiDocumentReader.Find(
             ImmutableArray.Create<AdditionalText>(DocumentedValidationSidecar.Named("openapi.json", json)),
-            TestContext.CurrentContext.CancellationToken);
+            TestContext.CurrentContext.CancellationToken
+        );
+
         Assert.That(document, Is.Not.Null);
 
         var count = document!.Declarations("POST", "/items", "count", DeclarationScope.Members);
+
         Assert.That(count, Has.Length.EqualTo(1));
         Assert.That(count[0].Schema.Maximum, Is.EqualTo(5));
         Assert.That(count[0].Location, Is.EqualTo(DeclarationLocation.RequestBody));
@@ -151,7 +188,9 @@ public sealed class DocumentedValidationParserTests
             """;
         var document = OpenApiDocumentReader.Find(
             ImmutableArray.Create<AdditionalText>(DocumentedValidationSidecar.Named("openapi.json", json)),
-            TestContext.CurrentContext.CancellationToken);
+            TestContext.CurrentContext.CancellationToken
+        );
+
         Assert.That(document, Is.Not.Null);
         using (Assert.EnterMultipleScope())
         {
@@ -170,7 +209,8 @@ public sealed class DocumentedValidationParserTests
     [Test]
     public void OneMemberPreservesFirstMatchingParameterAndReturnText()
     {
-        var member = DocumentationText.Parse("""
+        var member = DocumentationText.Parse(
+            """
             <member>
                 <param name="b"> Second <c>value</c>. </param>
                 <param name="a">   </param>
@@ -178,7 +218,9 @@ public sealed class DocumentedValidationParserTests
                 <returns> The   result. </returns>
                 <returns>Later wording.</returns>
             </member>
-            """);
+            """
+        );
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(DocumentationText.ParameterText(member, "a"), Is.Null);
@@ -195,7 +237,9 @@ public sealed class DocumentedValidationParserTests
     public void DocumentationThatIsNotXmlHasNoText(string documentationXml)
     {
         ArgumentNullException.ThrowIfNull(documentationXml);
+
         var member = DocumentationText.Parse(documentationXml);
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(DocumentationText.ParameterText(member, "a"), Is.Null);
@@ -222,11 +266,14 @@ public sealed class DocumentedValidationParserTests
             """;
         var document = OpenApiDocumentReader.Find(
             ImmutableArray.Create<AdditionalText>(DocumentedValidationSidecar.Named("openapi.json", json)),
-            TestContext.CurrentContext.CancellationToken);
+            TestContext.CurrentContext.CancellationToken
+        );
+
         Assert.That(document, Is.Not.Null);
 
         // An allOf body reads the properties of each composed schema through local references.
         var size = document!.Declarations("POST", "/composed", "size", DeclarationScope.Members);
+
         Assert.That(size, Has.Length.EqualTo(1));
         Assert.That(size[0].Schema.Maximum, Is.EqualTo(8));
         Assert.That(document.Declarations("POST", "/composed", "count", DeclarationScope.Members)[0].Schema.Maximum, Is.EqualTo(5));
@@ -239,6 +286,7 @@ public sealed class DocumentedValidationParserTests
 
         // An array body declares its elements' properties, not properties of the body itself.
         var quantity = document.Declarations("POST", "/bulk", "quantity", DeclarationScope.Elements);
+
         Assert.That(quantity, Has.Length.EqualTo(1));
         Assert.That(quantity[0].Location, Is.EqualTo(DeclarationLocation.RequestBodyElement));
         Assert.That(quantity[0].Schema.Maximum, Is.EqualTo(50));

@@ -21,21 +21,23 @@ public sealed class CoreRequiredInputTests
     {
         var fixture = await CreateSourceFixtureAsync();
 
-        AssertArgumentNull(
-            "declaration",
-            () => SourceBodyGraphs.CreateGraph(
-                null!, fixture.Method, fixture.Model, TestContext.CurrentContext.CancellationToken));
-        AssertArgumentNull(
-            "method",
-            () => SourceBodyGraphs.CreateGraph(
-                fixture.Declaration, null!, fixture.Model, TestContext.CurrentContext.CancellationToken));
-        AssertArgumentNull(
-            "model",
-            () => SourceBodyGraphs.CreateGraph(
-                fixture.Declaration, fixture.Method, null!, TestContext.CurrentContext.CancellationToken));
+        AssertArgumentNull("declaration", () =>
+            SourceBodyGraphs.CreateGraph(null!, fixture.Method, fixture.Model, TestContext.CurrentContext.CancellationToken)
+        );
+        AssertArgumentNull("method", () =>
+            SourceBodyGraphs.CreateGraph(fixture.Declaration, null!, fixture.Model, TestContext.CurrentContext.CancellationToken)
+        );
+        AssertArgumentNull("model", () =>
+            SourceBodyGraphs.CreateGraph(fixture.Declaration, fixture.Method, null!, TestContext.CurrentContext.CancellationToken)
+        );
 
         var graph = SourceBodyGraphs.CreateGraph(
-            fixture.Declaration, fixture.Method, fixture.Model, TestContext.CurrentContext.CancellationToken);
+            fixture.Declaration,
+            fixture.Method,
+            fixture.Model,
+            TestContext.CurrentContext.CancellationToken
+        );
+
         Assert.That(graph, Is.Not.Null);
     }
 
@@ -43,24 +45,20 @@ public sealed class CoreRequiredInputTests
     public async Task LowerRejectsNullRequiredInputsAndLowersARealBody()
     {
         var fixture = await CreateSourceFixtureAsync();
-        var context = new TotalLoweringContext(
-            new IrFactory(), fixture.Method);
+        var context = new TotalLoweringContext(new IrFactory(), fixture.Method);
 
-        AssertArgumentNull(
-            "compilation",
-            () => TotalBodyLowering.Lower(
-                null!, fixture.Graph, context, TestContext.CurrentContext.CancellationToken));
-        AssertArgumentNull(
-            "graph",
-            () => TotalBodyLowering.Lower(
-                fixture.Compilation, null!, context, TestContext.CurrentContext.CancellationToken));
-        AssertArgumentNull(
-            "context",
-            () => TotalBodyLowering.Lower(
-                fixture.Compilation, fixture.Graph, null!, TestContext.CurrentContext.CancellationToken));
+        AssertArgumentNull("compilation", () =>
+            TotalBodyLowering.Lower(null!, fixture.Graph, context, TestContext.CurrentContext.CancellationToken)
+        );
+        AssertArgumentNull("graph", () =>
+            TotalBodyLowering.Lower(fixture.Compilation, null!, context, TestContext.CurrentContext.CancellationToken)
+        );
+        AssertArgumentNull("context", () =>
+            TotalBodyLowering.Lower(fixture.Compilation, fixture.Graph, null!, TestContext.CurrentContext.CancellationToken)
+        );
 
-        var lowering = TotalBodyLowering.Lower(
-            fixture.Compilation, fixture.Graph, context, TestContext.CurrentContext.CancellationToken);
+        var lowering = TotalBodyLowering.Lower(fixture.Compilation, fixture.Graph, context, TestContext.CurrentContext.CancellationToken);
+
         Assert.That(lowering.IsExact, Is.True);
         Assert.That(lowering.Program.Blocks, Is.Not.Empty);
     }
@@ -72,64 +70,57 @@ public sealed class CoreRequiredInputTests
         var session = new AnalyzerSession(
             fixture.Compilation,
             CompilerConfiguration.AdvisoryAll,
-            TestContext.CurrentContext.CancellationToken);
+            TestContext.CurrentContext.CancellationToken
+        );
         var diagnostics = ImmutableArray.CreateBuilder<Diagnostic>();
 
-        AssertArgumentNull(
-            "method",
-            () => ClosedContractDiagnostics.Validate(null!, session, diagnostics.Add));
-        AssertArgumentNull(
-            "session",
-            () => ClosedContractDiagnostics.Validate(fixture.Method, null!, diagnostics.Add));
-        AssertArgumentNull(
-            "reportDiagnostic",
-            () => ClosedContractDiagnostics.Validate(fixture.Method, session, null!));
+        AssertArgumentNull("method", () => ClosedContractDiagnostics.Validate(null!, session, diagnostics.Add));
+        AssertArgumentNull("session", () => ClosedContractDiagnostics.Validate(fixture.Method, null!, diagnostics.Add));
+        AssertArgumentNull("reportDiagnostic", () => ClosedContractDiagnostics.Validate(fixture.Method, session, null!));
 
         ClosedContractDiagnostics.Validate(fixture.Method, session, diagnostics.Add);
+
         Assert.That(diagnostics.ToImmutable(), Is.Empty);
     }
 
     [Test]
     public async Task InvalidTreeConfigurationRejectsNullOptionsAndReadsRoslynDefaults()
     {
-        AssertArgumentNull(
-            "options",
-            () => CompilerConfiguration.GetInvalidTreeConfigurationValues(null!));
+        AssertArgumentNull("options", () => CompilerConfiguration.GetInvalidTreeConfigurationValues(null!));
 
         var fixture = await CreateSourceFixtureAsync();
         var analyzerOptions = new AnalyzerOptions([]);
-        var treeOptions = analyzerOptions.AnalyzerConfigOptionsProvider
-            .GetOptions(fixture.Declaration.SyntaxTree);
+        var treeOptions = analyzerOptions.AnalyzerConfigOptionsProvider.GetOptions(fixture.Declaration.SyntaxTree);
 
-        Assert.That(
-            CompilerConfiguration.GetInvalidTreeConfigurationValues(treeOptions),
-            Is.Empty);
+        Assert.That(CompilerConfiguration.GetInvalidTreeConfigurationValues(treeOptions), Is.Empty);
     }
 
     [Test]
     public async Task AdvisoryRunRejectsNullInitialStateAndAcceptsNormallyLoweredProgram()
     {
         var fixture = await CreateSourceFixtureAsync();
-        var context = new TotalLoweringContext(
-            new IrFactory(), fixture.Method);
-        var lowering = TotalBodyLowering.Lower(
-            fixture.Compilation, fixture.Graph, context, TestContext.CurrentContext.CancellationToken);
-        var variables = context.Parameters
-            .SelectMany(static parameter => ImmutableArray.Create(parameter.Entry, parameter.Current, parameter.PreState))
-            .Concat(lowering.Program.Blocks
-                .SelectMany(static block => block.Instructions)
-                .OfType<IrAssignInstruction>()
-                .Select(static assignment => assignment.Target))
+        var context = new TotalLoweringContext(new IrFactory(), fixture.Method);
+        var lowering = TotalBodyLowering.Lower(fixture.Compilation, fixture.Graph, context, TestContext.CurrentContext.CancellationToken);
+        var variables = context
+            .Parameters.SelectMany(static parameter => ImmutableArray.Create(parameter.Entry, parameter.Current, parameter.PreState))
+            .Concat(
+                lowering
+                    .Program.Blocks.SelectMany(static block => block.Instructions)
+                    .OfType<IrAssignInstruction>()
+                    .Select(static assignment => assignment.Target)
+            )
             .Append(context.Result!.Value)
             .Distinct()
             .ToImmutableArray();
-        var interpreter = new CoreIrAdvisoryInterpreter(
-            lowering.Program, variables);
+        var interpreter = new CoreIrAdvisoryInterpreter(lowering.Program, variables);
 
         AssertArgumentNull("initial", () => interpreter.Run(null!, token: TestContext.CurrentContext.CancellationToken));
 
         var result = interpreter.Run(
-            ImmutableDictionary<IrVarId, IntervalValue>.Empty, token: TestContext.CurrentContext.CancellationToken);
+            ImmutableDictionary<IrVarId, IntervalValue>.Empty,
+            token: TestContext.CurrentContext.CancellationToken
+        );
+
         Assert.That(result.Accepted, Is.True);
     }
 
@@ -137,15 +128,21 @@ public sealed class CoreRequiredInputTests
     {
         var compilation = TestCompilation.CreateExact(
             "Pr275CoreRequiredInput",
-            [("Subject.cs", """
-                public static class Subject
-                {
-                    public static int Target(int value)
+            [
+                (
+                    "Subject.cs",
+                    """
+                    public static class Subject
                     {
-                        return value;
+                        public static int Target(int value)
+                        {
+                            return value;
+                        }
                     }
-                }
-                """)]);
+                    """
+                ),
+            ]
+        );
         var tree = compilation.SyntaxTrees.Single();
         var declaration = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
             .DescendantNodes()
@@ -170,10 +167,12 @@ public sealed class CoreRequiredInputTests
         MethodDeclarationSyntax Declaration,
         IMethodSymbol Method,
         SemanticModel Model,
-        ControlFlowGraph Graph)
+        ControlFlowGraph Graph
+    )
     {
         public CSharpCompilation Compilation { get; init; } = Compilation ?? throw new System.ArgumentNullException(nameof(Compilation));
-        public MethodDeclarationSyntax Declaration { get; init; } = Declaration ?? throw new System.ArgumentNullException(nameof(Declaration));
+        public MethodDeclarationSyntax Declaration { get; init; } =
+            Declaration ?? throw new System.ArgumentNullException(nameof(Declaration));
         public IMethodSymbol Method { get; init; } = Method ?? throw new System.ArgumentNullException(nameof(Method));
         public SemanticModel Model { get; init; } = Model ?? throw new System.ArgumentNullException(nameof(Model));
         public ControlFlowGraph Graph { get; init; } = Graph ?? throw new System.ArgumentNullException(nameof(Graph));

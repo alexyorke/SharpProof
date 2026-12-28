@@ -34,8 +34,12 @@ public sealed class NullableValueTests
 
     [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x); int? n = x; return n.Value; }")]
     [TestCase("[DoesNotThrow] public static string M() { Header? h = null; return h; }")]
-    [TestCase("public static bool M(Header? h) { Contract.Requires(!h.HasValue); Contract.Ensures(Contract.Result<bool>()); string text = h; return text == null; }")]
-    [TestCase("public static bool M() { Contract.Ensures(Contract.Result<bool>()); int i = 0; string text = Read(i++); return i == 1; } static Header? Read(int n) => null;")]
+    [TestCase(
+        "public static bool M(Header? h) { Contract.Requires(!h.HasValue); Contract.Ensures(Contract.Result<bool>()); string text = h; return text == null; }"
+    )]
+    [TestCase(
+        "public static bool M() { Contract.Ensures(Contract.Result<bool>()); int i = 0; string text = Read(i++); return i == 1; } static Header? Read(int n) => null;"
+    )]
     [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x); return new int?(x).Value; }")]
     [TestCase("public static bool M() { Contract.Ensures(Contract.Result<bool>()); return !new int?().HasValue; }")]
     [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x); int? n = new int?(x++); return n.Value + 1; }")]
@@ -45,16 +49,28 @@ public sealed class NullableValueTests
     [TestCase("[DoesNotThrow] public static bool M() { var value = new System.Guid?(); return true; }")]
     [TestCase("public static bool M(int? n) { Contract.Ensures(Contract.Result<bool>() == n.HasValue); return n != null; }")]
     [TestCase("public static int M(int? n) { Contract.Ensures(Contract.Result<int>() == (n.HasValue ? n.Value : 3)); return n ?? 3; }")]
-    [TestCase("public static int M(int? n) { Contract.Ensures(Contract.Result<int>() == n.GetValueOrDefault()); return n is int v ? v : 0; }")]
-    [TestCase("public static int? M(int? a, int? b) { Contract.Ensures(Contract.Result<int?>().HasValue == (a.HasValue && b.HasValue)); return a + b; }")]
+    [TestCase(
+        "public static int M(int? n) { Contract.Ensures(Contract.Result<int>() == n.GetValueOrDefault()); return n is int v ? v : 0; }"
+    )]
+    [TestCase(
+        "public static int? M(int? a, int? b) { Contract.Ensures(Contract.Result<int?>().HasValue == (a.HasValue && b.HasValue)); return a + b; }"
+    )]
     [TestCase("public static int? M(int? a, int? b) { Contract.Ensures(Contract.Result<int?>() == a + b); return a + b; }")]
-    [TestCase("public static bool M(int? a, int b) { Contract.Ensures(Contract.Result<bool>() == (a.HasValue && a.Value < b)); return a < b; }")]
+    [TestCase(
+        "public static bool M(int? a, int b) { Contract.Ensures(Contract.Result<bool>() == (a.HasValue && a.Value < b)); return a < b; }"
+    )]
     [TestCase("public static bool M() { Contract.Ensures(Contract.Result<bool>()); int? a = null; int? b = null; return a == b; }")]
     [TestCase("public static bool M() { Contract.Ensures(!Contract.Result<bool>()); int? a = null; int? b = null; return a <= b; }")]
-    [TestCase("public static long M(Span? s) { Contract.Ensures(Contract.Result<long>() == (s.HasValue ? s.Value.Ticks : -1)); return s.HasValue ? s.Value.Ticks : -1; }")]
-    [TestCase("public static long M(long x) { Contract.Ensures(Contract.Result<long>() == x); Span? s = new Span(x); return s.Value.Ticks; }")]
+    [TestCase(
+        "public static long M(Span? s) { Contract.Ensures(Contract.Result<long>() == (s.HasValue ? s.Value.Ticks : -1)); return s.HasValue ? s.Value.Ticks : -1; }"
+    )]
+    [TestCase(
+        "public static long M(long x) { Contract.Ensures(Contract.Result<long>() == x); Span? s = new Span(x); return s.Value.Ticks; }"
+    )]
     [TestCase("public static int M(int? n) { Contract.Ensures(Contract.Result<int>() == n.GetValueOrDefault(4)); return n ?? 4; }")]
-    [TestCase("public static int M(int? n) { Contract.Ensures(!n.HasValue || Contract.Result<int>() == (int)n); return n.GetValueOrDefault(); }")]
+    [TestCase(
+        "public static int M(int? n) { Contract.Ensures(!n.HasValue || Contract.Result<int>() == (int)n); return n.GetValueOrDefault(); }"
+    )]
     [TestCase("public static long? M(int? n) { Contract.Ensures(Contract.Result<long?>() == n); return n; }")]
     [TestCase("[EnforcePure] public static int M(int? n) { return n ?? 0; }")]
     [TestCase("[EnforcePure] public static int M(int x) { int? n = x; return n.Value; }")]
@@ -63,14 +79,24 @@ public sealed class NullableValueTests
     [TestCase("[ZeroAllocations] public static int M(int? n) { return n ?? 0; }")]
     [TestCase("public static bool M(bool? a) { Contract.Ensures(Contract.Result<bool>()); return (a & false) == false; }")]
     [TestCase("public static bool M(bool? a) { Contract.Ensures(Contract.Result<bool>()); return (a | true) == true; }")]
-    [TestCase("public static int M(int? n) { Contract.Ensures(Contract.Result<int>() == (n.HasValue ? n.Value : -1)); n++; return n ?? -1; }")]
-    [TestCase("public static bool M(int? n) { Contract.Ensures(Contract.Result<bool>() == (n.HasValue && n.Value == 3)); return n.Equals(3); }")]
-    [TestCase("public static int M(int? n) { Contract.Ensures(Contract.Result<int>() == (n.HasValue ? n.Value : 0)); return n.GetHashCode(); }")]
-    [TestCase("public static int M(long? n) { Contract.Ensures(Contract.Result<int>() == (n.HasValue ? (int)n.Value : -1)); return ((int?)n) ?? -1; }")]
+    [TestCase(
+        "public static int M(int? n) { Contract.Ensures(Contract.Result<int>() == (n.HasValue ? n.Value : -1)); n++; return n ?? -1; }"
+    )]
+    [TestCase(
+        "public static bool M(int? n) { Contract.Ensures(Contract.Result<bool>() == (n.HasValue && n.Value == 3)); return n.Equals(3); }"
+    )]
+    [TestCase(
+        "public static int M(int? n) { Contract.Ensures(Contract.Result<int>() == (n.HasValue ? n.Value : 0)); return n.GetHashCode(); }"
+    )]
+    [TestCase(
+        "public static int M(long? n) { Contract.Ensures(Contract.Result<int>() == (n.HasValue ? (int)n.Value : -1)); return ((int?)n) ?? -1; }"
+    )]
     public async Task NullableClaimsAreProven(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
+
         var result = await ResultAsync(member);
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
@@ -85,7 +111,9 @@ public sealed class NullableValueTests
     public async Task WrongNullableClaimsAreRefuted(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
+
         var result = await ResultAsync(member);
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted), result.Reason.ToString());
     }
 
@@ -108,6 +136,7 @@ public sealed class NullableValueTests
     public async Task AnEmptyValueReadIsNotProven(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
+
         Assert.That((await ResultAsync(member)).Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven));
     }
 
@@ -118,6 +147,7 @@ public sealed class NullableValueTests
     public async Task AllocationSensitiveClaimsStayUnknown(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
+
         Assert.That((await ResultAsync(member)).Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
     }
 
@@ -128,8 +158,10 @@ public sealed class NullableValueTests
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
-        var claim = response.Manifest.Claims.Single(static claim => claim.CallableId.Contains("C.M", StringComparison.Ordinal) &&
-            claim.Kind is WorkerClaimKind.Postcondition or WorkerClaimKind.Effect);
+        var claim = response.Manifest.Claims.Single(static claim =>
+            claim.CallableId.Contains("C.M", StringComparison.Ordinal)
+            && claim.Kind is WorkerClaimKind.Postcondition or WorkerClaimKind.Effect
+        );
         return response.ClaimResults.Single(result => result.ClaimId == claim.ClaimId);
     }
 }

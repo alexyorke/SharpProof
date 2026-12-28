@@ -22,10 +22,15 @@ public sealed class SingleOperandConcatenationIdentityTests
     public async Task DistinctEmptyOperandIsNotTheLiteral(string body)
     {
         System.ArgumentNullException.ThrowIfNull(body);
+
         var (runtime, claim) = await ObserveAndVerifyAsync(Guard + body, DistinctEmptyString(), "");
+
         Assert.That(runtime, Is.False, "The CLR keeps the distinct empty operand.");
-        Assert.That(claim.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven),
-            "A single-operand concatenation keeps its operand, so it need not be the literal.");
+        Assert.That(
+            claim.Outcome,
+            Is.Not.EqualTo(WorkerClaimOutcome.Proven),
+            "A single-operand concatenation keeps its operand, so it need not be the literal."
+        );
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted), claim.Reason.ToString());
     }
 
@@ -35,7 +40,9 @@ public sealed class SingleOperandConcatenationIdentityTests
     public async Task SingleOperandKeepsItsReference(string body, bool distinctEmpty)
     {
         System.ArgumentNullException.ThrowIfNull(body);
+
         var (runtime, claim) = await ObserveAndVerifyAsync(body, distinctEmpty ? DistinctEmptyString() : "x", "");
+
         Assert.That(runtime, Is.True);
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());
     }
@@ -45,7 +52,9 @@ public sealed class SingleOperandConcatenationIdentityTests
     public async Task NullOperandStillBecomesTheLiteral(string body)
     {
         System.ArgumentNullException.ThrowIfNull(body);
+
         var (runtime, claim) = await ObserveAndVerifyAsync(body, null, "");
+
         Assert.That(runtime, Is.True);
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());
     }
@@ -54,7 +63,11 @@ public sealed class SingleOperandConcatenationIdentityTests
     public async Task NonNullOperandIsNeverAFreshString()
     {
         var (runtime, claim) = await ObserveAndVerifyAsync(
-            "object result = value + \"\"; object original = value; return result != original;", "x", "");
+            "object result = value + \"\"; object original = value; return result != original;",
+            "x",
+            ""
+        );
+
         Assert.That(runtime, Is.False);
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted), claim.Reason.ToString());
     }
@@ -62,9 +75,13 @@ public sealed class SingleOperandConcatenationIdentityTests
     [Test]
     public async Task TwoDistinctEmptyOperandsConcatenateToTheLiteral()
     {
-        var (runtime, claim) = await ObserveAndVerifyAsync(Guard +
-            "if (other == null || other.Length != 0) { return true; } object result = value + other; object empty = \"\"; return result == empty;",
-            DistinctEmptyString(), DistinctEmptyString());
+        var (runtime, claim) = await ObserveAndVerifyAsync(
+            Guard
+                + "if (other == null || other.Length != 0) { return true; } object result = value + other; object empty = \"\"; return result == empty;",
+            DistinctEmptyString(),
+            DistinctEmptyString()
+        );
+
         Assert.That(runtime, Is.True);
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());
     }
@@ -81,16 +98,17 @@ public sealed class SingleOperandConcatenationIdentityTests
     {
         System.ArgumentNullException.ThrowIfNull(body);
         System.ArgumentNullException.ThrowIfNull(other);
-        var source = """
-            #undef SHARPPROOF_CONTRACTS
-            using SharpProof.Attributes;
-            public static class Subject {
-                public static bool Target(string value, string other) {
-                    Contract.Ensures(Contract.Result<bool>());
-                    __BODY__
+        var source =
+            """
+                #undef SHARPPROOF_CONTRACTS
+                using SharpProof.Attributes;
+                public static class Subject {
+                    public static bool Target(string value, string other) {
+                        Contract.Ensures(Contract.Result<bool>());
+                        __BODY__
+                    }
                 }
-            }
-            """.Replace("__BODY__", body, StringComparison.Ordinal) + "\n";
+                """.Replace("__BODY__", body, StringComparison.Ordinal) + "\n";
         var compilation = TestCompilation.CreateExact("SingleOperandConcatenationIdentity", [("Subject.cs", source)]);
         TestCompilation.AssertNoErrors(compilation);
         using var image = new MemoryStream();
@@ -104,12 +122,22 @@ public sealed class SingleOperandConcatenationIdentityTests
             var method = context.LoadFromStream(image).GetType("Subject")!.GetMethod("Target")!;
             runtime = (bool)method.Invoke(null, [value, other])!;
         }
-        finally { context.Unload(); }
+        finally
+        {
+            context.Unload();
+        }
 
         // The proof artifact and the CLR oracle use this same compilation.
         var discovery = new ClaimManifestBuilder(compilation).Build();
-        var artifact = CompilerManifestArtifactProducer.Create(compilation, "/project", "net9.0", WorkerFeatureSet.All,
-            discovery, WorkerBudgets.DefaultMaximumExpressionDepth, TestContext.CurrentContext.CancellationToken);
+        var artifact = CompilerManifestArtifactProducer.Create(
+            compilation,
+            "/project",
+            "net9.0",
+            WorkerFeatureSet.All,
+            discovery,
+            WorkerBudgets.DefaultMaximumExpressionDepth,
+            TestContext.CurrentContext.CancellationToken
+        );
         Assert.That(artifact.Manifest.Claims, Has.Length.EqualTo(1));
         Assert.That(artifact.Callables.Single().Total, Is.Not.Null, "Expected admitted compiler-captured total body.");
         using var project = await ShadowTestProject.CreateAsync(artifact, cacheEnabled: false);

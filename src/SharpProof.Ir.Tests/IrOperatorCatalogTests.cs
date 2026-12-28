@@ -17,48 +17,30 @@ public sealed class IrOperatorCatalogTests
         expectedBuilder[IrTypeKind.Sequence] = 4;
         var expected = expectedBuilder.ToImmutable();
 
-        Assert.That(
-            Enum.GetValues<IrTypeKind>().ToImmutableArray(),
-            Is.EquivalentTo(expected.Keys));
-        Assert.That(
-            expected.Keys.Select(static kind => (int)kind),
-            Is.Unique);
+        Assert.That(Enum.GetValues<IrTypeKind>().ToImmutableArray(), Is.EquivalentTo(expected.Keys));
+        Assert.That(expected.Keys.Select(static kind => (int)kind), Is.Unique);
         foreach (var row in expected)
         {
-            Assert.That(
-                (int)row.Key,
-                Is.EqualTo(row.Value),
-                row.Key.ToString());
+            Assert.That((int)row.Key, Is.EqualTo(row.Value), row.Key.ToString());
         }
     }
 
     [Test]
     public void OpaquePurityKeysAreExactAndFailClosed()
     {
-        Assert.That(
-            IrOperatorCatalog.GetPurityKey(IrOpaquePurity.Pure),
-            Is.EqualTo(0));
-        Assert.That(
-            IrOperatorCatalog.GetPurityKey(IrOpaquePurity.Impure),
-            Is.EqualTo(1));
-        Assert.Throws<ArgumentOutOfRangeException>(
-            new Action(() => IrOperatorCatalog.GetPurityKey(
-                (IrOpaquePurity)int.MaxValue)));
+        Assert.That(IrOperatorCatalog.GetPurityKey(IrOpaquePurity.Pure), Is.EqualTo(0));
+        Assert.That(IrOperatorCatalog.GetPurityKey(IrOpaquePurity.Impure), Is.EqualTo(1));
+        Assert.Throws<ArgumentOutOfRangeException>(new Action(() => IrOperatorCatalog.GetPurityKey((IrOpaquePurity)int.MaxValue)));
     }
 
     [Test]
     public void BuiltInTypeAndNullabilityMappingsAreExact()
     {
         var factory = new IrFactory();
-        Assert.That(
-            IrOperatorCatalog.GetBuiltInType(factory, IrTypeKind.Boolean),
-            Is.EqualTo(factory.BooleanType));
-        Assert.That(
-            IrOperatorCatalog.GetBuiltInType(factory, IrTypeKind.Integer),
-            Is.EqualTo(factory.IntegerType));
-        Assert.That(
-            IrOperatorCatalog.GetBuiltInType(factory, IrTypeKind.String),
-            Is.EqualTo(factory.StringType));
+
+        Assert.That(IrOperatorCatalog.GetBuiltInType(factory, IrTypeKind.Boolean), Is.EqualTo(factory.BooleanType));
+        Assert.That(IrOperatorCatalog.GetBuiltInType(factory, IrTypeKind.Integer), Is.EqualTo(factory.IntegerType));
+        Assert.That(IrOperatorCatalog.GetBuiltInType(factory, IrTypeKind.String), Is.EqualTo(factory.StringType));
         Assert.That(IrOperatorCatalog.IsNullable(IrTypeKind.String), Is.True);
         Assert.That(IrOperatorCatalog.IsNullable(IrTypeKind.Reference), Is.True);
         Assert.That(IrOperatorCatalog.IsNullable(IrTypeKind.Sequence), Is.True);
@@ -68,8 +50,7 @@ public sealed class IrOperatorCatalogTests
     [Test]
     public void UnaryMetadataIsExactAndExhaustive()
     {
-        var expectedBuilder = ImmutableDictionary.CreateBuilder<IrUnaryOperator,
-            (int Key, IrTypeKind Operand, string Token)>();
+        var expectedBuilder = ImmutableDictionary.CreateBuilder<IrUnaryOperator, (int Key, IrTypeKind Operand, string Token)>();
         expectedBuilder[IrUnaryOperator.Not] = (0, IrTypeKind.Boolean, "!");
         expectedBuilder[IrUnaryOperator.Negate] = (1, IrTypeKind.Integer, "-");
         var expected = expectedBuilder.ToImmutable();
@@ -80,18 +61,17 @@ public sealed class IrOperatorCatalogTests
             static @operator => (int)@operator,
             static metadata => metadata.Key,
             static @operator => IrOperatorCatalog.Get(@operator),
-            (IrUnaryOperator)int.MaxValue);
+            (IrUnaryOperator)int.MaxValue
+        );
     }
 
     [Test]
     public void BinaryMetadataIsExactAndExhaustive()
     {
-        var expectedBuilder = ImmutableDictionary.CreateBuilder<IrBinaryOperator,
-            (
-                int Key,
-                IrTypeKind? Operand,
-                IrTypeKind Result,
-                string Token)>();
+        var expectedBuilder = ImmutableDictionary.CreateBuilder<
+            IrBinaryOperator,
+            (int Key, IrTypeKind? Operand, IrTypeKind Result, string Token)
+        >();
         expectedBuilder[IrBinaryOperator.Add] = (0, IrTypeKind.Integer, IrTypeKind.Integer, "+");
         expectedBuilder[IrBinaryOperator.Subtract] = (1, IrTypeKind.Integer, IrTypeKind.Integer, "-");
         expectedBuilder[IrBinaryOperator.Multiply] = (2, IrTypeKind.Integer, IrTypeKind.Integer, "*");
@@ -120,7 +100,8 @@ public sealed class IrOperatorCatalogTests
             static @operator => (int)@operator,
             static metadata => metadata.Key,
             static @operator => IrOperatorCatalog.Get(@operator),
-            (IrBinaryOperator)int.MaxValue);
+            (IrBinaryOperator)int.MaxValue
+        );
     }
 
     private static void AssertOperatorMetadata<TEnum, TMetadata>(
@@ -129,11 +110,14 @@ public sealed class IrOperatorCatalogTests
         Func<TEnum, int> numericValue,
         Func<TMetadata, int> expectedNumericValue,
         Func<TEnum, TMetadata> getMetadata,
-        TEnum invalidValue)
+        TEnum invalidValue
+    )
         where TEnum : struct, Enum
     {
         if (values.IsDefault)
-        { throw new ArgumentNullException(nameof(values)); }
+        {
+            throw new ArgumentNullException(nameof(values));
+        }
         System.ArgumentNullException.ThrowIfNull(expected);
         System.ArgumentNullException.ThrowIfNull(expectedNumericValue);
         System.ArgumentNullException.ThrowIfNull(getMetadata);
@@ -142,17 +126,10 @@ public sealed class IrOperatorCatalogTests
         Assert.That(expected.Keys.Select(numericValue), Is.Unique);
         foreach (var row in expected)
         {
-            Assert.That(
-                numericValue(row.Key),
-                Is.EqualTo(expectedNumericValue(row.Value)),
-                $"numeric {row.Key}");
-            Assert.That(
-                getMetadata(row.Key),
-                Is.EqualTo(row.Value),
-                row.Key.ToString());
+            Assert.That(numericValue(row.Key), Is.EqualTo(expectedNumericValue(row.Value)), $"numeric {row.Key}");
+            Assert.That(getMetadata(row.Key), Is.EqualTo(row.Value), row.Key.ToString());
         }
 
-        Assert.Throws<ArgumentOutOfRangeException>(
-            (Action)(() => getMetadata(invalidValue)));
+        Assert.Throws<ArgumentOutOfRangeException>((Action)(() => getMetadata(invalidValue)));
     }
 }

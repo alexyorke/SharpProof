@@ -40,13 +40,13 @@ public sealed class PropertyInitializerIntrinsicOwnershipAuditTests
         }
         """;
     private const string ResultDiagnostic =
-        "SP0024|Error|property-initializer-ownership.cs|[91..113)|" +
-        "SharpProof contract 'Contract.Result' has invalid argument '<placement>': " +
-        "expected use inside Contract.Ensures";
+        "SP0024|Error|property-initializer-ownership.cs|[91..113)|"
+        + "SharpProof contract 'Contract.Result' has invalid argument '<placement>': "
+        + "expected use inside Contract.Ensures";
     private const string OldDiagnostic =
-        "SP0024|Error|property-initializer-ownership.cs|[91..106)|" +
-        "SharpProof contract 'Contract.Old' has invalid argument '<placement>': " +
-        "expected use inside Contract.Ensures";
+        "SP0024|Error|property-initializer-ownership.cs|[91..106)|"
+        + "SharpProof contract 'Contract.Old' has invalid argument '<placement>': "
+        + "expected use inside Contract.Ensures";
 
     [TestCase(false)]
     [TestCase(true)]
@@ -62,15 +62,22 @@ public sealed class PropertyInitializerIntrinsicOwnershipAuditTests
         var invocation = syntax.DescendantNodes().OfType<InvocationExpressionSyntax>().Single();
         var model = compilation.GetSemanticModel(tree);
         var target = model.GetSymbolInfo(invocation).Symbol as IMethodSymbol;
+
         Assert.That(target, Is.Not.Null);
         using (Assert.EnterMultipleScope())
         {
             Assert.That(target!.Name, Is.EqualTo(old ? "Old" : "Result"));
-            Assert.That(SymbolEqualityComparer.Default.Equals(target.ContainingType,
-                compilation.GetTypeByMetadataName("SharpProof.Attributes.Contract")), Is.True);
+            Assert.That(
+                SymbolEqualityComparer.Default.Equals(
+                    target.ContainingType,
+                    compilation.GetTypeByMetadataName("SharpProof.Attributes.Contract")
+                ),
+                Is.True
+            );
             Assert.That(invocation.Span.Start, Is.EqualTo(91));
             Assert.That(invocation.Span.End, Is.EqualTo(old ? 106 : 113));
         }
+
         var expectedRuntimeMessage = old
             ? "Contract.Old(...) is valid only inside Contract.Ensures(...)."
             : "Contract.Result<T>() is valid only inside Contract.Ensures(...).";
@@ -80,8 +87,7 @@ public sealed class PropertyInitializerIntrinsicOwnershipAuditTests
         {
             using var stream = new MemoryStream((image).ToArray(), writable: false);
             var subject = runtime.LoadFromStream(stream).GetType("Subject")!;
-            var thrown = Assert.Throws<TargetInvocationException>(
-                (Action)(() => Activator.CreateInstance(subject)))!;
+            var thrown = Assert.Throws<TargetInvocationException>((Action)(() => Activator.CreateInstance(subject)))!;
             Assert.That(thrown.InnerException, Is.TypeOf<InvalidOperationException>());
             runtimeMessage = thrown.InnerException!.Message;
             Assert.That(runtimeMessage, Is.EqualTo(expectedRuntimeMessage));
@@ -94,9 +100,17 @@ public sealed class PropertyInitializerIntrinsicOwnershipAuditTests
         var actual = DescribeDiagnostics(diagnostics);
         var expected = old ? OldDiagnostic : ResultDiagnostic;
         await TestContext.Out.WriteLineAsync(
-            "Same compilation emitted; real API=" + target!.ContainingAssembly.Identity +
-            "; CLR constructor threw exact InvalidOperationException=" + runtimeMessage +
-            "\nExpected complete diagnostics: " + expected + "\nActual complete diagnostics: [" + actual + "]");
+            "Same compilation emitted; real API="
+                + target!.ContainingAssembly.Identity
+                + "; CLR constructor threw exact InvalidOperationException="
+                + runtimeMessage
+                + "\nExpected complete diagnostics: "
+                + expected
+                + "\nActual complete diagnostics: ["
+                + actual
+                + "]"
+        );
+
         Assert.That(actual, Is.EqualTo(expected));
     }
 
@@ -139,7 +153,10 @@ public sealed class PropertyInitializerIntrinsicOwnershipAuditTests
             runtime.Unload();
         }
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(compilation, "contracts");
-        await TestContext.Out.WriteLineAsync("Control CLR property value=1; complete diagnostics=[" + DescribeDiagnostics(diagnostics) + "]");
+        await TestContext.Out.WriteLineAsync(
+            "Control CLR property value=1; complete diagnostics=[" + DescribeDiagnostics(diagnostics) + "]"
+        );
+
         Assert.That(DescribeDiagnostics(diagnostics), Is.Empty);
     }
 
@@ -162,10 +179,21 @@ public sealed class PropertyInitializerIntrinsicOwnershipAuditTests
         }
         var propertyRoot = operationRoot as IPropertyInitializerOperation;
         await TestContext.Out.WriteLineAsync(
-            "Compiler ownership observation: rawKind=" + rawOwner?.Kind + "; rawOwner=" + rawOwner +
-            "; backingImplicit=" + backingField?.IsImplicitlyDeclared + "; associatedProperty=" + associatedProperty +
-            "; declaredProperty=" + declaredProperty + "; rootKind=" + operationRoot.Kind +
-            "; initializedProperties=" + (propertyRoot == null ? "<none>" : string.Join(",", propertyRoot.InitializedProperties)));
+            "Compiler ownership observation: rawKind="
+                + rawOwner?.Kind
+                + "; rawOwner="
+                + rawOwner
+                + "; backingImplicit="
+                + backingField?.IsImplicitlyDeclared
+                + "; associatedProperty="
+                + associatedProperty
+                + "; declaredProperty="
+                + declaredProperty
+                + "; rootKind="
+                + operationRoot.Kind
+                + "; initializedProperties="
+                + (propertyRoot == null ? "<none>" : string.Join(",", propertyRoot.InitializedProperties))
+        );
         using (Assert.EnterMultipleScope())
         {
             Assert.That(rawOwner, Is.AssignableTo<IFieldSymbol>());
@@ -184,15 +212,18 @@ public sealed class PropertyInitializerIntrinsicOwnershipAuditTests
     private static void AssertNoCompilationErrors(CSharpCompilation compilation)
     {
         System.ArgumentNullException.ThrowIfNull(compilation);
-        Assert.That(compilation.GetDiagnostics().Where(static diagnostic =>
-            diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
     }
 
     private static string DescribeDiagnostics(IEnumerable<Diagnostic> diagnostics)
     {
         System.ArgumentNullException.ThrowIfNull(diagnostics);
-        return string.Join("\n", diagnostics.Select(static diagnostic =>
-            $"{diagnostic.Id}|{diagnostic.Severity}|{diagnostic.Location.SourceTree?.FilePath}|" +
-            $"{diagnostic.Location.SourceSpan}|{diagnostic.GetMessage(CultureInfo.InvariantCulture)}"));
+        return string.Join(
+            "\n",
+            diagnostics.Select(static diagnostic =>
+                $"{diagnostic.Id}|{diagnostic.Severity}|{diagnostic.Location.SourceTree?.FilePath}|"
+                + $"{diagnostic.Location.SourceSpan}|{diagnostic.GetMessage(CultureInfo.InvariantCulture)}"
+            )
+        );
     }
 }

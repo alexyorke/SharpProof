@@ -12,7 +12,6 @@ namespace SharpProof.Frontend.Test;
 [TestFixture]
 public sealed class ControlFlowCaptureCoverageTests
 {
-
     private static IEnumerable<IOperation> DescendantsAndSelf(IOperation operation)
     {
         System.ArgumentNullException.ThrowIfNull(operation);

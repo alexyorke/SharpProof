@@ -7,9 +7,10 @@ namespace SharpProof.Frontend.Test;
 [TestFixture]
 public sealed class StringMemberAppendLoweringTests
 {
-    private const string Types = "public sealed class Box { public string F; public static string S; public static string T { get; set; } " +
-        "public string P { get; set; } public string E { get => F; set => F = value; } public string this[int i] { get => F; set => F = value; } " +
-        "public string this[params string[] keys] { get => F; set => F = value; } public Box Inner; } public struct V { public int N; public string F; public string P { get; set; } }";
+    private const string Types =
+        "public sealed class Box { public string F; public static string S; public static string T { get; set; } "
+        + "public string P { get; set; } public string E { get => F; set => F = value; } public string this[int i] { get => F; set => F = value; } "
+        + "public string this[params string[] keys] { get => F; set => F = value; } public Box Inner; } public struct V { public int N; public string F; public string P { get; set; } }";
 
     [TestCase("void Target(Box b, string s) { b.F += s; }")]
     [TestCase("void Target(Box b, int n) { b.F += n; }")]
@@ -30,7 +31,10 @@ public sealed class StringMemberAppendLoweringTests
     [TestCase("void Target(System.Collections.Generic.List<string> d, string s) { d[^2] += s; }", false)]
     [TestCase("void Target(System.Collections.Generic.List<string> d, bool c) { d[^1] = c ? \"a\" : \"b\"; }", false)]
     [TestCase("string Target(System.Collections.Generic.List<string> d, string s) => d[^1] += \", \" + s;")]
-    [TestCase("void Target(System.Collections.Generic.List<string> d, string s) { ((System.Collections.Generic.List<string>)((dynamic)d).GetList())[^1] += s; }", false)]
+    [TestCase(
+        "void Target(System.Collections.Generic.List<string> d, string s) { ((System.Collections.Generic.List<string>)((dynamic)d).GetList())[^1] += s; }",
+        false
+    )]
     [TestCase("void Target(System.Collections.Generic.List<string> d, nint n) { d[^1] += n + 1; }", false)]
     [TestCase("void Target(System.Collections.Generic.List<string> d, int n, string s) { d[^n] += s; }", false)]
     [TestCase("void Target(System.Collections.Generic.IList<string> d, string s) { d[^1] += s; }", false)]
@@ -67,10 +71,15 @@ public sealed class StringMemberAppendLoweringTests
     public void MemberAppendsLowerOrStayRefused(string member, bool exact = true)
     {
         System.ArgumentNullException.ThrowIfNull(member);
+
         using var subject = TypedProgramSubject.Create(member, Types);
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
-        Assert.That(lowering.IsExact, Is.EqualTo(exact),
-            string.Join(", ", lowering.Abstentions.Select(static abstention => abstention.Reason)));
+
+        Assert.That(
+            lowering.IsExact,
+            Is.EqualTo(exact),
+            string.Join(", ", lowering.Abstentions.Select(static abstention => abstention.Reason))
+        );
     }
 
     // A callee that appends to a member or an element is expanded.
@@ -80,10 +89,17 @@ public sealed class StringMemberAppendLoweringTests
     {
         const string member = "void Target(Runner runner, string s) { runner.Run(s); }";
         using var subject = TypedProgramSubject.Create(member, "public sealed class Runner { " + callee + " }");
-        var session = TotalSourceCallSession.CreatePrepared(subject.Compilation, static _ => true, null,
-            TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
-        var lowered = new RoslynTotalProgramLowerer(subject.Context, TestContext.CurrentContext.CancellationToken, session)
-            .Lower(subject.Graph);
+        var session = TotalSourceCallSession.CreatePrepared(
+            subject.Compilation,
+            static _ => true,
+            null,
+            TestContext.CurrentContext.CancellationToken,
+            opaqueCalls: true
+        );
+        var lowered = new RoslynTotalProgramLowerer(subject.Context, TestContext.CurrentContext.CancellationToken, session).Lower(
+            subject.Graph
+        );
+
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
     }
 }

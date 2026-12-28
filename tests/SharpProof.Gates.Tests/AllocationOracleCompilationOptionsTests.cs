@@ -22,20 +22,37 @@ public sealed class AllocationOracleCompilationOptionsTests
     [TestCase(true, true)]
     public async Task LegacyAllocationBodiesUseTheirProofCompilation(bool nullReceiver, bool release)
     {
-        var source = "public static class C { public static int Target(int x) { " +
-            (nullReceiver ? NullReceiverBody : StaticBody) + " } }";
+        var source = "public static class C { public static int Target(int x) { " + (nullReceiver ? NullReceiverBody : StaticBody) + " } }";
         var compilation = await PrepareAsync(source, allocations: true, release);
         var measured = Measure<int>(compilation, "C");
+
         Assert.That(measured.Throws, Is.EqualTo(nullReceiver && !release ? 32 : 0));
         Assert.That(measured.FailureType, nullReceiver && !release ? Is.EqualTo(typeof(ArgumentException)) : Is.Null);
         Assert.That(measured.Bytes, release ? Is.Zero : Is.GreaterThan(0));
         if (measured.Throws == 0)
-        { Assert.That(measured.Result, Is.EqualTo(7)); }
-        var report = await NativeEffectOracleGate.ObserveAsync(compilation, ["sample"], RepositoryLayout.FindRoot(), "test", 1, allocations: true, cancellationToken: TestContext.CurrentContext.CancellationToken);
+        {
+            Assert.That(measured.Result, Is.EqualTo(7));
+        }
+        var report = await NativeEffectOracleGate.ObserveAsync(
+            compilation,
+            ["sample"],
+            RepositoryLayout.FindRoot(),
+            "test",
+            1,
+            allocations: true,
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
         var row = report.Rows.Single();
         await LogAsync($"nullReceiver={nullReceiver}; release={release}", measured.Bytes, measured.Il, row);
-        Assert.That(row.NativeOutcome, Is.EqualTo(release ? WorkerClaimOutcome.Proven :
-            nullReceiver ? WorkerClaimOutcome.Unknown : WorkerClaimOutcome.Refuted));
+
+        Assert.That(
+            row.NativeOutcome,
+            Is.EqualTo(
+                release ? WorkerClaimOutcome.Proven
+                : nullReceiver ? WorkerClaimOutcome.Unknown
+                : WorkerClaimOutcome.Refuted
+            )
+        );
         if (!release && nullReceiver)
         {
             Assert.That(row.RuntimeOracle, Is.EqualTo("NotRun"));
@@ -48,21 +65,35 @@ public sealed class AllocationOracleCompilationOptionsTests
             Assert.That(row.AllocatedBytes, release ? Is.Zero : Is.GreaterThan(0));
             Assert.That(row.AllocationIlOracle, Is.EqualTo(release ? "NoReachableAllocationOpcode" : "PotentialAllocationOpcode"));
         }
+
         Assert.That(report.RuntimeContradictions, Is.Zero);
     }
 
     [Test]
     public async Task LegacyNullReceiverReleaseDoesNotThrow()
     {
-        var compilation = await PrepareAsync("public static class C { public static int Target(int x) { " + NullReceiverBody + " } }",
-            allocations: false, release: true);
+        var compilation = await PrepareAsync(
+            "public static class C { public static int Target(int x) { " + NullReceiverBody + " } }",
+            allocations: false,
+            release: true
+        );
         var measured = Measure<int>(compilation, "C");
+
         Assert.That(measured.Throws, Is.Zero);
         Assert.That(measured.Result, Is.EqualTo(7));
         Assert.That(measured.Bytes, Is.Zero);
-        var report = await NativeEffectOracleGate.ObserveAsync(compilation, ["sample"], RepositoryLayout.FindRoot(), "test", 1, cancellationToken: TestContext.CurrentContext.CancellationToken);
+
+        var report = await NativeEffectOracleGate.ObserveAsync(
+            compilation,
+            ["sample"],
+            RepositoryLayout.FindRoot(),
+            "test",
+            1,
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
         var row = report.Rows.Single();
         await LogAsync("nullReceiver=true; contract=DoesNotThrow; release=true", measured.Bytes, measured.Il, row);
+
         Assert.That(row.NativeOutcome, Is.EqualTo(WorkerClaimOutcome.Proven));
         Assert.That(row.RuntimeOracle, Is.EqualTo("NotRun"));
         Assert.That(report.RuntimeContradictions, Is.Zero);
@@ -72,16 +103,30 @@ public sealed class AllocationOracleCompilationOptionsTests
     [TestCase(true)]
     public async Task EscapingDelegateStillAllocates(bool release)
     {
-        var compilation = await PrepareAsync("public static class C { static int Echo(int x) => x;\n" +
-            "public static System.Func<int, int> Target(int x) { return new System.Func<int, int>(Echo); } }",
-            allocations: true, release);
+        var compilation = await PrepareAsync(
+            "public static class C { static int Echo(int x) => x;\n"
+                + "public static System.Func<int, int> Target(int x) { return new System.Func<int, int>(Echo); } }",
+            allocations: true,
+            release
+        );
         var measured = Measure<Func<int, int>>(compilation, "C");
+
         Assert.That(measured.Throws, Is.Zero);
         Assert.That(measured.Bytes, Is.GreaterThan(0));
         Assert.That(measured.Result(7), Is.EqualTo(7));
-        var report = await NativeEffectOracleGate.ObserveAsync(compilation, ["sample"], RepositoryLayout.FindRoot(), "test", 1, allocations: true, cancellationToken: TestContext.CurrentContext.CancellationToken);
+
+        var report = await NativeEffectOracleGate.ObserveAsync(
+            compilation,
+            ["sample"],
+            RepositoryLayout.FindRoot(),
+            "test",
+            1,
+            allocations: true,
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
         var row = report.Rows.Single();
         await LogAsync($"escapes=true; release={release}", measured.Bytes, measured.Il, row);
+
         Assert.That(row.NativeOutcome, Is.EqualTo(WorkerClaimOutcome.Refuted));
         Assert.That(row.RuntimeOracle, Is.EqualTo("Confirmed"));
         Assert.That(row.AllocatedBytes, Is.GreaterThan(0));
@@ -95,19 +140,38 @@ public sealed class AllocationOracleCompilationOptionsTests
     [TestCase(true, true)]
     public async Task PositiveAndNegativeEmissionCachesAreIndependent(bool nullReceiver, bool positiveFirst)
     {
-        var source = "public static class Positive { public static int Target(int x) { " +
-            (nullReceiver ? NullReceiverBody : StaticBody) + " } }\n" +
-            "public static class Negative { public static int Target(int x) { object value = new object(); return x; } }";
+        var source =
+            "public static class Positive { public static int Target(int x) { "
+            + (nullReceiver ? NullReceiverBody : StaticBody)
+            + " } }\n"
+            + "public static class Negative { public static int Target(int x) { object value = new object(); return x; } }";
         var document = await DocumentAsync(source, positiveFirst);
-        var compilation = OpenSourceCorpusRunner.PrepareExceptionProbe(document, TestContext.CurrentContext.CancellationToken, allocations: true);
+        var compilation = OpenSourceCorpusRunner.PrepareExceptionProbe(
+            document,
+            TestContext.CurrentContext.CancellationToken,
+            allocations: true
+        );
         var measured = Measure<int>(compilation, "Positive");
+
         Assert.That(measured.Bytes, Is.Zero);
         Assert.That(measured.Throws, Is.Zero);
-        var report = await NativeEffectOracleGate.ObserveAsync(compilation, ["a", "b"], RepositoryLayout.FindRoot(), "test", 2, allocations: true, cancellationToken: TestContext.CurrentContext.CancellationToken);
+
+        var report = await NativeEffectOracleGate.ObserveAsync(
+            compilation,
+            ["a", "b"],
+            RepositoryLayout.FindRoot(),
+            "test",
+            2,
+            allocations: true,
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
         var positive = report.Rows.Single(row => row.MethodId == (positiveFirst ? "a" : "b"));
         var negative = report.Rows.Single(row => row.MethodId == (positiveFirst ? "b" : "a"));
         await LogAsync($"nullReceiver={nullReceiver}; positiveFirst={positiveFirst}", measured.Bytes, measured.Il, positive);
-        await TestContext.Progress.WriteLineAsync($"negative native={negative.NativeOutcome}; oracle={negative.RuntimeOracle}; bytes32={negative.AllocatedBytes}; ILOracle={negative.AllocationIlOracle}");
+        await TestContext.Progress.WriteLineAsync(
+            $"negative native={negative.NativeOutcome}; oracle={negative.RuntimeOracle}; bytes32={negative.AllocatedBytes}; ILOracle={negative.AllocationIlOracle}"
+        );
+
         Assert.That(positive.NativeOutcome, Is.EqualTo(WorkerClaimOutcome.Proven));
         Assert.That(positive.RuntimeOracle, Is.EqualTo("Confirmed"));
         Assert.That(positive.AllocatedBytes, Is.Zero);
@@ -124,8 +188,14 @@ public sealed class AllocationOracleCompilationOptionsTests
     private static async Task<CSharpCompilation> PrepareAsync(string source, bool allocations, bool release)
     {
         System.ArgumentNullException.ThrowIfNull(source);
-        var compilation = OpenSourceCorpusRunner.PrepareExceptionProbe(await DocumentAsync(source), TestContext.CurrentContext.CancellationToken, allocations);
-        return compilation.WithOptions(compilation.Options.WithOptimizationLevel(release ? OptimizationLevel.Release : OptimizationLevel.Debug));
+        var compilation = OpenSourceCorpusRunner.PrepareExceptionProbe(
+            await DocumentAsync(source),
+            TestContext.CurrentContext.CancellationToken,
+            allocations
+        );
+        return compilation.WithOptions(
+            compilation.Options.WithOptimizationLevel(release ? OptimizationLevel.Release : OptimizationLevel.Debug)
+        );
     }
 
     private static async Task<OpenSourceCorpusDocument> DocumentAsync(string source, bool positiveFirst = true)
@@ -133,18 +203,41 @@ public sealed class AllocationOracleCompilationOptionsTests
         System.ArgumentNullException.ThrowIfNull(source);
         var tree = CSharpSyntaxTree.ParseText(source);
         var methods = ImmutableArray.CreateBuilder<OpenSourceCorpusMethod>();
-        foreach (var method in (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Where(method => method.Identifier.ValueText == "Target"))
+        foreach (
+            var method in (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+                .DescendantNodes()
+                .OfType<MethodDeclarationSyntax>()
+                .Where(method => method.Identifier.ValueText == "Target")
+        )
         {
             var owner = ((ClassDeclarationSyntax)method.Parent!).Identifier.ValueText;
-            var id = owner == "C" ? "sample" : (owner == "Positive") == positiveFirst ? "a" : "b";
+            var id =
+                owner == "C" ? "sample"
+                : (owner == "Positive") == positiveFirst ? "a"
+                : "b";
             var span = method.GetLocation().GetLineSpan();
-            methods.Add(new(id, "test", "sample.cs", span.StartLinePosition.Line + 1, span.EndLinePosition.Line + 1,
-                "test", "Target", "effects", CorpusVerdict.Unknown, CorpusSupport.Supported));
+            methods.Add(
+                new(
+                    id,
+                    "test",
+                    "sample.cs",
+                    span.StartLinePosition.Line + 1,
+                    span.EndLinePosition.Line + 1,
+                    "test",
+                    "Target",
+                    "effects",
+                    CorpusVerdict.Unknown,
+                    CorpusSupport.Supported
+                )
+            );
         }
         return new(2, [], [new("test", "sample.cs", "test", source)], methods.ToImmutable());
     }
 
-    private static (long Bytes, TResult Result, int Throws, Type? FailureType, string Il) Measure<TResult>(CSharpCompilation compilation, string owner)
+    private static (long Bytes, TResult Result, int Throws, Type? FailureType, string Il) Measure<TResult>(
+        CSharpCompilation compilation,
+        string owner
+    )
     {
         System.ArgumentNullException.ThrowIfNull(compilation);
         System.ArgumentNullException.ThrowIfNull(owner);
@@ -162,8 +255,7 @@ public sealed class AllocationOracleCompilationOptionsTests
                 {
                     _ = target(7);
                 }
-                catch (ArgumentException)
-                { }
+                catch (ArgumentException) { }
             }
             TResult result = default!;
             Exception? failure = null;
@@ -184,7 +276,10 @@ public sealed class AllocationOracleCompilationOptionsTests
             var bytes = GC.GetAllocatedBytesForCurrentThread() - before;
             return (bytes, result, throws, failure?.GetType(), Convert.ToHexString(method.GetMethodBody()!.GetILAsByteArray()!));
         }
-        finally { runtime.Unload(); }
+        finally
+        {
+            runtime.Unload();
+        }
     }
 
     private static Task LogAsync(string shape, long bytes, string il, NativeEffectOracleRow row)
@@ -192,6 +287,8 @@ public sealed class AllocationOracleCompilationOptionsTests
         System.ArgumentNullException.ThrowIfNull(il);
         System.ArgumentNullException.ThrowIfNull(row);
         System.ArgumentNullException.ThrowIfNull(shape);
-        return TestContext.Progress.WriteLineAsync($"{shape}; directBytes32={bytes}; directIL={il}; native={row.NativeOutcome}; oracle={row.RuntimeOracle}; oracleBytes32={row.AllocatedBytes}; ILOracle={row.AllocationIlOracle}");
+        return TestContext.Progress.WriteLineAsync(
+            $"{shape}; directBytes32={bytes}; directIL={il}; native={row.NativeOutcome}; oracle={row.RuntimeOracle}; oracleBytes32={row.AllocatedBytes}; ILOracle={row.AllocationIlOracle}"
+        );
     }
 }

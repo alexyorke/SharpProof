@@ -19,19 +19,27 @@ public sealed class TargetTypedBranchTests
     [TestCase("[EnforcePure] public static N M(int i, T t, B b) { return i switch { 0 => t, 1 => b, _ => null }; }")]
     [TestCase("[DoesNotThrow] public static N M(int i, T t, B b) { return i switch { 0 => t, _ => b }; }")]
     [TestCase("[EnforcePure] public static N M(bool c, T t, B b) { return c ? t : b; }")]
-    [TestCase("public static N M(int i, T t, B b) { Contract.Ensures(i != 0 || (object)Contract.Result<N>() == t); return i switch { 0 => t, 1 => b, _ => null }; }")]
+    [TestCase(
+        "public static N M(int i, T t, B b) { Contract.Ensures(i != 0 || (object)Contract.Result<N>() == t); return i switch { 0 => t, 1 => b, _ => null }; }"
+    )]
     public async Task TargetTypedBranchesAreProven(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
+
         var result = await ResultAsync(member);
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    [TestCase("public static N M(int i, T t, B b) { Contract.Ensures((object)Contract.Result<N>() == t); return i switch { 0 => t, 1 => b, _ => null }; }")]
+    [TestCase(
+        "public static N M(int i, T t, B b) { Contract.Ensures((object)Contract.Result<N>() == t); return i switch { 0 => t, 1 => b, _ => null }; }"
+    )]
     public async Task WrongBranchClaimsAreRefuted(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
+
         var result = await ResultAsync(member);
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted), result.Reason.ToString());
     }
 
@@ -42,8 +50,10 @@ public sealed class TargetTypedBranchTests
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
-        var claim = response.Manifest.Claims.Single(static claim => claim.CallableId.Contains("C.M", StringComparison.Ordinal) &&
-            claim.Kind is WorkerClaimKind.Postcondition or WorkerClaimKind.Effect);
+        var claim = response.Manifest.Claims.Single(static claim =>
+            claim.CallableId.Contains("C.M", StringComparison.Ordinal)
+            && claim.Kind is WorkerClaimKind.Postcondition or WorkerClaimKind.Effect
+        );
         return response.ClaimResults.Single(result => result.ClaimId == claim.ClaimId);
     }
 }

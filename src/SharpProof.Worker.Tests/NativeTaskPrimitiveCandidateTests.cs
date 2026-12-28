@@ -18,27 +18,45 @@ internal sealed class NativeTaskPrimitiveCandidateTests
     {
         var target = Prepare(optimization);
         var projection = target.ForkJoinProjection!;
+
         Assert.That(projection.RuntimePremises, Is.Null, "The source declares no runtime premises.");
+
         var cancellation = TestContext.CurrentContext.CancellationToken;
         var layout = new ResourceRuntimeLayoutContext("CoreCLR", "8.0.32", "x64", 8);
         var emitted = NativeTaskEmittedFaultSiteVerifier.Check(projection, target.TotalEntry!, layout, cancellation);
+
         Assert.That(emitted.UnknownReason, Is.Null);
+
         var read = emitted.Sites!.Value.Single(static site => site.OpCode == 0x94);
-        Assert.That(read.Faults, Is.EqualTo(CompilerTaskPrimitiveFaultKind.NullReference | CompilerTaskPrimitiveFaultKind.RangeCheck),
-            "The unused read must remain in emitted IL because it can fault.");
+
+        Assert.That(
+            read.Faults,
+            Is.EqualTo(CompilerTaskPrimitiveFaultKind.NullReference | CompilerTaskPrimitiveFaultKind.RangeCheck),
+            "The unused read must remain in emitted IL because it can fault."
+        );
+
         var routes = NativeTaskPrimitiveHelperRouteVerifier.Check(projection, target.TotalEntry!, layout, cancellation);
-        Assert.That(routes.UnprovedAlternatives, Is.EquivalentTo(new[]
-        {
-            NativeTaskPrimitiveHelperAlternative.NewArrayDirect,
-            NativeTaskPrimitiveHelperAlternative.NewArrayValueDynamic,
-            NativeTaskPrimitiveHelperAlternative.ReadyToRunNewArray,
-            NativeTaskPrimitiveHelperAlternative.NullReferenceThrow,
-            NativeTaskPrimitiveHelperAlternative.RangeCheckThrow,
-            NativeTaskPrimitiveHelperAlternative.JitOrHardwareFault
-        }));
+
+        Assert.That(
+            routes.UnprovedAlternatives,
+            Is.EquivalentTo(
+                new[]
+                {
+                    NativeTaskPrimitiveHelperAlternative.NewArrayDirect,
+                    NativeTaskPrimitiveHelperAlternative.NewArrayValueDynamic,
+                    NativeTaskPrimitiveHelperAlternative.ReadyToRunNewArray,
+                    NativeTaskPrimitiveHelperAlternative.NullReferenceThrow,
+                    NativeTaskPrimitiveHelperAlternative.RangeCheckThrow,
+                    NativeTaskPrimitiveHelperAlternative.JitOrHardwareFault,
+                }
+            )
+        );
         Assert.That(routes.UnknownReason, Is.EqualTo("TaskPrimitiveHelperDynamicArrayRouteUnproved"));
-        var result = (await NativeEffectClaims.VerifyAsync(target, CallableEntryFeasibility.Feasible,
-            new WorkerBudgets(), cancellation)).Single();
+
+        var result = (
+            await NativeEffectClaims.VerifyAsync(target, CallableEntryFeasibility.Feasible, new WorkerBudgets(), cancellation)
+        ).Single();
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
         Assert.That(result.ResourceBound!.UnknownReason, Is.EqualTo(routes.UnknownReason));
         Assert.That(result.ResourceBound.InferredUpperBound, Is.Null);
@@ -67,13 +85,21 @@ internal sealed class NativeTaskPrimitiveCandidateTests
             }
             """;
         var initial = TestCompilation.Create("PrimitiveCandidates", [("Subject.cs", source)]);
-        var compilation = initial.WithReferences(ReviewedRuntimeReferences.Net8)
+        var compilation = initial
+            .WithReferences(ReviewedRuntimeReferences.Net8)
             .WithOptions(initial.Options.WithPlatform(Platform.X64).WithOptimizationLevel(optimization));
         TestCompilation.AssertNoErrors(compilation);
         var cancellation = TestContext.CurrentContext.CancellationToken;
         var discovery = new ClaimManifestBuilder(compilation, WorkerFeatureSet.All, cancellation).Build();
-        var artifact = CompilerManifestArtifactProducer.Create(compilation, "/project", "net8.0", WorkerFeatureSet.All,
-            discovery, WorkerBudgets.DefaultMaximumExpressionDepth, cancellation);
+        var artifact = CompilerManifestArtifactProducer.Create(
+            compilation,
+            "/project",
+            "net8.0",
+            WorkerFeatureSet.All,
+            discovery,
+            WorkerBudgets.DefaultMaximumExpressionDepth,
+            cancellation
+        );
         var json = CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellation);
         CompilerManifestArtifactJson.DeserializePrepared(json, out var preparations, cancellation);
         var target = preparations.Single();

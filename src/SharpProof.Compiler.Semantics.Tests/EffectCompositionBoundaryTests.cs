@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+
 namespace SharpProof.Compiler.Semantics.Test;
 
 [TestFixture]
@@ -9,17 +10,28 @@ public sealed class EffectCompositionBoundaryTests
     {
         var reads = EffectRegionSet.Create([EffectRegionId.Receiver, EffectRegionId.Parameter(0), EffectRegionId.Ambient]);
         var writes = EffectRegionSet.Create([EffectRegionId.Receiver, EffectRegionId.Parameter(1), EffectRegionId.Static()]);
-        var source = EffectSummaryOperations.Join(EffectSummaryOperations.Read(reads),
-            EffectSummaryOperations.Write(writes), EffectSummaryOperations.Capability(EffectCapabilityKind.IO));
-        var mapped = EffectSummaryOperations.Remap(source, EffectRegionSet.Create(EffectRegionId.Captured(3)),
+        var source = EffectSummaryOperations.Join(
+            EffectSummaryOperations.Read(reads),
+            EffectSummaryOperations.Write(writes),
+            EffectSummaryOperations.Capability(EffectCapabilityKind.IO)
+        );
+        var mapped = EffectSummaryOperations.Remap(
+            source,
+            EffectRegionSet.Create(EffectRegionId.Captured(3)),
             EffectRegionSet.Create(EffectRegionId.Fresh(9)),
-            [EffectRegionSet.Create(EffectRegionId.Parameter(4)), EffectRegionSet.Create(EffectRegionId.Static(2))]);
+            [EffectRegionSet.Create(EffectRegionId.Parameter(4)), EffectRegionSet.Create(EffectRegionId.Static(2))]
+        );
+
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(mapped.Reads.Regions, Is.EquivalentTo(ImmutableArray.Create(EffectRegionId.Captured(3),
-                EffectRegionId.Parameter(4), EffectRegionId.Ambient)));
-            Assert.That(mapped.Writes.Regions, Is.EquivalentTo(ImmutableArray.Create(EffectRegionId.Fresh(9),
-                EffectRegionId.Static(2), EffectRegionId.Static())));
+            Assert.That(
+                mapped.Reads.Regions,
+                Is.EquivalentTo(ImmutableArray.Create(EffectRegionId.Captured(3), EffectRegionId.Parameter(4), EffectRegionId.Ambient))
+            );
+            Assert.That(
+                mapped.Writes.Regions,
+                Is.EquivalentTo(ImmutableArray.Create(EffectRegionId.Fresh(9), EffectRegionId.Static(2), EffectRegionId.Static()))
+            );
             Assert.That(mapped.Capabilities, Is.EqualTo(source.Capabilities));
             Assert.That(mapped.Completeness, Is.EqualTo(source.Completeness));
         }
@@ -32,6 +44,7 @@ public sealed class EffectCompositionBoundaryTests
         var source = EffectSummaryOperations.Read(EffectRegionSet.Create(EffectRegionId.Parameter(0)));
         var arguments = suppliedUnknown ? ImmutableArray.Create(EffectRegionSet.Unknown) : [];
         var mapped = EffectSummaryOperations.Remap(source, EffectRegionSet.Empty, arguments);
+
         Assert.That(mapped.Reads.IsUnknown, Is.True);
         Assert.That(mapped.Writes.Regions, Is.Empty);
     }
@@ -42,10 +55,13 @@ public sealed class EffectCompositionBoundaryTests
         var compilation = TestCompilation.Create("ExceptionComposition", "public class C { }");
         var argument = compilation.GetTypeByMetadataName("System.ArgumentException")!;
         var invalid = compilation.GetTypeByMetadataName("System.InvalidOperationException")!;
-        var construction = EffectSummaryOperations.Join(EffectSummaryOperations.Write(EffectRegionSet.Create(EffectRegionId.Ambient)),
+        var construction = EffectSummaryOperations.Join(
+            EffectSummaryOperations.Write(EffectRegionSet.Create(EffectRegionId.Ambient)),
             EffectSummaryOperations.Capability(EffectCapabilityKind.Reflection),
-            EffectSummaryOperations.Throw(EffectThrowSet.Create([argument])));
+            EffectSummaryOperations.Throw(EffectThrowSet.Create([argument]))
+        );
         var result = EffectSummaryOperations.ExceptionConstructionThrow(construction, EffectThrowSet.Create([invalid]));
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(result.Writes, Is.EqualTo(construction.Writes));
@@ -62,6 +78,7 @@ public sealed class EffectCompositionBoundaryTests
     {
         var unknown = EffectSummaryOperations.Throw(EffectThrowSet.Unknown);
         var initialization = EffectSummaryOperations.TypeInitializationBoundary();
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(unknown.Completeness, Is.EqualTo(EffectCompleteness.Incomplete));
@@ -83,6 +100,7 @@ public sealed class EffectCompositionBoundaryTests
         var right = EffectThrowSet.Create([second]);
         var union = left.Union(right);
         var reverse = right.Union(left);
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(union == reverse, Is.True);
@@ -105,6 +123,7 @@ public sealed class EffectCompositionBoundaryTests
         var child = compilation.GetTypeByMetadataName("System.ArgumentException")!;
         var declared = EffectSummaryOperations.Throw(EffectThrowSet.Create([root]));
         var actual = EffectSummaryOperations.Throw(EffectThrowSet.Create([child]));
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(EffectContractMappings.Covers(actual, declared), Is.True);
@@ -118,9 +137,14 @@ public sealed class EffectCompositionBoundaryTests
     public void SequencingSeveralEffectsKeepsTheUnionAndBottomIdentity()
     {
         var region = EffectRegionSet.Create(EffectRegionId.Parameter(0));
-        var effects = ImmutableArray.Create(EffectSummaryOperations.Read(region), EffectSummaryOperations.Write(region),
-            EffectSummaryOperations.Allocate(EffectAllocationKind.Native), EffectSummaryOperations.DirectCall());
+        var effects = ImmutableArray.Create(
+            EffectSummaryOperations.Read(region),
+            EffectSummaryOperations.Write(region),
+            EffectSummaryOperations.Allocate(EffectAllocationKind.Native),
+            EffectSummaryOperations.DirectCall()
+        );
         var result = EffectSummaryOperations.JoinFrom(EffectSummary.Bottom, effects);
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(result.Reads, Is.EqualTo(region));
@@ -135,9 +159,12 @@ public sealed class EffectCompositionBoundaryTests
     [Test]
     public void HandlingThrowsDoesNotEraseMutationsOrReviveAnUnreachablePath()
     {
-        var source = EffectSummaryOperations.Join(EffectSummaryOperations.Write(EffectRegionSet.Create(EffectRegionId.Ambient)),
-            EffectSummaryOperations.Throw(EffectThrowSet.Unknown));
+        var source = EffectSummaryOperations.Join(
+            EffectSummaryOperations.Write(EffectRegionSet.Create(EffectRegionId.Ambient)),
+            EffectSummaryOperations.Throw(EffectThrowSet.Unknown)
+        );
         var handled = EffectSummaryOperations.WithThrows(source, EffectThrowSet.Empty);
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(handled.Throws.IsEmpty, Is.True);

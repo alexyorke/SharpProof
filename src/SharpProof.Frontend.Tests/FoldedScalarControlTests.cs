@@ -15,11 +15,17 @@ public sealed class FoldedScalarControlTests
     {
         System.ArgumentNullException.ThrowIfNull(input);
         System.ArgumentNullException.ThrowIfNull(members);
+
         using var subject = TypedProgramSubject.Create(members);
+
         Assert.That(subject.Invoke([input]), Is.TypeOf<OverflowException>());
+
         var lowered = subject.Lower();
+
         Assert.That(lowered.IsExact, Is.True);
+
         var execution = subject.Execute(lowered, [input]);
+
         Assert.That(execution.Status, Is.EqualTo(IrProgramExecutionStatus.Exception));
         Assert.That(execution.Exception!.Kind, Is.EqualTo(IrExceptionKind.Overflow));
     }
@@ -34,11 +40,17 @@ public sealed class FoldedScalarControlTests
     public void FoldedNeighborsAndOperandEffectsMatchCompiledRuntime(string members, long expected)
     {
         System.ArgumentNullException.ThrowIfNull(members);
+
         using var subject = TypedProgramSubject.Create(members);
+
         Assert.That(Convert.ToInt64(subject.Invoke([0]), CultureInfo.InvariantCulture), Is.EqualTo(expected));
+
         var lowered = subject.Lower();
+
         Assert.That(lowered.IsExact, Is.True);
+
         var execution = subject.Execute(lowered, [0]);
+
         Assert.That(execution.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
         Assert.That(execution.ReturnValue!.IntegerNumericValue, Is.EqualTo(new System.Numerics.BigInteger(expected)));
     }

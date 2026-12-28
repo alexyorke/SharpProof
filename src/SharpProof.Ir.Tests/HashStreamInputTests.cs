@@ -13,6 +13,7 @@ public sealed class HashStreamInputTests
         using var writer = new CanonicalHashWriter();
         using var stream = new MemoryStream(new byte[] { 1, 2, 3 }, writable: false);
         stream.Position = stream.Length + 1;
+
         var error = Assert.Throws<ArgumentException>((Action)(() => writer.Add(stream)));
         Assert.That(error!.ParamName, Is.EqualTo("stream"));
     }
@@ -24,7 +25,7 @@ public sealed class HashStreamInputTests
         using var byteWriter = new CanonicalHashWriter();
         using var stream = new MemoryStream(new byte[] { 1, 2, 3 }, writable: false);
         stream.Position = 1;
-        Assert.That(streamWriter.Add(stream).Finish(),
-            Is.EqualTo(byteWriter.Add(ImmutableArray.Create<byte>(2, 3)).Finish()));
+
+        Assert.That(streamWriter.Add(stream).Finish(), Is.EqualTo(byteWriter.Add(ImmutableArray.Create<byte>(2, 3)).Finish()));
     }
 }

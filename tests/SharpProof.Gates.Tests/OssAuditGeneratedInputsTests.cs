@@ -12,6 +12,7 @@ public sealed class OssAuditGeneratedInputsTests
     public void CapturedGeneratorOutputIsNotClassifiedAsAuthoredCode(string path, bool expected)
     {
         var tree = CSharpSyntaxTree.ParseText("class Sample { }", path: path);
+
         Assert.That(OssAudit.IsGenerated(tree), Is.EqualTo(expected));
     }
 }

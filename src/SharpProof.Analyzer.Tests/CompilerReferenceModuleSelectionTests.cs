@@ -12,9 +12,9 @@ public sealed class CompilerReferenceModuleSelectionTests
     [Test]
     public void SelectionRequiresAnInitializedMatchArray()
     {
-        var error = Assert.Throws<ArgumentNullException>((Action)(() =>
-            CompilerMetadataResolution.SelectReferenceModules(
-                default, TestContext.CurrentContext.CancellationToken)));
+        var error = Assert.Throws<ArgumentNullException>(
+            (Action)(() => CompilerMetadataResolution.SelectReferenceModules(default, TestContext.CurrentContext.CancellationToken))
+        );
         Assert.That(error!.ParamName, Is.EqualTo("matches"));
     }
 
@@ -40,6 +40,7 @@ public sealed class CompilerReferenceModuleSelectionTests
         using var files = new ModuleFiles();
         var module = await files.AddAsync("only.dll", _firstImage);
         var selected = CompilerMetadataResolution.SelectReferenceModules([module], TestContext.CurrentContext.CancellationToken);
+
         Assert.That(selected, Has.Length.EqualTo(1));
         Assert.That(selected.Single(), Is.SameAs(module));
     }
@@ -53,6 +54,7 @@ public sealed class CompilerReferenceModuleSelectionTests
         var second = await files.AddAsync("B.dll", _firstImage);
         ImmutableArray<CompilerMetadataResolution.ReferenceModule> matches = reverse ? [second, first] : [first, second];
         var selected = CompilerMetadataResolution.SelectReferenceModules(matches, TestContext.CurrentContext.CancellationToken);
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(selected, Has.Length.EqualTo(1));
@@ -70,15 +72,25 @@ public sealed class CompilerReferenceModuleSelectionTests
         var third = await files.AddAsync("C.dll", _firstImage);
         var firstReader = first.Module.GetMetadataReader();
         var secondReader = second.Module.GetMetadataReader();
+
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(firstReader.GetString(firstReader.GetAssemblyDefinition().Name),
-                Is.EqualTo(secondReader.GetString(secondReader.GetAssemblyDefinition().Name)));
-            Assert.That(CompilerCompilationCapture.ReadModuleName(firstReader),
-                Is.EqualTo(CompilerCompilationCapture.ReadModuleName(secondReader)));
+            Assert.That(
+                firstReader.GetString(firstReader.GetAssemblyDefinition().Name),
+                Is.EqualTo(secondReader.GetString(secondReader.GetAssemblyDefinition().Name))
+            );
+            Assert.That(
+                CompilerCompilationCapture.ReadModuleName(firstReader),
+                Is.EqualTo(CompilerCompilationCapture.ReadModuleName(secondReader))
+            );
             Assert.That(_secondImage, Is.Not.EqualTo(_firstImage));
         }
-        var selected = CompilerMetadataResolution.SelectReferenceModules([first, second, third], TestContext.CurrentContext.CancellationToken);
+
+        var selected = CompilerMetadataResolution.SelectReferenceModules(
+            [first, second, third],
+            TestContext.CurrentContext.CancellationToken
+        );
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(selected, Has.Length.EqualTo(2));
@@ -95,6 +107,7 @@ public sealed class CompilerReferenceModuleSelectionTests
         var second = await files.AddAsync("B.dll", _firstImage);
         File.Delete(second.Path);
         var selected = CompilerMetadataResolution.SelectReferenceModules([first, second], TestContext.CurrentContext.CancellationToken);
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(selected, Has.Length.EqualTo(2));
@@ -111,21 +124,25 @@ public sealed class CompilerReferenceModuleSelectionTests
         var second = await files.AddAsync("B.dll", _firstImage);
         using var cancellation = new CancellationTokenSource();
         await cancellation.CancelAsync();
-        Assert.That((Action)(() => CompilerMetadataResolution.SelectReferenceModules(
-            [first, second], cancellation.Token)), Throws.TypeOf<OperationCanceledException>());
+
+        Assert.That(
+            (Action)(() => CompilerMetadataResolution.SelectReferenceModules([first, second], cancellation.Token)),
+            Throws.TypeOf<OperationCanceledException>()
+        );
     }
 
     private static ImmutableArray<byte> EmitImage(int value)
     {
-        return AnalyzerTestHost.EmitImage(AnalyzerTestHost.CreateCompilation(
-            $"public static class Dependency {{ public static int Value() => {value}; }}", [])
-            .WithAssemblyName("MetadataSelectionDependency"));
+        return AnalyzerTestHost.EmitImage(
+            AnalyzerTestHost
+                .CreateCompilation($"public static class Dependency {{ public static int Value() => {value}; }}", [])
+                .WithAssemblyName("MetadataSelectionDependency")
+        );
     }
 
     private sealed class ModuleFiles : IDisposable
     {
-        private readonly string _directory = Path.Combine(Path.GetTempPath(),
-            "SharpProofModuleSelection-" + Guid.NewGuid().ToString("N"));
+        private readonly string _directory = Path.Combine(Path.GetTempPath(), "SharpProofModuleSelection-" + Guid.NewGuid().ToString("N"));
         private readonly ImmutableArray<AssemblyMetadata>.Builder _metadata = ImmutableArray.CreateBuilder<AssemblyMetadata>();
 
         internal ModuleFiles()
@@ -137,7 +154,9 @@ public sealed class CompilerReferenceModuleSelectionTests
         {
             System.ArgumentNullException.ThrowIfNull(name);
             if (image.IsDefault)
-            { throw new ArgumentException("Image must be initialized.", nameof(image)); }
+            {
+                throw new ArgumentException("Image must be initialized.", nameof(image));
+            }
             var path = Path.Combine(_directory, name);
             await File.WriteAllBytesAsync(path, image.ToArray(), TestContext.CurrentContext.CancellationToken);
             var reference = MetadataReference.CreateFromFile(path);

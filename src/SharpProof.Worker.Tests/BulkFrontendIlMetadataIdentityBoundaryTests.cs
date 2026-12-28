@@ -11,8 +11,8 @@ using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.FlowAnalysis;
 using NUnit.Framework;
-using SharpProof.Attributes;
 using SharpProof.Analyzer;
+using SharpProof.Attributes;
 using SharpProof.CompilerArtifact;
 using SharpProof.CompilerCollector;
 using SharpProof.Frontend;
@@ -36,8 +36,7 @@ public sealed class BulkFrontendIlMetadataIdentityBoundaryTests
     public async Task FixedSavedMetadataIdentityPreservesTheMarkerBoundary(bool longIdentity)
     {
         using var directory = new TempDirectory("sharpproof-persisted-identity-");
-        var runtime = new AssemblyLoadContext("persisted-identity-" + Guid.NewGuid().ToString("N"),
-            isCollectible: true);
+        var runtime = new AssemblyLoadContext("persisted-identity-" + Guid.NewGuid().ToString("N"), isCollectible: true);
         try
         {
             var assemblySimpleName = longIdentity ? new string('A', 200) : "IdentityControl";
@@ -46,19 +45,24 @@ public sealed class BulkFrontendIlMetadataIdentityBoundaryTests
             var assemblyName = new AssemblyName(assemblySimpleName) { Version = new Version(0, 0, 0, 0) };
             var builder = new PersistedAssemblyBuilder(assemblyName, typeof(object).Assembly);
             var module = builder.DefineDynamicModule("IdentityWitness.dll");
-            var type = module.DefineType(typeName,
-                TypeAttributes.Public | TypeAttributes.Abstract | TypeAttributes.Sealed);
+            var type = module.DefineType(typeName, TypeAttributes.Public | TypeAttributes.Abstract | TypeAttributes.Sealed);
             var parameterTypes = ImmutableArray.CreateBuilder<Type>(ParameterCount);
             parameterTypes.AddRange(Enumerable.Repeat(typeof(bool), ParameterCount));
             parameterTypes[0] = typeof(int);
-            var methodBuilder = type.DefineMethod(methodName,
+            var methodBuilder = type.DefineMethod(
+                methodName,
                 MethodAttributes.Public | MethodAttributes.Static | MethodAttributes.HideBySig,
-                typeof(bool), parameterTypes.ToArray());
+                typeof(bool),
+                parameterTypes.ToArray()
+            );
             var positiveConstructor = typeof(PositiveAttribute).GetConstructor(Type.EmptyTypes)!;
             for (var ordinal = 0; ordinal < ParameterCount; ordinal++)
             {
-                var parameter = methodBuilder.DefineParameter(ordinal + 1, ParameterAttributes.None,
-                    "value" + ordinal.ToString(CultureInfo.InvariantCulture));
+                var parameter = methodBuilder.DefineParameter(
+                    ordinal + 1,
+                    ParameterAttributes.None,
+                    "value" + ordinal.ToString(CultureInfo.InvariantCulture)
+                );
                 if (ordinal == 0)
                 {
                     parameter.SetCustomAttribute(new CustomAttributeBuilder(positiveConstructor, Array.Empty<object>()));
@@ -83,19 +87,34 @@ public sealed class BulkFrontendIlMetadataIdentityBoundaryTests
                 arguments.AddRange(Enumerable.Repeat<object>(false, ParameterCount));
                 arguments[0] = 1;
                 arguments[1] = input;
-                Assert.That(runtimeMethod.Invoke(null, arguments.ToArray()), Is.EqualTo(input),
-                    "The saved implementation must load and run before any admission or fallback assertion.");
+                Assert.That(
+                    runtimeMethod.Invoke(null, arguments.ToArray()),
+                    Is.EqualTo(input),
+                    "The saved implementation must load and run before any admission or fallback assertion."
+                );
             }
 
-            var source = "public static class Subject { public static bool Target(bool value) => " +
-                typeName + "." + methodName + "(1, value" +
-                string.Concat(Enumerable.Repeat(", false", ParameterCount - 2)) + "); }";
+            var source =
+                "public static class Subject { public static bool Target(bool value) => "
+                + typeName
+                + "."
+                + methodName
+                + "(1, value"
+                + string.Concat(Enumerable.Repeat(", false", ParameterCount - 2))
+                + "); }";
             var imageReference = MetadataReference.CreateFromFile(imagePath);
-            var compilation = CSharpCompilation.Create("PersistedIdentitySubject_" + Guid.NewGuid().ToString("N"),
-                [CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp12),
-                    Path.Combine(directory.FullName, "Subject.cs"))],
+            var compilation = CSharpCompilation.Create(
+                "PersistedIdentitySubject_" + Guid.NewGuid().ToString("N"),
+                [
+                    CSharpSyntaxTree.ParseText(
+                        source,
+                        new CSharpParseOptions(LanguageVersion.CSharp12),
+                        Path.Combine(directory.FullName, "Subject.cs")
+                    ),
+                ],
                 TestMetadataReferences.WithSharpProof.Add(imageReference),
-                TestCompilation.CreateOptions(OutputKind.DynamicallyLinkedLibrary));
+                TestCompilation.CreateOptions(OutputKind.DynamicallyLinkedLibrary)
+            );
             TestCompilation.AssertNoErrors(compilation);
             using var rootImage = new MemoryStream();
             var rootEmission = compilation.Emit(rootImage);
@@ -107,8 +126,7 @@ public sealed class BulkFrontendIlMetadataIdentityBoundaryTests
                 Assert.That(rootMethod.Invoke(null, [input]), Is.EqualTo(input));
             }
 
-            var metadataMethod = compilation.GetTypeByMetadataName(typeName)!.GetMembers(methodName)
-                .OfType<IMethodSymbol>().Single();
+            var metadataMethod = compilation.GetTypeByMetadataName(typeName)!.GetMembers(methodName).OfType<IMethodSymbol>().Single();
             var metadataAssembly = compilation.GetAssemblyOrModuleSymbol(imageReference);
             Assert.That(SymbolEqualityComparer.Default.Equals(metadataMethod.ContainingAssembly, metadataAssembly), Is.True);
             Assert.That(SymbolEqualityComparer.Default.Equals(metadataMethod.ContainingAssembly, compilation.Assembly), Is.False);
@@ -118,15 +136,25 @@ public sealed class BulkFrontendIlMetadataIdentityBoundaryTests
             Assert.That(metadataMethod.ReturnType.SpecialType, Is.EqualTo(SpecialType.System_Boolean));
             Assert.That(metadataMethod.Parameters[0].Type.SpecialType, Is.EqualTo(SpecialType.System_Int32));
             var positive = compilation.GetTypeByMetadataName(typeof(PositiveAttribute).FullName!)!;
-            Assert.That(SymbolEqualityComparer.Default.Equals(
-                metadataMethod.Parameters[0].GetAttributes().Single().AttributeClass, positive), Is.True);
-            Assert.That(metadataMethod.Parameters.Skip(1).All(parameter =>
-                parameter.Type.SpecialType == SpecialType.System_Boolean && parameter.GetAttributes().IsEmpty), Is.True);
+            Assert.That(
+                SymbolEqualityComparer.Default.Equals(metadataMethod.Parameters[0].GetAttributes().Single().AttributeClass, positive),
+                Is.True
+            );
+            Assert.That(
+                metadataMethod
+                    .Parameters.Skip(1)
+                    .All(parameter => parameter.Type.SpecialType == SpecialType.System_Boolean && parameter.GetAttributes().IsEmpty),
+                Is.True
+            );
 
-            var references = CompilerCompilationCapture.CaptureReferences(compilation.References,
-                CompilerCompilationCapture.ReferenceCaptureLimits.Default, TestContext.CurrentContext.CancellationToken);
-            var captured = references.SelectMany(reference => reference.Modules).Single(reference =>
-                Path.GetFullPath(reference.Path) == Path.GetFullPath(imagePath));
+            var references = CompilerCompilationCapture.CaptureReferences(
+                compilation.References,
+                CompilerCompilationCapture.ReferenceCaptureLimits.Default,
+                TestContext.CurrentContext.CancellationToken
+            );
+            var captured = references
+                .SelectMany(reference => reference.Modules)
+                .Single(reference => Path.GetFullPath(reference.Path) == Path.GetFullPath(imagePath));
             Assert.That(captured.SizeBytes, Is.EqualTo((long)image.Length));
             Assert.That(captured.Sha256, Is.EqualTo(Convert.ToHexStringLower(SHA256.HashData(image.AsSpan()))));
             Assert.That(captured.Mvid, Is.EqualTo(runtimeAssembly.ManifestModule.ModuleVersionId.ToString("D")));
@@ -152,18 +180,32 @@ public sealed class BulkFrontendIlMetadataIdentityBoundaryTests
                 Assert.That(sourceDeclaration, Is.InstanceOf<MethodDeclarationSyntax>());
                 Assert.That(compilation.ContainsSyntaxTree(sourceDeclaration.SyntaxTree), Is.True);
                 var sourceModel = compilation.GetSemanticModel(sourceDeclaration.SyntaxTree);
-                Assert.That(SymbolEqualityComparer.Default.Equals(
-                    sourceModel.GetDeclaredSymbol((MethodDeclarationSyntax)sourceDeclaration), frame.Target), Is.True);
+                Assert.That(
+                    SymbolEqualityComparer.Default.Equals(
+                        sourceModel.GetDeclaredSymbol((MethodDeclarationSyntax)sourceDeclaration),
+                        frame.Target
+                    ),
+                    Is.True
+                );
                 var sourceGraph = ControlFlowGraph.Create(sourceDeclaration, sourceModel)!;
                 Assert.That(sourceGraph.OriginalOperation.SemanticModel!.Compilation, Is.SameAs(compilation));
                 Assert.That(frame.OwnsBody(sourceGraph.OriginalOperation), Is.True);
-                var prepared = TotalBodyLowering.Lower(compilation, sourceGraph, frame, TestContext.CurrentContext.CancellationToken,
-                    resolveIl: provider.Resolve);
+                var prepared = TotalBodyLowering.Lower(
+                    compilation,
+                    sourceGraph,
+                    frame,
+                    TestContext.CurrentContext.CancellationToken,
+                    resolveIl: provider.Resolve
+                );
                 Assert.That(frame.Compilation, Is.SameAs(compilation));
                 return prepared.IsExact;
             }
-            var validationSession = new TotalSourceCallSession(compilation, PrepareSourceCallee,
-                provider.Resolve, TestContext.CurrentContext.CancellationToken);
+            var validationSession = new TotalSourceCallSession(
+                compilation,
+                PrepareSourceCallee,
+                provider.Resolve,
+                TestContext.CurrentContext.CancellationToken
+            );
             Assert.That(TotalIlStack.TryValidate(decodedBody, validationSession.Spend, out _), Is.True);
             Assert.That(validationSession.ConstructionLimitExceeded, Is.False);
 
@@ -172,10 +214,15 @@ public sealed class BulkFrontendIlMetadataIdentityBoundaryTests
             Assert.That(identity.Length, Is.EqualTo(longIdentity ? 4194 : 2022));
             Assert.That(identityBytes, Is.EqualTo(longIdentity ? 4194 : 2022));
             TestContext.WriteLine($"longIdentity={longIdentity}; calleeIdentityBytes={identityBytes}");
-            var batch = CompilerTotalCallableLowerer.PrepareShadowCallers(compilation, WorkerFeatureSet.All,
-                CompilerCompilationCapture.CaptureTrees(compilation, TestContext.CurrentContext.CancellationToken).ToImmutableArray(), references,
-                CompilerSpecificationPackProvider.ResolveConfiguration([]), TestContext.CurrentContext.CancellationToken,
-                enableMetadataRequires: true);
+            var batch = CompilerTotalCallableLowerer.PrepareShadowCallers(
+                compilation,
+                WorkerFeatureSet.All,
+                CompilerCompilationCapture.CaptureTrees(compilation, TestContext.CurrentContext.CancellationToken).ToImmutableArray(),
+                references,
+                CompilerSpecificationPackProvider.ResolveConfiguration([]),
+                TestContext.CurrentContext.CancellationToken,
+                enableMetadataRequires: true
+            );
             if (longIdentity)
             {
                 Assert.That(identityBytes, Is.GreaterThan(4096));
@@ -210,11 +257,20 @@ public sealed class BulkFrontendIlMetadataIdentityBoundaryTests
                         System.ArgumentNullException.ThrowIfNull(assigned);
                         System.ArgumentNullException.ThrowIfNull(instruction);
                         if (markers.Contains(instruction.Id))
-                        { observationBuilder.Add(assigned.Boolean); }
-                    }
+                        {
+                            observationBuilder.Add(assigned.Boolean);
+                        }
+                    },
                 };
-                var replay = new IrProgramInterpreter(factory).Execute(body.Program,
-                    global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(entry, factory.CreateBooleanValue(input)), 10000, options);
+                var replay = new IrProgramInterpreter(factory).Execute(
+                    body.Program,
+                    global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(
+                        entry,
+                        factory.CreateBooleanValue(input)
+                    ),
+                    10000,
+                    options
+                );
                 Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
                 Assert.That(replay.ReturnValue!.Boolean, Is.EqualTo(input));
                 Assert.That(observationBuilder.ToImmutable(), Is.EqualTo(ExpectedPreconditions));
@@ -223,10 +279,24 @@ public sealed class BulkFrontendIlMetadataIdentityBoundaryTests
             }
             var artifact = CompilerTotalCallableArtifactCodec.Encode(body)!;
             var detached = JsonSerializer.Deserialize<CompilerTotalCallableArtifact>(JsonSerializer.Serialize(artifact))!;
-            var decodedShadow = CompilerDecodedShadowBody.Decode(body.CallableId, detached, TestContext.CurrentContext.CancellationToken, references);
+            var decodedShadow = CompilerDecodedShadowBody.Decode(
+                body.CallableId,
+                detached,
+                TestContext.CurrentContext.CancellationToken,
+                references
+            );
             ContainerNativeLibrary.InstallZ3ResolverRequired(typeof(Microsoft.Z3.Context).Assembly);
             var candidate = PassiveCallableArtifactAdapter.EnrollShadow(decodedShadow);
-            Assert.That(PassiveCallableVcBuilder.TryBuild(candidate, out var plan, out var reason, cancellationToken: TestContext.CurrentContext.CancellationToken), Is.True, reason.ToString());
+            Assert.That(
+                PassiveCallableVcBuilder.TryBuild(
+                    candidate,
+                    out var plan,
+                    out var reason,
+                    cancellationToken: TestContext.CurrentContext.CancellationToken
+                ),
+                Is.True,
+                reason.ToString()
+            );
             using var solver = new PassiveCallableSolver(plan!);
             var checkedCall = await solver.VerifyCallPreconditionAsync(0, cancellationToken: TestContext.CurrentContext.CancellationToken);
             Assert.That(checkedCall.Outcome, Is.InstanceOf<ProvenOutcome>(), checkedCall.Reason.ToString());

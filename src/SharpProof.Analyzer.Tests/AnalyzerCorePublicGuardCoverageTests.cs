@@ -14,8 +14,7 @@ public sealed class AnalyzerCorePublicGuardCoverageTests
     [Test]
     public void AdvisoryConstructorRejectsNullProgram()
     {
-        var error = Assert.Throws<ArgumentNullException>((Action)(() =>
-            _ = new CoreIrAdvisoryInterpreter(null!, [])));
+        var error = Assert.Throws<ArgumentNullException>((Action)(() => _ = new CoreIrAdvisoryInterpreter(null!, [])));
         Assert.That(error!.ParamName, Is.EqualTo("program"));
     }
 
@@ -23,8 +22,8 @@ public sealed class AnalyzerCorePublicGuardCoverageTests
     public void AdvisoryConstructorRejectsDefaultVariables()
     {
         var factory = new IrFactory();
-        var error = Assert.Throws<ArgumentException>((Action)(() =>
-            _ = new CoreIrAdvisoryInterpreter(ConstantProgram(factory), default)));
+
+        var error = Assert.Throws<ArgumentException>((Action)(() => _ = new CoreIrAdvisoryInterpreter(ConstantProgram(factory), default)));
         Assert.That(error!.ParamName, Is.EqualTo("variables"));
     }
 
@@ -33,8 +32,8 @@ public sealed class AnalyzerCorePublicGuardCoverageTests
     {
         var factory = new IrFactory();
         var program = ConstantProgram(factory);
-        var result = new CoreIrAdvisoryInterpreter(program, []).Run(
-            ImmutableDictionary<IrVarId, IntervalValue>.Empty);
+        var result = new CoreIrAdvisoryInterpreter(program, []).Run(ImmutableDictionary<IrVarId, IntervalValue>.Empty);
+
         Assert.That(result.Accepted, Is.True);
         Assert.That(result.Gaps, Is.Empty);
         Assert.That(result.Outputs, Is.Not.Empty);
@@ -44,10 +43,11 @@ public sealed class AnalyzerCorePublicGuardCoverageTests
     [Test]
     public void AnalyzerOptionsRejectNullAndAcceptInitializedEmptyOptions()
     {
-        var error = Assert.Throws<ArgumentNullException>((Action)(() =>
-            CompilerConfiguration.FromOptions((AnalyzerOptions)null!)));
+        var error = Assert.Throws<ArgumentNullException>((Action)(() => CompilerConfiguration.FromOptions((AnalyzerOptions)null!)));
         Assert.That(error!.ParamName, Is.EqualTo("options"));
+
         var configuration = CompilerConfiguration.FromOptions(new AnalyzerOptions([]));
+
         Assert.That(configuration.InvalidConfigurationValues, Is.Empty);
     }
 

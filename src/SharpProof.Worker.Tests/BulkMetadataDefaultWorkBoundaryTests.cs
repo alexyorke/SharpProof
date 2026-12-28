@@ -28,6 +28,7 @@ public sealed class BulkMetadataDefaultWorkBoundaryTests
     {
         const string caller = "public static class Subject { public static int Target(int x,int y) => Library.Target(x,y); }";
         using var candidate = await MetadataTestSubject.CreateAsync(DivisionLibrary(125), caller, includeSharpProofReference: true);
+
         Assert.That(candidate.Method.Invoke(null, [3, 2]), Is.EqualTo(-2));
         Assert.That(candidate.RootMethod.Invoke(null, [3, 2]), Is.EqualTo(-2));
         var fault = Assert.Throws<TargetInvocationException>(new Action(() => candidate.RootMethod.Invoke(null, [3, 0])));
@@ -36,6 +37,7 @@ public sealed class BulkMetadataDefaultWorkBoundaryTests
         var references = Capture(candidate.Compilation);
         var body = Resolve(candidate, references);
         AssertInstructions(body, DivisionInstructions(125), 381);
+
         Assert.That(body.MaximumStack, Is.EqualTo(2));
         await AssertCompleteControlAsync(candidate, DivisionInputs, -2);
     }
@@ -47,6 +49,7 @@ public sealed class BulkMetadataDefaultWorkBoundaryTests
     {
         const string caller = "public static class Subject { public static int Target(int x,int y) => Library.Target(x,y); }";
         using var candidate = await MetadataTestSubject.CreateAsync(DivisionLibrary(1300), caller, includeSharpProofReference: true);
+
         Assert.That(candidate.Method.Invoke(null, [3, 2]), Is.EqualTo(1));
         Assert.That(candidate.RootMethod.Invoke(null, [3, 2]), Is.EqualTo(1));
         var fault = Assert.Throws<TargetInvocationException>(new Action(() => candidate.RootMethod.Invoke(null, [3, 0])));
@@ -55,12 +58,14 @@ public sealed class BulkMetadataDefaultWorkBoundaryTests
         var references = Capture(candidate.Compilation);
         var body = Resolve(candidate, references);
         AssertInstructions(body, DivisionInstructions(1300), 3906);
+
         Assert.That(body.MaximumStack, Is.EqualTo(2));
         AssertRejected(candidate.Compilation, references);
 
         // An odd number of unchecked negations has the same integer semantics.
         // This cheap control must complete, not merely fail at a later debit.
         using var control = await MetadataTestSubject.CreateAsync(DivisionLibrary(1), caller, includeSharpProofReference: true);
+
         Assert.That(control.Method.Invoke(null, [3, 2]), Is.EqualTo(-2));
         Assert.That(control.RootMethod.Invoke(null, [3, 2]), Is.EqualTo(-2));
         await AssertCompleteControlAsync(control, DivisionInputs, -2);
@@ -72,16 +77,19 @@ public sealed class BulkMetadataDefaultWorkBoundaryTests
     {
         const string caller = "public static class Subject { public static int Target(int x) { Library.Target(x); return x; } }";
         using var candidate = await MetadataTestSubject.CreateAsync(MetadataLibrary(168), caller, includeSharpProofReference: true);
+
         Assert.That(candidate.Method.Invoke(null, [3]), Is.EqualTo(171));
         Assert.That(candidate.RootMethod.Invoke(null, [3]), Is.EqualTo(3));
         await AssertCallerShapeAsync(candidate.Compilation, discarded: true);
         var references = Capture(candidate.Compilation);
         var body = Resolve(candidate, references);
         AssertInstructions(body, MetadataInstructions(168), 680);
+
         Assert.That(body.MaximumStack, Is.EqualTo(2));
         await AssertCompleteControlAsync(candidate, MetadataInputs, 3);
 
         using var control = await MetadataTestSubject.CreateAsync(MetadataLibrary(1), caller, includeSharpProofReference: true);
+
         Assert.That(control.Method.Invoke(null, [3]), Is.EqualTo(4));
         Assert.That(control.RootMethod.Invoke(null, [3]), Is.EqualTo(3));
         await AssertCompleteControlAsync(control, MetadataInputs, 3);
@@ -89,14 +97,16 @@ public sealed class BulkMetadataDefaultWorkBoundaryTests
 
     private static string DivisionLibrary(int negations)
     {
-        return "using SharpProof.Attributes; public static class Library { public static int Target([Positive] int x,int y) { unchecked {" +
-            string.Concat(Enumerable.Repeat("x=-x;", negations)) + "return ~(-x)/y; } } }";
+        return "using SharpProof.Attributes; public static class Library { public static int Target([Positive] int x,int y) { unchecked {"
+            + string.Concat(Enumerable.Repeat("x=-x;", negations))
+            + "return ~(-x)/y; } } }";
     }
 
     private static string MetadataLibrary(int additions)
     {
-        return "using SharpProof.Attributes; public static class Library { public static int Target([Positive] int x) { unchecked {" +
-            string.Concat(Enumerable.Repeat("x=x+1;", additions)) + "x=-x;x=-x;return x; } } }";
+        return "using SharpProof.Attributes; public static class Library { public static int Target([Positive] int x) { unchecked {"
+            + string.Concat(Enumerable.Repeat("x=x+1;", additions))
+            + "x=-x;x=-x;return x; } } }";
     }
 
     private static ImmutableArray<(string Code, long Operand)> DivisionInstructions(int negations)
@@ -143,7 +153,10 @@ public sealed class BulkMetadataDefaultWorkBoundaryTests
         System.ArgumentNullException.ThrowIfNull(compilation);
         var tree = compilation.SyntaxTrees.Single();
         var model = compilation.GetSemanticModel(tree);
-        var declaration = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var declaration = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+            .DescendantNodes()
+            .OfType<MethodDeclarationSyntax>()
+            .Single();
         var method = (IMethodSymbol)model.GetDeclaredSymbol(declaration)!;
         var graph = ControlFlowGraph.Create(declaration, model)!;
         Assert.That(RoslynTotalProgramLowerer.MaximumRegionSteps, Is.EqualTo(4096));
@@ -188,17 +201,25 @@ public sealed class BulkMetadataDefaultWorkBoundaryTests
     private static ImmutableArray<CompilerReferenceSnapshot> Capture(CSharpCompilation compilation)
     {
         System.ArgumentNullException.ThrowIfNull(compilation);
-        return CompilerCompilationCapture.CaptureReferences(compilation.References,
-            CompilerCompilationCapture.ReferenceCaptureLimits.Default, TestContext.CurrentContext.CancellationToken);
+        return CompilerCompilationCapture.CaptureReferences(
+            compilation.References,
+            CompilerCompilationCapture.ReferenceCaptureLimits.Default,
+            TestContext.CurrentContext.CancellationToken
+        );
     }
 
     private static TotalIlBody Resolve(MetadataTestSubject subject, ImmutableArray<CompilerReferenceSnapshot> references)
     {
         if (references.IsDefault)
-        { throw new ArgumentNullException(nameof(references)); }
+        {
+            throw new ArgumentNullException(nameof(references));
+        }
         System.ArgumentNullException.ThrowIfNull(subject);
         var method = subject.Compilation.GetTypeByMetadataName("Library")!.GetMembers("Target").OfType<IMethodSymbol>().Single();
-        var body = new CompilerTotalIlBodyProvider(subject.Compilation, references).Resolve(method, TestContext.CurrentContext.CancellationToken)!;
+        var body = new CompilerTotalIlBodyProvider(subject.Compilation, references).Resolve(
+            method,
+            TestContext.CurrentContext.CancellationToken
+        )!;
         Assert.That(body, Is.Not.Null);
         Assert.That(SymbolEqualityComparer.Default.Equals(body.Method, method), Is.True);
         Assert.That(body.ImageSha256, Is.EqualTo(WorkerProtocolJson.ComputeSha256(subject.Image)));
@@ -214,26 +235,41 @@ public sealed class BulkMetadataDefaultWorkBoundaryTests
     {
         System.ArgumentNullException.ThrowIfNull(body);
         if (expected.IsDefault)
-        { throw new System.ArgumentException("Array must be initialized.", nameof(expected)); }
+        {
+            throw new System.ArgumentException("Array must be initialized.", nameof(expected));
+        }
         Assert.That(expected, Has.Length.EqualTo(count));
         Assert.That(body.Instructions.Select(instruction => (instruction.Code, instruction.Operand)), Is.EqualTo(expected));
         Assert.That(body.Instructions.All(instruction => instruction.Target == -1 && instruction.Method == null), Is.True);
     }
 
-    private static CompilerShadowPreparationBatch Prepare(CSharpCompilation compilation, ImmutableArray<CompilerReferenceSnapshot> references)
+    private static CompilerShadowPreparationBatch Prepare(
+        CSharpCompilation compilation,
+        ImmutableArray<CompilerReferenceSnapshot> references
+    )
     {
         if (references.IsDefault)
-        { throw new ArgumentNullException(nameof(references)); }
+        {
+            throw new ArgumentNullException(nameof(references));
+        }
         System.ArgumentNullException.ThrowIfNull(compilation);
-        return CompilerTotalCallableLowerer.PrepareShadowCallers(compilation, WorkerFeatureSet.All,
-            CompilerCompilationCapture.CaptureTrees(compilation, TestContext.CurrentContext.CancellationToken).ToImmutableArray(), references,
-            CompilerSpecificationPackProvider.ResolveConfiguration([]), TestContext.CurrentContext.CancellationToken, enableMetadataRequires: true);
+        return CompilerTotalCallableLowerer.PrepareShadowCallers(
+            compilation,
+            WorkerFeatureSet.All,
+            CompilerCompilationCapture.CaptureTrees(compilation, TestContext.CurrentContext.CancellationToken).ToImmutableArray(),
+            references,
+            CompilerSpecificationPackProvider.ResolveConfiguration([]),
+            TestContext.CurrentContext.CancellationToken,
+            enableMetadataRequires: true
+        );
     }
 
     private static void AssertRejected(CSharpCompilation compilation, ImmutableArray<CompilerReferenceSnapshot> references)
     {
         if (references.IsDefault)
-        { throw new ArgumentNullException(nameof(references)); }
+        {
+            throw new ArgumentNullException(nameof(references));
+        }
         System.ArgumentNullException.ThrowIfNull(compilation);
         var batch = Prepare(compilation, references);
         Assert.That(batch.Callers, Is.Empty);
@@ -258,7 +294,9 @@ public sealed class BulkMetadataDefaultWorkBoundaryTests
         Assert.That(prepared.CallPreconditions, Has.Length.EqualTo(1));
         Assert.That(prepared.CallPreconditions.Single().MetadataClause, Is.Not.Null);
         var artifact = CompilerTotalCallableArtifactCodec.Encode(prepared)!;
-        var decoded = CompilerDecodedShadowBody.Decode(prepared.CallableId, artifact, TestContext.CurrentContext.CancellationToken, references).Body;
+        var decoded = CompilerDecodedShadowBody
+            .Decode(prepared.CallableId, artifact, TestContext.CurrentContext.CancellationToken, references)
+            .Body;
         var factory = decoded.Program.Factory;
         var arguments = ImmutableDictionary.CreateBuilder<IrVarId, IrValue>();
         for (var index = 0; index < inputs.Length; index++)
@@ -275,8 +313,10 @@ public sealed class BulkMetadataDefaultWorkBoundaryTests
                 System.ArgumentNullException.ThrowIfNull(instruction);
                 System.ArgumentNullException.ThrowIfNull(value);
                 if (instruction.Id == marker)
-                { observed.Add(value.Boolean); }
-            }
+                {
+                    observed.Add(value.Boolean);
+                }
+            },
         };
         var execution = new IrProgramInterpreter(factory).Execute(decoded.Program, arguments.ToImmutable(), 10000, options);
         Assert.That(execution.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));

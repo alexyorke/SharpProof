@@ -20,10 +20,26 @@ public sealed class NativeTypeParameterTests
     public async Task GenericDefaultsNeitherThrowNorAllocateNorWrite(string constraint)
     {
         System.ArgumentNullException.ThrowIfNull(constraint);
-        var preparation = Prepare("[DoesNotThrow, ZeroAllocations, EnforcePure] public static T Target<T>() " + constraint + " { return default(T); }");
-        var exceptions = await NativeExceptionEffectVerifier.VerifyAsync(preparation, new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
-        var allocations = await NativeEffectSiteVerifier.VerifyAsync(preparation, new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
-        var purity = await NativeEffectSiteVerifier.VerifyPurityAsync(preparation, new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
+
+        var preparation = Prepare(
+            "[DoesNotThrow, ZeroAllocations, EnforcePure] public static T Target<T>() " + constraint + " { return default(T); }"
+        );
+        var exceptions = await NativeExceptionEffectVerifier.VerifyAsync(
+            preparation,
+            new WorkerBudgets(),
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+        var allocations = await NativeEffectSiteVerifier.VerifyAsync(
+            preparation,
+            new WorkerBudgets(),
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+        var purity = await NativeEffectSiteVerifier.VerifyPurityAsync(
+            preparation,
+            new WorkerBudgets(),
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(exceptions.Outcome, Is.TypeOf<ProvenOutcome>(), exceptions.Reason.ToString());
@@ -36,14 +52,50 @@ public sealed class NativeTypeParameterTests
     public async Task OpaqueStructDefaultsHaveNoEffects(string type)
     {
         System.ArgumentNullException.ThrowIfNull(type);
-        var preparation = Prepare("[DoesNotThrow, ZeroAllocations, EnforcePure] public static " + type + " Target() => default(" + type + ");");
+
+        var preparation = Prepare(
+            "[DoesNotThrow, ZeroAllocations, EnforcePure] public static " + type + " Target() => default(" + type + ");"
+        );
+
         Assert.That(preparation.Total, Is.Not.Null);
+
         var instructions = preparation.Total!.Program.Blocks.SelectMany(block => block.Instructions).ToImmutableArray();
+
         Assert.That(instructions.OfType<IrHavocInstruction>().Any(havoc => havoc.Origin == IrHavocOrigin.Approximation), Is.True);
-        Assert.That(instructions.Any(instruction => instruction is IrCallInstruction or IrAllocationInstruction or IrWriteInstruction), Is.False);
-        Assert.That((await NativeExceptionEffectVerifier.VerifyAsync(preparation, new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken)).Outcome, Is.TypeOf<ProvenOutcome>());
-        Assert.That((await NativeEffectSiteVerifier.VerifyAsync(preparation, new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken)).Outcome, Is.TypeOf<ProvenOutcome>());
-        Assert.That((await NativeEffectSiteVerifier.VerifyPurityAsync(preparation, new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken)).Outcome, Is.TypeOf<ProvenOutcome>());
+        Assert.That(
+            instructions.Any(instruction => instruction is IrCallInstruction or IrAllocationInstruction or IrWriteInstruction),
+            Is.False
+        );
+        Assert.That(
+            (
+                await NativeExceptionEffectVerifier.VerifyAsync(
+                    preparation,
+                    new WorkerBudgets(),
+                    cancellationToken: TestContext.CurrentContext.CancellationToken
+                )
+            ).Outcome,
+            Is.TypeOf<ProvenOutcome>()
+        );
+        Assert.That(
+            (
+                await NativeEffectSiteVerifier.VerifyAsync(
+                    preparation,
+                    new WorkerBudgets(),
+                    cancellationToken: TestContext.CurrentContext.CancellationToken
+                )
+            ).Outcome,
+            Is.TypeOf<ProvenOutcome>()
+        );
+        Assert.That(
+            (
+                await NativeEffectSiteVerifier.VerifyPurityAsync(
+                    preparation,
+                    new WorkerBudgets(),
+                    cancellationToken: TestContext.CurrentContext.CancellationToken
+                )
+            ).Outcome,
+            Is.TypeOf<ProvenOutcome>()
+        );
     }
 
     // default(int?) is the modeled "no value", null: exact, with no effects.
@@ -51,13 +103,46 @@ public sealed class NativeTypeParameterTests
     public async Task NullableDefaultIsExactlyNoValue()
     {
         var preparation = Prepare("[DoesNotThrow, ZeroAllocations, EnforcePure] public static int? Target() => default(int?);");
+
         Assert.That(preparation.Total, Is.Not.Null);
+
         var instructions = preparation.Total!.Program.Blocks.SelectMany(block => block.Instructions).ToImmutableArray();
+
         Assert.That(instructions.OfType<IrHavocInstruction>().Any(havoc => havoc.Origin == IrHavocOrigin.Approximation), Is.False);
-        Assert.That(instructions.Any(instruction => instruction is IrCallInstruction or IrAllocationInstruction or IrWriteInstruction), Is.False);
-        Assert.That((await NativeExceptionEffectVerifier.VerifyAsync(preparation, new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken)).Outcome, Is.TypeOf<ProvenOutcome>());
-        Assert.That((await NativeEffectSiteVerifier.VerifyAsync(preparation, new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken)).Outcome, Is.TypeOf<ProvenOutcome>());
-        Assert.That((await NativeEffectSiteVerifier.VerifyPurityAsync(preparation, new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken)).Outcome, Is.TypeOf<ProvenOutcome>());
+        Assert.That(
+            instructions.Any(instruction => instruction is IrCallInstruction or IrAllocationInstruction or IrWriteInstruction),
+            Is.False
+        );
+        Assert.That(
+            (
+                await NativeExceptionEffectVerifier.VerifyAsync(
+                    preparation,
+                    new WorkerBudgets(),
+                    cancellationToken: TestContext.CurrentContext.CancellationToken
+                )
+            ).Outcome,
+            Is.TypeOf<ProvenOutcome>()
+        );
+        Assert.That(
+            (
+                await NativeEffectSiteVerifier.VerifyAsync(
+                    preparation,
+                    new WorkerBudgets(),
+                    cancellationToken: TestContext.CurrentContext.CancellationToken
+                )
+            ).Outcome,
+            Is.TypeOf<ProvenOutcome>()
+        );
+        Assert.That(
+            (
+                await NativeEffectSiteVerifier.VerifyPurityAsync(
+                    preparation,
+                    new WorkerBudgets(),
+                    cancellationToken: TestContext.CurrentContext.CancellationToken
+                )
+            ).Outcome,
+            Is.TypeOf<ProvenOutcome>()
+        );
     }
 
     [TestCase(false)]
@@ -66,9 +151,16 @@ public sealed class NativeTypeParameterTests
     {
         const string approximation = "T ignored = default(T); ";
         const string allocation = "var items = new int[1]; ";
-        var preparation = Prepare("[ZeroAllocations] public static int Target<T>() { " +
-            (defaultFirst ? approximation + allocation : allocation + approximation) + "return items.Length; }");
-        var result = await NativeEffectSiteVerifier.VerifyAsync(preparation, new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var preparation = Prepare(
+            "[ZeroAllocations] public static int Target<T>() { "
+                + (defaultFirst ? approximation + allocation : allocation + approximation)
+                + "return items.Length; }"
+        );
+        var result = await NativeEffectSiteVerifier.VerifyAsync(
+            preparation,
+            new WorkerBudgets(),
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
         if (defaultFirst)
         {
             Assert.That(result.Outcome, Is.Null);
@@ -96,9 +188,22 @@ public sealed class NativeTypeParameterTests
     public async Task TypeTestsNeitherThrowNorAllocateNorWrite()
     {
         var preparation = Prepare("[DoesNotThrow, ZeroAllocations, EnforcePure] " + IsNumber);
-        var exceptions = await NativeExceptionEffectVerifier.VerifyAsync(preparation, new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
-        var allocations = await NativeEffectSiteVerifier.VerifyAsync(preparation, new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
-        var purity = await NativeEffectSiteVerifier.VerifyPurityAsync(preparation, new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var exceptions = await NativeExceptionEffectVerifier.VerifyAsync(
+            preparation,
+            new WorkerBudgets(),
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+        var allocations = await NativeEffectSiteVerifier.VerifyAsync(
+            preparation,
+            new WorkerBudgets(),
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+        var purity = await NativeEffectSiteVerifier.VerifyPurityAsync(
+            preparation,
+            new WorkerBudgets(),
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(exceptions.Outcome, Is.TypeOf<ProvenOutcome>(), exceptions.Reason.ToString());
@@ -112,8 +217,14 @@ public sealed class NativeTypeParameterTests
     {
         // The ZeroAllocations proof relies on the JIT folding `box T; isinst`.
         using var image = new MemoryStream();
-        Assert.That(TestCompilation.Create("TypeTestRuntime",
-            "using SharpProof.Attributes; public static class C { " + IsNumber + " }").Emit(image).Success, Is.True);
+
+        Assert.That(
+            TestCompilation
+                .Create("TypeTestRuntime", "using SharpProof.Attributes; public static class C { " + IsNumber + " }")
+                .Emit(image)
+                .Success,
+            Is.True
+        );
         image.Position = 0;
         var context = new System.Runtime.Loader.AssemblyLoadContext("TypeTestRuntime", isCollectible: true);
         try
@@ -127,7 +238,10 @@ public sealed class NativeTypeParameterTests
                 Assert.That(MeasureAllocation(generic, "text"), Is.Zero);
             }
         }
-        finally { context.Unload(); }
+        finally
+        {
+            context.Unload();
+        }
     }
 
     private static long MeasureAllocation<TValue>(System.Reflection.MethodInfo generic, TValue argument)
@@ -135,7 +249,9 @@ public sealed class NativeTypeParameterTests
         System.ArgumentNullException.ThrowIfNull(generic);
         var target = generic.MakeGenericMethod(typeof(TValue)).CreateDelegate<Func<TValue, bool>>();
         for (var warmup = 0; warmup < 1000; warmup++)
-        { _ = target(argument); }
+        {
+            _ = target(argument);
+        }
         var before = GC.GetAllocatedBytesForCurrentThread();
         _ = target(argument);
         return GC.GetAllocatedBytesForCurrentThread() - before;
@@ -148,10 +264,17 @@ public sealed class NativeTypeParameterTests
     public async Task OpaqueValuesFlowButOperatorsAbstain(string body, bool supported)
     {
         System.ArgumentNullException.ThrowIfNull(body);
+
         var preparation = Prepare("[DoesNotThrow] public static T Target<T>(T value) { " + body + " }");
-        var result = await NativeExceptionEffectVerifier.VerifyAsync(preparation, new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var result = await NativeExceptionEffectVerifier.VerifyAsync(
+            preparation,
+            new WorkerBudgets(),
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
         if (supported)
-        { Assert.That(result.Outcome, Is.TypeOf<ProvenOutcome>(), result.Reason.ToString()); }
+        {
+            Assert.That(result.Outcome, Is.TypeOf<ProvenOutcome>(), result.Reason.ToString());
+        }
         else
         {
             Assert.That(result.Outcome, Is.Null);
@@ -163,8 +286,16 @@ public sealed class NativeTypeParameterTests
     {
         System.ArgumentNullException.ThrowIfNull(method);
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(
-            "using SharpProof.Attributes; public static class C { " + method + " }");
-        CompilerManifestArtifactJson.DeserializePrepared(CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken), out var preparations, cancellationToken: TestContext.CurrentContext.CancellationToken);
+            "using SharpProof.Attributes; public static class C { " + method + " }"
+        );
+        CompilerManifestArtifactJson.DeserializePrepared(
+            CompilerManifestArtifactJson.SerializeProducerValidated(
+                artifact,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            ),
+            out var preparations,
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
         return preparations.Single(preparation => preparation.Entry.CallableId.Contains("C.Target", StringComparison.Ordinal));
     }
 
@@ -177,17 +308,39 @@ public sealed class NativeTypeParameterTests
     public async Task GenericDefaultsDoNotInventPostconditionValues(string constraint, bool dependent)
     {
         System.ArgumentNullException.ThrowIfNull(constraint);
+
         var method = dependent
-            ? "public static bool Target<T>() " + constraint + " { Contract.Ensures(Contract.Result<bool>()); T value = default(T); return value is object; }"
-            : "public static int Target<T>(int value) " + constraint + " { Contract.Ensures(Contract.Result<int>() == value); T ignored = default(T); return value; }";
+            ? "public static bool Target<T>() "
+                + constraint
+                + " { Contract.Ensures(Contract.Result<bool>()); T value = default(T); return value is object; }"
+            : "public static int Target<T>(int value) "
+                + constraint
+                + " { Contract.Ensures(Contract.Result<int>() == value); T ignored = default(T); return value; }";
         var preparation = Prepare(method);
         var candidate = PassiveCallableArtifactAdapter.Enroll(preparation);
+
         Assert.That(candidate, Is.Not.Null, preparation.FailureReason.ToString());
-        Assert.That(candidate!.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrHavocInstruction>()
-            .Any(havoc => havoc.Origin == IrHavocOrigin.Approximation), Is.True);
-        Assert.That(PassiveCallableVcBuilder.TryBuild(candidate, out var plan, out var reason, cancellationToken: TestContext.CurrentContext.CancellationToken), Is.True, reason.ToString());
+        Assert.That(
+            candidate!
+                .Program.Blocks.SelectMany(block => block.Instructions)
+                .OfType<IrHavocInstruction>()
+                .Any(havoc => havoc.Origin == IrHavocOrigin.Approximation),
+            Is.True
+        );
+        Assert.That(
+            PassiveCallableVcBuilder.TryBuild(
+                candidate,
+                out var plan,
+                out var reason,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            ),
+            Is.True,
+            reason.ToString()
+        );
+
         using var solver = new PassiveCallableSolver(plan!);
         var result = await solver.VerifyEnsuresAsync(0, cancellationToken: TestContext.CurrentContext.CancellationToken);
+
         Assert.That(result.Outcome, dependent ? Is.TypeOf<UnknownOutcome>() : Is.TypeOf<ProvenOutcome>());
         Assert.That(result.Reason, Is.EqualTo(dependent ? WorkerClaimReason.CounterexampleNotReplayable : WorkerClaimReason.None));
     }
@@ -195,12 +348,26 @@ public sealed class NativeTypeParameterTests
     [Test]
     public async Task DiscardedGenericDefaultDoesNotTaintIndependentRefutation()
     {
-        var preparation = Prepare("public static int Target<T>(int value) { " +
-            "Contract.Ensures(Contract.Result<int>() != value); _ = default(T); return value; }");
+        var preparation = Prepare(
+            "public static int Target<T>(int value) { "
+                + "Contract.Ensures(Contract.Result<int>() != value); _ = default(T); return value; }"
+        );
         var candidate = PassiveCallableArtifactAdapter.Enroll(preparation)!;
-        Assert.That(PassiveCallableVcBuilder.TryBuild(candidate, out var plan, out var reason, cancellationToken: TestContext.CurrentContext.CancellationToken), Is.True, reason.ToString());
+
+        Assert.That(
+            PassiveCallableVcBuilder.TryBuild(
+                candidate,
+                out var plan,
+                out var reason,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            ),
+            Is.True,
+            reason.ToString()
+        );
+
         using var solver = new PassiveCallableSolver(plan!);
         var result = await solver.VerifyEnsuresAsync(0, cancellationToken: TestContext.CurrentContext.CancellationToken);
+
         Assert.That(result.Outcome, Is.TypeOf<RefutedOutcome>(), result.Reason.ToString());
         Assert.That(result.Reason, Is.EqualTo(WorkerClaimReason.None));
     }
@@ -211,42 +378,127 @@ public sealed class NativeTypeParameterTests
     public async Task GenericArrayDefaultsRemainExactNull(string constraint)
     {
         System.ArgumentNullException.ThrowIfNull(constraint);
-        var preparation = Prepare("[DoesNotThrow, ZeroAllocations, EnforcePure] public static T[] Target<T>() " + constraint +
-            " { Contract.Ensures(Contract.Result<T[]>() == null); return default(T[]); }");
+
+        var preparation = Prepare(
+            "[DoesNotThrow, ZeroAllocations, EnforcePure] public static T[] Target<T>() "
+                + constraint
+                + " { Contract.Ensures(Contract.Result<T[]>() == null); return default(T[]); }"
+        );
         var candidate = PassiveCallableArtifactAdapter.Enroll(preparation)!;
-        Assert.That(candidate.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrHavocInstruction>()
-            .Any(havoc => havoc.Origin == IrHavocOrigin.Approximation), Is.False);
-        Assert.That(PassiveCallableVcBuilder.TryBuild(candidate, out var plan, out var reason, cancellationToken: TestContext.CurrentContext.CancellationToken), Is.True, reason.ToString());
+
+        Assert.That(
+            candidate
+                .Program.Blocks.SelectMany(block => block.Instructions)
+                .OfType<IrHavocInstruction>()
+                .Any(havoc => havoc.Origin == IrHavocOrigin.Approximation),
+            Is.False
+        );
+        Assert.That(
+            PassiveCallableVcBuilder.TryBuild(
+                candidate,
+                out var plan,
+                out var reason,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            ),
+            Is.True,
+            reason.ToString()
+        );
+
         using var solver = new PassiveCallableSolver(plan!);
-        Assert.That((await solver.VerifyEnsuresAsync(0, cancellationToken: TestContext.CurrentContext.CancellationToken)).Outcome, Is.TypeOf<ProvenOutcome>());
-        Assert.That((await NativeExceptionEffectVerifier.VerifyAsync(preparation, new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken)).Outcome, Is.TypeOf<ProvenOutcome>());
-        Assert.That((await NativeEffectSiteVerifier.VerifyAsync(preparation, new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken)).Outcome, Is.TypeOf<ProvenOutcome>());
-        Assert.That((await NativeEffectSiteVerifier.VerifyPurityAsync(preparation, new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken)).Outcome, Is.TypeOf<ProvenOutcome>());
+
+        Assert.That(
+            (await solver.VerifyEnsuresAsync(0, cancellationToken: TestContext.CurrentContext.CancellationToken)).Outcome,
+            Is.TypeOf<ProvenOutcome>()
+        );
+        Assert.That(
+            (
+                await NativeExceptionEffectVerifier.VerifyAsync(
+                    preparation,
+                    new WorkerBudgets(),
+                    cancellationToken: TestContext.CurrentContext.CancellationToken
+                )
+            ).Outcome,
+            Is.TypeOf<ProvenOutcome>()
+        );
+        Assert.That(
+            (
+                await NativeEffectSiteVerifier.VerifyAsync(
+                    preparation,
+                    new WorkerBudgets(),
+                    cancellationToken: TestContext.CurrentContext.CancellationToken
+                )
+            ).Outcome,
+            Is.TypeOf<ProvenOutcome>()
+        );
+        Assert.That(
+            (
+                await NativeEffectSiteVerifier.VerifyPurityAsync(
+                    preparation,
+                    new WorkerBudgets(),
+                    cancellationToken: TestContext.CurrentContext.CancellationToken
+                )
+            ).Outcome,
+            Is.TypeOf<ProvenOutcome>()
+        );
     }
 
     [Test]
     public async Task GenericDefaultConstructorArgumentsRetainFullBodyAdmission()
     {
-        var preparation = Prepare("private sealed class Cell<T> { public Cell(T value) { } } " +
-            "public static int Target<T>() { Contract.Ensures(Contract.Result<int>() == 7); " +
-            "var items = new Cell<T>[1]; items[0] = new Cell<T>(default(T)); return 7; }");
+        var preparation = Prepare(
+            "private sealed class Cell<T> { public Cell(T value) { } } "
+                + "public static int Target<T>() { Contract.Ensures(Contract.Result<int>() == 7); "
+                + "var items = new Cell<T>[1]; items[0] = new Cell<T>(default(T)); return 7; }"
+        );
+
         Assert.That(preparation.Total, Is.Not.Null);
         Assert.That(preparation.Total!.IsBodyAbstraction, Is.False);
+
         var candidate = PassiveCallableArtifactAdapter.Enroll(preparation)!;
-        Assert.That(candidate.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrHavocInstruction>()
-            .Any(havoc => havoc.Origin == IrHavocOrigin.Approximation), Is.True);
-        Assert.That(PassiveCallableVcBuilder.TryBuild(candidate, out var plan, out var reason, cancellationToken: TestContext.CurrentContext.CancellationToken), Is.True, reason.ToString());
+
+        Assert.That(
+            candidate
+                .Program.Blocks.SelectMany(block => block.Instructions)
+                .OfType<IrHavocInstruction>()
+                .Any(havoc => havoc.Origin == IrHavocOrigin.Approximation),
+            Is.True
+        );
+        Assert.That(
+            PassiveCallableVcBuilder.TryBuild(
+                candidate,
+                out var plan,
+                out var reason,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            ),
+            Is.True,
+            reason.ToString()
+        );
+
         using var solver = new PassiveCallableSolver(plan!);
-        Assert.That((await solver.VerifyEnsuresAsync(0, cancellationToken: TestContext.CurrentContext.CancellationToken)).Outcome, Is.TypeOf<ProvenOutcome>());
+
+        Assert.That(
+            (await solver.VerifyEnsuresAsync(0, cancellationToken: TestContext.CurrentContext.CancellationToken)).Outcome,
+            Is.TypeOf<ProvenOutcome>()
+        );
     }
 
     [Test]
     public void GenericDefaultDoesNotInvokeExplicitStructConstructor()
     {
         using var image = new MemoryStream();
-        Assert.That(TestCompilation.Create("DefaultRuntime", "public struct S { public int Value; " +
-            "public S() { throw new System.InvalidOperationException(); } } " +
-            "public static class C { public static T Target<T>() => default(T); }").Emit(image).Success, Is.True);
+
+        Assert.That(
+            TestCompilation
+                .Create(
+                    "DefaultRuntime",
+                    "public struct S { public int Value; "
+                        + "public S() { throw new System.InvalidOperationException(); } } "
+                        + "public static class C { public static T Target<T>() => default(T); }"
+                )
+                .Emit(image)
+                .Success,
+            Is.True
+        );
         image.Position = 0;
         var context = new System.Runtime.Loader.AssemblyLoadContext("DefaultRuntime", isCollectible: true);
         try
@@ -256,6 +508,9 @@ public sealed class NativeTypeParameterTests
             var value = assembly.GetType("C")!.GetMethod("Target")!.MakeGenericMethod(type).Invoke(null, null);
             Assert.That(type.GetField("Value")!.GetValue(value), Is.EqualTo(0));
         }
-        finally { context.Unload(); }
+        finally
+        {
+            context.Unload();
+        }
     }
 }

@@ -31,7 +31,9 @@ public sealed class StaticPropertyOwnTypeReadTests
     public async Task EntryInitializationKeepsTheRootClaimUnknown(string callable)
     {
         ArgumentNullException.ThrowIfNull(callable);
+
         var result = await ResultAsync(EffectfulCounter, callable);
+
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
@@ -52,6 +54,7 @@ public sealed class StaticPropertyOwnTypeReadTests
             }
             """;
         var result = await ResultAsync(source, "Reader.Read");
+
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
@@ -63,8 +66,10 @@ public sealed class StaticPropertyOwnTypeReadTests
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
-        var claim = response.Manifest.Claims.Single(claim => claim.CallableId.Contains(callable, StringComparison.Ordinal) &&
-            claim.Kind is WorkerClaimKind.Postcondition or WorkerClaimKind.Effect);
+        var claim = response.Manifest.Claims.Single(claim =>
+            claim.CallableId.Contains(callable, StringComparison.Ordinal)
+            && claim.Kind is WorkerClaimKind.Postcondition or WorkerClaimKind.Effect
+        );
         return response.ClaimResults.Single(result => result.ClaimId == claim.ClaimId);
     }
 }

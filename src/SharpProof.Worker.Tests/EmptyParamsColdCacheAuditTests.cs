@@ -11,13 +11,17 @@ public sealed class EmptyParamsColdCacheAuditTests
     public async Task ColdEmptyArrayInitializationCannotProveZeroAllocations(bool explicitCall)
     {
         var body = explicitCall ? "return System.Array.Empty<Cell>().Length;" : "return Count();";
-        var source = "using SharpProof.Attributes; public sealed class Cell { } public static class Subject { " +
-            "[ZeroAllocations, System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining | " +
-            "System.Runtime.CompilerServices.MethodImplOptions.NoOptimization)] public static int Target() { " + body + " } " +
-            "[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining | " +
-            "System.Runtime.CompilerServices.MethodImplOptions.NoOptimization)] public static int Control() => 0; " +
-            "private static int Count(params Cell[] values) => values.Length; }";
+        var source =
+            "using SharpProof.Attributes; public sealed class Cell { } public static class Subject { "
+            + "[ZeroAllocations, System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining | "
+            + "System.Runtime.CompilerServices.MethodImplOptions.NoOptimization)] public static int Target() { "
+            + body
+            + " } "
+            + "[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining | "
+            + "System.Runtime.CompilerServices.MethodImplOptions.NoOptimization)] public static int Control() => 0; "
+            + "private static int Count(params Cell[] values) => values.Length; }";
         using var image = new MemoryStream();
+
         Assert.That(TestCompilation.Create("ColdParamsOracle", source).Emit(image).Success, Is.True);
         image.Position = 0;
         var runtime = new System.Runtime.Loader.AssemblyLoadContext("ColdParamsOracle", isCollectible: true);
@@ -44,12 +48,18 @@ public sealed class EmptyParamsColdCacheAuditTests
             Assert.That(warmBytes, Is.Zero);
             await TestContext.Progress.WriteLineAsync("explicit=" + explicitCall + "; cold=" + coldBytes + "; warm=" + warmBytes);
         }
-        finally { runtime.Unload(); }
+        finally
+        {
+            runtime.Unload();
+        }
         using var project = await ShadowTestProject.CreateAsync(source, cacheEnabled: false);
         using var worker = SharpProofWorker.Create(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+
         Assert.That(response.Errors, Is.Empty);
+
         var claim = response.ClaimResults.Single();
+
         Assert.That(claim.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());
     }
 }

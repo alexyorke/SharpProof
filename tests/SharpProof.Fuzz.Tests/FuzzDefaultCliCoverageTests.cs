@@ -7,6 +7,7 @@ using SharpProof.Fuzz;
 
 namespace SharpProof.Fuzz.Test;
 
+[TestFixture]
 public sealed class FuzzDefaultCliCoverageTests
 {
     [Test]
@@ -32,7 +33,7 @@ public sealed class FuzzDefaultCliCoverageTests
             {
                 Task<int> task => await task,
                 int completed => completed,
-                _ => throw new InvalidOperationException("Unexpected executable entrypoint result.")
+                _ => throw new InvalidOperationException("Unexpected executable entrypoint result."),
             };
         }
         finally
@@ -40,13 +41,16 @@ public sealed class FuzzDefaultCliCoverageTests
             Console.SetOut(originalOutput);
             Console.SetError(originalError);
             elapsed.Stop();
-            await TestContext.Progress.WriteLineAsync("Default Fuzz CLI elapsed milliseconds: " +
-                elapsed.ElapsedMilliseconds.ToString(CultureInfo.InvariantCulture));
+            await TestContext.Progress.WriteLineAsync(
+                "Default Fuzz CLI elapsed milliseconds: " + elapsed.ElapsedMilliseconds.ToString(CultureInfo.InvariantCulture)
+            );
         }
 
         Assert.That(exitCode, Is.Zero, error.ToString());
         Assert.That(error.ToString(), Is.Empty);
+
         var summary = JsonSerializer.Deserialize<FuzzSummary>(output.ToString());
+
         Assert.That(summary, Is.Not.Null);
         Assert.That(summary!.Cases, Is.EqualTo(FuzzOptions.DefaultCases));
         Assert.That(summary.Seed, Is.EqualTo(FuzzOptions.DefaultSeed));

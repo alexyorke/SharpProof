@@ -18,7 +18,8 @@ namespace SharpProof.DeveloperExperience.Tests;
 [TestFixture]
 public sealed class NUnitExportCoverageTests
 {
-    private const string DefaultSource = "using SharpProof.Attributes; public static class Api { public static int Run(int value) { Contract.Ensures(Contract.Result<int>() > value); return value; } }";
+    private const string DefaultSource =
+        "using SharpProof.Attributes; public static class Api { public static int Run(int value) { Contract.Ensures(Contract.Result<int>() > value); return value; } }";
 
     [TestCase(false)]
     [TestCase(true)]
@@ -29,26 +30,60 @@ public sealed class NUnitExportCoverageTests
         await fixture.ExportAsync(token);
         var dependency = Directory.CreateDirectory(Path.Combine(fixture.Root, "Dependency")).FullName;
         var project = Path.Combine(dependency, "Dep.csproj");
-        await File.WriteAllTextAsync(project, """
+        await File.WriteAllTextAsync(
+            project,
+            """
             <Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup></Project>
-            """, token);
+            """,
+            token
+        );
         await File.WriteAllTextAsync(Path.Combine(dependency, "Assert.cs"), "namespace NUnit.Framework { public class Assert {} }", token);
         var reference = new XElement("ProjectReference", new XAttribute("Include", project));
         if (package)
         {
             const string id = "SharpProof.Tests.ReplayFixture.TransitiveAssert";
-            var pack = await ToolProcess.RunAsync("dotnet", dependency, token, "pack", project, "-p:PackageId=" + id,
-                "-p:PackageVersion=1.0.0", "-o", dependency);
+            var pack = await ToolProcess.RunAsync(
+                "dotnet",
+                dependency,
+                token,
+                "pack",
+                project,
+                "-p:PackageId=" + id,
+                "-p:PackageVersion=1.0.0",
+                "-o",
+                dependency
+            );
             Assert.That(pack.ExitCode, Is.Zero, pack.Output);
             reference = new XElement("PackageReference", new XAttribute("Include", id), new XAttribute("Version", "1.0.0"));
         }
-        await fixture.SaveProjectAsync(new XDocument(new XElement("Project", new XAttribute("Sdk", "Microsoft.NET.Sdk"),
-            new XElement("PropertyGroup", new XElement("TargetFramework", "net8.0"), new XElement("AssemblyName", "ExportFixture")),
-            new XElement("ItemGroup", reference,
-                new XElement("Reference", new XAttribute("Include", "SharpProof.Attributes"),
-                    new XElement("HintPath", typeof(Contract).Assembly.Location))))));
-        var result = await ToolProcess.RunAsync("dotnet", fixture.Root, token, "build",
-            Path.Combine(fixture.OutputPath, "SharpProof.Regression.csproj"), "--nologo", "-p:RestoreAdditionalProjectSources=" + dependency);
+        await fixture.SaveProjectAsync(
+            new XDocument(
+                new XElement(
+                    "Project",
+                    new XAttribute("Sdk", "Microsoft.NET.Sdk"),
+                    new XElement("PropertyGroup", new XElement("TargetFramework", "net8.0"), new XElement("AssemblyName", "ExportFixture")),
+                    new XElement(
+                        "ItemGroup",
+                        reference,
+                        new XElement(
+                            "Reference",
+                            new XAttribute("Include", "SharpProof.Attributes"),
+                            new XElement("HintPath", typeof(Contract).Assembly.Location)
+                        )
+                    )
+                )
+            )
+        );
+        var result = await ToolProcess.RunAsync(
+            "dotnet",
+            fixture.Root,
+            token,
+            "build",
+            Path.Combine(fixture.OutputPath, "SharpProof.Regression.csproj"),
+            "--nologo",
+            "-p:RestoreAdditionalProjectSources=" + dependency
+        );
+
         Assert.That(result.ExitCode, Is.Zero, result.Output);
     }
 
@@ -58,15 +93,24 @@ public sealed class NUnitExportCoverageTests
         using var fixture = await ExportFixture.CreateAsync();
         var project = XDocument.Parse(await File.ReadAllTextAsync(fixture.ProjectPath, TestContext.CurrentContext.CancellationToken));
         var assets = Path.Combine(fixture.Root, "project.assets.json");
-        await File.WriteAllTextAsync(assets, """{"libraries":{"SharpProof.Regression/1.0.0":{"type":"project"}}}""",
-            TestContext.CurrentContext.CancellationToken);
+        await File.WriteAllTextAsync(
+            assets,
+            """{"libraries":{"SharpProof.Regression/1.0.0":{"type":"project"}}}""",
+            TestContext.CurrentContext.CancellationToken
+        );
         project.Descendants("PropertyGroup").Single().Add(new XElement("ProjectAssetsFile", assets));
         await using (var output = File.Create(fixture.ProjectPath))
         {
             await project.SaveAsync(output, SaveOptions.None, TestContext.CurrentContext.CancellationToken);
         }
         await fixture.ExportAsync(TestContext.CurrentContext.CancellationToken);
-        var replay = XDocument.Parse(await File.ReadAllTextAsync(Path.Combine(fixture.OutputPath, "SharpProof.Regression.csproj"), TestContext.CurrentContext.CancellationToken));
+        var replay = XDocument.Parse(
+            await File.ReadAllTextAsync(
+                Path.Combine(fixture.OutputPath, "SharpProof.Regression.csproj"),
+                TestContext.CurrentContext.CancellationToken
+            )
+        );
+
         Assert.That(replay.Descendants("PackageId").Single().Value, Is.Not.EqualTo("SharpProof.Regression").IgnoreCase);
     }
 
@@ -81,8 +125,14 @@ public sealed class NUnitExportCoverageTests
             await project.SaveAsync(output, SaveOptions.None, TestContext.CurrentContext.CancellationToken);
         }
         await fixture.ExportAsync(TestContext.CurrentContext.CancellationToken);
-        var replay = XDocument.Parse(await File.ReadAllTextAsync(Path.Combine(fixture.OutputPath, "SharpProof.Regression.csproj"), TestContext.CurrentContext.CancellationToken));
+        var replay = XDocument.Parse(
+            await File.ReadAllTextAsync(
+                Path.Combine(fixture.OutputPath, "SharpProof.Regression.csproj"),
+                TestContext.CurrentContext.CancellationToken
+            )
+        );
         var id = replay.Descendants("PackageId").SingleOrDefault()?.Value ?? replay.Descendants("AssemblyName").Single().Value;
+
         Assert.That(id, Is.Not.EqualTo("SharpProof.Regression").IgnoreCase);
     }
 
@@ -91,18 +141,39 @@ public sealed class NUnitExportCoverageTests
     {
         using var fixture = await ExportFixture.CreateAsync();
         var path = Path.Combine(fixture.Root, "SharpProof.Regression.dll");
-        var library = CSharpCompilation.Create("SharpProof.Regression", [CSharpSyntaxTree.ParseText("public class Dependency { }")],
-            fixture.Compilation.References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var library = CSharpCompilation.Create(
+            "SharpProof.Regression",
+            [CSharpSyntaxTree.ParseText("public class Dependency { }")],
+            fixture.Compilation.References,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
+
         Assert.That(library.Emit(path).Success, Is.True);
+
         var bytes = await File.ReadAllBytesAsync(path, TestContext.CurrentContext.CancellationToken);
         var reference = new CompilerReferenceSnapshot
         {
             Aliases = ["global"],
-            Modules = [new() { Path = path, Name = Path.GetFileName(path), SizeBytes = bytes.Length, Sha256 = Convert.ToHexString(SHA256.HashData(bytes)) }]
+            Modules =
+            [
+                new()
+                {
+                    Path = path,
+                    Name = Path.GetFileName(path),
+                    SizeBytes = bytes.Length,
+                    Sha256 = Convert.ToHexString(SHA256.HashData(bytes)),
+                },
+            ],
         };
         fixture.Snapshot = fixture.Snapshot with { References = fixture.Snapshot.References.Add(reference) };
         await fixture.ExportAsync(TestContext.CurrentContext.CancellationToken);
-        var replay = XDocument.Parse(await File.ReadAllTextAsync(Path.Combine(fixture.OutputPath, "SharpProof.Regression.csproj"), TestContext.CurrentContext.CancellationToken));
+        var replay = XDocument.Parse(
+            await File.ReadAllTextAsync(
+                Path.Combine(fixture.OutputPath, "SharpProof.Regression.csproj"),
+                TestContext.CurrentContext.CancellationToken
+            )
+        );
+
         Assert.That(replay.Descendants("AssemblyName").Single().Value, Is.Not.EqualTo("SharpProof.Regression").IgnoreCase);
     }
 
@@ -111,6 +182,7 @@ public sealed class NUnitExportCoverageTests
     public async Task ReplayAssemblyIsDistinctFromTheConsumer(string assemblyName)
     {
         ArgumentException.ThrowIfNullOrEmpty(assemblyName);
+
         using var fixture = await ExportFixture.CreateAsync();
         var project = XDocument.Parse(await File.ReadAllTextAsync(fixture.ProjectPath, TestContext.CurrentContext.CancellationToken));
         project.Descendants("AssemblyName").Single().Value = assemblyName;
@@ -120,8 +192,14 @@ public sealed class NUnitExportCoverageTests
         }
         fixture.Snapshot = fixture.Snapshot with { AssemblyName = assemblyName };
         await fixture.ExportAsync(TestContext.CurrentContext.CancellationToken);
-        var replay = XDocument.Parse(await File.ReadAllTextAsync(Path.Combine(fixture.OutputPath, "SharpProof.Regression.csproj"), TestContext.CurrentContext.CancellationToken));
+        var replay = XDocument.Parse(
+            await File.ReadAllTextAsync(
+                Path.Combine(fixture.OutputPath, "SharpProof.Regression.csproj"),
+                TestContext.CurrentContext.CancellationToken
+            )
+        );
         var actual = replay.Descendants("AssemblyName").SingleOrDefault()?.Value ?? "SharpProof.Regression";
+
         Assert.That(actual, Is.Not.EqualTo(assemblyName).IgnoreCase);
     }
 
@@ -130,16 +208,30 @@ public sealed class NUnitExportCoverageTests
     [TestCase("net8.0", "net8.0", false)]
     [TestCase("net9.0", "net9.0", true)]
     [TestCase("net10.0", "net10.0", false)]
-    public async Task ExportProducesAnIndependentCompilableRegressionProject(string consumerFramework, string testFramework, bool checkOverflow)
+    public async Task ExportProducesAnIndependentCompilableRegressionProject(
+        string consumerFramework,
+        string testFramework,
+        bool checkOverflow
+    )
     {
         ArgumentException.ThrowIfNullOrEmpty(consumerFramework);
         ArgumentException.ThrowIfNullOrEmpty(testFramework);
+
         using var fixture = await ExportFixture.CreateAsync(targetFramework: consumerFramework);
         fixture.Snapshot = fixture.Snapshot with { Options = fixture.Snapshot.Options with { CheckOverflow = checkOverflow } };
         await fixture.ExportAsync(TestContext.CurrentContext.CancellationToken);
-        var source = await File.ReadAllTextAsync(Path.Combine(fixture.OutputPath, "Regression.cs"), TestContext.CurrentContext.CancellationToken);
-        var project = XDocument.Parse(await File.ReadAllTextAsync(Path.Combine(fixture.OutputPath, "SharpProof.Regression.csproj"), TestContext.CurrentContext.CancellationToken));
+        var source = await File.ReadAllTextAsync(
+            Path.Combine(fixture.OutputPath, "Regression.cs"),
+            TestContext.CurrentContext.CancellationToken
+        );
+        var project = XDocument.Parse(
+            await File.ReadAllTextAsync(
+                Path.Combine(fixture.OutputPath, "SharpProof.Regression.csproj"),
+                TestContext.CurrentContext.CancellationToken
+            )
+        );
         var reference = project.Descendants("ProjectReference").Single();
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(project.Root!.Attribute("Sdk")!.Value, Is.EqualTo("Microsoft.NET.Sdk"));
@@ -147,12 +239,24 @@ public sealed class NUnitExportCoverageTests
             Assert.That(project.Descendants("IsTestProject").Single().Value, Is.EqualTo("true"));
             Assert.That(project.Descendants("ManagePackageVersionsCentrally").Single().Value, Is.EqualTo("false"));
             Assert.That(reference.Attribute("Include")!.Value, Is.EqualTo("../Consumer/Consumer.csproj"));
-            Assert.That(Path.GetFullPath(Path.Combine(fixture.OutputPath, reference.Attribute("Include")!.Value)), Is.EqualTo(fixture.ProjectPath));
-            Assert.That(reference.Attribute("AdditionalProperties")!.Value, Does.StartWith("SharpProofProfile=advisory;SharpProofVerify=false;DefineConstants="));
-            Assert.That(reference.Attribute("AdditionalProperties")!.Value, Does.Contain(";CheckForOverflowUnderflow=" + (checkOverflow ? "true" : "false")));
-            Assert.That(project.Descendants("PackageReference").Select(static item =>
-                (item ?? throw new ArgumentNullException(nameof(item))).Attribute("Include")!.Value),
-                Is.EquivalentTo(ImmutableArray.Create("Microsoft.NET.Test.Sdk", "NUnit", "NUnit3TestAdapter")));
+            Assert.That(
+                Path.GetFullPath(Path.Combine(fixture.OutputPath, reference.Attribute("Include")!.Value)),
+                Is.EqualTo(fixture.ProjectPath)
+            );
+            Assert.That(
+                reference.Attribute("AdditionalProperties")!.Value,
+                Does.StartWith("SharpProofProfile=advisory;SharpProofVerify=false;DefineConstants=")
+            );
+            Assert.That(
+                reference.Attribute("AdditionalProperties")!.Value,
+                Does.Contain(";CheckForOverflowUnderflow=" + (checkOverflow ? "true" : "false"))
+            );
+            Assert.That(
+                project
+                    .Descendants("PackageReference")
+                    .Select(static item => (item ?? throw new ArgumentNullException(nameof(item))).Attribute("Include")!.Value),
+                Is.EquivalentTo(ImmutableArray.Create("Microsoft.NET.Test.Sdk", "NUnit", "NUnit3TestAdapter"))
+            );
             Assert.That(source, Does.Contain("SharpProofConsumer::@Api.@Run(_argument0)"));
             Assert.That(source, Does.Contain(checkOverflow ? "Assert.That(checked(" : "Assert.That(unchecked("));
             Assert.That(source, Does.Not.Contain("Contract.Result").And.Not.Contain("Contract.Ensures"));
@@ -169,11 +273,20 @@ public sealed class NUnitExportCoverageTests
         using var fixture = await ExportFixture.CreateAsync();
         fixture.Snapshot = fixture.Snapshot with { SyntaxTrees = [fixture.Snapshot.SyntaxTrees[0] with { LanguageVersion = "CSharp7_3" }] };
         await fixture.ExportAsync(TestContext.CurrentContext.CancellationToken);
-        var project = XDocument.Parse(await File.ReadAllTextAsync(Path.Combine(fixture.OutputPath, "SharpProof.Regression.csproj"), TestContext.CurrentContext.CancellationToken));
+        var project = XDocument.Parse(
+            await File.ReadAllTextAsync(
+                Path.Combine(fixture.OutputPath, "SharpProof.Regression.csproj"),
+                TestContext.CurrentContext.CancellationToken
+            )
+        );
         var generatedLanguage = project.Descendants("LangVersion").Single().Value;
+
         Assert.That(LanguageVersionFacts.TryParse(generatedLanguage, out var version), Is.True);
         Assert.That(version, Is.GreaterThanOrEqualTo(LanguageVersion.CSharp10));
-        Assert.That(project.Descendants("ProjectReference").Single().Attribute("AdditionalProperties")!.Value, Does.Contain("LangVersion=7.3"));
+        Assert.That(
+            project.Descendants("ProjectReference").Single().Attribute("AdditionalProperties")!.Value,
+            Does.Contain("LangVersion=7.3")
+        );
     }
 
     [Test]
@@ -182,32 +295,52 @@ public sealed class NUnitExportCoverageTests
         using var fixture = await ExportFixture.CreateAsync(targetFramework: "net48");
         fixture.Snapshot = fixture.Snapshot with { SyntaxTrees = [fixture.Snapshot.SyntaxTrees[0] with { LanguageVersion = "CSharp2" }] };
         await fixture.ExportAsync(TestContext.CurrentContext.CancellationToken);
-        var project = XDocument.Parse(await File.ReadAllTextAsync(Path.Combine(fixture.OutputPath, "SharpProof.Regression.csproj"), TestContext.CurrentContext.CancellationToken));
+        var project = XDocument.Parse(
+            await File.ReadAllTextAsync(
+                Path.Combine(fixture.OutputPath, "SharpProof.Regression.csproj"),
+                TestContext.CurrentContext.CancellationToken
+            )
+        );
         var generatedLanguage = project.Descendants("LangVersion").Single().Value;
+
         Assert.That(LanguageVersionFacts.TryParse(generatedLanguage, out var version), Is.True);
         Assert.That(version, Is.GreaterThanOrEqualTo(LanguageVersion.CSharp3));
-        Assert.That(project.Descendants("ProjectReference").Single().Attribute("AdditionalProperties")!.Value, Does.Contain("LangVersion=2"));
+        Assert.That(
+            project.Descendants("ProjectReference").Single().Attribute("AdditionalProperties")!.Value,
+            Does.Contain("LangVersion=2")
+        );
     }
 
     [Test]
     public async Task ReplayProjectCanCompileTheRecordedLanguageOnFramework()
     {
-        using var fixture = await ExportFixture.CreateAsync(DefaultSource.Replace(">() > value", ">() >>> 1 > value", StringComparison.Ordinal),
-            targetFramework: "net48");
+        using var fixture = await ExportFixture.CreateAsync(
+            DefaultSource.Replace(">() > value", ">() >>> 1 > value", StringComparison.Ordinal),
+            targetFramework: "net48"
+        );
         await fixture.ExportAsync(TestContext.CurrentContext.CancellationToken);
-        var project = XDocument.Parse(await File.ReadAllTextAsync(Path.Combine(fixture.OutputPath, "SharpProof.Regression.csproj"), TestContext.CurrentContext.CancellationToken));
+        var project = XDocument.Parse(
+            await File.ReadAllTextAsync(
+                Path.Combine(fixture.OutputPath, "SharpProof.Regression.csproj"),
+                TestContext.CurrentContext.CancellationToken
+            )
+        );
+
         Assert.That(project.Descendants("LangVersion").SingleOrDefault()?.Value, Is.EqualTo("13.0"));
     }
 
     [Test]
     public async Task ConsumerVarTypeCannotConvertReplayInputsOrResults()
     {
-        using var fixture = await ExportFixture.CreateAsync(DefaultSource + """
-             public struct @var {
-                 public static implicit operator @var(int x) => default;
-                 public static implicit operator int(@var x) => 42;
-             }
-            """);
+        using var fixture = await ExportFixture.CreateAsync(
+            DefaultSource
+                + """
+                 public struct @var {
+                     public static implicit operator @var(int x) => default;
+                     public static implicit operator int(@var x) => 42;
+                 }
+                """
+        );
         var token = TestContext.CurrentContext.CancellationToken;
         await fixture.ExportAsync(token);
         var source = await File.ReadAllTextAsync(Path.Combine(fixture.OutputPath, "Regression.cs"), token);
@@ -216,8 +349,11 @@ public sealed class NUnitExportCoverageTests
         AssertNoCompilerErrors(consumer);
         var model = consumer.GetSemanticModel(tree);
         var locals = (await tree.GetRootAsync(token)).DescendantNodes().OfType<VariableDeclarationSyntax>();
-        Assert.That(locals.Select(local => model.GetTypeInfo(local.Type, token).Type!.SpecialType),
-            Is.EqualTo(new[] { SpecialType.System_Int32, SpecialType.System_Int32 }));
+
+        Assert.That(
+            locals.Select(local => model.GetTypeInfo(local.Type, token).Type!.SpecialType),
+            Is.EqualTo(new[] { SpecialType.System_Int32, SpecialType.System_Int32 })
+        );
     }
 
     [TestCase("public class NUnit { }")]
@@ -226,6 +362,7 @@ public sealed class NUnitExportCoverageTests
     public async Task ConsumerNamesCannotCollideWithFrameworkReferences(string declaration)
     {
         ArgumentNullException.ThrowIfNull(declaration);
+
         using var fixture = await ExportFixture.CreateAsync(DefaultSource + " " + declaration);
         var token = TestContext.CurrentContext.CancellationToken;
         await fixture.ExportAsync(token);
@@ -240,20 +377,26 @@ public sealed class NUnitExportCoverageTests
         var project = XDocument.Load(Path.Combine(fixture.OutputPath, "SharpProof.Regression.csproj"));
         var alias = project.Descendants("ProjectReference").Single().Attribute("Aliases")!.Value;
         var reference = fixture.Compilation.ToMetadataReference(aliases: [alias]);
-        return CSharpCompilation.Create("Replay", [tree],
+        return CSharpCompilation.Create(
+            "Replay",
+            [tree],
             fixture.Compilation.References.Append(reference).Append(MetadataReference.CreateFromFile(typeof(Assert).Assembly.Location)),
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
     }
 
     [Test]
     public async Task ConsumerNamesCannotReplaceTheGeneratedFrameworkAssertions()
     {
-        using var fixture = await ExportFixture.CreateAsync(DefaultSource + """
-             public static class Assert { public static void That(bool actual, object expected, string message) { } }
-             public static class Is { public static object True => null; }
-             public sealed class TestAttribute : System.Attribute { }
-             public sealed class TestFixtureAttribute : System.Attribute { }
-            """);
+        using var fixture = await ExportFixture.CreateAsync(
+            DefaultSource
+                + """
+                 public static class Assert { public static void That(bool actual, object expected, string message) { } }
+                 public static class Is { public static object True => null; }
+                 public sealed class TestAttribute : System.Attribute { }
+                 public sealed class TestFixtureAttribute : System.Attribute { }
+                """
+        );
         var token = TestContext.CurrentContext.CancellationToken;
         await fixture.ExportAsync(token);
         var source = await File.ReadAllTextAsync(Path.Combine(fixture.OutputPath, "Regression.cs"), token);
@@ -261,8 +404,11 @@ public sealed class NUnitExportCoverageTests
         var compilation = CompileReplay(fixture, tree);
         AssertNoCompilerErrors(compilation);
         var model = compilation.GetSemanticModel(tree);
-        var call = (await tree.GetRootAsync(token)).DescendantNodes().OfType<InvocationExpressionSyntax>().Single(
-            static invocation => invocation.Expression.ToString().EndsWith("Assert.That", StringComparison.Ordinal));
+        var call = (await tree.GetRootAsync(token))
+            .DescendantNodes()
+            .OfType<InvocationExpressionSyntax>()
+            .Single(static invocation => invocation.Expression.ToString().EndsWith("Assert.That", StringComparison.Ordinal));
+
         Assert.That(model.GetSymbolInfo(call, token).Symbol!.ContainingType.ToDisplayString(), Is.EqualTo("NUnit.Framework.Assert"));
         Assert.That(source, Does.Contain("global::NUnit.Framework.Is.True"));
         Assert.That(source, Does.Contain("[global::NUnit.Framework.Test]"));
@@ -271,21 +417,46 @@ public sealed class NUnitExportCoverageTests
     [Test]
     public async Task ExportEscapesNamespaceTypeMethodAndBooleanInputs()
     {
-        const string source = "using SharpProof.Attributes; namespace @event { public class @class { public class @struct { public static bool @switch(bool value) { Contract.Ensures(!Contract.Result<bool>() == (value ? true : false)); return value; } } } }";
+        const string source =
+            "using SharpProof.Attributes; namespace @event { public class @class { public class @struct { public static bool @switch(bool value) { Contract.Ensures(!Contract.Result<bool>() == (value ? true : false)); return value; } } } }";
         using var fixture = await ExportFixture.CreateAsync(source, methodName: "switch");
-        fixture.Result = fixture.Result with { Model = [new() { Variable = "parameter:0", Kind = "Boolean", Value = "true" }] };
+        fixture.Result = fixture.Result with
+        {
+            Model =
+            [
+                new()
+                {
+                    Variable = "parameter:0",
+                    Kind = "Boolean",
+                    Value = "true",
+                },
+            ],
+        };
         await fixture.ExportAsync(TestContext.CurrentContext.CancellationToken);
-        var generated = await File.ReadAllTextAsync(Path.Combine(fixture.OutputPath, "Regression.cs"), TestContext.CurrentContext.CancellationToken);
-        Assert.That(generated, Does.Contain("bool _argument0 = true;").And.Contain("SharpProofConsumer::@event.@class.@struct.@switch(_argument0)"));
+        var generated = await File.ReadAllTextAsync(
+            Path.Combine(fixture.OutputPath, "Regression.cs"),
+            TestContext.CurrentContext.CancellationToken
+        );
+
+        Assert.That(
+            generated,
+            Does.Contain("bool _argument0 = true;").And.Contain("SharpProofConsumer::@event.@class.@struct.@switch(_argument0)")
+        );
         AssertNoCompilerErrors(CompileReplay(fixture, CSharpSyntaxTree.ParseText(generated)));
     }
 
     [Test]
     public async Task ParameterlessRegressionStillCallsAndChecksTheOriginalMethod()
     {
-        using var fixture = await ExportFixture.CreateAsync("using SharpProof.Attributes; public static class Api { public static int Run() { Contract.Ensures(Contract.Result<int>() > 0); return 0; } }");
+        using var fixture = await ExportFixture.CreateAsync(
+            "using SharpProof.Attributes; public static class Api { public static int Run() { Contract.Ensures(Contract.Result<int>() > 0); return 0; } }"
+        );
         await fixture.ExportAsync(TestContext.CurrentContext.CancellationToken);
-        var generated = await File.ReadAllTextAsync(Path.Combine(fixture.OutputPath, "Regression.cs"), TestContext.CurrentContext.CancellationToken);
+        var generated = await File.ReadAllTextAsync(
+            Path.Combine(fixture.OutputPath, "Regression.cs"),
+            TestContext.CurrentContext.CancellationToken
+        );
+
         Assert.That(generated, Does.Contain("SharpProofConsumer::@Api.@Run()").And.Not.Contain("_argument"));
         AssertNoCompilerErrors(CompileReplay(fixture, CSharpSyntaxTree.ParseText(generated)));
     }
@@ -298,16 +469,30 @@ public sealed class NUnitExportCoverageTests
         var projectPath = Path.Combine(fixture.OutputPath, "SharpProof.Regression.csproj");
         var project = XDocument.Parse(await File.ReadAllTextAsync(projectPath, TestContext.CurrentContext.CancellationToken));
         var include = project.Descendants("ProjectReference").Single().Attribute("Include")!.Value;
+
         Assert.That(include, Is.EqualTo("../Consumer%3BWith%253B%24%28Missing%29%40%28Items%29%27 spaces/Consumer.csproj"));
-        var evaluation = await ToolProcess.RunAsync("dotnet", fixture.Root, TestContext.CurrentContext.CancellationToken,
-            "msbuild", projectPath, "-nologo", "-getItem:ProjectReference");
+
+        var evaluation = await ToolProcess.RunAsync(
+            "dotnet",
+            fixture.Root,
+            TestContext.CurrentContext.CancellationToken,
+            "msbuild",
+            projectPath,
+            "-nologo",
+            "-getItem:ProjectReference"
+        );
+
         Assert.That(evaluation.ExitCode, Is.Zero, evaluation.Output);
+
         using var document = JsonDocument.Parse(evaluation.Output);
         var references = document.RootElement.GetProperty("Items").GetProperty("ProjectReference");
+
         Assert.That(references.GetArrayLength(), Is.EqualTo(1));
         Assert.That(references[0].GetProperty("FullPath").GetString(), Is.EqualTo(fixture.ProjectPath));
-        Assert.That(references[0].GetProperty("Identity").GetString(),
-            Is.EqualTo(Path.GetRelativePath(fixture.OutputPath, fixture.ProjectPath).Replace(Path.DirectorySeparatorChar, '/')));
+        Assert.That(
+            references[0].GetProperty("Identity").GetString(),
+            Is.EqualTo(Path.GetRelativePath(fixture.OutputPath, fixture.ProjectPath).Replace(Path.DirectorySeparatorChar, '/'))
+        );
     }
 
     [TestCase("directory")]
@@ -315,32 +500,57 @@ public sealed class NUnitExportCoverageTests
     public async Task ExistingOutputIsPreserved(string kind)
     {
         ArgumentException.ThrowIfNullOrEmpty(kind);
+
         using var fixture = await ExportFixture.CreateAsync();
         if (kind == "directory")
         {
             Directory.CreateDirectory(fixture.OutputPath);
-            await File.WriteAllTextAsync(Path.Combine(fixture.OutputPath, "keep.txt"), "keep", TestContext.CurrentContext.CancellationToken);
+            await File.WriteAllTextAsync(
+                Path.Combine(fixture.OutputPath, "keep.txt"),
+                "keep",
+                TestContext.CurrentContext.CancellationToken
+            );
         }
         else
         {
             await File.WriteAllTextAsync(fixture.OutputPath, "keep", TestContext.CurrentContext.CancellationToken);
         }
 
-        await Assert.ThatAsync(async () => await fixture.ExportAsync(TestContext.CurrentContext.CancellationToken),
-            Throws.TypeOf<IOException>());
-        Assert.That(await File.ReadAllTextAsync(kind == "directory" ? Path.Combine(fixture.OutputPath, "keep.txt") : fixture.OutputPath, TestContext.CurrentContext.CancellationToken), Is.EqualTo("keep"));
+        await Assert.ThatAsync(
+            async () => await fixture.ExportAsync(TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<IOException>()
+        );
+        Assert.That(
+            await File.ReadAllTextAsync(
+                kind == "directory" ? Path.Combine(fixture.OutputPath, "keep.txt") : fixture.OutputPath,
+                TestContext.CurrentContext.CancellationToken
+            ),
+            Is.EqualTo("keep")
+        );
     }
 
     [Test]
     public async Task MissingProjectAndClaimAreRejectedBeforeEvaluation()
     {
         using var fixture = await ExportFixture.CreateAsync();
-        await Assert.ThatAsync(async () => await NUnitExporter.ExportAsync(Path.Combine(fixture.Root, "missing.csproj"),
-            fixture.Evidence, fixture.Claim.ClaimId, fixture.OutputPath, TestContext.CurrentContext.CancellationToken),
-            Throws.TypeOf<ArgumentException>());
+
+        await Assert.ThatAsync(
+            async () =>
+                await NUnitExporter.ExportAsync(
+                    Path.Combine(fixture.Root, "missing.csproj"),
+                    fixture.Evidence,
+                    fixture.Claim.ClaimId,
+                    fixture.OutputPath,
+                    TestContext.CurrentContext.CancellationToken
+                ),
+            Throws.TypeOf<ArgumentException>()
+        );
         fixture.Response.Manifest.Claims = [];
-        await Assert.ThatAsync(async () => await fixture.ExportAsync(TestContext.CurrentContext.CancellationToken),
-            Throws.TypeOf<ArgumentException>());
+
+        await Assert.ThatAsync(
+            async () => await fixture.ExportAsync(TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<ArgumentException>()
+        );
         Assert.That(Directory.Exists(fixture.OutputPath), Is.False);
     }
 
@@ -352,6 +562,7 @@ public sealed class NUnitExportCoverageTests
     public async Task OnlyDirectNonvacuousRefutationsCanBeExported(string unsupported)
     {
         ArgumentException.ThrowIfNullOrEmpty(unsupported);
+
         using var fixture = await ExportFixture.CreateAsync();
         switch (unsupported)
         {
@@ -389,10 +600,25 @@ public sealed class NUnitExportCoverageTests
     public async Task ProjectEvaluationMustMatchTheCapturedSingleTarget(string mismatch)
     {
         ArgumentException.ThrowIfNullOrEmpty(mismatch);
+
         using var fixture = await ExportFixture.CreateAsync();
         var project = XDocument.Parse(await File.ReadAllTextAsync(fixture.ProjectPath, TestContext.CurrentContext.CancellationToken));
-        project.Descendants(mismatch switch { "assembly" => "AssemblyName", "framework" => "TargetFramework", _ => "TargetFrameworks" }).Single().Value =
-            mismatch switch { "assembly" => "AnotherAssembly", "framework" => "net9.0", _ => "net8.0;net9.0" };
+        project
+            .Descendants(
+                mismatch switch
+                {
+                    "assembly" => "AssemblyName",
+                    "framework" => "TargetFramework",
+                    _ => "TargetFrameworks",
+                }
+            )
+            .Single()
+            .Value = mismatch switch
+        {
+            "assembly" => "AnotherAssembly",
+            "framework" => "net9.0",
+            _ => "net8.0;net9.0",
+        };
         await using (var output = File.Create(fixture.ProjectPath))
         {
             await project.SaveAsync(output, SaveOptions.None, TestContext.CurrentContext.CancellationToken);
@@ -407,13 +633,14 @@ public sealed class NUnitExportCoverageTests
     public async Task CapturedCompilationMustContainItsRequiredInputs(string missing)
     {
         ArgumentException.ThrowIfNullOrEmpty(missing);
+
         using var fixture = await ExportFixture.CreateAsync();
         fixture.Snapshot = missing switch
         {
             "options" => fixture.Snapshot with { Options = null! },
             "trees" => fixture.Snapshot with { SyntaxTrees = default },
             "references" => fixture.Snapshot with { References = default },
-            _ => fixture.Snapshot with { SyntaxTrees = [] }
+            _ => fixture.Snapshot with { SyntaxTrees = [] },
         };
         await AssertExportRejectedAsync<InvalidDataException>(fixture, "captured source, compiler options");
     }
@@ -424,13 +651,19 @@ public sealed class NUnitExportCoverageTests
     public async Task InvalidSourceMetadataIsRejectedBeforeReading(string shape)
     {
         ArgumentException.ThrowIfNullOrEmpty(shape);
+
         using var fixture = await ExportFixture.CreateAsync();
         fixture.Snapshot = fixture.Snapshot with
         {
-            SyntaxTrees = [shape == "null" ? null! : fixture.Snapshot.SyntaxTrees[0] with
-            {
-                TextLength = shape == "negative" ? -1 : CompilerManifestArtifactFile.MaximumBytes + 1
-            }]
+            SyntaxTrees =
+            [
+                shape == "null"
+                    ? null!
+                    : fixture.Snapshot.SyntaxTrees[0] with
+                    {
+                        TextLength = shape == "negative" ? -1 : CompilerManifestArtifactFile.MaximumBytes + 1,
+                    },
+            ],
         };
         await AssertExportRejectedAsync<InvalidDataException>(fixture, "source metadata exceeds");
     }
@@ -440,7 +673,13 @@ public sealed class NUnitExportCoverageTests
     public async Task ChangedSourceNeverProducesAReplay(bool larger)
     {
         using var fixture = await ExportFixture.CreateAsync();
-        await File.WriteAllTextAsync(fixture.SourcePath, larger ? new string(' ', DefaultSource.Length * 5) : DefaultSource.Replace("return value", "return false", StringComparison.Ordinal), TestContext.CurrentContext.CancellationToken);
+        await File.WriteAllTextAsync(
+            fixture.SourcePath,
+            larger
+                ? new string(' ', DefaultSource.Length * 5)
+                : DefaultSource.Replace("return value", "return false", StringComparison.Ordinal),
+            TestContext.CurrentContext.CancellationToken
+        );
         await AssertExportRejectedAsync<InvalidDataException>(fixture, larger ? "Source size changed" : "Source changed");
     }
 
@@ -449,10 +688,18 @@ public sealed class NUnitExportCoverageTests
     public async Task UnsupportedRecordedParseModesAreRejected(string mode)
     {
         ArgumentException.ThrowIfNullOrEmpty(mode);
+
         using var fixture = await ExportFixture.CreateAsync();
         fixture.Snapshot = fixture.Snapshot with
         {
-            SyntaxTrees = [fixture.Snapshot.SyntaxTrees[0] with { LanguageVersion = mode == "language" ? "FutureLanguage" : "CSharp13", Kind = mode == "script" ? "Script" : "Regular" }]
+            SyntaxTrees =
+            [
+                fixture.Snapshot.SyntaxTrees[0] with
+                {
+                    LanguageVersion = mode == "language" ? "FutureLanguage" : "CSharp13",
+                    Kind = mode == "script" ? "Script" : "Regular",
+                },
+            ],
         };
         await AssertExportRejectedAsync<InvalidOperationException>(fixture, "recorded source parse mode");
     }
@@ -472,6 +719,7 @@ public sealed class NUnitExportCoverageTests
     public async Task ChangedOrUnsupportedReferenceClosuresNeverProduceAReplay(string shape)
     {
         ArgumentException.ThrowIfNullOrEmpty(shape);
+
         using var fixture = await ExportFixture.CreateAsync();
         var reference = fixture.Snapshot.References[0];
         var module = reference.Modules[0];
@@ -488,11 +736,14 @@ public sealed class NUnitExportCoverageTests
             "oversized" => reference with { Modules = [module with { SizeBytes = (long)CompilerReferenceLimits.MaximumModuleBytes + 1 }] },
             "size" => reference with { Modules = [module with { SizeBytes = module.SizeBytes + 1 }] },
             "digest" => reference with { Modules = [module with { Sha256 = new string('0', 64) }] },
-            _ => reference
+            _ => reference,
         };
         fixture.Snapshot = fixture.Snapshot with
         {
-            References = shape == "count" ? Enumerable.Repeat(reference, CompilerReferenceLimits.MaximumModuleCount + 1).ToImmutableArray() : [changed]
+            References =
+                shape == "count"
+                    ? Enumerable.Repeat(reference, CompilerReferenceLimits.MaximumModuleCount + 1).ToImmutableArray()
+                    : [changed],
         };
         var message = shape switch
         {
@@ -501,7 +752,7 @@ public sealed class NUnitExportCoverageTests
             "multimodule" or "extern" or "interop" => "ordinary single-module",
             "nullmodule" or "zero" or "oversized" => "export size limits",
             "size" => "changed size",
-            _ => "changed since verification"
+            _ => "changed since verification",
         };
         if (shape is "multimodule" or "extern" or "interop")
         {
@@ -516,7 +767,9 @@ public sealed class NUnitExportCoverageTests
     [Test]
     public async Task CompilerBindingErrorsAreNotExported()
     {
-        using var fixture = await ExportFixture.CreateAsync(DefaultSource.Replace("return value", "return missing", StringComparison.Ordinal));
+        using var fixture = await ExportFixture.CreateAsync(
+            DefaultSource.Replace("return value", "return missing", StringComparison.Ordinal)
+        );
         await AssertExportRejectedAsync<InvalidOperationException>(fixture, "without compiler errors");
     }
 
@@ -533,20 +786,31 @@ public sealed class NUnitExportCoverageTests
 
     [TestCase("public class Api { public int Run(int value) { Contract.Ensures(value > 0); return value; } }")]
     [TestCase("public static class Api { public static int Run<T>(int value) { Contract.Ensures(value > 0); return value; } }")]
-    [TestCase("public static class Api { public static async System.Threading.Tasks.Task<int> Run(int value) { Contract.Ensures(value > 0); await System.Threading.Tasks.Task.Yield(); return value; } }")]
+    [TestCase(
+        "public static class Api { public static async System.Threading.Tasks.Task<int> Run(int value) { Contract.Ensures(value > 0); await System.Threading.Tasks.Task.Yield(); return value; } }"
+    )]
     [TestCase("public static class Api { private static int Run(int value) { Contract.Ensures(value > 0); return value; } }")]
     [TestCase("public static class Api { public static void Run(int value) { Contract.Ensures(value > 0); } }")]
     [TestCase("public static class Api { public static int Run(ref int value) { Contract.Ensures(value > 0); return value; } }")]
     [TestCase("public static class Api { public static int Run(string value) { Contract.Ensures(value != null); return 0; } }")]
     [TestCase("internal static class Api { public static int Run(int value) { Contract.Ensures(value > 0); return value; } }")]
     [TestCase("public static class Api<T> { public static int Run(int value) { Contract.Ensures(value > 0); return value; } }")]
-    [TestCase("public static class Outer { internal static class Api { public static int Run(int value) { Contract.Ensures(value > 0); return value; } } }")]
-    [TestCase("public static class Api { [System.Runtime.InteropServices.UnmanagedCallersOnly] public static int Run(int value) { Contract.Ensures(value > 0); return value; } }")]
-    [TestCase("public static class Api { [System.Obsolete(\"obsolete\", true)] public static int Run(int value) { Contract.Ensures(value > 0); return value; } }")]
-    [TestCase("public static class Api { public static int Run(int value) { Contract.Ensures(value > 0); return value; } [System.Runtime.CompilerServices.OverloadResolutionPriority(1)] public static int Run(long value) => 1; }")]
+    [TestCase(
+        "public static class Outer { internal static class Api { public static int Run(int value) { Contract.Ensures(value > 0); return value; } } }"
+    )]
+    [TestCase(
+        "public static class Api { [System.Runtime.InteropServices.UnmanagedCallersOnly] public static int Run(int value) { Contract.Ensures(value > 0); return value; } }"
+    )]
+    [TestCase(
+        "public static class Api { [System.Obsolete(\"obsolete\", true)] public static int Run(int value) { Contract.Ensures(value > 0); return value; } }"
+    )]
+    [TestCase(
+        "public static class Api { public static int Run(int value) { Contract.Ensures(value > 0); return value; } [System.Runtime.CompilerServices.OverloadResolutionPriority(1)] public static int Run(long value) => 1; }"
+    )]
     public async Task UnobservableCallableShapesAreRejected(string declaration)
     {
         ArgumentException.ThrowIfNullOrEmpty(declaration);
+
         using var fixture = await ExportFixture.CreateAsync("using SharpProof.Attributes; " + declaration);
         await AssertExportRejectedAsync<InvalidOperationException>(fixture, "public nongeneric synchronous static");
     }
@@ -554,9 +818,13 @@ public sealed class NUnitExportCoverageTests
     [Test]
     public async Task BodylessAndAmbiguousPartialDeclarationsCannotBeExported()
     {
-        using var expressionBody = await ExportFixture.CreateAsync("public static class Api { public static int Run(int value) => value; }");
+        using var expressionBody = await ExportFixture.CreateAsync(
+            "public static class Api { public static int Run(int value) => value; }"
+        );
         await AssertExportRejectedAsync<InvalidOperationException>(expressionBody, "source span");
-        using var partial = await ExportFixture.CreateAsync("using SharpProof.Attributes; public static partial class Api { public static partial int Run(int value); public static partial int Run(int value) { Contract.Ensures(value > 0); return value; } }");
+        using var partial = await ExportFixture.CreateAsync(
+            "using SharpProof.Attributes; public static partial class Api { public static partial int Run(int value); public static partial int Run(int value) { Contract.Ensures(value > 0); return value; } }"
+        );
         await AssertExportRejectedAsync<InvalidOperationException>(partial, "uniquely matched");
     }
 
@@ -585,8 +853,8 @@ public sealed class NUnitExportCoverageTests
         using var fixture = await ExportFixture.CreateAsync();
         using var cancellation = new CancellationTokenSource();
         await cancellation.CancelAsync();
-        await Assert.ThatAsync(async () => await fixture.ExportAsync(cancellation.Token),
-            Throws.TypeOf<OperationCanceledException>());
+
+        await Assert.ThatAsync(async () => await fixture.ExportAsync(cancellation.Token), Throws.TypeOf<OperationCanceledException>());
         Assert.That(Directory.Exists(fixture.OutputPath), Is.False);
         Assert.That(Directory.GetDirectories(fixture.Root, ".sharpproof-export-*"), Is.Empty);
     }
@@ -597,8 +865,11 @@ public sealed class NUnitExportCoverageTests
         using var fixture = await ExportFixture.CreateAsync();
         // Linux permits this path syntactically but cannot publish a directory component over 255 bytes.
         fixture.OutputPath = Path.Combine(fixture.Root, new string('x', 300));
-        await Assert.ThatAsync(async () => await fixture.ExportAsync(TestContext.CurrentContext.CancellationToken),
-            Throws.TypeOf<PathTooLongException>());
+
+        await Assert.ThatAsync(
+            async () => await fixture.ExportAsync(TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<PathTooLongException>()
+        );
         Assert.That(Directory.GetDirectories(fixture.Root, ".sharpproof-export-*"), Is.Empty);
         Assert.That(Directory.GetFiles(fixture.Root, "Regression.cs", SearchOption.AllDirectories), Is.Empty);
         Assert.That(File.Exists(fixture.SourcePath), Is.True);
@@ -619,12 +890,20 @@ public sealed class NUnitExportCoverageTests
         ArgumentException.ThrowIfNullOrEmpty(kind);
         ArgumentException.ThrowIfNullOrEmpty(value);
         ArgumentException.ThrowIfNullOrEmpty(expected);
+
         var compilation = CompanionScaffoldingTests.Compilation("public static class Values { }");
         var symbol = compilation.GetSpecialType(type);
+
         Assert.That(NUnitExporter.IsScalar(symbol), Is.True);
+
         var literal = NUnitExporter.ModelLiteral(new() { Kind = kind, Value = value }, symbol);
+
         Assert.That(literal, Is.EqualTo(expected));
-        AssertNoCompilerErrors(compilation.AddSyntaxTrees(CSharpSyntaxTree.ParseText("public static class Literal { public static object Get() => " + literal + "; }")));
+        AssertNoCompilerErrors(
+            compilation.AddSyntaxTrees(
+                CSharpSyntaxTree.ParseText("public static class Literal { public static object Get() => " + literal + "; }")
+            )
+        );
     }
 
     [TestCase(SpecialType.System_Boolean, "Integer", "1")]
@@ -638,8 +917,15 @@ public sealed class NUnitExportCoverageTests
     {
         ArgumentException.ThrowIfNullOrEmpty(kind);
         ArgumentException.ThrowIfNullOrEmpty(value);
+
         var compilation = CompanionScaffoldingTests.Compilation("public static class Values { }");
-        Assert.Throws<InvalidDataException>(new Action(() => { _ = NUnitExporter.ModelLiteral(new() { Kind = kind, Value = value }, compilation.GetSpecialType(type)); }));
+
+        Assert.Throws<InvalidDataException>(
+            new Action(() =>
+            {
+                _ = NUnitExporter.ModelLiteral(new() { Kind = kind, Value = value }, compilation.GetSpecialType(type));
+            })
+        );
     }
 
     [Test]
@@ -647,9 +933,20 @@ public sealed class NUnitExportCoverageTests
     {
         var compilation = CompanionScaffoldingTests.Compilation("public static class Values { }");
         var type = compilation.GetSpecialType(SpecialType.System_String);
+
         Assert.That(NUnitExporter.IsScalar(type), Is.False);
-        Assert.Throws<InvalidOperationException>(new Action(() => { _ = NUnitExporter.ModelLiteral(new() { Kind = "Integer", Value = "1" }, type); }));
-        Assert.Throws<InvalidOperationException>(new Action(() => { _ = NUnitExporter.ScalarTypeName(type); }));
+        Assert.Throws<InvalidOperationException>(
+            new Action(() =>
+            {
+                _ = NUnitExporter.ModelLiteral(new() { Kind = "Integer", Value = "1" }, type);
+            })
+        );
+        Assert.Throws<InvalidOperationException>(
+            new Action(() =>
+            {
+                _ = NUnitExporter.ScalarTypeName(type);
+            })
+        );
         Assert.That(NUnitExporter.ScalarTypeName(compilation.GetSpecialType(SpecialType.System_Boolean)), Is.EqualTo("bool"));
     }
 
@@ -658,16 +955,34 @@ public sealed class NUnitExportCoverageTests
     public async Task ExportedRegressionRetainsRecordedSymbolsAcrossBuildConfigurations(bool customSymbols)
     {
         var directive = customSymbols ? "TRACE && AUDIT_REPLAY" : "!DEBUG";
-        var source = "using SharpProof.Attributes; public static class Api { public static int Run(int value) { Contract.Ensures(Contract.Result<int>() > 0);\n#if " + directive + "\nreturn value;\n#else\nreturn 1;\n#endif\n} }";
+        var source =
+            "using SharpProof.Attributes; public static class Api { public static int Run(int value) { Contract.Ensures(Contract.Result<int>() > 0);\n#if "
+            + directive
+            + "\nreturn value;\n#else\nreturn 1;\n#endif\n} }";
         using var fixture = await ExportFixture.CreateAsync(source, targetFramework: "net10.0");
         if (customSymbols)
         {
-            fixture.Snapshot = fixture.Snapshot with { SyntaxTrees = [fixture.Snapshot.SyntaxTrees[0] with { PreprocessorSymbols = ["TRACE", "AUDIT_REPLAY"] }] };
+            fixture.Snapshot = fixture.Snapshot with
+            {
+                SyntaxTrees = [fixture.Snapshot.SyntaxTrees[0] with { PreprocessorSymbols = ["TRACE", "AUDIT_REPLAY"] }],
+            };
         }
         await fixture.ExportAsync(TestContext.CurrentContext.CancellationToken);
-        var consumer = new XDocument(new XElement("Project", new XAttribute("Sdk", "Microsoft.NET.Sdk"),
-            new XElement("PropertyGroup", new XElement("TargetFramework", "net10.0"), new XElement("AssemblyName", "ExportFixture")),
-            new XElement("ItemGroup", new XElement("Reference", new XAttribute("Include", "SharpProof.Attributes"), new XElement("HintPath", typeof(Contract).Assembly.Location)))));
+        var consumer = new XDocument(
+            new XElement(
+                "Project",
+                new XAttribute("Sdk", "Microsoft.NET.Sdk"),
+                new XElement("PropertyGroup", new XElement("TargetFramework", "net10.0"), new XElement("AssemblyName", "ExportFixture")),
+                new XElement(
+                    "ItemGroup",
+                    new XElement(
+                        "Reference",
+                        new XAttribute("Include", "SharpProof.Attributes"),
+                        new XElement("HintPath", typeof(Contract).Assembly.Location)
+                    )
+                )
+            )
+        );
         await using (var output = File.Create(fixture.ProjectPath))
         {
             await consumer.SaveAsync(output, SaveOptions.None, TestContext.CurrentContext.CancellationToken);
@@ -675,14 +990,33 @@ public sealed class NUnitExportCoverageTests
         var testProject = Path.Combine(fixture.OutputPath, "SharpProof.Regression.csproj");
         foreach (var configuration in new[] { "Debug", "Release" })
         {
-            var tested = await ToolProcess.RunAsync("dotnet", fixture.Root, TestContext.CurrentContext.CancellationToken,
-                "test", testProject, "-c", configuration, "--nologo");
+            var tested = await ToolProcess.RunAsync(
+                "dotnet",
+                fixture.Root,
+                TestContext.CurrentContext.CancellationToken,
+                "test",
+                testProject,
+                "-c",
+                configuration,
+                "--nologo"
+            );
             Assert.That(tested.ExitCode, Is.EqualTo(1), tested.Output);
             Assert.That(tested.Output, Does.Contain("Failed:     1"), tested.Output);
         }
-        await File.WriteAllTextAsync(fixture.SourcePath, source.Replace("return value;", "return 1;", StringComparison.Ordinal), TestContext.CurrentContext.CancellationToken);
-        var fixedTest = await ToolProcess.RunAsync("dotnet", fixture.Root, TestContext.CurrentContext.CancellationToken,
-            "test", testProject, "--nologo");
+        await File.WriteAllTextAsync(
+            fixture.SourcePath,
+            source.Replace("return value;", "return 1;", StringComparison.Ordinal),
+            TestContext.CurrentContext.CancellationToken
+        );
+        var fixedTest = await ToolProcess.RunAsync(
+            "dotnet",
+            fixture.Root,
+            TestContext.CurrentContext.CancellationToken,
+            "test",
+            testProject,
+            "--nologo"
+        );
+
         Assert.That(fixedTest.ExitCode, Is.Zero, fixedTest.Output);
     }
 
@@ -690,17 +1024,50 @@ public sealed class NUnitExportCoverageTests
     [TestCase(true)]
     public async Task ExportRehydratesTopLevelApplications(bool windowed)
     {
-        using var fixture = await ExportFixture.CreateAsync("using SharpProof.Attributes; int marker = 1; public static class Api { public static int Run(int value) { Contract.Ensures(Contract.Result<int>() > 0); return value; } }");
-        fixture.Snapshot = fixture.Snapshot with { Options = fixture.Snapshot.Options with { OutputKind = windowed ? CompilerOutputKind.WindowsApplication : CompilerOutputKind.ConsoleApplication } };
+        using var fixture = await ExportFixture.CreateAsync(
+            "using SharpProof.Attributes; int marker = 1; public static class Api { public static int Run(int value) { Contract.Ensures(Contract.Result<int>() > 0); return value; } }"
+        );
+        fixture.Snapshot = fixture.Snapshot with
+        {
+            Options = fixture.Snapshot.Options with
+            {
+                OutputKind = windowed ? CompilerOutputKind.WindowsApplication : CompilerOutputKind.ConsoleApplication,
+            },
+        };
         await fixture.ExportAsync(TestContext.CurrentContext.CancellationToken);
+
         Assert.That(File.Exists(Path.Combine(fixture.OutputPath, "Regression.cs")), Is.True);
-        await fixture.SaveProjectAsync(new XDocument(new XElement("Project", new XAttribute("Sdk", "Microsoft.NET.Sdk"),
-            new XElement("PropertyGroup", new XElement("TargetFramework", "net8.0"), new XElement("AssemblyName", "ExportFixture"),
-                new XElement("OutputType", windowed ? "WinExe" : "Exe")),
-            new XElement("ItemGroup", new XElement("Reference", new XAttribute("Include", "SharpProof.Attributes"),
-                new XElement("HintPath", typeof(Contract).Assembly.Location))))));
-        var tested = await ToolProcess.RunAsync("dotnet", fixture.Root, TestContext.CurrentContext.CancellationToken,
-            "test", Path.Combine(fixture.OutputPath, "SharpProof.Regression.csproj"), "--nologo");
+        await fixture.SaveProjectAsync(
+            new XDocument(
+                new XElement(
+                    "Project",
+                    new XAttribute("Sdk", "Microsoft.NET.Sdk"),
+                    new XElement(
+                        "PropertyGroup",
+                        new XElement("TargetFramework", "net8.0"),
+                        new XElement("AssemblyName", "ExportFixture"),
+                        new XElement("OutputType", windowed ? "WinExe" : "Exe")
+                    ),
+                    new XElement(
+                        "ItemGroup",
+                        new XElement(
+                            "Reference",
+                            new XAttribute("Include", "SharpProof.Attributes"),
+                            new XElement("HintPath", typeof(Contract).Assembly.Location)
+                        )
+                    )
+                )
+            )
+        );
+        var tested = await ToolProcess.RunAsync(
+            "dotnet",
+            fixture.Root,
+            TestContext.CurrentContext.CancellationToken,
+            "test",
+            Path.Combine(fixture.OutputPath, "SharpProof.Regression.csproj"),
+            "--nologo"
+        );
+
         Assert.That(tested.ExitCode, Is.EqualTo(1), tested.Output);
         Assert.That(tested.Output, Does.Contain("Failed:     1"), tested.Output);
     }
@@ -712,8 +1079,13 @@ public sealed class NUnitExportCoverageTests
     public async Task ReplayPropertiesPreserveNullableContext(int context, string expected)
     {
         ArgumentException.ThrowIfNullOrEmpty(expected);
+
         using var fixture = await ExportFixture.CreateAsync();
-        fixture.Snapshot = fixture.Snapshot with { Options = fixture.Snapshot.Options with { NullableContext = (CompilerNullableContext)context } };
+        fixture.Snapshot = fixture.Snapshot with
+        {
+            Options = fixture.Snapshot.Options with { NullableContext = (CompilerNullableContext)context },
+        };
+
         Assert.That(NUnitExporter.ReplayBuildProperties(fixture.Snapshot), Does.EndWith(";Nullable=" + expected));
     }
 
@@ -721,8 +1093,17 @@ public sealed class NUnitExportCoverageTests
     public async Task ReplayPropertiesRejectInvalidNullableContext()
     {
         using var fixture = await ExportFixture.CreateAsync();
-        fixture.Snapshot = fixture.Snapshot with { Options = fixture.Snapshot.Options with { NullableContext = (CompilerNullableContext)int.MaxValue } };
-        var error = Assert.Throws<InvalidDataException>(new Action(() => { _ = NUnitExporter.ReplayBuildProperties(fixture.Snapshot); }));
+        fixture.Snapshot = fixture.Snapshot with
+        {
+            Options = fixture.Snapshot.Options with { NullableContext = (CompilerNullableContext)int.MaxValue },
+        };
+
+        var error = Assert.Throws<InvalidDataException>(
+            new Action(() =>
+            {
+                _ = NUnitExporter.ReplayBuildProperties(fixture.Snapshot);
+            })
+        );
         Assert.That(error!.Message, Does.Contain("nullable context"));
     }
 
@@ -734,7 +1115,13 @@ public sealed class NUnitExportCoverageTests
         var original = fixture.Snapshot.SyntaxTrees[0];
         var other = language ? original with { LanguageVersion = "CSharp12" } : original with { PreprocessorSymbols = ["OTHER"] };
         fixture.Snapshot = fixture.Snapshot with { SyntaxTrees = [original, other] };
-        var error = Assert.Throws<InvalidOperationException>(new Action(() => { _ = NUnitExporter.ReplayBuildProperties(fixture.Snapshot); }));
+
+        var error = Assert.Throws<InvalidOperationException>(
+            new Action(() =>
+            {
+                _ = NUnitExporter.ReplayBuildProperties(fixture.Snapshot);
+            })
+        );
         Assert.That(error!.Message, Does.Contain("uniform"));
     }
 
@@ -746,12 +1133,15 @@ public sealed class NUnitExportCoverageTests
         await AssertExportRejectedAsync<InvalidOperationException>(fixture, "output kind is not supported");
     }
 
-    private static async Task AssertExportRejectedAsync<TException>(ExportFixture fixture, string message) where TException : Exception
+    private static async Task AssertExportRejectedAsync<TException>(ExportFixture fixture, string message)
+        where TException : Exception
     {
         ArgumentNullException.ThrowIfNull(fixture);
         ArgumentException.ThrowIfNullOrEmpty(message);
-        await Assert.ThatAsync(async () => await fixture.ExportAsync(TestContext.CurrentContext.CancellationToken),
-            Throws.TypeOf<TException>().With.Message.Contains(message));
+        await Assert.ThatAsync(
+            async () => await fixture.ExportAsync(TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<TException>().With.Message.Contains(message)
+        );
         Assert.That(Directory.Exists(fixture.OutputPath), Is.False);
         Assert.That(Directory.GetDirectories(fixture.Root, ".sharpproof-export-*"), Is.Empty);
     }
@@ -759,8 +1149,14 @@ public sealed class NUnitExportCoverageTests
     private static void AssertNoCompilerErrors(CSharpCompilation compilation)
     {
         ArgumentNullException.ThrowIfNull(compilation);
-        Assert.That(compilation.GetDiagnostics().Where(static diagnostic =>
-            (diagnostic ?? throw new ArgumentNullException(nameof(diagnostic))).Severity == DiagnosticSeverity.Error), Is.Empty);
+        Assert.That(
+            compilation
+                .GetDiagnostics()
+                .Where(static diagnostic =>
+                    (diagnostic ?? throw new ArgumentNullException(nameof(diagnostic))).Severity == DiagnosticSeverity.Error
+                ),
+            Is.Empty
+        );
     }
 
     internal sealed class ExportFixture : IDisposable
@@ -790,8 +1186,13 @@ public sealed class NUnitExportCoverageTests
             set => Response.ClaimResults = [value ?? throw new ArgumentNullException(nameof(value))];
         }
 
-        internal static async Task<ExportFixture> CreateAsync(string source = DefaultSource, string targetFramework = "net8.0", string methodName = "Run",
-            string? root = null, string projectDirectoryName = "Consumer")
+        internal static async Task<ExportFixture> CreateAsync(
+            string source = DefaultSource,
+            string targetFramework = "net8.0",
+            string methodName = "Run",
+            string? root = null,
+            string projectDirectoryName = "Consumer"
+        )
         {
             ArgumentException.ThrowIfNullOrEmpty(source);
             ArgumentException.ThrowIfNullOrEmpty(targetFramework);
@@ -806,8 +1207,17 @@ public sealed class NUnitExportCoverageTests
             try
             {
                 // A property-only MSBuild project evaluates without imports, targets, or consumer execution.
-                var project = new XDocument(new XElement("Project", new XElement("PropertyGroup", new XElement("AssemblyName", "ExportFixture"),
-                    new XElement("TargetFramework", targetFramework), new XElement("TargetFrameworks", ""))));
+                var project = new XDocument(
+                    new XElement(
+                        "Project",
+                        new XElement(
+                            "PropertyGroup",
+                            new XElement("AssemblyName", "ExportFixture"),
+                            new XElement("TargetFramework", targetFramework),
+                            new XElement("TargetFrameworks", "")
+                        )
+                    )
+                );
                 await fixture.SaveProjectAsync(project);
                 await File.WriteAllTextAsync(fixture.SourcePath, source, new UTF8Encoding(false), token);
                 return fixture;
@@ -819,46 +1229,77 @@ public sealed class NUnitExportCoverageTests
             }
         }
 
-        private ExportFixture(string root, string directory, string source, string targetFramework, string methodName,
-            ImmutableArray<CompilerReferenceSnapshot> references)
+        private ExportFixture(
+            string root,
+            string directory,
+            string source,
+            string targetFramework,
+            string methodName,
+            ImmutableArray<CompilerReferenceSnapshot> references
+        )
         {
             Root = root;
             ProjectPath = Path.Combine(directory, "Consumer.csproj");
             SourcePath = Path.Combine(directory, "Api.cs");
             OutputPath = Path.Combine(Root, "Regression");
             var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp13), SourcePath);
-            Compilation = CSharpCompilation.Create("ExportFixture", [tree], references.Select(static reference =>
-                MetadataReference.CreateFromFile((reference ?? throw new ArgumentNullException(nameof(reference))).Modules[0].Path)),
-                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
-            var method = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().First(declaration =>
-                (declaration ?? throw new ArgumentNullException(nameof(declaration))).Identifier.ValueText == methodName);
+            Compilation = CSharpCompilation.Create(
+                "ExportFixture",
+                [tree],
+                references.Select(static reference =>
+                    MetadataReference.CreateFromFile((reference ?? throw new ArgumentNullException(nameof(reference))).Modules[0].Path)
+                ),
+                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+            );
+            var method = tree.GetRoot()
+                .DescendantNodes()
+                .OfType<MethodDeclarationSyntax>()
+                .First(declaration =>
+                    (declaration ?? throw new ArgumentNullException(nameof(declaration))).Identifier.ValueText == methodName
+                );
             var symbol = (IMethodSymbol)Compilation.GetSemanticModel(tree).GetDeclaredSymbol(method)!;
-            var clause = method.Body?.Statements.OfType<ExpressionStatementSyntax>().Select(static statement =>
-                (statement ?? throw new ArgumentNullException(nameof(statement))).Expression).OfType<InvocationExpressionSyntax>().FirstOrDefault();
+            var clause = method
+                .Body?.Statements.OfType<ExpressionStatementSyntax>()
+                .Select(static statement => (statement ?? throw new ArgumentNullException(nameof(statement))).Expression)
+                .OfType<InvocationExpressionSyntax>()
+                .FirstOrDefault();
             var claim = new WorkerClaimManifestEntry
             {
                 ClaimId = "claim-export",
                 CallableId = DocumentationCommentId.CreateDeclarationId(symbol)!,
                 Kind = WorkerClaimKind.Postcondition,
                 Evidence = WorkerClaimEvidence.DirectClause,
-                Location = new() { Path = SourcePath, Start = clause?.SpanStart ?? 0, Length = clause?.Span.Length ?? 0 }
+                Location = new()
+                {
+                    Path = SourcePath,
+                    Start = clause?.SpanStart ?? 0,
+                    Length = clause?.Span.Length ?? 0,
+                },
             };
             Response = new()
             {
                 Manifest = new() { Claims = [claim] },
-                ClaimResults = [new()
-                {
-                    ClaimId = claim.ClaimId,
-                    Outcome = WorkerClaimOutcome.Refuted,
-                    Vacuity = WorkerVacuityKind.None,
-                    Model = symbol.Parameters.Select(static parameter =>
+                ClaimResults =
+                [
+                    new()
                     {
-                        ArgumentNullException.ThrowIfNull(parameter);
-                        return new WorkerModelValue { Variable = "parameter:" + parameter.Ordinal.ToString(CultureInfo.InvariantCulture),
-                            Kind = parameter.Type.SpecialType == SpecialType.System_Boolean ? "Boolean" : "Integer",
-                            Value = parameter.Type.SpecialType == SpecialType.System_Boolean ? "false" : "0" };
-                    }).ToImmutableArray()
-                }]
+                        ClaimId = claim.ClaimId,
+                        Outcome = WorkerClaimOutcome.Refuted,
+                        Vacuity = WorkerVacuityKind.None,
+                        Model = symbol
+                            .Parameters.Select(static parameter =>
+                            {
+                                ArgumentNullException.ThrowIfNull(parameter);
+                                return new WorkerModelValue
+                                {
+                                    Variable = "parameter:" + parameter.Ordinal.ToString(CultureInfo.InvariantCulture),
+                                    Kind = parameter.Type.SpecialType == SpecialType.System_Boolean ? "Boolean" : "Integer",
+                                    Value = parameter.Type.SpecialType == SpecialType.System_Boolean ? "false" : "0",
+                                };
+                            })
+                            .ToImmutableArray(),
+                    },
+                ],
             };
             Artifact = new()
             {
@@ -869,10 +1310,19 @@ public sealed class NUnitExportCoverageTests
                     AssemblyName = "ExportFixture",
                     TargetFramework = targetFramework,
                     Options = new() { OutputKind = CompilerOutputKind.DynamicallyLinkedLibrary },
-                    SyntaxTrees = [new() { Path = SourcePath, TextLength = source.Length, Sha256 = Digest(Encoding.UTF8.GetBytes(source)),
-                        LanguageVersion = "CSharp13", Kind = "Regular" }],
-                    References = references
-                }
+                    SyntaxTrees =
+                    [
+                        new()
+                        {
+                            Path = SourcePath,
+                            TextLength = source.Length,
+                            Sha256 = Digest(Encoding.UTF8.GetBytes(source)),
+                            LanguageVersion = "CSharp13",
+                            Kind = "Regular",
+                        },
+                    ],
+                    References = references,
+                },
             };
         }
 
@@ -894,15 +1344,37 @@ public sealed class NUnitExportCoverageTests
 
         private static async Task<ImmutableArray<CompilerReferenceSnapshot>> CaptureReferencesAsync()
         {
-            var paths = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator)
-                .Where(static path => Path.GetFileName(path ?? throw new ArgumentNullException(nameof(path))) is "System.Private.CoreLib.dll" or "System.Runtime.dll" or "netstandard.dll")
-                .Append(typeof(Contract).Assembly.Location).Distinct(StringComparer.Ordinal);
+            var paths = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
+                .Split(Path.PathSeparator)
+                .Where(static path =>
+                    Path.GetFileName(path ?? throw new ArgumentNullException(nameof(path)))
+                        is "System.Private.CoreLib.dll"
+                            or "System.Runtime.dll"
+                            or "netstandard.dll"
+                )
+                .Append(typeof(Contract).Assembly.Location)
+                .Distinct(StringComparer.Ordinal);
             var references = ImmutableArray.CreateBuilder<CompilerReferenceSnapshot>();
             foreach (var path in paths)
             {
                 ArgumentException.ThrowIfNullOrEmpty(path);
                 var bytes = await File.ReadAllBytesAsync(path);
-                references.Add(new CompilerReferenceSnapshot { Aliases = ["global"], Modules = [new() { Path = path, Name = Path.GetFileName(path), SizeBytes = bytes.Length, Sha256 = Digest(bytes) }] });
+                references.Add(
+                    new CompilerReferenceSnapshot
+                    {
+                        Aliases = ["global"],
+                        Modules =
+                        [
+                            new()
+                            {
+                                Path = path,
+                                Name = Path.GetFileName(path),
+                                SizeBytes = bytes.Length,
+                                Sha256 = Digest(bytes),
+                            },
+                        ],
+                    }
+                );
             }
             return references.ToImmutable();
         }

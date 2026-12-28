@@ -8,6 +8,7 @@ using SharpProof.Frontend;
 
 namespace SharpProof.Worker.Test;
 
+[TestFixture]
 public sealed class ExceptionConstructorProfileOracleTests
 {
     [Test]
@@ -19,18 +20,40 @@ public sealed class ExceptionConstructorProfileOracleTests
         var guarded = 0;
         var cases = 0;
         var mismatches = ImmutableArray.CreateBuilder<string>();
-        foreach (var type in core.GetTypes().Where(type => type.IsVisible && !type.IsAbstract && !type.ContainsGenericParameters && typeof(Exception).IsAssignableFrom(type)))
+        foreach (
+            var type in core.GetTypes()
+                .Where(type =>
+                    type.IsVisible && !type.IsAbstract && !type.ContainsGenericParameters && typeof(Exception).IsAssignableFrom(type)
+                )
+        )
         {
-            foreach (var constructor in type.GetConstructors().Where(constructor => constructor.GetParameters().All(parameter => parameter.ParameterType == typeof(string) || parameter.ParameterType == typeof(Exception))))
+            foreach (
+                var constructor in type.GetConstructors()
+                    .Where(constructor =>
+                        constructor
+                            .GetParameters()
+                            .All(parameter => parameter.ParameterType == typeof(string) || parameter.ParameterType == typeof(Exception))
+                    )
+            )
             {
                 var parameters = constructor.GetParameters().ToImmutableArray();
-                var id = "M:" + type.FullName!.Replace('+', '.') + ".#ctor" + (parameters.Length == 0 ? "" : "(" + string.Join(",", parameters.Select(parameter => parameter.ParameterType.FullName)) + ")");
+                var id =
+                    "M:"
+                    + type.FullName!.Replace('+', '.')
+                    + ".#ctor"
+                    + (
+                        parameters.Length == 0
+                            ? ""
+                            : "(" + string.Join(",", parameters.Select(parameter => parameter.ParameterType.FullName)) + ")"
+                    );
                 var symbol = (IMethodSymbol)DocumentationCommentId.GetFirstSymbolForDeclarationId(id, compilation)!;
                 Assert.That(symbol, Is.Not.Null, id);
                 var guard = CSharpOperationSemantics.ExceptionConstructorMessageGuard(symbol);
                 signatures++;
                 if (guard is not null)
-                { guarded++; }
+                {
+                    guarded++;
+                }
                 var combinations = (int)Math.Pow(3, parameters.Count(parameter => parameter.ParameterType == typeof(string)));
                 for (var combination = 0; combination < combinations; combination++)
                 {
@@ -42,10 +65,17 @@ public sealed class ExceptionConstructorProfileOracleTests
                         for (var index = 0; index < parameters.Length; index++)
                         {
                             if (parameters[index].ParameterType == typeof(Exception))
-                            { arguments.Add(inner); continue; }
+                            {
+                                arguments.Add(inner);
+                                continue;
+                            }
                             var category = remainder % 3;
                             remainder /= 3;
-                            arguments.Add(category == 0 ? "message" : category == 1 ? "" : null);
+                            arguments.Add(
+                                category == 0 ? "message"
+                                : category == 1 ? ""
+                                : null
+                            );
                         }
                         var culture = new CallbackCulture(throws);
                         var previousUi = CultureInfo.CurrentUICulture;
@@ -61,7 +91,9 @@ public sealed class ExceptionConstructorProfileOracleTests
                         // Reflection's own wrapper can perform a resource lookup
                         // and let the marker escape before wrapping the failure.
                         catch (Exception exception) when (exception is TargetInvocationException or FormatException)
-                        { failed = true; }
+                        {
+                            failed = true;
+                        }
                         finally
                         {
                             culture.Armed = inner.Armed = false;
@@ -70,12 +102,15 @@ public sealed class ExceptionConstructorProfileOracleTests
                         }
                         var safe = guard is { } ordinal && (ordinal == -1 || arguments[ordinal] is not null);
                         if (safe && (failed || culture.Reads != 0 || inner.Reads != 0))
-                        { mismatches.Add(id + ": category=" + combination + ", throws=" + throws); }
+                        {
+                            mismatches.Add(id + ": category=" + combination + ", throws=" + throws);
+                        }
                         cases++;
                     }
                 }
             }
         }
+
         using (Assert.EnterMultipleScope())
         {
             // These are finite runtime/input-category checks, not exhaustive
@@ -91,36 +126,83 @@ public sealed class ExceptionConstructorProfileOracleTests
     {
         public bool Armed { get; set; }
         public int Reads { get; private set; }
+
         private void Observe()
         {
             if (!Armed)
-            { return; }
+            {
+                return;
+            }
             Reads++;
             if (throws)
-            { throw new FormatException("culture callback"); }
+            {
+                throw new FormatException("culture callback");
+            }
         }
-        public override string Name { get { Observe(); return base.Name; } }
-        public override object? GetFormat(Type? formatType) { Observe(); return base.GetFormat(formatType); }
+
+        public override string Name
+        {
+            get
+            {
+                Observe();
+                return base.Name;
+            }
+        }
+
+        public override object? GetFormat(Type? formatType)
+        {
+            Observe();
+            return base.GetFormat(formatType);
+        }
     }
 
     private sealed class CallbackException : Exception
     {
         private readonly bool _throws;
+
         public CallbackException() { }
-        public CallbackException(string? message) : base(message) { }
-        public CallbackException(string? message, Exception? innerException) : base(message, innerException) { }
-        public CallbackException(bool throws) : base("inner") { _throws = throws; }
+
+        public CallbackException(string? message)
+            : base(message) { }
+
+        public CallbackException(string? message, Exception? innerException)
+            : base(message, innerException) { }
+
+        public CallbackException(bool throws)
+            : base("inner")
+        {
+            _throws = throws;
+        }
+
         public bool Armed { get; set; }
         public int Reads { get; private set; }
+
         private void Observe()
         {
             if (!Armed)
-            { return; }
+            {
+                return;
+            }
             Reads++;
             if (_throws)
-            { throw new FormatException("inner callback"); }
+            {
+                throw new FormatException("inner callback");
+            }
         }
-        public override string Message { get { Observe(); return base.Message; } }
-        public override string ToString() { Observe(); return base.ToString(); }
+
+        public override string Message
+        {
+            get
+            {
+                Observe();
+                return base.Message;
+            }
+        }
+
+        public override string ToString()
+        {
+            Observe();
+            return base.ToString();
+        }
     }
 }

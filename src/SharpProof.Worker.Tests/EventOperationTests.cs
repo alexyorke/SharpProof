@@ -11,8 +11,9 @@ namespace SharpProof.Worker.Test;
 [TestFixture]
 public sealed class EventOperationTests
 {
-    private const string Box = "public sealed class Box { public int Count; public event System.Action E; " +
-        "public static event System.Action S; public System.Action Pick(bool flag) { if (flag) return E; return null; } ";
+    private const string Box =
+        "public sealed class Box { public int Count; public event System.Action E; "
+        + "public static event System.Action S; public System.Action Pick(bool flag) { if (flag) return E; return null; } ";
 
     [TestCase("public bool Has() { return E != null; }", "bool", "Contract.Result<bool>() || !Contract.Result<bool>()", "Proven")]
     [TestCase("public bool Has() { return E != null; }", "bool", "Contract.Result<bool>()", "NotProven")]
@@ -21,19 +22,40 @@ public sealed class EventOperationTests
     [TestCase("public bool Picked() { return Pick(true) == null; }", "bool", "Contract.Result<bool>()", "NotProven")]
     [TestCase("public bool Picked() { return Pick(true) != null; }", "bool", "Contract.Result<bool>()", "NotProven")]
     [TestCase("public int Raise() { Count = 1; E?.Invoke(); return Count; }", "int", "Contract.Result<int>() == 1", "NotProven")]
-    [TestCase("public int Raise() { Count = 1; var h = S; if (h != null) h(); return Count; }", "int", "Contract.Result<int>() == 1", "NotProven")]
+    [TestCase(
+        "public int Raise() { Count = 1; var h = S; if (h != null) h(); return Count; }",
+        "int",
+        "Contract.Result<int>() == 1",
+        "NotProven"
+    )]
     [TestCase("public int Add(System.Action h) { Count = 1; E += h; return Count; }", "int", "Contract.Result<int>() == 1", "NotProven")]
     [TestCase("public int Remove(System.Action h) { Count = 1; E -= h; return Count; }", "int", "Contract.Result<int>() == 1", "NotProven")]
-    [TestCase("public int Add(System.EventHandler h) { Count = 1; System.AppDomain.CurrentDomain.ProcessExit += h; return Count; }", "int", "Contract.Result<int>() == 1", "NotProven")]
-    public async Task AnEventIsReadAsAnUnknownDelegateAndSubscribedByAnUnknownCall(string member, string returns, string claim, string expected)
+    [TestCase(
+        "public int Add(System.EventHandler h) { Count = 1; System.AppDomain.CurrentDomain.ProcessExit += h; return Count; }",
+        "int",
+        "Contract.Result<int>() == 1",
+        "NotProven"
+    )]
+    public async Task AnEventIsReadAsAnUnknownDelegateAndSubscribedByAnUnknownCall(
+        string member,
+        string returns,
+        string claim,
+        string expected
+    )
     {
         var control = await VerifyAsync(Probed(member, "!probe || Contract.Result<" + returns + ">() == default(" + returns + ")"));
+
         Assert.That(control.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), "the member must lower: " + control.Reason);
+
         var result = await VerifyAsync(Probed(member, "probe || (" + claim + ")"));
         if (expected == "Proven")
-        { Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString()); }
+        {
+            Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+        }
         else
-        { Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString()); }
+        {
+            Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+        }
     }
 
     // The null receiver of an instance event faults, and so may the invocation of the delegate read from it.
@@ -43,20 +65,27 @@ public sealed class EventOperationTests
     [TestCase("public int Run(System.Action h) { E += h; return 1; }")]
     public async Task AnEventUseThatMayThrowIsNotProvenNotToThrow(string member)
     {
-        var source = Probed(member, "!probe || Contract.Result<int>() == 0").Replace("public int Run", "[DoesNotThrow] public int Run",
-            StringComparison.Ordinal);
+        var source = Probed(member, "!probe || Contract.Result<int>() == 0")
+            .Replace("public int Run", "[DoesNotThrow] public int Run", StringComparison.Ordinal);
         var control = await VerifyAsync(source);
+
         Assert.That(control.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), "the member must lower: " + control.Reason);
+
         var result = await VerifyAsync(source, WorkerClaimKind.Effect);
+
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
     // A read whose receiver does not lower (a struct method group), and a read of a struct's event, keep their refusal.
-    [TestCase("public struct Holder { public Box Self() { return new Box(); } } public class Box { public event System.Action E; ", "public bool Has() { Holder h = default; return ((System.Func<Box>)h.Self)().E != null; }")]
+    [TestCase(
+        "public struct Holder { public Box Self() { return new Box(); } } public class Box { public event System.Action E; ",
+        "public bool Has() { Holder h = default; return ((System.Func<Box>)h.Self)().E != null; }"
+    )]
     [TestCase("public struct Box { public event System.Action E; ", "public bool Has() { return E != null; }")]
     public async Task AnEventReadThatDoesNotLowerStaysUnknown(string type, string member)
     {
         var result = await VerifyAsync(Probed(member, "!probe || !Contract.Result<bool>()", type));
+
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 

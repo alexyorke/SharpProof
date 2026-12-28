@@ -12,16 +12,22 @@ public sealed class CompanionValidationCoverageTests
 {
     private static readonly CSharpCompilation Compilation = CSharpCompilation.Create(
         "Pr275CompanionValidation",
-        [CSharpSyntaxTree.ParseText("""
-            using SharpProof.Attributes;
-            public class Target { public void Read() { } }
-            [ContractFor(typeof(Target))]
-            public static class TargetContracts {
-                public static void Read(Target receiver) { }
-            }
-            """, path: "Subject.cs")],
+        [
+            CSharpSyntaxTree.ParseText(
+                """
+                using SharpProof.Attributes;
+                public class Target { public void Read() { } }
+                [ContractFor(typeof(Target))]
+                public static class TargetContracts {
+                    public static void Read(Target receiver) { }
+                }
+                """,
+                path: "Subject.cs"
+            ),
+        ],
         TestMetadataReferences.WithSharpProof,
-        TestCompilation.CreateOptions(OutputKind.DynamicallyLinkedLibrary));
+        TestCompilation.CreateOptions(OutputKind.DynamicallyLinkedLibrary)
+    );
 
     [TestCase("relationship", "companion")]
     [TestCase("relationship", "relationships")]
@@ -37,42 +43,60 @@ public sealed class CompanionValidationCoverageTests
     {
         System.ArgumentNullException.ThrowIfNull(api);
         System.ArgumentNullException.ThrowIfNull(missing);
+
         TestCompilation.AssertNoErrors(Compilation);
         var target = Compilation.GetTypeByMetadataName("Target")!;
-        var companion = new ResolvedCompanion(Compilation.GetTypeByMetadataName("TargetContracts")!,
-            target, Location.None, isOpenTarget: false);
+        var companion = new ResolvedCompanion(
+            Compilation.GetTypeByMetadataName("TargetContracts")!,
+            target,
+            Location.None,
+            isOpenTarget: false
+        );
         var relationships = ContractForSymbolMatcher.ClassifyCompanionRelationships(
-            ContractForSymbolMatcher.DiscoverCompanionRelationships(Compilation, cancellationToken: TestContext.CurrentContext.CancellationToken), cancellationToken: TestContext.CurrentContext.CancellationToken);
+            ContractForSymbolMatcher.DiscoverCompanionRelationships(
+                Compilation,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            ),
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
         var diagnostics = ImmutableArray.CreateBuilder<Diagnostic>();
         var clauses = new ContractClauseInventoryBuilder(Compilation);
 
-        var exception = Assert.Throws<ArgumentNullException>((Action)(() =>
-        {
-            switch (api)
-            {
-                case "relationship":
-                    _ = ContractForCompanionValidator.ValidateRelationship(
-                        missing == "companion" ? null! : companion,
-                        missing == "relationships" ? null! : relationships,
-                        missing == "diagnostics" ? null! : diagnostics.Add);
-                    break;
-                case "validation":
-                    ContractForCompanionValidator.Validate(
-                        missing == "companion" ? null! : companion,
-                        missing == "compilation" ? null! : Compilation,
-                        missing == "clauses" ? null! : clauses,
-                        missing == "diagnostics" ? null! : diagnostics.Add, default);
-                    break;
-                case "location":
-                    _ = ContractForCompanionValidator.GetSourceLocation(
-                        missing == "symbol" ? null! : target,
-                        missing == "compilation" ? null! : Compilation,
-                        missing == "fallback" ? null! : Location.None);
-                    break;
-                default:
-                    throw new ArgumentOutOfRangeException(nameof(api));
-            }
-        }));
+        var exception = Assert.Throws<ArgumentNullException>(
+            (Action)(
+                () =>
+                {
+                    switch (api)
+                    {
+                        case "relationship":
+                            _ = ContractForCompanionValidator.ValidateRelationship(
+                                missing == "companion" ? null! : companion,
+                                missing == "relationships" ? null! : relationships,
+                                missing == "diagnostics" ? null! : diagnostics.Add
+                            );
+                            break;
+                        case "validation":
+                            ContractForCompanionValidator.Validate(
+                                missing == "companion" ? null! : companion,
+                                missing == "compilation" ? null! : Compilation,
+                                missing == "clauses" ? null! : clauses,
+                                missing == "diagnostics" ? null! : diagnostics.Add,
+                                default
+                            );
+                            break;
+                        case "location":
+                            _ = ContractForCompanionValidator.GetSourceLocation(
+                                missing == "symbol" ? null! : target,
+                                missing == "compilation" ? null! : Compilation,
+                                missing == "fallback" ? null! : Location.None
+                            );
+                            break;
+                        default:
+                            throw new ArgumentOutOfRangeException(nameof(api));
+                    }
+                }
+            )
+        );
 
         Assert.That(exception!.ParamName, Is.EqualTo(missing));
         Assert.That(diagnostics.ToImmutable(), Is.Empty);
@@ -83,16 +107,25 @@ public sealed class CompanionValidationCoverageTests
     {
         TestCompilation.AssertNoErrors(Compilation);
         var relationships = ContractForSymbolMatcher.ClassifyCompanionRelationships(
-            ContractForSymbolMatcher.DiscoverCompanionRelationships(Compilation, cancellationToken: TestContext.CurrentContext.CancellationToken), cancellationToken: TestContext.CurrentContext.CancellationToken);
+            ContractForSymbolMatcher.DiscoverCompanionRelationships(
+                Compilation,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            ),
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
         var descriptor = relationships.Accepted.Single();
-        var companion = new ResolvedCompanion(descriptor.Type, descriptor.Target,
-            Location.None, descriptor.ContractTarget.IsOpen);
+        var companion = new ResolvedCompanion(descriptor.Type, descriptor.Target, Location.None, descriptor.ContractTarget.IsOpen);
         var diagnostics = ImmutableArray.CreateBuilder<Diagnostic>();
 
         Assert.That(ContractForCompanionValidator.ValidateRelationship(companion, relationships, diagnostics.Add), Is.True);
-        ContractForCompanionValidator.Validate(companion, Compilation,
-            new ContractClauseInventoryBuilder(Compilation), diagnostics.Add,
-            TestContext.CurrentContext.CancellationToken);
+        ContractForCompanionValidator.Validate(
+            companion,
+            Compilation,
+            new ContractClauseInventoryBuilder(Compilation),
+            diagnostics.Add,
+            TestContext.CurrentContext.CancellationToken
+        );
+
         Assert.That(diagnostics.ToImmutable(), Is.Empty);
     }
 

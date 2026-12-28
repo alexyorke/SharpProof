@@ -36,62 +36,67 @@ public sealed class ConditionalMetadataRejectionAuditTests
         .ToImmutableDictionary(group => group.Key, group => group.First());
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
 
-    private const string CallerSource = """
-        extern alias Prior;
+    private const string CallerSource =
+        """
+            extern alias Prior;
 
-        public static class Fixture
-        {
-            public static int Target(int x)
+            public static class Fixture
             {
-                Prior::Sink.Log(x = 1);
-                return 10 / x;
+                public static int Target(int x)
+                {
+                    Prior::Sink.Log(x = 1);
+                    return 10 / x;
+                }
             }
-        }
-        """ + "\n";
+            """ + "\n";
 
-    private const string LogTemplate = """
-        public static class Sink
-        {
-            [global::System.Diagnostics.Conditional("OFFICIAL_ABSENT")]
-            __EXTRA_ATTRIBUTE__
-            public static void Log(int value)
+    private const string LogTemplate =
+        """
+            public static class Sink
             {
-            }
-        }
-        """ + "\n";
-
-    private const string TopLevelMarkerSource = """
-        namespace Other
-        {
-            public sealed class ConditionalAttribute : global::System.Attribute
-            {
-                public ConditionalAttribute(string symbol)
+                [global::System.Diagnostics.Conditional("OFFICIAL_ABSENT")]
+                __EXTRA_ATTRIBUTE__
+                public static void Log(int value)
                 {
                 }
             }
-        }
-        """ + "\n";
+            """ + "\n";
 
-    private const string NestedMarkerSource = """
-        public static class MarkerOwner
-        {
-            public sealed class ConditionalAttribute : global::System.Attribute
+    private const string TopLevelMarkerSource =
+        """
+            namespace Other
             {
-                public ConditionalAttribute(string symbol)
+                public sealed class ConditionalAttribute : global::System.Attribute
+                {
+                    public ConditionalAttribute(string symbol)
+                    {
+                    }
+                }
+            }
+            """ + "\n";
+
+    private const string NestedMarkerSource =
+        """
+            public static class MarkerOwner
+            {
+                public sealed class ConditionalAttribute : global::System.Attribute
+                {
+                    public ConditionalAttribute(string symbol)
+                    {
+                    }
+                }
+            }
+            """ + "\n";
+
+    private const string GenericMarkerSource =
+        """
+            public sealed class MarkerAttribute<T> : global::System.Attribute
+            {
+                public MarkerAttribute(string symbol)
                 {
                 }
             }
-        }
-        """ + "\n";
-
-    private const string GenericMarkerSource = """
-        public sealed class MarkerAttribute<T> : global::System.Attribute
-        {
-            public MarkerAttribute(string symbol)
-            {
-            }
-        }
-        """ + "\n";
+            """ + "\n";
 
     [TestCase("top-level-unrelated")]
     [TestCase("same-module-nested")]
@@ -104,13 +109,22 @@ public sealed class ConditionalMetadataRejectionAuditTests
     public async Task IgnoredMetadataRowsDoNotContributeConditionalSymbols(string scenario)
     {
         System.ArgumentNullException.ThrowIfNull(scenario);
+
         var settings = Settings(scenario);
         var repository = Environment.GetEnvironmentVariable("SHARPPROOF_REPO_ROOT")!;
+
         Assert.That(repository, Is.Not.Null.And.Not.Empty);
         Assert.That(OperatingSystem.IsLinux(), Is.True);
         Assert.That(RuntimeInformation.ProcessArchitecture, Is.EqualTo(Architecture.X64));
-        var directory = Path.Combine(repository, "artifacts", "correctness", "conditional-metadata-rejection-audit",
-            scenario, Guid.NewGuid().ToString("N"));
+
+        var directory = Path.Combine(
+            repository,
+            "artifacts",
+            "correctness",
+            "conditional-metadata-rejection-audit",
+            scenario,
+            Guid.NewGuid().ToString("N")
+        );
         Directory.CreateDirectory(directory);
         await File.WriteAllTextAsync(Path.Combine(directory, "Producer.cs"), settings.Producer);
         await File.WriteAllTextAsync(Path.Combine(directory, "Subject.cs"), CallerSource);
@@ -119,9 +133,17 @@ public sealed class ConditionalMetadataRejectionAuditTests
         if (settings.External)
         {
             await File.WriteAllTextAsync(Path.Combine(directory, "Marker.cs"), NestedMarkerSource);
-            markerBytes = await Emit(directory, "marker", CreateCompilation("MarkerProducer", NestedMarkerSource, [], referenceBuilder.ToImmutable()));
-            referenceBuilder.Add(MetadataReference.CreateFromFile(Path.Combine(directory, "marker.dll"),
-                MetadataReferenceProperties.Assembly.WithAliases(MarkerAliases)));
+            markerBytes = await Emit(
+                directory,
+                "marker",
+                CreateCompilation("MarkerProducer", NestedMarkerSource, [], referenceBuilder.ToImmutable())
+            );
+            referenceBuilder.Add(
+                MetadataReference.CreateFromFile(
+                    Path.Combine(directory, "marker.dll"),
+                    MetadataReferenceProperties.Assembly.WithAliases(MarkerAliases)
+                )
+            );
         }
         var references = referenceBuilder.ToImmutable();
         var producer = CreateCompilation("LogProducer", settings.Producer, [], references);
@@ -129,32 +151,50 @@ public sealed class ConditionalMetadataRejectionAuditTests
         var sourceLog = producer.GetTypeByMetadataName("Sink")!.GetMembers("Log").OfType<IMethodSymbol>().Single();
         var sourceAttributes = sourceLog.GetAttributes();
         var officialType = producer.GetTypeByMetadataName("System.Diagnostics.ConditionalAttribute")!;
-        await Save(directory, "source-binding.json", new
-        {
-            Scenario = scenario,
-            ProducerSourceSha256 = Hash(Encoding.UTF8.GetBytes(settings.Producer)),
-            CallerSourceSha256 = Hash(Encoding.UTF8.GetBytes(CallerSource)),
-            SourceLogIsConditional = sourceLog.IsConditional,
-            SourceLogToken = sourceLog.MetadataToken,
-            Attributes = sourceAttributes.Select(attribute => new
+        await Save(
+            directory,
+            "source-binding.json",
+            new
             {
-                Type = attribute.AttributeClass!.ToDisplayString(),
-                Assembly = attribute.AttributeClass.ContainingAssembly.Identity.ToString(),
-                Constructor = attribute.AttributeConstructor!.ToDisplayString(),
-                Values = attribute.ConstructorArguments.Select(argument => ((argument.Kind == Microsoft.CodeAnalysis.TypedConstantKind.Array) ? throw new System.ArgumentException("Value must be initialized.", nameof(argument)) : (argument.Value))).ToImmutableArray()
-            }).ToImmutableArray(),
-            Compiler = typeof(CSharpCompilation).Assembly.FullName,
-            CompilerMvid = typeof(CSharpCompilation).Assembly.ManifestModule.ModuleVersionId,
-            MetadataRuntime = typeof(MetadataReader).Assembly.FullName,
-            MetadataRuntimeMvid = typeof(MetadataReader).Assembly.ManifestModule.ModuleVersionId
-        });
+                Scenario = scenario,
+                ProducerSourceSha256 = Hash(Encoding.UTF8.GetBytes(settings.Producer)),
+                CallerSourceSha256 = Hash(Encoding.UTF8.GetBytes(CallerSource)),
+                SourceLogIsConditional = sourceLog.IsConditional,
+                SourceLogToken = sourceLog.MetadataToken,
+                Attributes = sourceAttributes
+                    .Select(attribute => new
+                    {
+                        Type = attribute.AttributeClass!.ToDisplayString(),
+                        Assembly = attribute.AttributeClass.ContainingAssembly.Identity.ToString(),
+                        Constructor = attribute.AttributeConstructor!.ToDisplayString(),
+                        Values = attribute
+                            .ConstructorArguments.Select(argument =>
+                                (
+                                    (argument.Kind == Microsoft.CodeAnalysis.TypedConstantKind.Array)
+                                        ? throw new System.ArgumentException("Value must be initialized.", nameof(argument))
+                                        : (argument.Value)
+                                )
+                            )
+                            .ToImmutableArray(),
+                    })
+                    .ToImmutableArray(),
+                Compiler = typeof(CSharpCompilation).Assembly.FullName,
+                CompilerMvid = typeof(CSharpCompilation).Assembly.ManifestModule.ModuleVersionId,
+                MetadataRuntime = typeof(MetadataReader).Assembly.FullName,
+                MetadataRuntimeMvid = typeof(MetadataReader).Assembly.ManifestModule.ModuleVersionId,
+            }
+        );
+
         Assert.That(sourceLog.IsConditional, Is.True);
         Assert.That(sourceLog.DeclaringSyntaxReferences.Length, Is.EqualTo(1));
         Assert.That(sourceAttributes.Length, Is.EqualTo(2));
-        var official = sourceAttributes.Where(attribute => SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, officialType)).ToImmutableArray();
+
+        var official = sourceAttributes
+            .Where(attribute => SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, officialType))
+            .ToImmutableArray();
+
         Assert.That(official.Length, Is.EqualTo(settings.Mutation == null ? 1 : 2));
-        Assert.That(official.Select(attribute => (string)attribute.ConstructorArguments.Single().Value!),
-            Does.Contain("OFFICIAL_ABSENT"));
+        Assert.That(official.Select(attribute => (string)attribute.ConstructorArguments.Single().Value!), Does.Contain("OFFICIAL_ABSENT"));
         foreach (var attribute in official)
         {
             Assert.That(attribute.AttributeConstructor!.Parameters.Single().Type.SpecialType, Is.EqualTo(SpecialType.System_String));
@@ -179,32 +219,72 @@ public sealed class ConditionalMetadataRejectionAuditTests
 
     private static CaseSettings Settings(string scenario)
     {
-        var top = TopLevelMarkerSource + LogTemplate.Replace("__EXTRA_ATTRIBUTE__",
-            "[global::Other.Conditional(\"PRIVATE_PRESENT\")]", StringComparison.Ordinal);
+        var top =
+            TopLevelMarkerSource
+            + LogTemplate.Replace("__EXTRA_ATTRIBUTE__", "[global::Other.Conditional(\"PRIVATE_PRESENT\")]", StringComparison.Ordinal);
         return scenario switch
         {
             "top-level-unrelated" => new(top, false, null, PrivateSymbols, false),
-            "same-module-nested" => new(NestedMarkerSource + LogTemplate.Replace("__EXTRA_ATTRIBUTE__",
-                "[global::MarkerOwner.Conditional(\"PRIVATE_PRESENT\")]", StringComparison.Ordinal), false, null, PrivateSymbols, false),
-            "external-nested" => new("extern alias Marker;\n" + LogTemplate.Replace("__EXTRA_ATTRIBUTE__",
-                "[Marker::MarkerOwner.Conditional(\"PRIVATE_PRESENT\")]", StringComparison.Ordinal), true, null, PrivateSymbols, false),
-            "constructed-generic" => new(GenericMarkerSource + LogTemplate.Replace("__EXTRA_ATTRIBUTE__",
-                "[global::Marker<int>(\"PRIVATE_PRESENT\")]", StringComparison.Ordinal), false, null, PrivateSymbols, false),
-            "nil-value" or "malformed-ser-string" or "invalid-constructor-tag" => new(LogTemplate.Replace("__EXTRA_ATTRIBUTE__",
-                "[global::System.Diagnostics.Conditional(\"PRIVATE_PRESENT\")]", StringComparison.Ordinal), false, scenario, PrivateSymbols, false),
+            "same-module-nested" => new(
+                NestedMarkerSource
+                    + LogTemplate.Replace(
+                        "__EXTRA_ATTRIBUTE__",
+                        "[global::MarkerOwner.Conditional(\"PRIVATE_PRESENT\")]",
+                        StringComparison.Ordinal
+                    ),
+                false,
+                null,
+                PrivateSymbols,
+                false
+            ),
+            "external-nested" => new(
+                "extern alias Marker;\n"
+                    + LogTemplate.Replace(
+                        "__EXTRA_ATTRIBUTE__",
+                        "[Marker::MarkerOwner.Conditional(\"PRIVATE_PRESENT\")]",
+                        StringComparison.Ordinal
+                    ),
+                true,
+                null,
+                PrivateSymbols,
+                false
+            ),
+            "constructed-generic" => new(
+                GenericMarkerSource
+                    + LogTemplate.Replace("__EXTRA_ATTRIBUTE__", "[global::Marker<int>(\"PRIVATE_PRESENT\")]", StringComparison.Ordinal),
+                false,
+                null,
+                PrivateSymbols,
+                false
+            ),
+            "nil-value" or "malformed-ser-string" or "invalid-constructor-tag" => new(
+                LogTemplate.Replace(
+                    "__EXTRA_ATTRIBUTE__",
+                    "[global::System.Diagnostics.Conditional(\"PRIVATE_PRESENT\")]",
+                    StringComparison.Ordinal
+                ),
+                false,
+                scenario,
+                PrivateSymbols,
+                false
+            ),
             "official-present" => new(top, false, null, RealPresentSymbols, true),
-            _ => throw new ArgumentOutOfRangeException(nameof(scenario))
+            _ => throw new ArgumentOutOfRangeException(nameof(scenario)),
         };
     }
 
     private static int FindLogToken(ImmutableArray<byte> bytes)
     {
         if (bytes.IsDefault)
-        { throw new ArgumentNullException(nameof(bytes)); }
+        {
+            throw new ArgumentNullException(nameof(bytes));
+        }
         using var pe = new PEReader(bytes);
         var reader = pe.GetMetadataReader();
         var owner = reader.TypeDefinitions.Single(handle => reader.GetString(reader.GetTypeDefinition(handle).Name) == "Sink");
-        var method = reader.GetTypeDefinition(owner).GetMethods()
+        var method = reader
+            .GetTypeDefinition(owner)
+            .GetMethods()
             .Single(handle => reader.GetString(reader.GetMethodDefinition(handle).Name) == "Log");
         return MetadataTokens.GetToken(method);
     }
@@ -212,7 +292,9 @@ public sealed class ConditionalMetadataRejectionAuditTests
     private static ImageObservation DescribeImage(ImmutableArray<byte> bytes, int logToken)
     {
         if (bytes.IsDefault)
-        { throw new ArgumentNullException(nameof(bytes)); }
+        {
+            throw new ArgumentNullException(nameof(bytes));
+        }
         using var pe = new PEReader(bytes);
         var reader = pe.GetMetadataReader();
         var handle = (MethodDefinitionHandle)MetadataTokens.Handle(logToken);
@@ -297,22 +379,51 @@ public sealed class ConditionalMetadataRejectionAuditTests
                     valueError = exception.GetType().FullName;
                 }
             }
-            rows.Add(new(MetadataTokens.GetRowNumber(attributeHandle), MetadataTokens.GetToken(attribute.Parent),
-                constructorKind, constructorToken, constructorName, ownerKind, ownerToken, ownerName, ownerNamespace,
-                visibility, scopeKind, ownerNested, signature, attribute.Value.IsNil, MetadataTokens.GetHeapOffset(attribute.Value),
-                Convert.ToHexStringLower(rawValue.AsSpan()), symbol, constructorError, valueError));
+            rows.Add(
+                new(
+                    MetadataTokens.GetRowNumber(attributeHandle),
+                    MetadataTokens.GetToken(attribute.Parent),
+                    constructorKind,
+                    constructorToken,
+                    constructorName,
+                    ownerKind,
+                    ownerToken,
+                    ownerName,
+                    ownerNamespace,
+                    visibility,
+                    scopeKind,
+                    ownerNested,
+                    signature,
+                    attribute.Value.IsNil,
+                    MetadataTokens.GetHeapOffset(attribute.Value),
+                    Convert.ToHexStringLower(rawValue.AsSpan()),
+                    symbol,
+                    constructorError,
+                    valueError
+                )
+            );
         }
         var tables = Enum.GetValues<TableIndex>().Select(index => index + ":" + reader.GetTableRowCount(index)).ToImmutableArray();
-        return new(Hash(bytes.AsSpan()), bytes.Length, reader.GetGuid(reader.GetModuleDefinition().Mvid),
-            reader.GetString(reader.GetAssemblyDefinition().Name), logToken, reader.GetString(log.Name),
+        return new(
+            Hash(bytes.AsSpan()),
+            bytes.Length,
+            reader.GetGuid(reader.GetModuleDefinition().Mvid),
+            reader.GetString(reader.GetAssemblyDefinition().Name),
+            logToken,
+            reader.GetString(log.Name),
             Convert.ToHexStringLower(reader.GetBlobBytes(log.Signature)),
-            Convert.ToHexStringLower(pe.GetMethodBody(log.RelativeVirtualAddress).GetILBytes()!), tables, rows.ToImmutable());
+            Convert.ToHexStringLower(pe.GetMethodBody(log.RelativeVirtualAddress).GetILBytes()!),
+            tables,
+            rows.ToImmutable()
+        );
     }
 
     private static async Task QualifyImage(string directory, ImmutableArray<byte> bytes, int logToken, string scenario, bool mutated)
     {
         if (bytes.IsDefault)
-        { throw new ArgumentNullException(nameof(bytes)); }
+        {
+            throw new ArgumentNullException(nameof(bytes));
+        }
         System.ArgumentNullException.ThrowIfNull(directory);
         System.ArgumentNullException.ThrowIfNull(scenario);
         var image = DescribeImage(bytes, logToken);
@@ -389,7 +500,9 @@ public sealed class ConditionalMetadataRejectionAuditTests
     private static async Task<ImmutableArray<byte>> Mutate(string directory, ImmutableArray<byte> original, int logToken, string mutation)
     {
         if (original.IsDefault)
-        { throw new ArgumentNullException(nameof(original)); }
+        {
+            throw new ArgumentNullException(nameof(original));
+        }
         System.ArgumentNullException.ThrowIfNull(directory);
         System.ArgumentNullException.ThrowIfNull(mutation);
         using var pe = new PEReader(original);
@@ -403,8 +516,10 @@ public sealed class ConditionalMetadataRejectionAuditTests
         Assert.That(reader.GetTableRowSize(TableIndex.CustomAttribute), Is.EqualTo(6));
         Assert.That(constructor.Kind, Is.EqualTo(HandleKind.MemberReference));
         Assert.That(attribute.Value, Is.Not.EqualTo(reader.GetCustomAttribute(intact).Value));
-        var rowOffset = pe.PEHeaders.MetadataStartOffset + reader.GetTableMetadataOffset(TableIndex.CustomAttribute) +
-            (MetadataTokens.GetRowNumber(selected) - 1) * reader.GetTableRowSize(TableIndex.CustomAttribute);
+        var rowOffset =
+            pe.PEHeaders.MetadataStartOffset
+            + reader.GetTableMetadataOffset(TableIndex.CustomAttribute)
+            + (MetadataTokens.GetRowNumber(selected) - 1) * reader.GetTableRowSize(TableIndex.CustomAttribute);
         var valueOffset = MetadataTokens.GetHeapOffset(attribute.Value);
         var expectedParent = (logToken & 0x00ffffff) << 5;
         var expectedType = (MetadataTokens.GetRowNumber((MemberReferenceHandle)constructor) << 3) | 3;
@@ -441,19 +556,23 @@ public sealed class ConditionalMetadataRejectionAuditTests
         var mutatedImage = ImmutableArray.Create<byte>(mutated.AsSpan());
         var after = DescribeImage(mutatedImage, logToken);
         await File.WriteAllBytesAsync(Path.Combine(directory, "mutated-producer.dll"), mutatedImage.AsMemory());
-        await Save(directory, "mutation.json", new
-        {
-            Mutation = mutation,
-            SelectedRow = MetadataTokens.GetRowNumber(selected),
-            IntactRow = MetadataTokens.GetRowNumber(intact),
-            RowOffset = rowOffset,
-            RowSize = 6,
-            ColumnWidths = TwoByteColumns,
-            AllowedOffsets = allowedOffsets,
-            ChangedOffsets = changedOffsets,
-            Original = before,
-            Mutated = after
-        });
+        await Save(
+            directory,
+            "mutation.json",
+            new
+            {
+                Mutation = mutation,
+                SelectedRow = MetadataTokens.GetRowNumber(selected),
+                IntactRow = MetadataTokens.GetRowNumber(intact),
+                RowOffset = rowOffset,
+                RowSize = 6,
+                ColumnWidths = TwoByteColumns,
+                AllowedOffsets = allowedOffsets,
+                ChangedOffsets = changedOffsets,
+                Original = before,
+                Mutated = after,
+            }
+        );
         Assert.That(changedOffsets, Is.Not.Empty);
         Assert.That(changedOffsets.All(offset => allowedOffsets.Contains(offset)), Is.True);
         Assert.That(mutated.Length, Is.EqualTo(original.Length));
@@ -461,8 +580,10 @@ public sealed class ConditionalMetadataRejectionAuditTests
         Assert.That(after.Sha256, Is.Not.EqualTo(before.Sha256));
         Assert.That(after.Tables, Is.EqualTo(before.Tables));
         Assert.That(after.LogIl, Is.EqualTo(before.LogIl));
-        Assert.That(after.Rows.Single(row => row.RowId == MetadataTokens.GetRowNumber(intact)),
-            Is.EqualTo(before.Rows.Single(row => row.RowId == MetadataTokens.GetRowNumber(intact))));
+        Assert.That(
+            after.Rows.Single(row => row.RowId == MetadataTokens.GetRowNumber(intact)),
+            Is.EqualTo(before.Rows.Single(row => row.RowId == MetadataTokens.GetRowNumber(intact)))
+        );
         return mutatedImage;
     }
 
@@ -474,27 +595,36 @@ public sealed class ConditionalMetadataRejectionAuditTests
         return blob.ReadSerializedString();
     }
 
-    private static async Task ObserveCaller(string directory, string version, ImmutableArray<byte> producerBytes, ImmutableArray<byte>? markerBytes,
-        int logToken, ImmutableArray<string> symbols, bool retained)
+    private static async Task ObserveCaller(
+        string directory,
+        string version,
+        ImmutableArray<byte> producerBytes,
+        ImmutableArray<byte>? markerBytes,
+        int logToken,
+        ImmutableArray<string> symbols,
+        bool retained
+    )
     {
         if (producerBytes.IsDefault)
-        { throw new ArgumentNullException(nameof(producerBytes)); }
+        {
+            throw new ArgumentNullException(nameof(producerBytes));
+        }
         System.ArgumentNullException.ThrowIfNull(directory);
         System.ArgumentNullException.ThrowIfNull(version);
         var output = Path.Combine(directory, version);
         Directory.CreateDirectory(output);
         var producerPath = Path.Combine(output, "producer.dll");
         await File.WriteAllBytesAsync(producerPath, producerBytes.AsMemory());
-        var prior = MetadataReference.CreateFromFile(producerPath,
-            MetadataReferenceProperties.Assembly.WithAliases(PriorAliases));
+        var prior = MetadataReference.CreateFromFile(producerPath, MetadataReferenceProperties.Assembly.WithAliases(PriorAliases));
         var referenceBuilder = TestMetadataReferences.Platform.ToBuilder();
         referenceBuilder.Add(prior);
         if (markerBytes.HasValue)
         {
             var markerPath = Path.Combine(output, "marker.dll");
             await File.WriteAllBytesAsync(markerPath, markerBytes.Value.AsMemory());
-            referenceBuilder.Add(MetadataReference.CreateFromFile(markerPath,
-                MetadataReferenceProperties.Assembly.WithAliases(MarkerAliases)));
+            referenceBuilder.Add(
+                MetadataReference.CreateFromFile(markerPath, MetadataReferenceProperties.Assembly.WithAliases(MarkerAliases))
+            );
         }
         var references = referenceBuilder.ToImmutable();
         var compilation = CreateCompilation("MetadataCaller", CallerSource, symbols, references);
@@ -507,26 +637,30 @@ public sealed class ConditionalMetadataRejectionAuditTests
         var importedReader = log.ContainingModule.GetMetadata()!.GetMetadataReader();
         var importedMvid = importedReader.GetGuid(importedReader.GetModuleDefinition().Mvid);
         var importedAssembly = (IAssemblySymbol)compilation.GetAssemblyOrModuleSymbol(prior)!;
-        await Save(output, "compiler-observations.json", new
-        {
-            Version = version,
-            SourceSha256 = Hash(Encoding.UTF8.GetBytes(CallerSource)),
-            CallerSymbols = ((CSharpParseOptions)tree.Options).PreprocessorSymbolNames.ToImmutableArray(),
-            Compiler = typeof(CSharpCompilation).Assembly.FullName,
-            CompilerMvid = typeof(CSharpCompilation).Assembly.ManifestModule.ModuleVersionId,
-            MetadataRuntime = typeof(MetadataReader).Assembly.FullName,
-            MetadataRuntimeMvid = typeof(MetadataReader).Assembly.ManifestModule.ModuleVersionId,
-            Reference = new { prior.FilePath, prior.Properties.Aliases },
-            ProducerPe = DescribePe(producerBytes),
-            CallerPe = DescribePe(callerBytes),
-            Log = new
+        await Save(
+            output,
+            "compiler-observations.json",
+            new
             {
-                log.IsConditional,
-                SyntaxReferences = log.DeclaringSyntaxReferences.Length,
-                MetadataToken = log.OriginalDefinition.MetadataToken,
-                ImportedMvid = importedMvid
+                Version = version,
+                SourceSha256 = Hash(Encoding.UTF8.GetBytes(CallerSource)),
+                CallerSymbols = ((CSharpParseOptions)tree.Options).PreprocessorSymbolNames.ToImmutableArray(),
+                Compiler = typeof(CSharpCompilation).Assembly.FullName,
+                CompilerMvid = typeof(CSharpCompilation).Assembly.ManifestModule.ModuleVersionId,
+                MetadataRuntime = typeof(MetadataReader).Assembly.FullName,
+                MetadataRuntimeMvid = typeof(MetadataReader).Assembly.ManifestModule.ModuleVersionId,
+                Reference = new { prior.FilePath, prior.Properties.Aliases },
+                ProducerPe = DescribePe(producerBytes),
+                CallerPe = DescribePe(callerBytes),
+                Log = new
+                {
+                    log.IsConditional,
+                    SyntaxReferences = log.DeclaringSyntaxReferences.Length,
+                    MetadataToken = log.OriginalDefinition.MetadataToken,
+                    ImportedMvid = importedMvid,
+                },
             }
-        });
+        );
         Assert.That(((CSharpParseOptions)tree.Options).LanguageVersion, Is.EqualTo(LanguageVersion.CSharp12));
         Assert.That(((CSharpParseOptions)tree.Options).PreprocessorSymbolNames, Is.EqualTo(symbols));
         Assert.That(symbols, Does.Not.Contain("SHARPPROOF_CONTRACTS"));
@@ -549,24 +683,38 @@ public sealed class ConditionalMetadataRejectionAuditTests
         await ObserveEmission(output, producerBytes, markerBytes, callerBytes, logToken, retained);
         // Compiler/PE/typed CLR observations and qualifiers precede policy evaluation.
         var actualElided = new CSharpInvocationEmissionPolicy(compilation).IsElided(invocation);
-        await Save(output, "policy-observations.json", new
-        {
-            ActualPolicyElided = actualElided,
-            ExpectedPolicyElided = !retained,
-            ExpectedRetainedCall = retained,
-            ProducerSha256 = Hash(producerBytes.AsSpan()),
-            CallerSha256 = Hash(callerBytes.AsSpan())
-        });
+        await Save(
+            output,
+            "policy-observations.json",
+            new
+            {
+                ActualPolicyElided = actualElided,
+                ExpectedPolicyElided = !retained,
+                ExpectedRetainedCall = retained,
+                ProducerSha256 = Hash(producerBytes.AsSpan()),
+                CallerSha256 = Hash(callerBytes.AsSpan()),
+            }
+        );
         Assert.That(actualElided, Is.EqualTo(!retained));
     }
 
-    private static async Task ObserveEmission(string directory, ImmutableArray<byte> producerBytes, ImmutableArray<byte>? markerBytes,
-        ImmutableArray<byte> callerBytes, int logToken, bool retained)
+    private static async Task ObserveEmission(
+        string directory,
+        ImmutableArray<byte> producerBytes,
+        ImmutableArray<byte>? markerBytes,
+        ImmutableArray<byte> callerBytes,
+        int logToken,
+        bool retained
+    )
     {
         if (callerBytes.IsDefault)
-        { throw new ArgumentNullException(nameof(callerBytes)); }
+        {
+            throw new ArgumentNullException(nameof(callerBytes));
+        }
         if (producerBytes.IsDefault)
-        { throw new ArgumentNullException(nameof(producerBytes)); }
+        {
+            throw new ArgumentNullException(nameof(producerBytes));
+        }
         System.ArgumentNullException.ThrowIfNull(directory);
         var context = new AssemblyLoadContext("metadata-rejection-" + Guid.NewGuid().ToString("N"), isCollectible: true);
         try
@@ -591,28 +739,32 @@ public sealed class ConditionalMetadataRejectionAuditTests
             var stores = targetIl.Instructions.Where(instruction => instruction.OpCode is "starg" or "starg.s").ToImmutableArray();
             var divisionInstruction = targetIl.Instructions.Single(instruction => instruction.OpCode == "div");
             var observations = (retained ? RetainedInputs : OmittedInputs).Select(input => Invoke(target, input)).ToImmutableArray();
-            await Save(directory, "emission-and-clr.json", new
-            {
-                Producer = new
+            await Save(
+                directory,
+                "emission-and-clr.json",
+                new
                 {
-                    Name = producer.GetName().Name,
-                    Mvid = producer.ManifestModule.ModuleVersionId,
-                    Sha256 = Hash(producerBytes.AsSpan())
-                },
-                Caller = new
-                {
-                    Name = caller.GetName().Name,
-                    Mvid = caller.ManifestModule.ModuleVersionId,
-                    Sha256 = Hash(callerBytes.AsSpan())
-                },
-                TargetIl = targetIl,
-                LogIl = logIl,
-                DelegateMethodToken = target.Method.MetadataToken,
-                DelegateMvid = target.Method.Module.ModuleVersionId,
-                DelegateTargetIsNull = target.Target == null,
-                Observations = observations,
-                ExpectedRetainedCall = retained
-            });
+                    Producer = new
+                    {
+                        Name = producer.GetName().Name,
+                        Mvid = producer.ManifestModule.ModuleVersionId,
+                        Sha256 = Hash(producerBytes.AsSpan()),
+                    },
+                    Caller = new
+                    {
+                        Name = caller.GetName().Name,
+                        Mvid = caller.ManifestModule.ModuleVersionId,
+                        Sha256 = Hash(callerBytes.AsSpan()),
+                    },
+                    TargetIl = targetIl,
+                    LogIl = logIl,
+                    DelegateMethodToken = target.Method.MetadataToken,
+                    DelegateMvid = target.Method.Module.ModuleVersionId,
+                    DelegateTargetIsNull = target.Target == null,
+                    Observations = observations,
+                    ExpectedRetainedCall = retained,
+                }
+            );
             Assert.That(producer.ManifestModule.ModuleVersionId, Is.EqualTo(DescribePe(producerBytes).Mvid));
             Assert.That(caller.ManifestModule.ModuleVersionId, Is.EqualTo(DescribePe(callerBytes).Mvid));
             Assert.That(logMethod.MetadataToken, Is.EqualTo(logToken));
@@ -625,8 +777,14 @@ public sealed class ConditionalMetadataRejectionAuditTests
             Assert.That(logIl.Instructions.Single().OpCode, Is.EqualTo("ret"));
             Assert.That(targetType.TypeInitializer, Is.Null);
             Assert.That(logType.TypeInitializer, Is.Null);
-            Assert.That(targetType.GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static), Is.Empty);
-            Assert.That(logType.GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static), Is.Empty);
+            Assert.That(
+                targetType.GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static),
+                Is.Empty
+            );
+            Assert.That(
+                logType.GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static),
+                Is.Empty
+            );
             Assert.That(calls.Length, Is.EqualTo(retained ? 1 : 0));
             Assert.That(stores.Length, Is.EqualTo(retained ? 1 : 0));
             Assert.That(targetIl.Instructions.Count(instruction => instruction.OpCode == "ldc.i4.1"), Is.EqualTo(retained ? 1 : 0));
@@ -657,11 +815,13 @@ public sealed class ConditionalMetadataRejectionAuditTests
         }
     }
 
-    private static CSharpCompilation CreateCompilation(string prefix, string source,
-        ImmutableArray<string> symbols, ImmutableArray<MetadataReference> references)
+    private static CSharpCompilation CreateCompilation(
+        string prefix,
+        string source,
+        ImmutableArray<string> symbols,
+        ImmutableArray<MetadataReference> references
+    )
     {
-
-
         System.ArgumentNullException.ThrowIfNull(prefix);
         System.ArgumentNullException.ThrowIfNull(source);
         if (references.IsDefault)
@@ -674,9 +834,12 @@ public sealed class ConditionalMetadataRejectionAuditTests
         }
         var parseOptions = new CSharpParseOptions(LanguageVersion.CSharp12, preprocessorSymbols: symbols);
         var tree = CSharpSyntaxTree.ParseText(source, parseOptions, "Subject.cs");
-        return CSharpCompilation.Create(prefix + "_" + Guid.NewGuid().ToString("N"), [tree], references,
-            TestCompilation.CreateOptions(OutputKind.DynamicallyLinkedLibrary)
-                .WithOptimizationLevel(OptimizationLevel.Release));
+        return CSharpCompilation.Create(
+            prefix + "_" + Guid.NewGuid().ToString("N"),
+            [tree],
+            references,
+            TestCompilation.CreateOptions(OutputKind.DynamicallyLinkedLibrary).WithOptimizationLevel(OptimizationLevel.Release)
+        );
     }
 
     private static async Task<ImmutableArray<byte>> Emit(string directory, string name, CSharpCompilation compilation)
@@ -708,10 +871,13 @@ public sealed class ConditionalMetadataRejectionAuditTests
             return new(input, null, exception.GetType().FullName);
         }
     }
+
     private static IlObservation DecodeIl(MethodBase method, ImmutableArray<byte> bytes)
     {
         if (bytes.IsDefault)
-        { throw new ArgumentNullException(nameof(bytes)); }
+        {
+            throw new ArgumentNullException(nameof(bytes));
+        }
         System.ArgumentNullException.ThrowIfNull(method);
         using var pe = new PEReader(bytes);
         var metadata = pe.GetMetadataReader();
@@ -719,7 +885,7 @@ public sealed class ConditionalMetadataRejectionAuditTests
         var il = (pe.GetMethodBody(definition.RelativeVirtualAddress).GetILBytes()!).ToImmutableArray();
         Assert.That(il, Is.EqualTo(method.GetMethodBody()!.GetILAsByteArray()));
         var instructions = ImmutableArray.CreateBuilder<IlInstruction>();
-        for (var offset = 0; offset < il.Length;)
+        for (var offset = 0; offset < il.Length; )
         {
             var start = offset;
             ushort value = il[offset++];
@@ -735,7 +901,7 @@ public sealed class ConditionalMetadataRejectionAuditTests
                 OperandType.InlineVar => 2,
                 OperandType.InlineI8 or OperandType.InlineR => 8,
                 OperandType.InlineSwitch => 4 + 4 * BitConverter.ToInt32(il.AsSpan(offset..)),
-                _ => 4
+                _ => 4,
             };
             Assert.That(offset + size, Is.LessThanOrEqualTo(il.Length));
             int? token = null;
@@ -745,8 +911,18 @@ public sealed class ConditionalMetadataRejectionAuditTests
                 token = BitConverter.ToInt32(il.AsSpan(offset..));
                 resolved = method.Module.ResolveMethod(token.Value)!;
             }
-            instructions.Add(new(start, opcode.Name!, Convert.ToHexStringLower(il.AsSpan(offset, size)), token,
-                resolved?.MetadataToken, resolved?.Module.ModuleVersionId, resolved?.DeclaringType?.FullName, resolved?.Name));
+            instructions.Add(
+                new(
+                    start,
+                    opcode.Name!,
+                    Convert.ToHexStringLower(il.AsSpan(offset, size)),
+                    token,
+                    resolved?.MetadataToken,
+                    resolved?.Module.ModuleVersionId,
+                    resolved?.DeclaringType?.FullName,
+                    resolved?.Name
+                )
+            );
             offset += size;
         }
         return new(method.MetadataToken, method.Module.ModuleVersionId, Convert.ToHexStringLower(il.AsSpan()), instructions.ToImmutable());
@@ -755,24 +931,35 @@ public sealed class ConditionalMetadataRejectionAuditTests
     private static PeObservation DescribePe(ImmutableArray<byte> bytes)
     {
         if (bytes.IsDefault)
-        { throw new ArgumentNullException(nameof(bytes)); }
+        {
+            throw new ArgumentNullException(nameof(bytes));
+        }
         using var pe = new PEReader(bytes);
         var metadata = pe.GetMetadataReader();
-        return new(Hash(bytes.AsSpan()), bytes.Length, metadata.GetString(metadata.GetAssemblyDefinition().Name),
-            metadata.GetGuid(metadata.GetModuleDefinition().Mvid));
+        return new(
+            Hash(bytes.AsSpan()),
+            bytes.Length,
+            metadata.GetString(metadata.GetAssemblyDefinition().Name),
+            metadata.GetGuid(metadata.GetModuleDefinition().Mvid)
+        );
     }
 
     private static ImmutableArray<object> Diagnostics(IEnumerable<Diagnostic> diagnostics)
     {
         System.ArgumentNullException.ThrowIfNull(diagnostics);
-        return diagnostics.Select(diagnostic => (object)new
-        {
-            diagnostic.Id,
-            Severity = diagnostic.Severity.ToString(),
-            Message = diagnostic.GetMessage(CultureInfo.InvariantCulture),
-            Start = diagnostic.Location.SourceSpan.Start,
-            Length = diagnostic.Location.SourceSpan.Length
-        }).ToImmutableArray();
+        return diagnostics
+            .Select(diagnostic =>
+                (object)
+                    new
+                    {
+                        diagnostic.Id,
+                        Severity = diagnostic.Severity.ToString(),
+                        Message = diagnostic.GetMessage(CultureInfo.InvariantCulture),
+                        Start = diagnostic.Location.SourceSpan.Start,
+                        Length = diagnostic.Location.SourceSpan.Length,
+                    }
+            )
+            .ToImmutableArray();
     }
 
     private static Task Save(string directory, string name, object value)
@@ -783,34 +970,63 @@ public sealed class ConditionalMetadataRejectionAuditTests
         return File.WriteAllTextAsync(Path.Combine(directory, name), JsonSerializer.Serialize(value, JsonOptions) + "\n");
     }
 
-    private static string Hash(
-        ReadOnlySpan<byte>
-        bytes)
+    private static string Hash(ReadOnlySpan<byte> bytes)
     {
         return Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes));
     }
 
-    private sealed record CaseSettings(string Producer, bool External, string? Mutation,
-        ImmutableArray<string> Symbols, bool Retained)
+    private sealed record CaseSettings(string Producer, bool External, string? Mutation, ImmutableArray<string> Symbols, bool Retained)
     {
         public string Producer { get; init; } = Producer ?? throw new System.ArgumentNullException(nameof(Producer));
-        public ImmutableArray<string> Symbols { get; init; } = Symbols.IsDefault ? throw new System.ArgumentException("Array must be initialized.", nameof(Symbols)) : Symbols;
+        public ImmutableArray<string> Symbols { get; init; } =
+            Symbols.IsDefault ? throw new System.ArgumentException("Array must be initialized.", nameof(Symbols)) : Symbols;
     }
-    private sealed record ImageObservation(string Sha256, int Bytes, Guid Mvid, string AssemblyName,
-        int LogToken, string LogName, string LogSignature, string LogIl, ImmutableArray<string> Tables, ImmutableArray<AttributeRow> Rows)
+
+    private sealed record ImageObservation(
+        string Sha256,
+        int Bytes,
+        Guid Mvid,
+        string AssemblyName,
+        int LogToken,
+        string LogName,
+        string LogSignature,
+        string LogIl,
+        ImmutableArray<string> Tables,
+        ImmutableArray<AttributeRow> Rows
+    )
     {
         public string Sha256 { get; init; } = Sha256 ?? throw new System.ArgumentNullException(nameof(Sha256));
         public string AssemblyName { get; init; } = AssemblyName ?? throw new System.ArgumentNullException(nameof(AssemblyName));
         public string LogName { get; init; } = LogName ?? throw new System.ArgumentNullException(nameof(LogName));
         public string LogSignature { get; init; } = LogSignature ?? throw new System.ArgumentNullException(nameof(LogSignature));
         public string LogIl { get; init; } = LogIl ?? throw new System.ArgumentNullException(nameof(LogIl));
-        public ImmutableArray<AttributeRow> Rows { get; init; } = Rows.IsDefault ? throw new System.ArgumentException("Array must be initialized.", nameof(Rows)) : Rows;
-        public ImmutableArray<string> Tables { get; init; } = Tables.IsDefault ? throw new System.ArgumentException("Array must be initialized.", nameof(Tables)) : Tables;
+        public ImmutableArray<AttributeRow> Rows { get; init; } =
+            Rows.IsDefault ? throw new System.ArgumentException("Array must be initialized.", nameof(Rows)) : Rows;
+        public ImmutableArray<string> Tables { get; init; } =
+            Tables.IsDefault ? throw new System.ArgumentException("Array must be initialized.", nameof(Tables)) : Tables;
     }
-    private sealed record AttributeRow(int RowId, int ParentToken, string ConstructorKind, int? ConstructorToken,
-        string ConstructorName, string OwnerKind, int OwnerToken, string OwnerName, string OwnerNamespace,
-        string Visibility, string ScopeKind, bool OwnerNested, string Signature, bool ValueIsNil, int ValueHeapOffset,
-        string ValueHex, string? Symbol, string? ConstructorError, string? ValueError)
+
+    private sealed record AttributeRow(
+        int RowId,
+        int ParentToken,
+        string ConstructorKind,
+        int? ConstructorToken,
+        string ConstructorName,
+        string OwnerKind,
+        int OwnerToken,
+        string OwnerName,
+        string OwnerNamespace,
+        string Visibility,
+        string ScopeKind,
+        bool OwnerNested,
+        string Signature,
+        bool ValueIsNil,
+        int ValueHeapOffset,
+        string ValueHex,
+        string? Symbol,
+        string? ConstructorError,
+        string? ValueError
+    )
     {
         public string ConstructorKind { get; init; } = ConstructorKind ?? throw new System.ArgumentNullException(nameof(ConstructorKind));
         public string ConstructorName { get; init; } = ConstructorName ?? throw new System.ArgumentNullException(nameof(ConstructorName));
@@ -822,21 +1038,34 @@ public sealed class ConditionalMetadataRejectionAuditTests
         public string Signature { get; init; } = Signature ?? throw new System.ArgumentNullException(nameof(Signature));
         public string ValueHex { get; init; } = ValueHex ?? throw new System.ArgumentNullException(nameof(ValueHex));
     }
+
     private sealed record PeObservation(string Sha256, int Bytes, string AssemblyName, Guid Mvid)
     {
         public string Sha256 { get; init; } = Sha256 ?? throw new System.ArgumentNullException(nameof(Sha256));
         public string AssemblyName { get; init; } = AssemblyName ?? throw new System.ArgumentNullException(nameof(AssemblyName));
     }
-    private sealed record IlInstruction(int Offset, string OpCode, string RawOperand, int? Token,
-        int? ResolvedToken, Guid? ResolvedMvid, string? ResolvedType, string? ResolvedName)
+
+    private sealed record IlInstruction(
+        int Offset,
+        string OpCode,
+        string RawOperand,
+        int? Token,
+        int? ResolvedToken,
+        Guid? ResolvedMvid,
+        string? ResolvedType,
+        string? ResolvedName
+    )
     {
         public string OpCode { get; init; } = OpCode ?? throw new System.ArgumentNullException(nameof(OpCode));
         public string RawOperand { get; init; } = RawOperand ?? throw new System.ArgumentNullException(nameof(RawOperand));
     }
+
     private sealed record IlObservation(int MethodToken, Guid Mvid, string Bytes, ImmutableArray<IlInstruction> Instructions)
     {
         public string Bytes { get; init; } = Bytes ?? throw new System.ArgumentNullException(nameof(Bytes));
-        public ImmutableArray<IlInstruction> Instructions { get; init; } = Instructions.IsDefault ? throw new ArgumentException("Array must be initialized.", nameof(Instructions)) : Instructions;
+        public ImmutableArray<IlInstruction> Instructions { get; init; } =
+            Instructions.IsDefault ? throw new ArgumentException("Array must be initialized.", nameof(Instructions)) : Instructions;
     }
+
     private sealed record ClrObservation(int Input, int? Returned, string? ExceptionType);
 }

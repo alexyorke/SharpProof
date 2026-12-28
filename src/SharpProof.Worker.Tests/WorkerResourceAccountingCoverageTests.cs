@@ -28,6 +28,7 @@ public sealed class WorkerResourceAccountingCoverageTests
             second += 2;
             Assert.That(accounting.IsExceeded, Is.True);
         }
+
         Assert.That(accounting.IsExceeded, Is.True, "Disposing sessions must retain their consumed allowance.");
     }
 
@@ -49,25 +50,31 @@ public sealed class WorkerResourceAccountingCoverageTests
         long count = 11;
         var accounting = new MethodResourceBudget(() => count, 2, 10);
         count = 12;
+
         Assert.That(accounting.TryStartQuery(), Is.True);
         Assert.That(accounting.IsExceeded, Is.False);
 
         count = 20;
+
         Assert.That(accounting.TryStartQuery(), Is.False);
         Assert.That(accounting.IsExceeded, Is.False);
         count = 21;
+
         Assert.That(accounting.IsExceeded, Is.False);
         count = 22;
+
         Assert.That(accounting.IsExceeded, Is.True);
     }
 
     [Test]
     public void NegativeInitialCounterIsRejected()
     {
-        var exception = Assert.Throws<InvalidOperationException>(new Action(() =>
-        {
-            _ = new MethodResourceBudget(() => -1, 2, 10);
-        }));
+        var exception = Assert.Throws<InvalidOperationException>(
+            new Action(() =>
+            {
+                _ = new MethodResourceBudget(() => -1, 2, 10);
+            })
+        );
 
         Assert.That(exception!.Message, Does.Contain("cannot be negative"));
     }
@@ -77,10 +84,13 @@ public sealed class WorkerResourceAccountingCoverageTests
     public void InvalidAccountingLimitsAreRejected(uint queryRlimit, uint methodRlimit, string parameter)
     {
         System.ArgumentNullException.ThrowIfNull(parameter);
-        var exception = Assert.Throws<ArgumentOutOfRangeException>(new Action(() =>
-        {
-            _ = new MethodResourceBudget(null, queryRlimit, methodRlimit);
-        }));
+
+        var exception = Assert.Throws<ArgumentOutOfRangeException>(
+            new Action(() =>
+            {
+                _ = new MethodResourceBudget(null, queryRlimit, methodRlimit);
+            })
+        );
 
         Assert.That(exception!.ParamName, Is.EqualTo(parameter));
     }

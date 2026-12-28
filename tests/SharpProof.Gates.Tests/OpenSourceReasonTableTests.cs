@@ -17,7 +17,8 @@ public sealed class OpenSourceReasonTableTests
         var document = OpenSourceCorpusCatalog.Load(root);
         var report = OpenSourceReasonTable.Render(
             document,
-            CorpusSnapshotFormat.ReadObservations(Path.Combine(corpus, "expected.canonical.snapshot")));
+            CorpusSnapshotFormat.ReadObservations(Path.Combine(corpus, "expected.canonical.snapshot"))
+        );
 
         Assert.That(report, Does.Contain($"| **Total** | {document.Methods.Length} |"));
     }
@@ -28,13 +29,18 @@ public sealed class OpenSourceReasonTableTests
         var document = OpenSourceCorpusCatalog.Load(RepositoryLayout.FindRoot());
         var first = document.Methods[0];
         var second = document.Methods[1];
-        var advisory = Convert.ToBase64String(Encoding.UTF8.GetBytes(
-            "SharpProof could not completely analyze selected method 'M': Advisory:Lowering:UnsupportedType"));
+        var advisory = Convert.ToBase64String(
+            Encoding.UTF8.GetBytes("SharpProof could not completely analyze selected method 'M': Advisory:Lowering:UnsupportedType")
+        );
         ImmutableArray<CorpusObservation> observations =
         [
             new($"{first.Id}.baseline", CorpusVerdict.Proven, AnalyzerSemanticOutcome.Unknown, []),
-            new($"{second.Id}.baseline", CorpusVerdict.Unknown, AnalyzerSemanticOutcome.Abstained,
-                [$"SP0047@Warning@a.cs:1:1-1:2@{advisory}", "SP0002@Warning@a.cs:1:1-1:2@eA=="])
+            new(
+                $"{second.Id}.baseline",
+                CorpusVerdict.Unknown,
+                AnalyzerSemanticOutcome.Abstained,
+                [$"SP0047@Warning@a.cs:1:1-1:2@{advisory}", "SP0002@Warning@a.cs:1:1-1:2@eA=="]
+            ),
         ];
 
         var rows = OpenSourceReasonTable.Render(document, observations).Split('\n');

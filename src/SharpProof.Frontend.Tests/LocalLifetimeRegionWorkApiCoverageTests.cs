@@ -20,10 +20,12 @@ public sealed class LocalLifetimeRegionWorkApiCoverageTests
         var ordinal = 0;
         var members = "int Target() {\n" + Scope(leaves) + "return 7;\n}";
         using var subject = TypedProgramSubject.Create(members);
+
         Assert.That(subject.Invoke([]), Is.EqualTo(7));
         Assert.That(subject.Context.HasScalarSignature, Is.True);
         Assert.That(subject.Context.OwnsBody(subject.Graph.OriginalOperation), Is.True);
         Assert.That(subject.Graph.OriginalOperation.SemanticModel!.Compilation, Is.SameAs(subject.Compilation));
+
         var regionsBuilder = ImmutableArray.CreateBuilder<ControlFlowRegion>();
         var pending = ImmutableStack<ControlFlowRegion>.Empty;
         pending = pending.Push(subject.Graph.Root);
@@ -32,11 +34,16 @@ public sealed class LocalLifetimeRegionWorkApiCoverageTests
             pending = pending.Pop(out var region);
             regionsBuilder.Add(region);
             foreach (var child in region.NestedRegions)
-            { pending = pending.Push(child); }
+            {
+                pending = pending.Push(child);
+            }
         }
         var regions = regionsBuilder.ToImmutable();
         var scopes = regions.Where(region => !region.Locals.IsEmpty).ToImmutableArray();
-        TestContext.WriteLine($"Region scan leaves={leaves}; actualScopes={scopes.Length}; totalRegions={regions.Length}; blocks={subject.Graph.Blocks.Length}; membersSha256={Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(members)))}");
+        TestContext.WriteLine(
+            $"Region scan leaves={leaves}; actualScopes={scopes.Length}; totalRegions={regions.Length}; blocks={subject.Graph.Blocks.Length}; membersSha256={Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(members)))}"
+        );
+
         Assert.That(scopes, Has.Length.EqualTo(2 * leaves - 1));
         foreach (var region in scopes)
         {
@@ -48,15 +55,22 @@ public sealed class LocalLifetimeRegionWorkApiCoverageTests
             Assert.That(local.HasConstantValue, Is.False);
             Assert.That(SymbolEqualityComparer.Default.Equals(local.ContainingSymbol, subject.Context.Target), Is.True);
         }
+
         Assert.That(regions.All(region => region.Kind is ControlFlowRegionKind.Root or ControlFlowRegionKind.LocalLifetime), Is.True);
         Assert.That(subject.Graph.Blocks.Length, Is.LessThanOrEqualTo(RoslynTotalProgramLowerer.MaximumRegionSteps));
         Assert.That(regions.Length > RoslynTotalProgramLowerer.MaximumRegionSteps, Is.EqualTo(exceedsLimit));
+
         var lowered = subject.Lower();
-        TestContext.WriteLine($"Region scan exact={lowered.IsExact}; abstention={lowered.Classification.Abstention}; limited={lowered.ConstructionLimitExceeded}");
+        TestContext.WriteLine(
+            $"Region scan exact={lowered.IsExact}; abstention={lowered.Classification.Abstention}; limited={lowered.ConstructionLimitExceeded}"
+        );
+
         Assert.That(lowered.IsExact, Is.EqualTo(!exceedsLimit));
         Assert.That(lowered.ConstructionLimitExceeded, Is.EqualTo(exceedsLimit));
-        Assert.That(lowered.Classification.Abstention,
-            Is.EqualTo(exceedsLimit ? FrontendAbstention.UnsupportedControlFlow : FrontendAbstention.None));
+        Assert.That(
+            lowered.Classification.Abstention,
+            Is.EqualTo(exceedsLimit ? FrontendAbstention.UnsupportedControlFlow : FrontendAbstention.None)
+        );
         if (!exceedsLimit)
         {
             var replay = subject.Execute(lowered, []);
@@ -70,7 +84,9 @@ public sealed class LocalLifetimeRegionWorkApiCoverageTests
         {
             var name = "unused" + (ordinal++).ToString(CultureInfo.InvariantCulture);
             if (count == 1)
-            { return "{ int " + name + " = 0; }\n"; }
+            {
+                return "{ int " + name + " = 0; }\n";
+            }
             var left = count / 2;
             return "{ int " + name + ";\n" + Scope(left) + Scope(count - left) + "}\n";
         }

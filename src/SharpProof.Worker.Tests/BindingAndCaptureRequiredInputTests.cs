@@ -2,9 +2,9 @@ using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using NUnit.Framework;
+using SharpProof.Compiler.Semantics;
 using SharpProof.CompilerArtifact;
 using SharpProof.CompilerCollector;
-using SharpProof.Compiler.Semantics;
 using SharpProof.Ir;
 
 namespace SharpProof.Worker.Test;
@@ -18,32 +18,39 @@ public sealed class BindingAndCaptureRequiredInputTests
         var compilation = CreateCompilation();
         var targets = new ClaimManifestBuilder(compilation).Build().Targets.Values;
         var packs = CompilerSpecificationPackProvider.ResolveConfiguration(null);
-        var error = Assert.Throws<ArgumentNullException>((Action)(() =>
-            CompilerReachableSourceCollector.Collect(
-                compilation, targets, default, packs, default)));
+
+        var error = Assert.Throws<ArgumentNullException>(
+            (Action)(() => CompilerReachableSourceCollector.Collect(compilation, targets, default, packs, default))
+        );
         Assert.That(error!.ParamName, Is.EqualTo("trees"));
     }
 
     private static CSharpCompilation CreateCompilation()
     {
-        return TestCompilation.CreateExact("Pr275RequiredBindingCapture",
-            [("Subject.cs", """
-                using SharpProof.Attributes;
-                internal static class Subject {
-                    internal static int Target(int value) {
-                        Contract.Ensures(Contract.Result<int>() == value);
-                        return value;
+        return TestCompilation.CreateExact(
+            "Pr275RequiredBindingCapture",
+            [
+                (
+                    "Subject.cs",
+                    """
+                    using SharpProof.Attributes;
+                    internal static class Subject {
+                        internal static int Target(int value) {
+                            Contract.Ensures(Contract.Result<int>() == value);
+                            return value;
+                        }
                     }
-                }
-                """),
-            ("Other.cs", "internal sealed class Other { }")]);
+                    """
+                ),
+                ("Other.cs", "internal sealed class Other { }"),
+            ]
+        );
     }
 
     [Test]
     public void SuccessfulBindingRequiresItsBoundContracts()
     {
-        var error = Assert.Throws<ArgumentNullException>((Action)(() =>
-            ContractBindingResult.Success(null!)));
+        var error = Assert.Throws<ArgumentNullException>((Action)(() => ContractBindingResult.Success(null!)));
 
         Assert.That(error!.ParamName, Is.EqualTo("contracts"));
     }
@@ -52,9 +59,9 @@ public sealed class BindingAndCaptureRequiredInputTests
     public void SuccessfulBindingRetainsContractsFromTheActualSourceBinder()
     {
         var compilation = CreateCompilation();
-        var method = compilation.GetTypeByMetadataName("Subject")!.GetMembers("Target")
-            .OfType<IMethodSymbol>().Single();
+        var method = compilation.GetTypeByMetadataName("Subject")!.GetMembers("Target").OfType<IMethodSymbol>().Single();
         var original = new ContractBinder(compilation).Bind(method);
+
         Assert.That(original.IsSuccess, Is.True);
 
         var result = ContractBindingResult.Success(original.Contracts!);
@@ -72,8 +79,9 @@ public sealed class BindingAndCaptureRequiredInputTests
         var packs = CompilerSpecificationPackProvider.ResolveConfiguration(null);
         var partialTrees = trees.Take(trees.Count - 1).ToImmutableArray();
 
-        var error = Assert.Throws<ArgumentException>((Action)(() =>
-            CompilerReachableSourceCollector.Collect(compilation, targets, partialTrees, packs, default)));
+        var error = Assert.Throws<ArgumentException>(
+            (Action)(() => CompilerReachableSourceCollector.Collect(compilation, targets, partialTrees, packs, default))
+        );
 
         Assert.That(error!.ParamName, Is.EqualTo("trees"));
     }
@@ -96,9 +104,10 @@ public sealed class BindingAndCaptureRequiredInputTests
     [Test]
     public void ARealAccessorTargetCannotBeUsedAsABaseMethodDeclaration()
     {
-        var compilation = TestCompilation.Create("Pr275AccessorDeclaration",
-            "using SharpProof.Attributes; internal sealed class Subject { " +
-            "internal int Value { [DoesNotThrow] get { return 0; } } }");
+        var compilation = TestCompilation.Create(
+            "Pr275AccessorDeclaration",
+            "using SharpProof.Attributes; internal sealed class Subject { " + "internal int Value { [DoesNotThrow] get { return 0; } } }"
+        );
         var target = new ClaimManifestBuilder(compilation).Build().Targets.Values.Single();
 
         Assert.That(target.Method.MethodKind, Is.EqualTo(MethodKind.PropertyGet));

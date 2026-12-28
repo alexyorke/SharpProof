@@ -10,7 +10,8 @@ public sealed class ContractApiPolicyBoundaryTests
 {
     private const string ResultMethod = "public static T Result<T>() => throw new System.InvalidOperationException();";
     private const string OldMethod = "public static T Old<T>(T value) => value;";
-    private const string RequiresMethod = "[System.Diagnostics.Conditional(ConditionalSymbol)] public static void Requires(bool condition) { }";
+    private const string RequiresMethod =
+        "[System.Diagnostics.Conditional(ConditionalSymbol)] public static void Requires(bool condition) { }";
 
     [Test]
     public void GenuineCompatibleApiShapeIsAccepted()
@@ -33,8 +34,12 @@ public sealed class ContractApiPolicyBoundaryTests
     [Test]
     public void ConstrainedIdentityShapeIsRejected()
     {
-        AssertShape("public static T Result<T>() where T : class => throw new System.InvalidOperationException();",
-            OldMethod, RequiresMethod, accepted: false);
+        AssertShape(
+            "public static T Result<T>() where T : class => throw new System.InvalidOperationException();",
+            OldMethod,
+            RequiresMethod,
+            accepted: false
+        );
     }
 
     [Test]
@@ -46,23 +51,34 @@ public sealed class ContractApiPolicyBoundaryTests
     [Test]
     public void InternalIdentityMethodShapeIsRejected()
     {
-        AssertShape("internal static T Result<T>() => throw new System.InvalidOperationException();",
-            OldMethod, RequiresMethod, accepted: false);
+        AssertShape(
+            "internal static T Result<T>() => throw new System.InvalidOperationException();",
+            OldMethod,
+            RequiresMethod,
+            accepted: false
+        );
     }
 
     [Test]
     public void DistinctResultOverloadsAreRejected()
     {
-        AssertShape(ResultMethod + " public static T Result<T>(int unused) => throw new System.InvalidOperationException();",
-            OldMethod, RequiresMethod, accepted: false);
+        AssertShape(
+            ResultMethod + " public static T Result<T>(int unused) => throw new System.InvalidOperationException();",
+            OldMethod,
+            RequiresMethod,
+            accepted: false
+        );
     }
 
     [Test]
     public void DistinctClauseOverloadsAreRejected()
     {
-        AssertShape(ResultMethod, OldMethod,
+        AssertShape(
+            ResultMethod,
+            OldMethod,
             RequiresMethod + " [System.Diagnostics.Conditional(ConditionalSymbol)] public static void Requires(object condition) { }",
-            accepted: false);
+            accepted: false
+        );
     }
 
     [Test]
@@ -76,6 +92,7 @@ public sealed class ContractApiPolicyBoundaryTests
     {
         var consumer = ShapeConsumer(ShapeSource(ResultMethod, OldMethod, RequiresMethod, "SharpProof.Attributes"));
         var contract = consumer.GetTypeByMetadataName(ContractApiMetadata.Contract)!;
+
         Assert.That(contract, Is.Not.Null);
         Assert.That(ShapeValidator(consumer).TryResolve(contract), Is.Not.Null);
         Assert.That(contract.ContainingAssembly.Name, Does.StartWith("ContractPolicyEvidence_"));
@@ -88,6 +105,7 @@ public sealed class ContractApiPolicyBoundaryTests
         var reference = await AttributesReferenceAsync();
         var consumer = Consumer(reference);
         var resolver = ContractApiIdentityResolver.ForCompilation(consumer);
+
         Assert.That(resolver.Contract, Is.Not.Null);
         Assert.That(resolver.ResolveAttribute(ContractApiMetadata.NonNull), Is.Not.Null);
         Assert.That(resolver.UnreadableContractApiReason, Is.Null);
@@ -95,26 +113,38 @@ public sealed class ContractApiPolicyBoundaryTests
     }
 
     private static string AttributesPath => typeof(SharpProof.Attributes.Contract).Assembly.Location;
+
     private static async Task<PortableExecutableReference> AttributesReferenceAsync()
     {
-        return MetadataReference.CreateFromImage(await File.ReadAllBytesAsync(AttributesPath, TestContext.CurrentContext.CancellationToken));
+        return MetadataReference.CreateFromImage(
+            await File.ReadAllBytesAsync(AttributesPath, TestContext.CurrentContext.CancellationToken)
+        );
     }
 
     private static CSharpCompilation Consumer(PortableExecutableReference reference)
     {
         System.ArgumentNullException.ThrowIfNull(reference);
-        return CSharpCompilation.Create("ContractPolicyConsumer", references: TestMetadataReferences.WithoutSharpProof.Add(reference),
-            options: new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        return CSharpCompilation.Create(
+            "ContractPolicyConsumer",
+            references: TestMetadataReferences.WithoutSharpProof.Add(reference),
+            options: new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
     }
 
     private static ImmutableArray<byte> Emit(string source, OutputKind kind = OutputKind.DynamicallyLinkedLibrary)
     {
         System.ArgumentNullException.ThrowIfNull(source);
-        var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp12),
-            path: "contract-policy-evidence.cs");
-        var compilation = CSharpCompilation.Create("ContractPolicyEvidence_" + Guid.NewGuid().ToString("N"),
-            [tree], TestMetadataReferences.Platform,
-            new CSharpCompilationOptions(kind, optimizationLevel: OptimizationLevel.Release));
+        var tree = CSharpSyntaxTree.ParseText(
+            source,
+            new CSharpParseOptions(LanguageVersion.CSharp12),
+            path: "contract-policy-evidence.cs"
+        );
+        var compilation = CSharpCompilation.Create(
+            "ContractPolicyEvidence_" + Guid.NewGuid().ToString("N"),
+            [tree],
+            TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(kind, optimizationLevel: OptimizationLevel.Release)
+        );
         var errors = compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error).ToImmutableArray();
         Assert.That(errors, Is.Empty, string.Join(Environment.NewLine, errors.Select(error => error.ToString())));
         using var image = new MemoryStream();
@@ -127,9 +157,11 @@ public sealed class ContractApiPolicyBoundaryTests
     private static CSharpCompilation ShapeConsumer(string source)
     {
         System.ArgumentNullException.ThrowIfNull(source);
-        return CSharpCompilation.Create("ContractShapeConsumer",
+        return CSharpCompilation.Create(
+            "ContractShapeConsumer",
             references: TestMetadataReferences.WithoutSharpProof.Add(MetadataReference.CreateFromImage(Emit(source))),
-            options: new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+            options: new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
     }
 
     private static ContractApiShapeValidator ShapeValidator(Compilation compilation)
@@ -163,18 +195,18 @@ public sealed class ContractApiPolicyBoundaryTests
         System.ArgumentNullException.ThrowIfNull(old);
         System.ArgumentNullException.ThrowIfNull(result);
         return $$"""
-        namespace {{namespaceName}}
-        {
-            public static class Contract
+            namespace {{namespaceName}}
             {
-                public const string ConditionalSymbol = "SHARPPROOF_CONTRACTS";
-                {{requires}}
-                [System.Diagnostics.Conditional(ConditionalSymbol)] public static void Ensures(bool condition) { }
-                [System.Diagnostics.Conditional(ConditionalSymbol)] public static void Assume(bool condition) { }
-                {{result}}
-                {{old}}
+                public static class Contract
+                {
+                    public const string ConditionalSymbol = "SHARPPROOF_CONTRACTS";
+                    {{requires}}
+                    [System.Diagnostics.Conditional(ConditionalSymbol)] public static void Ensures(bool condition) { }
+                    [System.Diagnostics.Conditional(ConditionalSymbol)] public static void Assume(bool condition) { }
+                    {{result}}
+                    {{old}}
+                }
             }
-        }
-        """;
+            """;
     }
 }

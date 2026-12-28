@@ -15,7 +15,9 @@ public sealed class ContractBindingEdgeTests
     [Test]
     public async Task PoolingValueTaskBuildersRequireAsyncRootAdmission()
     {
-        var compilation = TestCompilation.Create("PoolingRoot", """
+        var compilation = TestCompilation.Create(
+            "PoolingRoot",
+            """
             using System.Runtime.CompilerServices;
             using System.Threading.Tasks;
             public static class C
@@ -23,10 +25,15 @@ public sealed class ContractBindingEdgeTests
                 [AsyncMethodBuilder(typeof(PoolingAsyncValueTaskMethodBuilder))]
                 public static async ValueTask M() { }
             }
-            """);
+            """
+        );
         var tree = compilation.SyntaxTrees.Single();
-        var declaration = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var declaration = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+            .DescendantNodes()
+            .OfType<MethodDeclarationSyntax>()
+            .Single();
         var method = compilation.GetSemanticModel(tree).GetDeclaredSymbol(declaration)!;
+
         Assert.That(CallableSubset.IsSupported(method, declaration, allowAsync: true), Is.True);
         Assert.That(CallableSubset.IsSupported(method, declaration), Is.False);
     }
@@ -38,7 +45,7 @@ public sealed class ContractBindingEdgeTests
         {
             ContractIntrinsicViolationClassification.InvalidSignature(ContractIntrinsic.Result),
             ContractIntrinsicViolationClassification.InvalidSignature(ContractIntrinsic.Old),
-            ContractIntrinsicViolationClassification.InvalidSignature(ContractIntrinsic.ValueAtReturn)
+            ContractIntrinsicViolationClassification.InvalidSignature(ContractIntrinsic.ValueAtReturn),
         };
 
         Assert.That(classifications.Distinct().Count(), Is.EqualTo(3));
@@ -48,8 +55,10 @@ public sealed class ContractBindingEdgeTests
     [Test]
     public void AClauseThatDeclaresALocalBinds()
     {
-        var result = Bind("using SharpProof.Attributes; public static class C { public static void M(object value) { " +
-            "Contract.Requires(value is int number && number > 0); } }");
+        var result = Bind(
+            "using SharpProof.Attributes; public static class C { public static void M(object value) { "
+                + "Contract.Requires(value is int number && number > 0); } }"
+        );
 
         Assert.That(result.IsSuccess, Is.True, result.Failure.ToString());
     }
@@ -58,9 +67,11 @@ public sealed class ContractBindingEdgeTests
     [Test]
     public void ALookalikeClosedAttributeIsRejected()
     {
-        var result = Bind("namespace SharpProof.Attributes { [System.AttributeUsage(System.AttributeTargets.Parameter)] " +
-            "public sealed class PositiveAttribute : System.Attribute { } } " +
-            "public static class C { public static void M([SharpProof.Attributes.Positive] int value) { } }");
+        var result = Bind(
+            "namespace SharpProof.Attributes { [System.AttributeUsage(System.AttributeTargets.Parameter)] "
+                + "public sealed class PositiveAttribute : System.Attribute { } } "
+                + "public static class C { public static void M([SharpProof.Attributes.Positive] int value) { } }"
+        );
 
         Assert.That(result.Failure, Is.EqualTo(ContractBindingFailure.InvalidClosedAttribute));
     }
@@ -68,31 +79,55 @@ public sealed class ContractBindingEdgeTests
     [Test]
     public void ASourceAttributeConditionPastTheDisplayLimitIsNotQuoted()
     {
-        var compilation = TestCompilation.Create("DisplayLimit",
-            "using SharpProof.Attributes; public static class C { public static void M([Positive] int value) { } }");
+        var compilation = TestCompilation.Create(
+            "DisplayLimit",
+            "using SharpProof.Attributes; public static class C { public static void M([Positive] int value) { } }"
+        );
         var parameter = compilation.GetTypeByMetadataName("C")!.GetMembers("M").OfType<IMethodSymbol>().Single().Parameters.Single();
         var attribute = parameter.GetAttributes().Single();
-        var validation = ClosedContractAttributeValidator.Validate(attribute, parameter.Type, parameter.RefKind,
-            ContractApiSymbols.TryCreate(compilation)!.Selections, includeUnsigned64: true);
+        var validation = ClosedContractAttributeValidator.Validate(
+            attribute,
+            parameter.Type,
+            parameter.RefKind,
+            ContractApiSymbols.TryCreate(compilation)!.Selections,
+            includeUnsigned64: true
+        );
 
-        var text = ClosedContractAttributeBinding.FormatDiagnosticText(attribute, validation,
-            new string('n', ClosedContractAttributeBinding.MaximumDiagnosticConditionLength));
+        var text = ClosedContractAttributeBinding.FormatDiagnosticText(
+            attribute,
+            validation,
+            new string('n', ClosedContractAttributeBinding.MaximumDiagnosticConditionLength)
+        );
 
         Assert.That(text, Is.EqualTo("[condition exceeds the display limit]"));
     }
 
     // A primary constructor with a contract attribute has no body that checks it, so it is not called.
     // Ordinary non-contract attributes (such as serialization metadata) do not prevent calling it.
-    [TestCase("using SharpProof.Attributes; public sealed class C([Positive] int x) { public int X => x; } public static class Caller { public static C Make() => new C(1); }", false)]
-    [TestCase("public sealed class TagAttribute : System.Attribute { } public sealed record C([Tag] int X); public static class Caller { public static C Make() => new C(1); }", true)]
+    [TestCase(
+        "using SharpProof.Attributes; public sealed class C([Positive] int x) { public int X => x; } public static class Caller { public static C Make() => new C(1); }",
+        false
+    )]
+    [TestCase(
+        "public sealed class TagAttribute : System.Attribute { } public sealed record C([Tag] int X); public static class Caller { public static C Make() => new C(1); }",
+        true
+    )]
     public async Task APrimaryConstructorRejectsOnlyContractAttributes(string source, bool exact)
     {
         ArgumentNullException.ThrowIfNull(source);
+
         var compilation = TestCompilation.Create("PrimaryAttributes", source);
         var tree = compilation.SyntaxTrees.Single();
-        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+            .DescendantNodes()
+            .OfType<MethodDeclarationSyntax>()
+            .Single();
         var model = compilation.GetSemanticModel(tree);
-        var graph = Microsoft.CodeAnalysis.FlowAnalysis.ControlFlowGraph.Create(syntax, model, TestContext.CurrentContext.CancellationToken)!;
+        var graph = Microsoft.CodeAnalysis.FlowAnalysis.ControlFlowGraph.Create(
+            syntax,
+            model,
+            TestContext.CurrentContext.CancellationToken
+        )!;
         var context = new TotalLoweringContext(new IrFactory(), model.GetDeclaredSymbol(syntax)!);
 
         var lowered = TotalBodyLowering.Lower(compilation, graph, context, TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
@@ -107,18 +142,33 @@ public sealed class ContractBindingEdgeTests
     [TestCase(TotalBodyLowering.MaximumWork, false)]
     public async Task EveryCallOfACalleeSharesTheAnswerAboutItsSize(int statements, bool exact)
     {
-        var compilation = TestCompilation.Create("CalleeSize",
-            "public static class C { static int Callee(int x) { " + string.Concat(Enumerable.Repeat("x = 1; ", statements)) + "return x; } " +
-            "public static int Caller(int x) => Callee(x) + Callee(x); }");
+        var compilation = TestCompilation.Create(
+            "CalleeSize",
+            "public static class C { static int Callee(int x) { "
+                + string.Concat(Enumerable.Repeat("x = 1; ", statements))
+                + "return x; } "
+                + "public static int Caller(int x) => Callee(x) + Callee(x); }"
+        );
         var tree = compilation.SyntaxTrees.Single();
-        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Last();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+            .DescendantNodes()
+            .OfType<MethodDeclarationSyntax>()
+            .Last();
         var model = compilation.GetSemanticModel(tree);
-        var graph = Microsoft.CodeAnalysis.FlowAnalysis.ControlFlowGraph.Create(syntax, model, TestContext.CurrentContext.CancellationToken)!;
+        var graph = Microsoft.CodeAnalysis.FlowAnalysis.ControlFlowGraph.Create(
+            syntax,
+            model,
+            TestContext.CurrentContext.CancellationToken
+        )!;
 
         for (var run = 0; run < 2; run++)
         {
-            var lowered = TotalBodyLowering.Lower(compilation, graph, new TotalLoweringContext(new IrFactory(), model.GetDeclaredSymbol(syntax)!),
-                TestContext.CurrentContext.CancellationToken);
+            var lowered = TotalBodyLowering.Lower(
+                compilation,
+                graph,
+                new TotalLoweringContext(new IrFactory(), model.GetDeclaredSymbol(syntax)!),
+                TestContext.CurrentContext.CancellationToken
+            );
             Assert.That(lowered.IsExact, Is.EqualTo(exact));
         }
     }
@@ -127,13 +177,18 @@ public sealed class ContractBindingEdgeTests
     [Test]
     public async Task ACompanionNestedInANonGenericTypeBinds()
     {
-        var compilation = TestCompilation.Create("NestedCompanion",
-            "using SharpProof.Attributes; public sealed class Box<T> { public int Read(bool condition) => 0; } " +
-            "public static class Contracts { [ContractFor(typeof(Box<>))] public static class BoxContracts<T> { " +
-            "public static int Read(Box<T> receiver, bool condition) { Contract.Requires(condition); return 0; } } } " +
-            "public static class Caller { public static int Call(Box<int> box, bool flag) => box.Read(flag); }");
+        var compilation = TestCompilation.Create(
+            "NestedCompanion",
+            "using SharpProof.Attributes; public sealed class Box<T> { public int Read(bool condition) => 0; } "
+                + "public static class Contracts { [ContractFor(typeof(Box<>))] public static class BoxContracts<T> { "
+                + "public static int Read(Box<T> receiver, bool condition) { Contract.Requires(condition); return 0; } } } "
+                + "public static class Caller { public static int Call(Box<int> box, bool flag) => box.Read(flag); }"
+        );
         var tree = compilation.SyntaxTrees.Single();
-        var invocation = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<InvocationExpressionSyntax>().Last();
+        var invocation = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+            .DescendantNodes()
+            .OfType<InvocationExpressionSyntax>()
+            .Last();
         var target = (IMethodSymbol)compilation.GetSemanticModel(tree).GetSymbolInfo(invocation).Symbol!;
 
         var result = new ContractBinder(compilation).Bind(target);
@@ -146,8 +201,11 @@ public sealed class ContractBindingEdgeTests
     [TestCase(true)]
     public void ACalleeTheBinderCannotReadIsNotBound(bool source)
     {
-        var compilation = TestCompilation.Create("Unbindable", "public static class C { public static void M() { } }",
-            includeSharpProofReference: false);
+        var compilation = TestCompilation.Create(
+            "Unbindable",
+            "public static class C { public static void M() { } }",
+            includeSharpProofReference: false
+        );
         var factory = new IrFactory();
         var binder = new TotalContractBinder(compilation, factory);
         var metadata = compilation.GetSpecialType(SpecialType.System_Object).GetMembers("ReferenceEquals").OfType<IMethodSymbol>().Single();
@@ -156,7 +214,10 @@ public sealed class ContractBindingEdgeTests
             ? binder.BindTotalSourceRequires(new TotalLoweringContext(factory, metadata), TestContext.CurrentContext.CancellationToken)
             : binder.BindTotalCompanionRequires(new TotalLoweringContext(factory, metadata), TestContext.CurrentContext.CancellationToken);
 
-        Assert.That(result.Failure, Is.EqualTo(source ? ContractBindingFailure.UnsupportedTarget : ContractBindingFailure.ContractApiUnavailable));
+        Assert.That(
+            result.Failure,
+            Is.EqualTo(source ? ContractBindingFailure.UnsupportedTarget : ContractBindingFailure.ContractApiUnavailable)
+        );
     }
 
     [Test]
@@ -179,6 +240,7 @@ public sealed class ContractBindingEdgeTests
         pureBuilder.Assign(pureEntry, op, intVar, factory.Integer(1));
         pureBuilder.Return(pureEntry, op, factory.Variable(intVar));
         var pureProgram = pureBuilder.Build();
+
         Assert.That(TotalBodyLowering.MutatesElements(pureProgram), Is.False);
         Assert.That(TotalBodyLowering.BodyTerms(pureProgram).ToArray(), Is.Not.Empty);
 
@@ -187,6 +249,7 @@ public sealed class ContractBindingEdgeTests
         callBuilder.SetEntry(callEntry);
         callBuilder.Call(callEntry, op, target: null, member, receiver: null);
         callBuilder.Return(callEntry, op);
+
         Assert.That(TotalBodyLowering.MutatesElements(callBuilder.Build()), Is.True);
 
         foreach (var region in new[] { IrWriteRegion.Element, IrWriteRegion.Field, IrWriteRegion.Parameter })
@@ -215,13 +278,19 @@ public sealed class ContractBindingEdgeTests
         Assert.That(TotalBodyLowering.ReadsElements(factory, [factory.Cast(factory.IntegerType, objRead)]), Is.True);
         Assert.That(TotalBodyLowering.ReadsElements(factory, [factory.Length(pureSeq)]), Is.False);
         Assert.That(TotalBodyLowering.ReadsElements(factory, [factory.TypeTest(objRead, factory.ObjectType, exact: false)]), Is.True);
-        Assert.That(TotalBodyLowering.ReadsElements(factory, [
-            factory.Unary(IrUnaryOperator.Negate, pureInt),
-            factory.Binary(IrBinaryOperator.Add, pureInt, factory.Integer(1)),
-            factory.Conditional(pureFlag, pureInt, factory.Integer(0)),
-            factory.Cast(factory.ObjectType, pureSeq),
-            factory.TypeTest(pureSeq, factory.ObjectType, exact: false)
-        ]), Is.False);
+        Assert.That(
+            TotalBodyLowering.ReadsElements(
+                factory,
+                [
+                    factory.Unary(IrUnaryOperator.Negate, pureInt),
+                    factory.Binary(IrBinaryOperator.Add, pureInt, factory.Integer(1)),
+                    factory.Conditional(pureFlag, pureInt, factory.Integer(0)),
+                    factory.Cast(factory.ObjectType, pureSeq),
+                    factory.TypeTest(pureSeq, factory.ObjectType, exact: false),
+                ]
+            ),
+            Is.False
+        );
     }
 
     private static ContractBindingResult Bind(string source)

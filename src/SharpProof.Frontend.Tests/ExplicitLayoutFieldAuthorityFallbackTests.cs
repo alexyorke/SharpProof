@@ -15,20 +15,22 @@ namespace SharpProof.Frontend.Test;
 [TestFixture]
 public sealed class ExplicitLayoutFieldAuthorityFallbackTests
 {
-    private const string OrdinarySource = """
-        public sealed class Cell
-        {
-            public int Value;
-        }
-        """ + "\n";
+    private const string OrdinarySource =
+        """
+            public sealed class Cell
+            {
+                public int Value;
+            }
+            """ + "\n";
 
-    private const string UnresolvedAttributeSource = """
-        [@StructLayoutAttribute(global::System.Runtime.InteropServices.LayoutKind.Explicit)]
-        public sealed class Cell
-        {
-            public int Value;
-        }
-        """ + "\n";
+    private const string UnresolvedAttributeSource =
+        """
+            [@StructLayoutAttribute(global::System.Runtime.InteropServices.LayoutKind.Explicit)]
+            public sealed class Cell
+            {
+                public int Value;
+            }
+            """ + "\n";
 
     [Test]
     public async Task DisposedOwnedMetadataDeclinesExactFieldStorage()
@@ -38,7 +40,9 @@ public sealed class ExplicitLayoutFieldAuthorityFallbackTests
         AssertNoErrors(producer);
         using var image = new MemoryStream();
         var emitted = producer.Emit(image);
+
         Assert.That(emitted.Success, Is.True, string.Join("\n", emitted.Diagnostics));
+
         var imageBytes = ImmutableArray.Create<byte>(image.GetBuffer().AsSpan(0, checked((int)image.Length)));
         await File.WriteAllTextAsync(Path.Combine(directory, "producer-source.cs"), OrdinarySource);
         await File.WriteAllBytesAsync(Path.Combine(directory, "emitted-producer.dll"), imageBytes.ToArray());
@@ -46,17 +50,23 @@ public sealed class ExplicitLayoutFieldAuthorityFallbackTests
         using var ownedModule = ModuleMetadata.CreateFromImage(imageBytes);
         using var ownedAssembly = AssemblyMetadata.Create(ownedModule);
         var reference = ownedAssembly.GetReference();
-        var consumer = CreateCompilation("OwnedStorageConsumer", "public sealed class Consumer { }\n",
-            TestMetadataReferences.Platform.Add(reference));
+        var consumer = CreateCompilation(
+            "OwnedStorageConsumer",
+            "public sealed class Consumer { }\n",
+            TestMetadataReferences.Platform.Add(reference)
+        );
         AssertNoErrors(consumer);
         var owner = consumer.GetTypeByMetadataName("Cell");
+
         Assert.That(owner, Is.Not.Null);
+
         var field = owner!.GetMembers("Value").OfType<IFieldSymbol>().Single();
         var originalOwner = field.OriginalDefinition.ContainingType.OriginalDefinition;
         var ownerModule = originalOwner.ContainingModule;
         var ownerToken = originalOwner.MetadataToken;
         var fieldToken = field.OriginalDefinition.MetadataToken;
         var foreignOwner = !SymbolEqualityComparer.Default.Equals(originalOwner.ContainingAssembly, consumer.Assembly);
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(SymbolEqualityComparer.Default.Equals(owner, originalOwner), Is.True);
@@ -76,16 +86,21 @@ public sealed class ExplicitLayoutFieldAuthorityFallbackTests
         }
 
         var borrowed = ownerModule.GetMetadata();
+
         Assert.That(borrowed, Is.Not.Null);
+
         var reader = borrowed!.GetMetadataReader();
         var originalReader = ownedModule.GetMetadataReader();
         var ownerHandle = MetadataTokens.Handle(ownerToken);
         var fieldHandle = MetadataTokens.Handle(fieldToken);
+
         Assert.That(ownerHandle.Kind, Is.EqualTo(HandleKind.TypeDefinition));
         Assert.That(fieldHandle.Kind, Is.EqualTo(HandleKind.FieldDefinition));
+
         var definition = reader.GetTypeDefinition((TypeDefinitionHandle)ownerHandle);
         var fieldDefinition = reader.GetFieldDefinition((FieldDefinitionHandle)fieldHandle);
         var mvid = reader.GetGuid(reader.GetModuleDefinition().Mvid);
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(reader.GetString(definition.Name), Is.EqualTo("Cell"));
@@ -98,27 +113,33 @@ public sealed class ExplicitLayoutFieldAuthorityFallbackTests
 
         var beforeRead = CSharpOperationSemantics.IsSupportedFieldRead(field);
         var beforeWrite = CSharpOperationSemantics.IsSupportedFieldWrite(field, consumer.Assembly);
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(beforeRead, Is.True);
             Assert.That(beforeWrite, Is.False);
         }
 
-        await Save(directory, "live-metadata-binding.json", new
-        {
-            SourceSHA256 = Hash(OrdinarySource),
-            PESHA256 = Convert.ToHexString(SHA256.HashData(imageBytes.AsSpan())),
-            OwnerToken = ownerToken,
-            FieldToken = fieldToken,
-            Mvid = mvid,
-            Layout = "AutoLayout",
-            ForeignOwner = foreignOwner,
-            BeforeRead = beforeRead,
-            BeforeWrite = beforeWrite,
-            MetadataOwnership = "The test owns ownedAssembly and its one freshly created module; borrowed and platform metadata are never disposed."
-        });
+        await Save(
+            directory,
+            "live-metadata-binding.json",
+            new
+            {
+                SourceSHA256 = Hash(OrdinarySource),
+                PESHA256 = Convert.ToHexString(SHA256.HashData(imageBytes.AsSpan())),
+                OwnerToken = ownerToken,
+                FieldToken = fieldToken,
+                Mvid = mvid,
+                Layout = "AutoLayout",
+                ForeignOwner = foreignOwner,
+                BeforeRead = beforeRead,
+                BeforeWrite = beforeWrite,
+                MetadataOwnership = "The test owns ownedAssembly and its one freshly created module; borrowed and platform metadata are never disposed.",
+            }
+        );
 
         ownedAssembly.Dispose();
+
         Assert.That(ownedModule.IsDisposed, Is.True);
         using (Assert.EnterMultipleScope())
         {
@@ -127,30 +148,40 @@ public sealed class ExplicitLayoutFieldAuthorityFallbackTests
             Assert.That(originalOwner.MetadataToken, Is.EqualTo(ownerToken));
             Assert.That(originalOwner.ContainingModule, Is.SameAs(ownerModule));
         }
-        var moduleFault = Assert.Throws<ObjectDisposedException>(new Action(() =>
-        {
-            _ = ownerModule.GetMetadata();
-        }));
-        var readerFault = Assert.Throws<ObjectDisposedException>(new Action(() =>
-        {
-            _ = borrowed.GetMetadataReader();
-        }));
+        var moduleFault = Assert.Throws<ObjectDisposedException>(
+            new Action(() =>
+            {
+                _ = ownerModule.GetMetadata();
+            })
+        );
+        var readerFault = Assert.Throws<ObjectDisposedException>(
+            new Action(() =>
+            {
+                _ = borrowed.GetMetadataReader();
+            })
+        );
+
         var actualRead = CSharpOperationSemantics.IsSupportedFieldRead(field);
         var actualWrite = CSharpOperationSemantics.IsSupportedFieldWrite(field, consumer.Assembly);
-        await Save(directory, "admission-observation.json", new
-        {
-            Case = "disposed-owned-metadata",
-            SourceSHA256 = Hash(OrdinarySource),
-            OwnedModuleDisposed = ownedModule.IsDisposed,
-            OwnerToken = ownerToken,
-            FieldToken = fieldToken,
-            Mvid = mvid,
-            ModuleAccessFault = moduleFault!.GetType().FullName,
-            ReaderAccessFault = readerFault!.GetType().FullName,
-            ActualRead = actualRead,
-            ActualWrite = actualWrite,
-            Policy = "Unavailable layout authority cannot support exact instance-field storage; this is a public metadata lifecycle robustness check, with no CLR/native claim."
-        });
+        await Save(
+            directory,
+            "admission-observation.json",
+            new
+            {
+                Case = "disposed-owned-metadata",
+                SourceSHA256 = Hash(OrdinarySource),
+                OwnedModuleDisposed = ownedModule.IsDisposed,
+                OwnerToken = ownerToken,
+                FieldToken = fieldToken,
+                Mvid = mvid,
+                ModuleAccessFault = moduleFault!.GetType().FullName,
+                ReaderAccessFault = readerFault!.GetType().FullName,
+                ActualRead = actualRead,
+                ActualWrite = actualWrite,
+                Policy = "Unavailable layout authority cannot support exact instance-field storage; this is a public metadata lifecycle robustness check, with no CLR/native claim.",
+            }
+        );
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(actualRead, Is.False);
@@ -166,9 +197,15 @@ public sealed class ExplicitLayoutFieldAuthorityFallbackTests
         var tree = compilation.SyntaxTrees.Single();
         var root = await tree.GetRootAsync();
         var syntax = root.DescendantNodes().OfType<AttributeSyntax>().Single();
-        var errors = compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error).ToImmutableArray();
+        var errors = compilation
+            .GetDiagnostics()
+            .Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
+            .ToImmutableArray();
+
         Assert.That(errors, Has.Length.EqualTo(1), string.Join("\n", errors.Select(static diagnostic => diagnostic.ToString())));
+
         var error = errors.Single();
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(error.Id, Is.EqualTo("CS0246"));
@@ -179,6 +216,7 @@ public sealed class ExplicitLayoutFieldAuthorityFallbackTests
 
         var bclAttribute = compilation.GetTypeByMetadataName("System.Runtime.InteropServices.StructLayoutAttribute");
         var bclKind = compilation.GetTypeByMetadataName("System.Runtime.InteropServices.LayoutKind");
+
         Assert.That(bclAttribute, Is.Not.Null);
         Assert.That(bclKind, Is.Not.Null);
         using (Assert.EnterMultipleScope())
@@ -190,9 +228,12 @@ public sealed class ExplicitLayoutFieldAuthorityFallbackTests
         }
 
         var owner = compilation.GetTypeByMetadataName("Cell");
+
         Assert.That(owner, Is.Not.Null);
+
         var field = owner!.GetMembers("Value").OfType<IFieldSymbol>().Single();
         var attribute = owner.GetAttributes().Single();
+
         Assert.That(attribute.AttributeClass, Is.Not.Null);
         Assert.That(attribute.ApplicationSyntaxReference, Is.Not.Null);
         using (Assert.EnterMultipleScope())
@@ -221,27 +262,32 @@ public sealed class ExplicitLayoutFieldAuthorityFallbackTests
         var actualRead = CSharpOperationSemantics.IsSupportedFieldRead(field);
         var actualWrite = CSharpOperationSemantics.IsSupportedFieldWrite(field, compilation.Assembly);
         await File.WriteAllTextAsync(Path.Combine(directory, "producer-source.cs"), UnresolvedAttributeSource);
-        await Save(directory, "admission-observation.json", new
-        {
-            Case = "unresolved-layout-attribute",
-            SourceSHA256 = Hash(UnresolvedAttributeSource),
-            Error = new
+        await Save(
+            directory,
+            "admission-observation.json",
+            new
             {
-                error.Id,
-                Severity = error.Severity.ToString(),
-                Start = error.Location.SourceSpan.Start,
-                Length = error.Location.SourceSpan.Length,
-                Message = error.GetMessage(System.Globalization.CultureInfo.InvariantCulture)
-            },
-            AttributeTypeKind = attribute.AttributeClass!.TypeKind.ToString(),
-            AttributeName = attribute.AttributeClass.Name,
-            ConstructorAbsent = attribute.AttributeConstructor == null,
-            OwnerToken = owner.MetadataToken,
-            OwnerSyntaxReferences = owner.DeclaringSyntaxReferences.Length,
-            ActualRead = actualRead,
-            ActualWrite = actualWrite,
-            Policy = "Exactly qualified invalid-source admission robustness; this source is not emitted and makes no CLR/native claim."
-        });
+                Case = "unresolved-layout-attribute",
+                SourceSHA256 = Hash(UnresolvedAttributeSource),
+                Error = new
+                {
+                    error.Id,
+                    Severity = error.Severity.ToString(),
+                    Start = error.Location.SourceSpan.Start,
+                    Length = error.Location.SourceSpan.Length,
+                    Message = error.GetMessage(System.Globalization.CultureInfo.InvariantCulture),
+                },
+                AttributeTypeKind = attribute.AttributeClass!.TypeKind.ToString(),
+                AttributeName = attribute.AttributeClass.Name,
+                ConstructorAbsent = attribute.AttributeConstructor == null,
+                OwnerToken = owner.MetadataToken,
+                OwnerSyntaxReferences = owner.DeclaringSyntaxReferences.Length,
+                ActualRead = actualRead,
+                ActualWrite = actualWrite,
+                Policy = "Exactly qualified invalid-source admission robustness; this source is not emitted and makes no CLR/native claim.",
+            }
+        );
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(actualRead, Is.False);
@@ -251,24 +297,31 @@ public sealed class ExplicitLayoutFieldAuthorityFallbackTests
 
     private static CSharpCompilation CreateCompilation(string name, string source, ImmutableArray<MetadataReference> references)
     {
-
         System.ArgumentNullException.ThrowIfNull(name);
         System.ArgumentNullException.ThrowIfNull(source);
         if (references.IsDefault)
         {
             throw new System.ArgumentException("Array must be initialized.", nameof(references));
         }
-        return CSharpCompilation.Create(name,
+        return CSharpCompilation.Create(
+            name,
             [CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp12), "Subject.cs")],
             references,
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary,
-                optimizationLevel: OptimizationLevel.Release, nullableContextOptions: NullableContextOptions.Enable));
+            new CSharpCompilationOptions(
+                OutputKind.DynamicallyLinkedLibrary,
+                optimizationLevel: OptimizationLevel.Release,
+                nullableContextOptions: NullableContextOptions.Enable
+            )
+        );
     }
 
     private static void AssertNoErrors(Compilation compilation)
     {
         System.ArgumentNullException.ThrowIfNull(compilation);
-        var errors = compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error).ToImmutableArray();
+        var errors = compilation
+            .GetDiagnostics()
+            .Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
+            .ToImmutableArray();
         Assert.That(errors, Is.Empty, string.Join("\n", errors.Select(static diagnostic => diagnostic.ToString())));
     }
 
@@ -277,8 +330,13 @@ public sealed class ExplicitLayoutFieldAuthorityFallbackTests
         System.ArgumentNullException.ThrowIfNull(scenario);
         var repositoryRoot = Environment.GetEnvironmentVariable("SHARPPROOF_REPO_ROOT");
         Assert.That(repositoryRoot, Is.Not.Null.And.Not.Empty);
-        var directory = Path.Combine(repositoryRoot!, "artifacts", "correctness", "explicit-layout-field-authority-fallback-audit",
-            scenario + "-" + Guid.NewGuid().ToString("N"));
+        var directory = Path.Combine(
+            repositoryRoot!,
+            "artifacts",
+            "correctness",
+            "explicit-layout-field-authority-fallback-audit",
+            scenario + "-" + Guid.NewGuid().ToString("N")
+        );
         Directory.CreateDirectory(directory);
         return directory;
     }

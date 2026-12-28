@@ -10,7 +10,8 @@ public sealed class EmptyCollectionRuntimeTests
     [Test]
     public void TwoSpreadsOfAnEmptyEnumerableCanShareAnArray()
     {
-        using var subject = TypedProgramSubject.Create("""
+        using var subject = TypedProgramSubject.Create(
+            """
             bool Target(int x)
             {
                 System.Collections.Generic.IEnumerable<int> s = System.Array.Empty<int>();
@@ -18,7 +19,9 @@ public sealed class EmptyCollectionRuntimeTests
                 int[] second = [.. s];
                 return first == second;
             }
-            """);
+            """
+        );
+
         Assert.That(subject.Invoke([0]), Is.True);
     }
 
@@ -31,10 +34,12 @@ public sealed class EmptyCollectionRuntimeTests
     public void AnEmptyCollectionExpressionIsTheCachedEmptyArray(string target)
     {
         ArgumentNullException.ThrowIfNull(target);
+
         using var subject = TypedProgramSubject.Create("object Target(int x) { " + target + " value = []; return value; }");
         var result = subject.Invoke([0]);
         var element = target.Contains("string", StringComparison.Ordinal) ? typeof(string) : typeof(int);
         var empty = typeof(Array).GetMethod(nameof(Array.Empty))!.MakeGenericMethod(element).Invoke(null, null);
+
         Assert.That(result, Is.SameAs(empty));
     }
 
@@ -43,8 +48,10 @@ public sealed class EmptyCollectionRuntimeTests
     public void AnEmptyCollectionExpressionOfAMutableInterfaceIsAFreshList(string target)
     {
         ArgumentNullException.ThrowIfNull(target);
+
         using var subject = TypedProgramSubject.Create("object Target(int x) { " + target + " value = []; return value; }");
         var first = subject.Invoke([0]);
+
         Assert.That(first, Is.TypeOf<List<int>>());
         Assert.That(subject.Invoke([0]), Is.Not.SameAs(first));
     }

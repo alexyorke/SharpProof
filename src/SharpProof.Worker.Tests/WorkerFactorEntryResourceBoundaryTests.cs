@@ -51,11 +51,23 @@ public sealed class WorkerFactorEntryResourceBoundaryTests
         using var assembly = new MemoryStream();
         var emitted = compilation.Emit(assembly);
         Assert.That(emitted.Success, Is.True, string.Join("\n", emitted.Diagnostics));
-        var artifact = CompilerManifestArtifactProducer.Create(compilation, "/project", "net9.0",
-            WorkerFeatureSet.All, new ClaimManifestBuilder(compilation).Build(),
-            WorkerBudgets.DefaultMaximumExpressionDepth, TestContext.CurrentContext.CancellationToken);
+        var artifact = CompilerManifestArtifactProducer.Create(
+            compilation,
+            "/project",
+            "net9.0",
+            WorkerFeatureSet.All,
+            new ClaimManifestBuilder(compilation).Build(),
+            WorkerBudgets.DefaultMaximumExpressionDepth,
+            TestContext.CurrentContext.CancellationToken
+        );
         CompilerManifestArtifactJson.DeserializePrepared(
-            CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken), out var preparations, cancellationToken: TestContext.CurrentContext.CancellationToken);
+            CompilerManifestArtifactJson.SerializeProducerValidated(
+                artifact,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            ),
+            out var preparations,
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
         var preparation = preparations.Single(item => item.EffectClaims.Length != 0);
         Assert.That(preparation.TotalEntry, Is.Not.Null);
         Assert.That(preparation.TotalEntry!.Clauses, Has.Length.EqualTo(easyControl ? 8 : 7));
@@ -69,36 +81,52 @@ public sealed class WorkerFactorEntryResourceBoundaryTests
         using var session = new CallableSolverSession(preparation.TotalEntry.Factory, new IrSmtBackendOptions(budgets.QueryRlimit));
         var resource = new MethodResourceBudget(() => session.ConsumedResourceCount, budgets.QueryRlimit, budgets.MethodRlimit);
         var before = session.ConsumedResourceCount;
-        var entry = await TotalCallableVerifier.VerifyEntryAsync(preparation, budgets, TestContext.CurrentContext.CancellationToken, session, resource);
+        var entry = await TotalCallableVerifier.VerifyEntryAsync(
+            preparation,
+            budgets,
+            TestContext.CurrentContext.CancellationToken,
+            session,
+            resource
+        );
         var after = session.ConsumedResourceCount;
         var projected = EffectClaimResultAssembler.Assemble(preparation, evidence, entry, TestContext.CurrentContext.CancellationToken);
-        await TestContext.Progress.WriteLineAsync("FACTOR-ENTRY-OBSERVATION " + JsonSerializer.Serialize(new
-        {
-            easyControl,
-            sourceSha256 = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(source))),
-            entryKind = entry.Kind.ToString(),
-            entryReason = entry.Reason.ToString(),
-            core = entry.ProofCore,
-            usedAssumptions = entry.UsedAssumptionIds.Order().ToImmutableArray(),
-            projectedOutcome = projected.Outcome.ToString(),
-            projectedReason = projected.Reason.ToString(),
-            projectedCertainty = projected.EffectCertainty.ToString(),
-            projectedVacuity = projected.Vacuity.ToString(),
-            consumedBefore = before,
-            consumedAfter = after,
-            consumedDelta = after - before
-        }));
+        await TestContext.Progress.WriteLineAsync(
+            "FACTOR-ENTRY-OBSERVATION "
+                + JsonSerializer.Serialize(
+                    new
+                    {
+                        easyControl,
+                        sourceSha256 = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(source))),
+                        entryKind = entry.Kind.ToString(),
+                        entryReason = entry.Reason.ToString(),
+                        core = entry.ProofCore,
+                        usedAssumptions = entry.UsedAssumptionIds.Order().ToImmutableArray(),
+                        projectedOutcome = projected.Outcome.ToString(),
+                        projectedReason = projected.Reason.ToString(),
+                        projectedCertainty = projected.EffectCertainty.ToString(),
+                        projectedVacuity = projected.Vacuity.ToString(),
+                        consumedBefore = before,
+                        consumedAfter = after,
+                        consumedDelta = after - before,
+                    }
+                )
+        );
         if (easyControl || entry.IsContradictory)
         {
             Assert.That(entry.IsContradictory, Is.True, entry.Reason.ToString());
             Assert.That(entry.Reason, Is.EqualTo(WorkerClaimReason.None));
             Assert.That(entry.ProofCore, Is.Not.Empty);
-            var ownedLabels = Enumerable.Range(0, preparation.TotalEntry.Clauses.Length)
+            var ownedLabels = Enumerable
+                .Range(0, preparation.TotalEntry.Clauses.Length)
                 .Select(ordinal => "requires:" + ordinal.ToString(System.Globalization.CultureInfo.InvariantCulture))
                 .ToImmutableHashSet(StringComparer.Ordinal);
             Assert.That(entry.ProofCore.All(ownedLabels.Contains), Is.True);
-            var expectedUsed = entry.ProofCore.Select(label => preparation.TotalEntry.Clauses[
-                int.Parse(label.AsSpan("requires:".Length), System.Globalization.CultureInfo.InvariantCulture)].AssumptionId!);
+            var expectedUsed = entry.ProofCore.Select(label =>
+                preparation
+                    .TotalEntry
+                    .Clauses[int.Parse(label.AsSpan("requires:".Length), System.Globalization.CultureInfo.InvariantCulture)]
+                    .AssumptionId!
+            );
             Assert.That(entry.UsedAssumptionIds.SetEquals(expectedUsed), Is.True);
             Assert.That(projected.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven));
             Assert.That(projected.Reason, Is.EqualTo(WorkerClaimReason.None));

@@ -22,10 +22,22 @@ public sealed class SourceCallBudgetFallbackTests
         var members = new StringBuilder("public static int L0(int x) { ").Append(leaf).Append(" return x + 1; } ");
         for (var level = 1; level <= Depth; level++)
         {
-            members.Append("public static int L").Append(level).Append("(int x) { return L").Append(level - 1)
-                .Append("(L").Append(level - 1).Append("(x)); } ");
+            members
+                .Append("public static int L")
+                .Append(level)
+                .Append("(int x) { return L")
+                .Append(level - 1)
+                .Append("(L")
+                .Append(level - 1)
+                .Append("(x)); } ");
         }
-        return members.Append("public static int Big(int x) { ").Append(requires).Append(" return L").Append(Depth).Append("(x); }").ToString();
+        return members
+            .Append("public static int Big(int x) { ")
+            .Append(requires)
+            .Append(" return L")
+            .Append(Depth)
+            .Append("(x); }")
+            .ToString();
     }
 
     private static readonly string Pure = Chain("");
@@ -36,7 +48,10 @@ public sealed class SourceCallBudgetFallbackTests
     [Test]
     public async Task ACallerClaimThatDoesNotReadTheCallIsProven()
     {
-        var result = await ResultAsync(Pure + " public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x); Big(x); return x; }");
+        var result = await ResultAsync(
+            Pure + " public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x); Big(x); return x; }"
+        );
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
@@ -44,7 +59,11 @@ public sealed class SourceCallBudgetFallbackTests
     [Test]
     public async Task TheCallResultIsNotProven()
     {
-        var result = await ResultAsync(Pure + " public static int M(int x) { Contract.Requires(x >= 0 && x < 1000); Contract.Ensures(Contract.Result<int>() == x + 1024); return Big(x); }");
+        var result = await ResultAsync(
+            Pure
+                + " public static int M(int x) { Contract.Requires(x >= 0 && x < 1000); Contract.Ensures(Contract.Result<int>() == x + 1024); return Big(x); }"
+        );
+
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
@@ -52,6 +71,7 @@ public sealed class SourceCallBudgetFallbackTests
     public async Task AWritingCalleeIsNotProvenPure()
     {
         var result = await ResultAsync(Writes + " [EnforcePure] public static int M(int x) { return Big(x); }");
+
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
@@ -61,6 +81,7 @@ public sealed class SourceCallBudgetFallbackTests
     {
         var call = guarded ? "if (x != 7) { Big(x); }" : "Big(x);";
         var result = await ResultAsync(Throws + " [DoesNotThrow] public static int M(int x) { " + call + " return 0; }");
+
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
@@ -68,6 +89,7 @@ public sealed class SourceCallBudgetFallbackTests
     public async Task AViolatedCalleePreconditionIsStillRefuted()
     {
         var result = await CallPreconditionAsync("-1");
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted), result.Reason.ToString());
     }
 
@@ -75,6 +97,7 @@ public sealed class SourceCallBudgetFallbackTests
     public async Task ASatisfiedCalleePreconditionIsProven()
     {
         var result = await CallPreconditionAsync("1");
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
@@ -82,8 +105,11 @@ public sealed class SourceCallBudgetFallbackTests
     {
         System.ArgumentNullException.ThrowIfNull(argument);
         var response = await VerifyAsync(Required + " public static int M() { return Big(" + argument + "); }");
-        var claims = response.Manifest.Claims.Where(static claim => claim.Kind == WorkerClaimKind.CallPrecondition &&
-            claim.CallableId.Contains("C.M", StringComparison.Ordinal)).ToArray();
+        var claims = response
+            .Manifest.Claims.Where(static claim =>
+                claim.Kind == WorkerClaimKind.CallPrecondition && claim.CallableId.Contains("C.M", StringComparison.Ordinal)
+            )
+            .ToArray();
         Assert.That(claims, Has.Length.EqualTo(1));
         return response.ClaimResults.Single(result => result.ClaimId == claims[0].ClaimId);
     }
@@ -102,8 +128,10 @@ public sealed class SourceCallBudgetFallbackTests
     {
         System.ArgumentNullException.ThrowIfNull(members);
         var response = await VerifyAsync(members);
-        var claim = response.Manifest.Claims.Single(static claim => claim.CallableId.Contains("C.M", StringComparison.Ordinal) &&
-            claim.Kind is WorkerClaimKind.Postcondition or WorkerClaimKind.Effect);
+        var claim = response.Manifest.Claims.Single(static claim =>
+            claim.CallableId.Contains("C.M", StringComparison.Ordinal)
+            && claim.Kind is WorkerClaimKind.Postcondition or WorkerClaimKind.Effect
+        );
         return response.ClaimResults.Single(result => result.ClaimId == claim.ClaimId);
     }
 }

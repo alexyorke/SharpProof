@@ -13,7 +13,7 @@ public sealed class CorpusInputParserTests
     private static readonly JsonSerializerOptions ImportJsonOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        Converters = { new JsonStringEnumConverter() }
+        Converters = { new JsonStringEnumConverter() },
     };
 
     [Test]
@@ -21,8 +21,12 @@ public sealed class CorpusInputParserTests
     {
         var catalog = OpenSourceCorpusCatalog.Load(RepositoryLayout.FindRoot());
         var expected = catalog.Methods.ToImmutableDictionary(
-            method => method.DeclarationSha256, method => method.Support, StringComparer.Ordinal);
+            method => method.DeclarationSha256,
+            method => method.Support,
+            StringComparer.Ordinal
+        );
         var actual = CorpusInputParsers.ReadExistingSupport(catalog);
+
         Assert.That(actual, Is.EquivalentTo(expected));
         Assert.That(actual.KeyComparer, Is.SameAs(StringComparer.Ordinal));
     }
@@ -33,6 +37,7 @@ public sealed class CorpusInputParserTests
     {
         System.ArgumentNullException.ThrowIfNull(input);
         System.ArgumentNullException.ThrowIfNull(message);
+
         var path = Path.Combine(RepositoryLayout.FindRoot(), "tests/SharpProof.Gates", "Corpus", "oss-methods.json");
         var json = JsonNode.Parse(await File.ReadAllTextAsync(path, TestContext.CurrentContext.CancellationToken))!.AsObject();
         if (input == "missing")
@@ -44,8 +49,8 @@ public sealed class CorpusInputParserTests
             json["methods"]!.AsArray()[0] = null;
         }
         var parsed = JsonSerializer.Deserialize<OpenSourceCorpusDocument>(json.ToJsonString(), ImportJsonOptions)!;
-        var error = Assert.Throws<InvalidDataException>((Action)(() =>
-            CorpusInputParsers.ReadExistingSupport(parsed)));
+
+        var error = Assert.Throws<InvalidDataException>((Action)(() => CorpusInputParsers.ReadExistingSupport(parsed)));
         Assert.That(error!.Message, Is.EqualTo(message));
     }
 
@@ -55,6 +60,7 @@ public sealed class CorpusInputParserTests
         var path = Path.Combine(RepositoryLayout.FindRoot(), "tests/SharpProof.Gates", "Corpus", "proven-to-unknown.json");
         using var document = JsonDocument.Parse(await File.ReadAllTextAsync(path, TestContext.CurrentContext.CancellationToken));
         var actual = CorpusInputParsers.ReadAllowances(document.RootElement);
+
         Assert.That(actual, Is.Empty);
         Assert.That(actual.KeyComparer, Is.SameAs(StringComparer.Ordinal));
     }
@@ -68,6 +74,7 @@ public sealed class CorpusInputParserTests
         var reason = entry["reason"]!.GetValue<string>();
         using var document = JsonDocument.Parse(json.ToJsonString());
         var actual = CorpusInputParsers.ReadAllowances(document.RootElement);
+
         Assert.That(actual.Count, Is.EqualTo(1));
         Assert.That(actual[caseId], Is.EqualTo(new ProvenToUnknownAllowance(caseId, reason)));
         Assert.That(actual.KeyComparer, Is.SameAs(StringComparer.Ordinal));
@@ -80,10 +87,9 @@ public sealed class CorpusInputParserTests
     public void AllowancePropertiesAreRequired(string property)
     {
         System.ArgumentNullException.ThrowIfNull(property);
+
         var json = CreateAllowanceInput();
-        var target = property is "schemaVersion" or "allowances"
-            ? json
-            : json["allowances"]!.AsArray()[0]!.AsObject();
+        var target = property is "schemaVersion" or "allowances" ? json : json["allowances"]!.AsArray()[0]!.AsObject();
         target.Remove(property);
         AssertAllowanceError(json, $"Corpus JSON is missing required property '{property}'.");
     }
@@ -105,6 +111,7 @@ public sealed class CorpusInputParserTests
     public void AllowanceFieldsRequireText(string field, string? value)
     {
         System.ArgumentNullException.ThrowIfNull(field);
+
         var json = CreateAllowanceInput();
         json["allowances"]!.AsArray()[0]!.AsObject()[field] = value;
         AssertAllowanceError(json, "Every Proven->Unknown allowance needs a caseId and explanation.");
@@ -126,11 +133,9 @@ public sealed class CorpusInputParserTests
         return new JsonObject
         {
             ["schemaVersion"] = 1,
-            ["allowances"] = new JsonArray(new JsonObject
-            {
-                ["caseId"] = catalog.Methods[0].Id,
-                ["reason"] = "Parser control for the existing reviewed corpus case."
-            })
+            ["allowances"] = new JsonArray(
+                new JsonObject { ["caseId"] = catalog.Methods[0].Id, ["reason"] = "Parser control for the existing reviewed corpus case." }
+            ),
         };
     }
 
@@ -139,8 +144,7 @@ public sealed class CorpusInputParserTests
         System.ArgumentNullException.ThrowIfNull(json);
         System.ArgumentNullException.ThrowIfNull(message);
         using var document = JsonDocument.Parse(json.ToJsonString());
-        var error = Assert.Throws<InvalidDataException>((Action)(() =>
-            CorpusInputParsers.ReadAllowances(document.RootElement)));
+        var error = Assert.Throws<InvalidDataException>((Action)(() => CorpusInputParsers.ReadAllowances(document.RootElement)));
         Assert.That(error!.Message, Is.EqualTo(message));
     }
 }

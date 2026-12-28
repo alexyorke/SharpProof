@@ -11,17 +11,27 @@ public sealed class BranchingCompoundLoweringTests
 {
     [TestCase("System.Action Target(System.Action left, System.Action right) { var local = left; return local += right; }")]
     [TestCase("System.Action Target(System.Action left, System.Action right) { var local = left; return local -= right; }")]
-    [TestCase("System.Action Target(System.Action left, System.Action right, bool h) { var local = left; return local += h ? (local = null) : right; }")]
+    [TestCase(
+        "System.Action Target(System.Action left, System.Action right, bool h) { var local = left; return local += h ? (local = null) : right; }"
+    )]
     public void LocalDelegateUpdatesRetainBothOperandsAndRuntimeEffects(string member)
     {
         using var subject = TypedProgramSubject.Create(member);
         var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+
         var call = lowered.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrCallInstruction>().Single();
+
         Assert.That(call.Arguments.Length, Is.EqualTo(2));
         Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
-        Assert.That(lowered.Program.Blocks.Select(block => block.Terminator).OfType<IrThrowInstruction>()
-            .Any(thrown => thrown.ExceptionKind == IrExceptionKind.Unknown), Is.True);
+        Assert.That(
+            lowered
+                .Program.Blocks.Select(block => block.Terminator)
+                .OfType<IrThrowInstruction>()
+                .Any(thrown => thrown.ExceptionKind == IrExceptionKind.Unknown),
+            Is.True
+        );
     }
 
     [TestCase("System.Action Target(System.Action left) { var local = left; return local += (local = null); }")]
@@ -30,29 +40,40 @@ public sealed class BranchingCompoundLoweringTests
     {
         using var subject = TypedProgramSubject.Create(member);
         System.Action left = () => { };
+
         Assert.That(subject.Invoke([left]), Is.SameAs(left));
+
         var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
         Assert.That(lowered.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrCallInstruction>(), Is.Empty);
     }
 
-    [TestCase("System.Action<string> Target(System.Action<string> left, System.Action<string> right) { var local = left; return local += right; }")]
-    [TestCase("System.Action<string> Target(System.Action<string> left, System.Action<string> right) { var local = left; return local -= right; }")]
+    [TestCase(
+        "System.Action<string> Target(System.Action<string> left, System.Action<string> right) { var local = left; return local += right; }"
+    )]
+    [TestCase(
+        "System.Action<string> Target(System.Action<string> left, System.Action<string> right) { var local = left; return local -= right; }"
+    )]
     public void LocalDelegateUpdatesCanRejectDifferentRuntimeTypes(string member)
     {
         using var subject = TypedProgramSubject.Create(member);
         System.Action<object> left = _ => { };
         System.Action<string> right = _ => { };
+
         Assert.That(subject.Invoke([left, right]), Is.InstanceOf<ArgumentException>());
         Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.True);
     }
 
     [TestCase("System.Action Target(System.Action left, System.Action right) { return left += right; }")]
     [TestCase("System.Action Target(System.Action left, System.Action right, bool h) { return left += h ? right : null; }")]
-    [TestCase("System.Action Target(System.Action left, System.Action right) { var local = left; ref System.Action alias = ref local; return alias -= right; }")]
+    [TestCase(
+        "System.Action Target(System.Action left, System.Action right) { var local = left; ref System.Action alias = ref local; return alias -= right; }"
+    )]
     public void DelegateUpdatesOutsideOrdinaryLocalsStayRefused(string member)
     {
         using var subject = TypedProgramSubject.Create(member);
+
         Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
     }
 
@@ -62,15 +83,26 @@ public sealed class BranchingCompoundLoweringTests
     public void DelegateFieldUpdatesStoreTheResultAfterTheRuntimeCall(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
+
         using var subject = TypedProgramSubject.Create(member, "public sealed class Box { public System.Action Handler; }");
         var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+
         var instructions = lowered.Program.Blocks.SelectMany(block => block.Instructions).ToArray();
+
         Assert.That(instructions.OfType<IrCallInstruction>().Single().Arguments.Length, Is.EqualTo(2));
-        Assert.That(instructions.OfType<IrWriteInstruction>().Single(write => write.IsStore).Region,
-            Is.AnyOf(IrWriteRegion.Field, IrWriteRegion.Parameter));
-        Assert.That(lowered.Program.Blocks.Select(block => block.Terminator).OfType<IrThrowInstruction>()
-            .Any(thrown => thrown.ExceptionKind == IrExceptionKind.Unknown), Is.True);
+        Assert.That(
+            instructions.OfType<IrWriteInstruction>().Single(write => write.IsStore).Region,
+            Is.AnyOf(IrWriteRegion.Field, IrWriteRegion.Parameter)
+        );
+        Assert.That(
+            lowered
+                .Program.Blocks.Select(block => block.Terminator)
+                .OfType<IrThrowInstruction>()
+                .Any(thrown => thrown.ExceptionKind == IrExceptionKind.Unknown),
+            Is.True
+        );
     }
 
     [TestCase("void Target(System.Action h) { handler += h; } static System.Action handler;")]
@@ -80,8 +112,12 @@ public sealed class BranchingCompoundLoweringTests
     public void DelegateUpdatesRequireOrdinaryInstanceFields(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
-        using var subject = TypedProgramSubject.Create(member,
-            "public sealed class Box { public volatile System.Action Handler; public System.Action Property { get; set; } public System.Action Other; }");
+
+        using var subject = TypedProgramSubject.Create(
+            member,
+            "public sealed class Box { public volatile System.Action Handler; public System.Action Property { get; set; } public System.Action Other; }"
+        );
+
         Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
     }
 
@@ -131,37 +167,60 @@ public sealed class BranchingCompoundLoweringTests
     public void ABranchingCompoundAssignmentRunsLikeTheCompiledCode(string member, int argument, bool flag)
     {
         ArgumentNullException.ThrowIfNull(member);
+
         using var subject = TypedProgramSubject.Create(member);
         var lowered = subject.Lower();
+
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
-        object[] arguments = member.StartsWith("long", StringComparison.Ordinal) ? [(long)argument, flag] :
-            member.StartsWith("uint", StringComparison.Ordinal) ? [(uint)argument, flag] :
-            member.StartsWith("byte", StringComparison.Ordinal) ? [(byte)argument, flag] :
-            member.StartsWith("short", StringComparison.Ordinal) ? [(short)argument, flag] : [argument, flag];
+
+        object[] arguments =
+            member.StartsWith("long", StringComparison.Ordinal) ? [(long)argument, flag]
+            : member.StartsWith("uint", StringComparison.Ordinal) ? [(uint)argument, flag]
+            : member.StartsWith("byte", StringComparison.Ordinal) ? [(byte)argument, flag]
+            : member.StartsWith("short", StringComparison.Ordinal) ? [(short)argument, flag]
+            : [argument, flag];
         var expected = subject.Invoke([.. arguments]);
         var execution = subject.Execute(lowered, [.. arguments]);
+
         Assert.That(execution.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
         Assert.That(execution.ConsumedApproximation, Is.False);
-        Assert.That(execution.ReturnValue!.IntegerNumericValue,
-            Is.EqualTo(new BigInteger(System.Convert.ToInt64(expected, System.Globalization.CultureInfo.InvariantCulture))));
+        Assert.That(
+            execution.ReturnValue!.IntegerNumericValue,
+            Is.EqualTo(new BigInteger(System.Convert.ToInt64(expected, System.Globalization.CultureInfo.InvariantCulture)))
+        );
     }
 
-    [TestCase("int Target(bool h) { var a = new byte[2]; a[0] = 1; int i = 0; a[i++] |= h ? (byte)4 : (byte)8; return a[0] * 10 + i; }", true)]
-    [TestCase("int Target(bool h) { var a = new byte[2]; a[0] = 1; int i = 0; a[i++] |= h ? (byte)4 : (byte)8; return a[0] * 10 + i; }", false)]
+    [TestCase(
+        "int Target(bool h) { var a = new byte[2]; a[0] = 1; int i = 0; a[i++] |= h ? (byte)4 : (byte)8; return a[0] * 10 + i; }",
+        true
+    )]
+    [TestCase(
+        "int Target(bool h) { var a = new byte[2]; a[0] = 1; int i = 0; a[i++] |= h ? (byte)4 : (byte)8; return a[0] * 10 + i; }",
+        false
+    )]
     [TestCase("int Target(bool h) { var a = new byte[2]; a[0] = 1; a[0] |= h ? (a[0] = 8) : (byte)16; return a[0]; }", true)]
-    [TestCase("int Target(bool h) { var a = new byte[2]; a[0] = 1; var saved = a; a[0] |= h ? (byte)(a = new byte[4]).Length : (byte)16; return saved[0]; }", true)]
+    [TestCase(
+        "int Target(bool h) { var a = new byte[2]; a[0] = 1; var saved = a; a[0] |= h ? (byte)(a = new byte[4]).Length : (byte)16; return saved[0]; }",
+        true
+    )]
     [TestCase("int Target(bool h) { var a = new byte[2]; a[0] = 5; return a[0] |= h ? (byte)8 : (byte)16; }", false)]
     public void BranchingByteArrayUpdatePreservesTheOriginalLocationAndValue(string member, bool flag)
     {
         ArgumentNullException.ThrowIfNull(member);
+
         using var subject = TypedProgramSubject.Create(member, admitsUnknownCalls: true);
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+
         var expected = subject.Invoke([flag]);
         var execution = subject.Execute(lowering, [flag]);
+
         Assert.That(execution.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
-        Assert.That(execution.ReturnValue!.IntegerNumericValue,
-            Is.EqualTo(new BigInteger(System.Convert.ToInt32(expected, System.Globalization.CultureInfo.InvariantCulture))));
+        Assert.That(
+            execution.ReturnValue!.IntegerNumericValue,
+            Is.EqualTo(new BigInteger(System.Convert.ToInt32(expected, System.Globalization.CultureInfo.InvariantCulture)))
+        );
     }
 
     [Test]
@@ -169,8 +228,10 @@ public sealed class BranchingCompoundLoweringTests
     {
         using var subject = TypedProgramSubject.Create(
             "void Target(int n, int zero) { byte[] a = n < 0 ? null : new byte[n]; a[0] |= n > 1 ? (byte)4 : (byte)(1 / zero); }",
-            admitsUnknownCalls: true);
+            admitsUnknownCalls: true
+        );
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
         Assert.That(subject.Execute(lowering, [-1, 0]).Exception!.Kind, Is.EqualTo(IrExceptionKind.NullReference));
         Assert.That(subject.Execute(lowering, [0, 0]).Exception!.Kind, Is.EqualTo(IrExceptionKind.IndexOutOfRange));
@@ -182,7 +243,9 @@ public sealed class BranchingCompoundLoweringTests
     public void BranchingByteArrayUpdateRejectsUnsupportedLocation(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
+
         using var subject = TypedProgramSubject.Create(member, admitsUnknownCalls: true);
+
         Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
     }
 
@@ -195,15 +258,21 @@ public sealed class BranchingCompoundLoweringTests
     public void ABranchingCompoundAssignmentFaultsLikeTheCompiledCode(string member, int argument, bool flag)
     {
         ArgumentNullException.ThrowIfNull(member);
+
         using var subject = TypedProgramSubject.Create(member);
         var lowered = subject.Lower();
+
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+
         var expected = subject.Invoke([argument, flag]);
         var execution = subject.Execute(lowered, [argument, flag]);
         if (expected is Exception exception)
         {
             Assert.That(execution.Status, Is.EqualTo(IrProgramExecutionStatus.Exception));
-            Assert.That(execution.Exception!.Kind, Is.EqualTo(exception is DivideByZeroException ? IrExceptionKind.DivideByZero : IrExceptionKind.Overflow));
+            Assert.That(
+                execution.Exception!.Kind,
+                Is.EqualTo(exception is DivideByZeroException ? IrExceptionKind.DivideByZero : IrExceptionKind.Overflow)
+            );
         }
         else
         {
@@ -218,7 +287,9 @@ public sealed class BranchingCompoundLoweringTests
     public void ABranchingCompoundAssignmentOfAnotherTypeIsRefused(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
+
         using var subject = TypedProgramSubject.Create(member);
+
         Assert.That(subject.Lower().IsExact, Is.False);
     }
 }

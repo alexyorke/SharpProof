@@ -18,21 +18,39 @@ public sealed class FrameworkTypeIdentityTests
     public void ADefectiveBuilderAttributeDoesNotAdmitAnAsyncRoot(string attributes)
     {
         System.ArgumentNullException.ThrowIfNull(attributes);
-        var compilation = Compile("Builder", "using System.Runtime.CompilerServices; using System.Threading.Tasks; " +
-            "public static class C { " + attributes + " public static async ValueTask M() { } }",
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+
+        var compilation = Compile(
+            "Builder",
+            "using System.Runtime.CompilerServices; using System.Threading.Tasks; "
+                + "public static class C { "
+                + attributes
+                + " public static async ValueTask M() { } }",
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
         var method = compilation.GetTypeByMetadataName("C")!.GetMembers("M").OfType<IMethodSymbol>().Single();
+
         Assert.That(TotalLoweringContext.IsAdmittedAsync(method, allowRootBuilders: true), Is.False);
     }
 
     [Test]
     public async Task ASourceTypeWithAFrameworkNameIsNotAFrameworkValue()
     {
-        var compilation = Compile("Shadow", "namespace System.Threading { public sealed class AsyncLocal<T> { } } " +
-            "public class C { object M() => new System.Threading.AsyncLocal<int>(); }", new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var compilation = Compile(
+            "Shadow",
+            "namespace System.Threading { public sealed class AsyncLocal<T> { } } "
+                + "public class C { object M() => new System.Threading.AsyncLocal<int>(); }",
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
         var tree = compilation.SyntaxTrees.Single();
-        var creation = (IObjectCreationOperation)compilation.GetSemanticModel(tree)
-            .GetOperation((await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<ObjectCreationExpressionSyntax>().Single())!;
+        var creation = (IObjectCreationOperation)
+            compilation
+                .GetSemanticModel(tree)
+                .GetOperation(
+                    (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+                        .DescendantNodes()
+                        .OfType<ObjectCreationExpressionSyntax>()
+                        .Single()
+                )!;
 
         Assert.That(CSharpOperationSemantics.IsFrameworkValueCreation(creation, out _, out _), Is.False);
     }
@@ -40,9 +58,13 @@ public sealed class FrameworkTypeIdentityTests
     [Test]
     public void ASourceEncodingExtensionCannotUseTheFrameworkSequencePath()
     {
-        var compilation = Compile("System.Memory", "namespace System.Text { public static class EncodingExtensions { } }",
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var compilation = Compile(
+            "System.Memory",
+            "namespace System.Text { public static class EncodingExtensions { } }",
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
         var type = compilation.GetTypeByMetadataName("System.Text.EncodingExtensions")!;
+
         Assert.That(CSharpOperationSemantics.IsFrameworkEncodingExtensions(type), Is.False);
     }
 
@@ -53,25 +75,43 @@ public sealed class FrameworkTypeIdentityTests
     [TestCase("System.Threading.Tasks", true, "class Task<T, U>", false)]
     [TestCase("Other", true, "class Task<T>", false)]
     public void OnlyTheFrameworkTaskReferenceAssemblySuppliesAnEarlyTask(
-        string name, bool useFrameworkIdentity, string declaration, bool admitted)
+        string name,
+        bool useFrameworkIdentity,
+        string declaration,
+        bool admitted
+    )
     {
         System.ArgumentNullException.ThrowIfNull(name);
         System.ArgumentNullException.ThrowIfNull(declaration);
+
         var platform = Compile("Consumer", "public class C { }", new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         var framework = platform.References.Single(static reference =>
-            reference.Display?.EndsWith("System.Threading.Tasks.dll", System.StringComparison.OrdinalIgnoreCase) == true);
+            reference.Display?.EndsWith("System.Threading.Tasks.dll", System.StringComparison.OrdinalIgnoreCase) == true
+        );
         var identity = ((IAssemblySymbol)platform.GetAssemblyOrModuleSymbol(framework)!).Identity;
-        var options = new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, publicSign: useFrameworkIdentity,
-            cryptoPublicKey: useFrameworkIdentity ? identity.PublicKey : default);
+        var options = new CSharpCompilationOptions(
+            OutputKind.DynamicallyLinkedLibrary,
+            publicSign: useFrameworkIdentity,
+            cryptoPublicKey: useFrameworkIdentity ? identity.PublicKey : default
+        );
         var library = Compile(name, "namespace System.Threading.Tasks { public " + declaration + " { } }", options);
         using var image = new System.IO.MemoryStream();
+
         Assert.That(library.Emit(image, cancellationToken: TestContext.CurrentContext.CancellationToken).Success, Is.True);
+
         var reference = MetadataReference.CreateFromImage(image.ToArray());
         var consumer = platform.RemoveReferences(framework).AddReferences(reference);
         var assembly = (IAssemblySymbol)consumer.GetAssemblyOrModuleSymbol(reference)!;
-        var type = assembly.GlobalNamespace.GetNamespaceMembers().Single(static ns => ns.Name == "System")
-            .GetNamespaceMembers().Single(static ns => ns.Name == "Threading")
-            .GetNamespaceMembers().Single(static ns => ns.Name == "Tasks").GetTypeMembers("Task").Single();
+        var type = assembly
+            .GlobalNamespace.GetNamespaceMembers()
+            .Single(static ns => ns.Name == "System")
+            .GetNamespaceMembers()
+            .Single(static ns => ns.Name == "Threading")
+            .GetNamespaceMembers()
+            .Single(static ns => ns.Name == "Tasks")
+            .GetTypeMembers("Task")
+            .Single();
+
         Assert.That(TotalLoweringContext.IsTaskType(type), Is.EqualTo(admitted));
     }
 
@@ -79,23 +119,38 @@ public sealed class FrameworkTypeIdentityTests
     [TestCase("return RuntimeHelpers.Box(ref MemoryMarshal.GetArrayDataReference((byte[])((dynamic)type).Value), type.TypeHandle);", false)]
     [TestCase("return RuntimeHelpers.Box(type: type.TypeHandle, target: ref MemoryMarshal.GetArrayDataReference(bytes));", false)]
     [TestCase("return RuntimeHelpers.Box(ref bytes[0], type.TypeHandle);", false)]
-    [TestCase("return RuntimeHelpers.Box(ref MemoryMarshal.GetArrayDataReference(bytes), ((System.Type)((dynamic)type).Value).TypeHandle);", false)]
+    [TestCase(
+        "return RuntimeHelpers.Box(ref MemoryMarshal.GetArrayDataReference(bytes), ((System.Type)((dynamic)type).Value).TypeHandle);",
+        false
+    )]
     public async Task RuntimeBoxRequiresAFrameworkArrayDataReference(string body, bool admitted)
     {
         System.ArgumentNullException.ThrowIfNull(body);
-        var source = "using System.Runtime.CompilerServices; using System.Runtime.InteropServices; " +
-            "public static class C { public static object Target(System.Type type) { " +
-            "if (System.Nullable.GetUnderlyingType(type) is not null) return null; " +
-            "byte[] bytes = new byte[RuntimeHelpers.SizeOf(type.TypeHandle)]; " + body + " } }";
+
+        var source =
+            "using System.Runtime.CompilerServices; using System.Runtime.InteropServices; "
+            + "public static class C { public static object Target(System.Type type) { "
+            + "if (System.Nullable.GetUnderlyingType(type) is not null) return null; "
+            + "byte[] bytes = new byte[RuntimeHelpers.SizeOf(type.TypeHandle)]; "
+            + body
+            + " } }";
         var (lowered, factory) = await LowerNet10Async(source);
+
         Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
         if (admitted)
         {
-            var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>()
+            var call = lowered
+                .Program.Blocks.SelectMany(static block => block.Instructions)
+                .OfType<IrCallInstruction>()
                 .Single(item => item.Arguments.Length == 2);
             Assert.That(IrOpaqueCallSite.Effects(factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
-            Assert.That(lowered.Program.Blocks.Select(static block => block.Terminator).OfType<IrThrowInstruction>()
-                .Any(static thrown => thrown.ExceptionKind == IrExceptionKind.NullReference), Is.True);
+            Assert.That(
+                lowered
+                    .Program.Blocks.Select(static block => block.Terminator)
+                    .OfType<IrThrowInstruction>()
+                    .Any(static thrown => thrown.ExceptionKind == IrExceptionKind.NullReference),
+                Is.True
+            );
         }
     }
 
@@ -107,16 +162,21 @@ public sealed class FrameworkTypeIdentityTests
         var compilation = TestCompilation.CreateAgainstReferencePack("Consumer", [("Consumer.cs", "public class C { }")]);
         if (!useFramework)
         {
-            var library = Compile(name, "namespace System.Threading { public sealed class Thread { } }",
-                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+            var library = Compile(
+                name,
+                "namespace System.Threading { public sealed class Thread { } }",
+                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+            );
             using var image = new System.IO.MemoryStream();
             Assert.That(library.Emit(image, cancellationToken: TestContext.CurrentContext.CancellationToken).Success, Is.True);
             var reference = compilation.References.Single(static reference =>
-                reference.Display?.EndsWith("System.Threading.Thread.dll", StringComparison.OrdinalIgnoreCase) == true);
+                reference.Display?.EndsWith("System.Threading.Thread.dll", StringComparison.OrdinalIgnoreCase) == true
+            );
             compilation = compilation.ReplaceReference(reference, MetadataReference.CreateFromImage(image.ToArray()));
         }
 
         var thread = compilation.GetTypeByMetadataName(name)!;
+
         Assert.That(thread.ContainingAssembly.Name, Is.EqualTo(name));
         Assert.That(CSharpOperationSemantics.IsBoundFrameworkType(thread, name, compilation), Is.EqualTo(useFramework));
     }
@@ -128,56 +188,104 @@ public sealed class FrameworkTypeIdentityTests
     public async Task Base64UrlAcceptsLocalAndArrayOutputs(string expression, bool admitted)
     {
         System.ArgumentNullException.ThrowIfNull(expression);
-        var (lowered, _) = await LowerNet10Async("using System; using System.Buffers.Text; public class C { " +
-            "public bool Target(ReadOnlySpan<byte> input, Span<byte> output, int[] counts) { " +
-            "int count = 0; try { return " + expression + "; } catch { return false; } } }");
+
+        var (lowered, _) = await LowerNet10Async(
+            "using System; using System.Buffers.Text; public class C { "
+                + "public bool Target(ReadOnlySpan<byte> input, Span<byte> output, int[] counts) { "
+                + "int count = 0; try { return "
+                + expression
+                + "; } catch { return false; } } }"
+        );
+
         Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
     }
 
-    [TestCase("System.Buffers.OperationStatus Target(System.ReadOnlySpan<char> text, System.Span<byte> bytes, out int consumed, out int written) => System.Convert.FromHexString(text, bytes, out consumed, out written);", true)]
-    [TestCase("System.Buffers.OperationStatus Target(System.ReadOnlySpan<byte> text, System.Span<byte> bytes, out int consumed) => System.Convert.FromHexString(text, bytes, out consumed, out _);", true)]
-    [TestCase("System.Buffers.OperationStatus Target(System.ReadOnlySpan<char> text, System.Span<byte> bytes, out int count) => System.Convert.FromHexString(text, bytes, out count, out count);", false)]
-    [TestCase("System.Buffers.OperationStatus Target(System.ReadOnlySpan<char> text, System.Span<byte> bytes, int[] counts, out int written) => System.Convert.FromHexString(text, bytes, out counts[0], out written);", true)]
-    [TestCase("""
-            bool Target(System.ReadOnlySpan<byte> utf8Bytes, out System.ReadOnlySpan<byte> value, out int bytesConsumed)
+    [TestCase(
+        "System.Buffers.OperationStatus Target(System.ReadOnlySpan<char> text, System.Span<byte> bytes, out int consumed, out int written) => System.Convert.FromHexString(text, bytes, out consumed, out written);",
+        true
+    )]
+    [TestCase(
+        "System.Buffers.OperationStatus Target(System.ReadOnlySpan<byte> text, System.Span<byte> bytes, out int consumed) => System.Convert.FromHexString(text, bytes, out consumed, out _);",
+        true
+    )]
+    [TestCase(
+        "System.Buffers.OperationStatus Target(System.ReadOnlySpan<char> text, System.Span<byte> bytes, out int count) => System.Convert.FromHexString(text, bytes, out count, out count);",
+        false
+    )]
+    [TestCase(
+        "System.Buffers.OperationStatus Target(System.ReadOnlySpan<char> text, System.Span<byte> bytes, int[] counts, out int written) => System.Convert.FromHexString(text, bytes, out counts[0], out written);",
+        true
+    )]
+    [TestCase(
+        """
+        bool Target(System.ReadOnlySpan<byte> utf8Bytes, out System.ReadOnlySpan<byte> value, out int bytesConsumed)
+        {
+            var maxLength = (utf8Bytes.Length + 1) / 2;
+            var buffer = new byte[maxLength];
+            var status = System.Convert.FromHexString(utf8Bytes, buffer, out bytesConsumed, out var bytesWritten);
+            if (status != System.Buffers.OperationStatus.Done)
             {
-                var maxLength = (utf8Bytes.Length + 1) / 2;
-                var buffer = new byte[maxLength];
-                var status = System.Convert.FromHexString(utf8Bytes, buffer, out bytesConsumed, out var bytesWritten);
-                if (status != System.Buffers.OperationStatus.Done)
-                {
-                    value = default;
-                    return false;
-                }
-                value = System.MemoryExtensions.AsSpan(buffer, 0, bytesWritten);
-                return true;
+                value = default;
+                return false;
             }
-            """, true)]
+            value = System.MemoryExtensions.AsSpan(buffer, 0, bytesWritten);
+            return true;
+        }
+        """,
+        true
+    )]
     public async Task DecodingHexadecimalUsesDistinctCountStorage(string member, bool admitted)
     {
         System.ArgumentNullException.ThrowIfNull(member);
-        var (lowered, _) = await LowerNet10Async("public static class Subject { public static " + member + " }", admitsReferenceParameters: true);
+
+        var (lowered, _) = await LowerNet10Async(
+            "public static class Subject { public static " + member + " }",
+            admitsReferenceParameters: true
+        );
+
         Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
     }
 
-    private static async Task<(FrontendProgramLoweringResult Lowered, IrFactory Factory)> LowerNet10Async(string source, bool admitsReferenceParameters = false)
+    private static async Task<(FrontendProgramLoweringResult Lowered, IrFactory Factory)> LowerNet10Async(
+        string source,
+        bool admitsReferenceParameters = false
+    )
     {
         System.ArgumentNullException.ThrowIfNull(source);
         var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.Preview), "framework.cs");
-        var directory = Directory.GetDirectories("/usr/share/dotnet/packs/Microsoft.NETCore.App.Ref", "10.*").Order(StringComparer.Ordinal).Last();
-        var references = Directory.GetFiles(Path.Combine(directory, "ref", "net10.0"), "*.dll")
+        var directory = Directory
+            .GetDirectories("/usr/share/dotnet/packs/Microsoft.NETCore.App.Ref", "10.*")
+            .Order(StringComparer.Ordinal)
+            .Last();
+        var references = Directory
+            .GetFiles(Path.Combine(directory, "ref", "net10.0"), "*.dll")
             .Select(static path => MetadataReference.CreateFromFile(path));
-        var compilation = CSharpCompilation.Create("FrameworkSubject", [tree], references,
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var compilation = CSharpCompilation.Create(
+            "FrameworkSubject",
+            [tree],
+            references,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
         Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
-        var method = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var method = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+            .DescendantNodes()
+            .OfType<MethodDeclarationSyntax>()
+            .Single();
         var model = compilation.GetSemanticModel(tree);
         var factory = new IrFactory();
         var context = new TotalLoweringContext(factory, (IMethodSymbol)model.GetDeclaredSymbol(method)!)
-        { AdmitsReferenceParameters = admitsReferenceParameters };
+        {
+            AdmitsReferenceParameters = admitsReferenceParameters,
+        };
         var graph = ControlFlowGraph.Create(method, model)!;
-        var lowered = RoslynProgramLowering.LowerCandidate(graph, context, static _ => true, null,
-            TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
+        var lowered = RoslynProgramLowering.LowerCandidate(
+            graph,
+            context,
+            static _ => true,
+            null,
+            TestContext.CurrentContext.CancellationToken,
+            opaqueCalls: true
+        );
         return (lowered, factory);
     }
 
@@ -186,26 +294,43 @@ public sealed class FrameworkTypeIdentityTests
     public void ATypeOfAnEcmaSignedMscorlibIsAFrameworkType()
     {
         var key = new byte[] { 0, 0, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0 };
-        var library = Compile("mscorlib", "namespace System { public sealed class Sample { } }",
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, publicSign: true,
-                cryptoPublicKey: System.Collections.Immutable.ImmutableArray.Create(key)));
+        var library = Compile(
+            "mscorlib",
+            "namespace System { public sealed class Sample { } }",
+            new CSharpCompilationOptions(
+                OutputKind.DynamicallyLinkedLibrary,
+                publicSign: true,
+                cryptoPublicKey: System.Collections.Immutable.ImmutableArray.Create(key)
+            )
+        );
         // The platform's own mscorlib facade has the same identity and would hide this one.
         var platform = Compile("Consumer", "public class C { }", new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         // A compiled reference: a source one would count its types as user code.
         using var image = new System.IO.MemoryStream();
+
         Assert.That(library.Emit(image, cancellationToken: TestContext.CurrentContext.CancellationToken).Success, Is.True);
-        var compilation = platform.RemoveReferences(platform.References.Where(static reference =>
-                reference.Display?.EndsWith("mscorlib.dll", System.StringComparison.OrdinalIgnoreCase) == true))
+
+        var compilation = platform
+            .RemoveReferences(
+                platform.References.Where(static reference =>
+                    reference.Display?.EndsWith("mscorlib.dll", System.StringComparison.OrdinalIgnoreCase) == true
+                )
+            )
             .AddReferences(MetadataReference.CreateFromImage(image.ToArray()));
 
-        Assert.That(CSharpOperationSemantics.IsBoundFrameworkType(compilation.GetTypeByMetadataName("System.Sample"), "System.Sample", compilation),
-            Is.True);
+        Assert.That(
+            CSharpOperationSemantics.IsBoundFrameworkType(compilation.GetTypeByMetadataName("System.Sample"), "System.Sample", compilation),
+            Is.True
+        );
     }
 
     private static CSharpCompilation Compile(string name, string source, CSharpCompilationOptions options)
     {
-        var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.Preview),
-            cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var tree = CSharpSyntaxTree.ParseText(
+            source,
+            new CSharpParseOptions(LanguageVersion.Preview),
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
         return CSharpCompilation.Create(name, [tree], TestMetadataReferences.Platform, options);
     }
 }

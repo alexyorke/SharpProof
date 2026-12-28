@@ -20,18 +20,25 @@ public sealed class PatternChildAdmissionCoverageTests
     public void IntegerListPatternsReplayAgainstCompiledCode(string pattern)
     {
         ArgumentNullException.ThrowIfNull(pattern);
+
         using var subject = TypedProgramSubject.Create($"bool Target(int[] a) => a is {pattern};");
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+
         var entry = subject.Context.Parameters.Single().Entry;
         var type = subject.Factory.GetVariableInfo(entry).Type;
         var inputs = new int[]?[] { null, [], [1], [3], [1, 3], [1, 2, 3], [0, 1, 2, 3], [1, 2, 3, 4] };
         foreach (var input in inputs)
         {
-            var value = input == null ? subject.Factory.CreateNullValue(type)
-                : subject.Factory.CreateSequenceValue(type, input.Select(n => subject.Factory.CreateIntegerValue(n)));
-            var replay = new IrProgramInterpreter(subject.Factory).Execute(lowering.Program,
-                ImmutableDictionary<IrVarId, IrValue>.Empty.Add(entry, value));
+            var value =
+                input == null
+                    ? subject.Factory.CreateNullValue(type)
+                    : subject.Factory.CreateSequenceValue(type, input.Select(n => subject.Factory.CreateIntegerValue(n)));
+            var replay = new IrProgramInterpreter(subject.Factory).Execute(
+                lowering.Program,
+                ImmutableDictionary<IrVarId, IrValue>.Empty.Add(entry, value)
+            );
             Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
             Assert.That(replay.ConsumedApproximation, Is.False);
             Assert.That(replay.ReturnValue!.Boolean, Is.EqualTo(subject.Invoke([input!])));
@@ -45,7 +52,9 @@ public sealed class PatternChildAdmissionCoverageTests
     public void IntegerListBindingsKeepTheirRefusal(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
+
         using var subject = TypedProgramSubject.Create(member);
+
         Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
     }
 
@@ -57,23 +66,32 @@ public sealed class PatternChildAdmissionCoverageTests
     public void IntegerListDesignationReturnsOriginalArrayOnlyOnMatch(string pattern)
     {
         ArgumentNullException.ThrowIfNull(pattern);
+
         using var subject = TypedProgramSubject.Create($"int[] Target(int[] a) => a is {pattern} matched ? matched : null;");
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+
         var entry = subject.Context.Parameters.Single().Entry;
         var type = subject.Factory.GetVariableInfo(entry).Type;
         var inputs = new int[]?[] { null, [], [1], [3], [1, 3], [1, 2, 3], [0, 1, 2, 3], [1, 2, 3, 4] };
         foreach (var input in inputs)
         {
-            var value = input == null ? subject.Factory.CreateNullValue(type)
-                : subject.Factory.CreateSequenceValue(type, input.Select(n => subject.Factory.CreateIntegerValue(n)));
-            var replay = new IrProgramInterpreter(subject.Factory).Execute(lowering.Program,
-                ImmutableDictionary<IrVarId, IrValue>.Empty.Add(entry, value));
+            var value =
+                input == null
+                    ? subject.Factory.CreateNullValue(type)
+                    : subject.Factory.CreateSequenceValue(type, input.Select(n => subject.Factory.CreateIntegerValue(n)));
+            var replay = new IrProgramInterpreter(subject.Factory).Execute(
+                lowering.Program,
+                ImmutableDictionary<IrVarId, IrValue>.Empty.Add(entry, value)
+            );
             Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
             Assert.That(replay.ConsumedApproximation, Is.False);
             var expected = subject.Invoke([input!]);
             if (expected == null)
-            { Assert.That(replay.ReturnValue!.Kind, Is.EqualTo(IrValueKind.Null)); }
+            {
+                Assert.That(replay.ReturnValue!.Kind, Is.EqualTo(IrValueKind.Null));
+            }
             else
             {
                 Assert.That(expected, Is.SameAs(input));
@@ -91,18 +109,25 @@ public sealed class PatternChildAdmissionCoverageTests
     {
         ArgumentNullException.ThrowIfNull(pattern);
         ArgumentNullException.ThrowIfNull(result);
+
         using var subject = TypedProgramSubject.Create($"int Target(int[] a) => a is {pattern} ? {result} : -1;");
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+
         var entry = subject.Context.Parameters.Single().Entry;
         var type = subject.Factory.GetVariableInfo(entry).Type;
         var inputs = new int[]?[] { null, [], [1], [3], [1, 3], [1, 2, 3], [0, 1, 2, 3], [1, 2, 3, 4] };
         foreach (var input in inputs)
         {
-            var value = input == null ? subject.Factory.CreateNullValue(type)
-                : subject.Factory.CreateSequenceValue(type, input.Select(n => subject.Factory.CreateIntegerValue(n)));
-            var replay = new IrProgramInterpreter(subject.Factory).Execute(lowering.Program,
-                ImmutableDictionary<IrVarId, IrValue>.Empty.Add(entry, value));
+            var value =
+                input == null
+                    ? subject.Factory.CreateNullValue(type)
+                    : subject.Factory.CreateSequenceValue(type, input.Select(n => subject.Factory.CreateIntegerValue(n)));
+            var replay = new IrProgramInterpreter(subject.Factory).Execute(
+                lowering.Program,
+                ImmutableDictionary<IrVarId, IrValue>.Empty.Add(entry, value)
+            );
             Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
             Assert.That(replay.ConsumedApproximation, Is.False);
             Assert.That(replay.ReturnValue!.Integer, Is.EqualTo(subject.Invoke([input!])));
@@ -114,11 +139,22 @@ public sealed class PatternChildAdmissionCoverageTests
     public void IntegerListPatternsRespectApproximateElementReads(string pattern)
     {
         ArgumentNullException.ThrowIfNull(pattern);
+
         using var subject = TypedProgramSubject.Create($"bool Target(int[] a) => a is {pattern};");
-        var lowering = RoslynProgramLowering.LowerCandidate(subject.Graph, subject.Context, static _ => true, null,
-            TestContext.CurrentContext.CancellationToken, opaqueCalls: true, approximateElementReads: true);
+        var lowering = RoslynProgramLowering.LowerCandidate(
+            subject.Graph,
+            subject.Context,
+            static _ => true,
+            null,
+            TestContext.CurrentContext.CancellationToken,
+            opaqueCalls: true,
+            approximateElementReads: true
+        );
+
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+
         var instructions = lowering.Program.Blocks.SelectMany(static block => block.Instructions);
+
         Assert.That(instructions.OfType<IrHavocInstruction>().Count(), Is.EqualTo(2));
     }
 
@@ -141,8 +177,11 @@ public sealed class PatternChildAdmissionCoverageTests
     {
         using var subject = TypedProgramSubject.Create($"bool Target(string s) => s is {pattern};");
         var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+
         var instructions = lowered.Program.Blocks.SelectMany(block => block.Instructions).ToArray();
+
         Assert.That(instructions.OfType<IrAllocationInstruction>(), Is.Empty);
         Assert.That(instructions.OfType<IrCallInstruction>(), Is.Empty);
         Assert.That(instructions.OfType<IrHavocInstruction>().Any(), Is.EqualTo(testsCharacters));
@@ -158,6 +197,7 @@ public sealed class PatternChildAdmissionCoverageTests
     public void StringListPatternsUseUtf16UnitsAndDoNotThrowForNullOrShortStrings(string pattern, string? text, bool expected)
     {
         using var subject = TypedProgramSubject.Create($"bool Target(string s) => s is {pattern};");
+
         Assert.That(subject.Invoke([text!]), Is.EqualTo(expected));
     }
 
@@ -166,19 +206,26 @@ public sealed class PatternChildAdmissionCoverageTests
     public void AStringSuffixIsBoundOnlyAfterThePrefixMatches(string pattern)
     {
         ArgumentNullException.ThrowIfNull(pattern);
+
         using var subject = TypedProgramSubject.Create($"bool Target(string s) => s is {pattern} && rest.Length > 0;");
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+
         var entry = subject.Context.Parameters.Single().Entry;
         foreach (var text in new string?[] { null, "" })
         {
-            var input = text == null ? subject.Factory.CreateNullValue(subject.Factory.StringType) : subject.Factory.CreateStringValue(text);
-            var replay = new IrProgramInterpreter(subject.Factory).Execute(lowering.Program,
-                ImmutableDictionary<IrVarId, IrValue>.Empty.Add(entry, input));
+            var input =
+                text == null ? subject.Factory.CreateNullValue(subject.Factory.StringType) : subject.Factory.CreateStringValue(text);
+            var replay = new IrProgramInterpreter(subject.Factory).Execute(
+                lowering.Program,
+                ImmutableDictionary<IrVarId, IrValue>.Empty.Add(entry, input)
+            );
             Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
             Assert.That(replay.ReturnValue!.Boolean, Is.EqualTo(subject.Invoke([text!])));
         }
         var calls = lowering.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>();
+
         Assert.That(IrOpaqueCallSite.Effects(subject.Factory, calls.Single().Operation), Is.EqualTo(IrOpaqueCallEffects.Allocates));
         Assert.That(subject.LowerSourceCalls(false, opaqueCalls: false).IsExact, Is.False);
     }
@@ -194,6 +241,7 @@ public sealed class PatternChildAdmissionCoverageTests
     public void StringListPatternAdmissionExcludesBindingsAndOtherReceivers(string member)
     {
         using var subject = TypedProgramSubject.Create(member);
+
         Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
     }
 
@@ -204,17 +252,25 @@ public sealed class PatternChildAdmissionCoverageTests
     public void StringListElementDeclarationsUseTypedCharacterReads(string pattern, int expectedReads)
     {
         ArgumentNullException.ThrowIfNull(pattern);
+
         using var subject = TypedProgramSubject.Create($"bool Target(string s) => s is {pattern};");
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+
         var instructions = lowering.Program.Blocks.SelectMany(block => block.Instructions).ToArray();
+
         Assert.That(instructions.OfType<IrAllocationInstruction>(), Is.Empty);
         Assert.That(instructions.OfType<IrCallInstruction>(), Is.Empty);
-        var reads = instructions.OfType<IrHavocInstruction>()
+
+        var reads = instructions
+            .OfType<IrHavocInstruction>()
             .SelectMany(havoc => havoc.Variables)
             .Select(variable => subject.Factory.GetVariableInfo(variable).Type)
             .Where(type => subject.Factory.GetTypeInfo(type) is { Width: 16, Signed: false });
+
         Assert.That(reads.Count(), Is.EqualTo(expectedReads));
+
         var entry = subject.Context.Parameters.Single().Entry;
         var options = new IrProgramReplayOptions(request =>
         {
@@ -225,9 +281,15 @@ public sealed class PatternChildAdmissionCoverageTests
         });
         foreach (var text in new string?[] { null, "" })
         {
-            var input = text == null ? subject.Factory.CreateNullValue(subject.Factory.StringType) : subject.Factory.CreateStringValue(text);
-            var replay = new IrProgramInterpreter(subject.Factory).Execute(lowering.Program,
-                ImmutableDictionary<IrVarId, IrValue>.Empty.Add(entry, input), 10000, options, TestContext.CurrentContext.CancellationToken);
+            var input =
+                text == null ? subject.Factory.CreateNullValue(subject.Factory.StringType) : subject.Factory.CreateStringValue(text);
+            var replay = new IrProgramInterpreter(subject.Factory).Execute(
+                lowering.Program,
+                ImmutableDictionary<IrVarId, IrValue>.Empty.Add(entry, input),
+                10000,
+                options,
+                TestContext.CurrentContext.CancellationToken
+            );
             Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
             Assert.That(replay.ReturnValue!.Boolean, Is.EqualTo(subject.Invoke([text!])));
         }
@@ -240,13 +302,19 @@ public sealed class PatternChildAdmissionCoverageTests
     public void StringListDesignationPreservesTheMatchedReference(string pattern, string? text)
     {
         ArgumentNullException.ThrowIfNull(pattern);
+
         using var subject = TypedProgramSubject.Create($"string Target(string s) => s is {pattern} matched ? matched : null;");
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+
         var entry = subject.Context.Parameters.Single().Entry;
         var input = text == null ? subject.Factory.CreateNullValue(subject.Factory.StringType) : subject.Factory.CreateStringValue(text);
-        var replay = new IrProgramInterpreter(subject.Factory).Execute(lowering.Program,
-            ImmutableDictionary<IrVarId, IrValue>.Empty.Add(entry, input));
+        var replay = new IrProgramInterpreter(subject.Factory).Execute(
+            lowering.Program,
+            ImmutableDictionary<IrVarId, IrValue>.Empty.Add(entry, input)
+        );
+
         Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
         Assert.That(replay.ConsumedApproximation, Is.False);
         Assert.That(replay.ReturnValue!.Payload, Is.SameAs(subject.Invoke([text!])));
@@ -267,19 +335,26 @@ public sealed class PatternChildAdmissionCoverageTests
     public void CharacterArrayPatternsReplayUtf16CodeUnits(string pattern)
     {
         ArgumentNullException.ThrowIfNull(pattern);
+
         using var subject = TypedProgramSubject.Create($"bool Target(char[] a) => a is {pattern};");
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+
         var entry = subject.Context.Parameters.Single().Entry;
         var type = subject.Factory.GetVariableInfo(entry).Type;
         var element = subject.Factory.GetTypeInfo(type).ElementType!.Value;
         var inputs = new char[]?[] { null, [], ['a'], ['z'], ['a', 'z'], ['a', 'b', 'z'], ['b', 'z'], [char.MaxValue], ['\ud800'] };
         foreach (var input in inputs)
         {
-            var value = input == null ? subject.Factory.CreateNullValue(type)
-                : subject.Factory.CreateSequenceValue(type, input.Select(c => subject.Factory.CreateIntegerValue(element, (long)c)));
-            var replay = new IrProgramInterpreter(subject.Factory).Execute(lowering.Program,
-                ImmutableDictionary<IrVarId, IrValue>.Empty.Add(entry, value));
+            var value =
+                input == null
+                    ? subject.Factory.CreateNullValue(type)
+                    : subject.Factory.CreateSequenceValue(type, input.Select(c => subject.Factory.CreateIntegerValue(element, (long)c)));
+            var replay = new IrProgramInterpreter(subject.Factory).Execute(
+                lowering.Program,
+                ImmutableDictionary<IrVarId, IrValue>.Empty.Add(entry, value)
+            );
             Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
             Assert.That(replay.ConsumedApproximation, Is.False);
             Assert.That(replay.ReturnValue!.Boolean, Is.EqualTo(subject.Invoke([input!])));
@@ -295,18 +370,25 @@ public sealed class PatternChildAdmissionCoverageTests
     public void BooleanArrayPatternsReplayAgainstCompiledCode(string pattern)
     {
         ArgumentNullException.ThrowIfNull(pattern);
+
         using var subject = TypedProgramSubject.Create($"bool Target(bool[] a) => a is {pattern};");
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+
         var entry = subject.Context.Parameters.Single().Entry;
         var type = subject.Factory.GetVariableInfo(entry).Type;
         var inputs = new bool[]?[] { null, [], [true], [false], [true, false], [false, true], [true, true, false], [false, false] };
         foreach (var input in inputs)
         {
-            var value = input == null ? subject.Factory.CreateNullValue(type)
-                : subject.Factory.CreateSequenceValue(type, input.Select(subject.Factory.CreateBooleanValue));
-            var replay = new IrProgramInterpreter(subject.Factory).Execute(lowering.Program,
-                ImmutableDictionary<IrVarId, IrValue>.Empty.Add(entry, value));
+            var value =
+                input == null
+                    ? subject.Factory.CreateNullValue(type)
+                    : subject.Factory.CreateSequenceValue(type, input.Select(subject.Factory.CreateBooleanValue));
+            var replay = new IrProgramInterpreter(subject.Factory).Execute(
+                lowering.Program,
+                ImmutableDictionary<IrVarId, IrValue>.Empty.Add(entry, value)
+            );
             Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
             Assert.That(replay.ConsumedApproximation, Is.False);
             Assert.That(replay.ReturnValue!.Boolean, Is.EqualTo(subject.Invoke([input!])));
@@ -317,25 +399,38 @@ public sealed class PatternChildAdmissionCoverageTests
     public async Task ActualPatternInputKeepsUnboxingClosureAndIntegerReplayControl()
     {
         using var rejected = TypedProgramSubject.Create("bool Target(object value) => (int)(decimal)value is >= 0;");
+
         Assert.That(rejected.Invoke([0m]), Is.True);
+
         var tree = rejected.Compilation.SyntaxTrees.Single();
-        var pattern = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<IsPatternExpressionSyntax>().Single();
+        var pattern = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+            .DescendantNodes()
+            .OfType<IsPatternExpressionSyntax>()
+            .Single();
         var operation = rejected.Compilation.GetSemanticModel(tree).GetOperation(pattern)!;
         var builder = new IrProgramBuilder(rejected.Factory);
         var entry = builder.CreateBlock("entry");
         builder.SetEntry(entry);
         var child = new RoslynTotalExpressionLowerer(rejected.Context, builder).LowerBodyValue(operation, entry);
+
         Assert.That(child.Classification.IsExact, Is.False);
         Assert.That(child.Classification.Abstention, Is.EqualTo(FrontendAbstention.UnsupportedType));
+
         var rejectedProgram = rejected.Lower();
+
         Assert.That(rejectedProgram.IsExact, Is.False);
         Assert.That(rejectedProgram.ConstructionLimitExceeded, Is.False);
 
         using var supported = TypedProgramSubject.Create("bool Target(int value) => value is >= 0;");
+
         Assert.That(supported.Invoke([0]), Is.True);
+
         var lowering = supported.Lower();
+
         Assert.That(lowering.IsExact, Is.True);
+
         var execution = supported.Execute(lowering, [0]);
+
         Assert.That(execution.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
         Assert.That(execution.ReturnValue!.Boolean, Is.True);
     }

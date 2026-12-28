@@ -14,15 +14,20 @@ public sealed class IdeEditingResilienceTests
 {
     private static readonly ImmutableArray<(string Name, string Source)> BrokenSyntaxFixtures =
     [
-        ("HalfTypedMethod", """
+        (
+            "HalfTypedMethod",
+            """
             using SharpProof.Attributes;
             public static class HalfTyped
             {
                 public static int Compute(int x)
                 {
                     Contract.Requires(x >
-            """),
-        ("MissingBracesAndSemicolons", """
+            """
+        ),
+        (
+            "MissingBracesAndSemicolons",
+            """
             using SharpProof.Attributes;
             public class MissingDelimiters
             {
@@ -31,8 +36,11 @@ public sealed class IdeEditingResilienceTests
                 {
                     var sum = a + b
                     return sum +
-            """),
-        ("BrokenAttributes", """
+            """
+        ),
+        (
+            "BrokenAttributes",
+            """
             using SharpProof.Attributes;
             public static class BrokenAttrs
             {
@@ -43,8 +51,11 @@ public sealed class IdeEditingResilienceTests
                 [ZeroAllocations(]
                 public static int Run(int x) => x;
             }
-            """),
-        ("IncompleteContractIntrinsics", """
+            """
+        ),
+        (
+            "IncompleteContractIntrinsics",
+            """
             using SharpProof.Attributes;
             public static class IncompleteContracts
             {
@@ -59,8 +70,11 @@ public sealed class IdeEditingResilienceTests
                     return x;
                 }
             }
-            """),
-        ("UnresolvedTypesAndMissingUsings", """
+            """
+        ),
+        (
+            "UnresolvedTypesAndMissingUsings",
+            """
             public static class Unresolved
             {
                 [EnforcePure]
@@ -72,8 +86,11 @@ public sealed class IdeEditingResilienceTests
                     return new MissingReturnType(input);
                 }
             }
-            """),
-        ("BrokenContractForCompanion", """
+            """
+        ),
+        (
+            "BrokenContractForCompanion",
+            """
             using SharpProof.Attributes;
             public interface IBrokenTarget
             {
@@ -86,8 +103,11 @@ public sealed class IdeEditingResilienceTests
                 public static int Run(IBrokenTarget self, int x)
                 {
                     Contract.Requires(x > 0
-            """),
-        ("MalformedXmlDocComments", """
+            """
+        ),
+        (
+            "MalformedXmlDocComments",
+            """
             using SharpProof.Attributes;
             public static class MalformedDocs
             {
@@ -95,9 +115,10 @@ public sealed class IdeEditingResilienceTests
                 /// <returns>Unclosed
                 public static int Get([InRange(1, 50)] int page) => page
             }
-            """),
+            """
+        ),
         ("EmptyAndWhitespaceOnly", "   \n\t\n   "),
-        ("GibberishTokens", "public static {{{ [ContractFor(typeof(int] ))) Contract.Requires(;;;")
+        ("GibberishTokens", "public static {{{ [ContractFor(typeof(int] ))) Contract.Requires(;;;"),
     ];
 
     [Test]
@@ -107,16 +128,14 @@ public sealed class IdeEditingResilienceTests
         foreach (var (name, source) in BrokenSyntaxFixtures)
         {
             var compilation = CreateCompilation(source, name + ".cs");
-            var diagnostics = await RunAnalyzerWithoutThrowingAsync(
-                compilation,
-                analyzer,
-                TestContext.CurrentContext.CancellationToken);
+            var diagnostics = await RunAnalyzerWithoutThrowingAsync(compilation, analyzer, TestContext.CurrentContext.CancellationToken);
 
             Assert.That(
                 diagnostics.Where(static d => d.Id == "AD0001"),
                 Is.Empty,
-                $"SharpProofAnalyzer threw an unhandled exception (AD0001) on fixture '{name}': " +
-                string.Join(Environment.NewLine, diagnostics.Where(static d => d.Id == "AD0001")));
+                $"SharpProofAnalyzer threw an unhandled exception (AD0001) on fixture '{name}': "
+                    + string.Join(Environment.NewLine, diagnostics.Where(static d => d.Id == "AD0001"))
+            );
         }
     }
 
@@ -127,16 +146,14 @@ public sealed class IdeEditingResilienceTests
         foreach (var (name, source) in BrokenSyntaxFixtures)
         {
             var compilation = CreateCompilation(source, name + ".cs");
-            var diagnostics = await RunAnalyzerWithoutThrowingAsync(
-                compilation,
-                analyzer,
-                TestContext.CurrentContext.CancellationToken);
+            var diagnostics = await RunAnalyzerWithoutThrowingAsync(compilation, analyzer, TestContext.CurrentContext.CancellationToken);
 
             Assert.That(
                 diagnostics.Where(static d => d.Id == "AD0001"),
                 Is.Empty,
-                $"FinalCompilationCollectorAnalyzer threw an unhandled exception (AD0001) on fixture '{name}': " +
-                string.Join(Environment.NewLine, diagnostics.Where(static d => d.Id == "AD0001")));
+                $"FinalCompilationCollectorAnalyzer threw an unhandled exception (AD0001) on fixture '{name}': "
+                    + string.Join(Environment.NewLine, diagnostics.Where(static d => d.Id == "AD0001"))
+            );
         }
     }
 
@@ -155,8 +172,11 @@ public sealed class IdeEditingResilienceTests
                 try
                 {
                     var diagnostics = await withAnalyzers.GetAnalyzerDiagnosticsAsync(canceled.Token).ConfigureAwait(false);
-                    Assert.That(diagnostics.Where(static d => d.Id == "AD0001"), Is.Empty,
-                        $"{analyzer.GetType().Name} reported AD0001 on canceled fixture '{name}'.");
+                    Assert.That(
+                        diagnostics.Where(static d => d.Id == "AD0001"),
+                        Is.Empty,
+                        $"{analyzer.GetType().Name} reported AD0001 on canceled fixture '{name}'."
+                    );
                 }
                 catch (OperationCanceledException)
                 {
@@ -171,25 +191,30 @@ public sealed class IdeEditingResilienceTests
         var tree = CSharpSyntaxTree.ParseText(
             source,
             new CSharpParseOptions(LanguageVersion.Preview, documentationMode: DocumentationMode.Parse),
-            filePath);
+            filePath
+        );
         return CSharpCompilation.Create(
             "IdeResilienceFixture",
             [tree],
             TestMetadataReferences.WithSharpProof,
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
     }
 
     private static async Task<ImmutableArray<Diagnostic>> RunAnalyzerWithoutThrowingAsync(
         CSharpCompilation compilation,
         DiagnosticAnalyzer analyzer,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken
+    )
     {
         var options = new AnalyzerOptions(
             additionalFiles: [],
             optionsProvider: new DictionaryAnalyzerConfigOptionsProvider(
-                ImmutableDictionary<string, string>.Empty
-                    .Add("build_property.SharpProofProfile", "strict")
-                    .Add("build_property.SharpProofFeatures", "all")));
+                ImmutableDictionary<string, string>
+                    .Empty.Add("build_property.SharpProofProfile", "strict")
+                    .Add("build_property.SharpProofFeatures", "all")
+            )
+        );
         var withAnalyzers = compilation.WithAnalyzers([analyzer], options);
         return await withAnalyzers.GetAnalyzerDiagnosticsAsync(cancellationToken).ConfigureAwait(false);
     }

@@ -6,6 +6,4 @@ using SharpProof.Ir;
 namespace SharpProof.Frontend.Test;
 
 [TestFixture]
-public sealed class SourceStatementBoundaryCoverageTests
-{
-}
+public sealed class SourceStatementBoundaryCoverageTests { }

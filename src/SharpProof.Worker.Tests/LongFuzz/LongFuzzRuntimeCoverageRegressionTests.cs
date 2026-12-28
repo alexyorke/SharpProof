@@ -31,9 +31,14 @@ public sealed class LongFuzzRuntimeCoverageRegressionTests
     [TestCase(4, false, ">=", 4)]
     [TestCase(4, true, "<=", 4)]
     public async Task SourceStringLengthSamplesPreserveValidClaimsAndObserveInvalidClaims(
-        int length, bool reversed, string operation, int boundary)
+        int length,
+        bool reversed,
+        string operation,
+        int boundary
+    )
     {
         System.ArgumentNullException.ThrowIfNull(operation);
+
         foreach (var valid in ClaimValidity)
         {
             var comparison = reversed ? $"{boundary} {operation} s.Length" : $"s.Length {operation} {boundary}";
@@ -56,9 +61,16 @@ public sealed class LongFuzzRuntimeCoverageRegressionTests
                 }
                 """;
             var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp12));
-            var compilation = CSharpCompilation.Create("SourceLengthWitness", [tree], TestMetadataReferences.WithSharpProof,
-                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary,
-                    optimizationLevel: OptimizationLevel.Release, nullableContextOptions: NullableContextOptions.Enable));
+            var compilation = CSharpCompilation.Create(
+                "SourceLengthWitness",
+                [tree],
+                TestMetadataReferences.WithSharpProof,
+                new CSharpCompilationOptions(
+                    OutputKind.DynamicallyLinkedLibrary,
+                    optimizationLevel: OptimizationLevel.Release,
+                    nullableContextOptions: NullableContextOptions.Enable
+                )
+            );
             TestCompilation.AssertNoErrors(compilation);
             using var image = new MemoryStream();
             Assert.That(compilation.Emit(image).Success, Is.True);
@@ -77,8 +89,7 @@ public sealed class LongFuzzRuntimeCoverageRegressionTests
             {
                 context.Unload();
             }
-            var observed = await AnalyzerPipelineLongFuzzTests.RunCase(source, ContractClaimProgramGenerator.Ensures,
-                static _ => { });
+            var observed = await AnalyzerPipelineLongFuzzTests.RunCase(source, ContractClaimProgramGenerator.Ensures, static _ => { });
             Assert.That(observed.Outcome, Is.EqualTo(valid ? "Proven" : "Refuted"));
             Assert.That(observed.Reason, Is.EqualTo("None"));
             Assert.That(observed.Problems, Is.Empty);
@@ -91,20 +102,30 @@ public sealed class LongFuzzRuntimeCoverageRegressionTests
     {
         const int seed = 449378407;
         var (source, mode, claim) = new ContractClaimProgramGenerator(new Random(seed)).Program();
+
         Assert.That(mode, Is.EqualTo(ContractClaimProgramGenerator.Ensures));
         Assert.That(claim, Is.EqualTo("Contract.Ensures(Contract.Old(x) > 0); requires (s != null && s.Length == 1)"));
-        Assert.That(Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(source))),
+        Assert.That(
+            Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(source))),
             Is.EqualTo("7d2276d0e2ae9cadc6e7b641dbbda21a5bd1a6c410c342e402f895f1f22d2c0e"),
-            "The generated source must match the unchanged hosted finding.");
+            "The generated source must match the unchanged hosted finding."
+        );
+
         var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp12));
-        var compilation = CSharpCompilation.Create("HostedLongFuzzLengthWitness", [tree],
+        var compilation = CSharpCompilation.Create(
+            "HostedLongFuzzLengthWitness",
+            [tree],
             TestMetadataReferences.WithSharpProof,
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary,
+            new CSharpCompilationOptions(
+                OutputKind.DynamicallyLinkedLibrary,
                 optimizationLevel: OptimizationLevel.Release,
-                nullableContextOptions: NullableContextOptions.Enable));
+                nullableContextOptions: NullableContextOptions.Enable
+            )
+        );
         TestCompilation.AssertNoErrors(compilation);
         using var image = new MemoryStream();
         var emission = compilation.Emit(image);
+
         Assert.That(emission.Success, Is.True, string.Join("\n", emission.Diagnostics));
         image.Position = 0;
         var context = new AssemblyLoadContext("HostedLongFuzzLengthWitness", isCollectible: true);
@@ -131,10 +152,14 @@ public sealed class LongFuzzRuntimeCoverageRegressionTests
         {
             TestContext.WriteLine($"{problem.Kind}: {problem.Details}");
         }
+
         Assert.That(observed.Outcome, Is.EqualTo("Refuted"));
         Assert.That(observed.Reason, Is.EqualTo("None"));
-        Assert.That(observed.Problems, Is.Empty,
-            "The runtime observer must find the independently emitted CLR string-length precondition witness.");
+        Assert.That(
+            observed.Problems,
+            Is.Empty,
+            "The runtime observer must find the independently emitted CLR string-length precondition witness."
+        );
     }
 
     [TestCase(4, false)]
@@ -158,8 +183,7 @@ public sealed class LongFuzzRuntimeCoverageRegressionTests
         var formattedLiteral = literal.ToString(System.Globalization.CultureInfo.InvariantCulture);
         foreach (var valid in ClaimValidity)
         {
-            var contract = valid ? $"Contract.Result<int>() == Contract.Old({parameter})"
-                : $"Contract.Result<int>() != {formattedLiteral}";
+            var contract = valid ? $"Contract.Result<int>() == Contract.Old({parameter})" : $"Contract.Result<int>() != {formattedLiteral}";
             var post = valid ? $"r == {entry}" : $"r != {formattedLiteral}";
             var source = $$"""
                 using SharpProof.Attributes;
@@ -178,11 +202,16 @@ public sealed class LongFuzzRuntimeCoverageRegressionTests
                 }
                 """;
             var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp12));
-            var compilation = CSharpCompilation.Create("SourceLiteralWitness", [tree],
+            var compilation = CSharpCompilation.Create(
+                "SourceLiteralWitness",
+                [tree],
                 TestMetadataReferences.WithSharpProof,
-                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary,
+                new CSharpCompilationOptions(
+                    OutputKind.DynamicallyLinkedLibrary,
                     optimizationLevel: OptimizationLevel.Release,
-                    nullableContextOptions: NullableContextOptions.Enable));
+                    nullableContextOptions: NullableContextOptions.Enable
+                )
+            );
             TestCompilation.AssertNoErrors(compilation);
             using var image = new MemoryStream();
             var emission = compilation.Emit(image);
@@ -205,8 +234,7 @@ public sealed class LongFuzzRuntimeCoverageRegressionTests
             {
                 context.Unload();
             }
-            var observed = await AnalyzerPipelineLongFuzzTests.RunCase(source, ContractClaimProgramGenerator.Ensures,
-                static _ => { });
+            var observed = await AnalyzerPipelineLongFuzzTests.RunCase(source, ContractClaimProgramGenerator.Ensures, static _ => { });
             Assert.That(observed.Outcome, Is.EqualTo(valid ? "Proven" : "Refuted"));
             Assert.That(observed.Reason, Is.EqualTo("None"));
             Assert.That(observed.Problems, Is.Empty);
@@ -219,20 +247,30 @@ public sealed class LongFuzzRuntimeCoverageRegressionTests
     {
         const int seed = 449369090;
         var (source, mode, claim) = new ContractClaimProgramGenerator(new Random(seed)).Program();
+
         Assert.That(mode, Is.EqualTo(ContractClaimProgramGenerator.Ensures));
         Assert.That(claim, Is.EqualTo("Contract.Ensures(Contract.Result<int>() != 7);"));
-        Assert.That(Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(source))),
+        Assert.That(
+            Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(source))),
             Is.EqualTo("b3bdf20a39700daed35d28ab2af0c6eccce2d778a2b4f5a4d0da5bce39db6483"),
-            "The generated source must match the unchanged hosted finding.");
+            "The generated source must match the unchanged hosted finding."
+        );
+
         var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp12));
-        var compilation = CSharpCompilation.Create("HostedLongFuzzWitness", [tree],
+        var compilation = CSharpCompilation.Create(
+            "HostedLongFuzzWitness",
+            [tree],
             TestMetadataReferences.WithSharpProof,
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary,
+            new CSharpCompilationOptions(
+                OutputKind.DynamicallyLinkedLibrary,
                 optimizationLevel: OptimizationLevel.Release,
-                nullableContextOptions: NullableContextOptions.Enable));
+                nullableContextOptions: NullableContextOptions.Enable
+            )
+        );
         TestCompilation.AssertNoErrors(compilation);
         using var image = new MemoryStream();
         var emission = compilation.Emit(image);
+
         Assert.That(emission.Success, Is.True, string.Join("\n", emission.Diagnostics));
         image.Position = 0;
         var context = new AssemblyLoadContext("HostedLongFuzzWitness", isCollectible: true);
@@ -257,10 +295,10 @@ public sealed class LongFuzzRuntimeCoverageRegressionTests
         {
             TestContext.WriteLine($"{problem.Kind}: {problem.Details}");
         }
+
         Assert.That(observed.Outcome, Is.EqualTo("Refuted"));
         Assert.That(observed.Reason, Is.EqualTo("None"));
-        Assert.That(observed.Problems, Is.Empty,
-            "The runtime observer must find the independently emitted CLR postcondition witness.");
+        Assert.That(observed.Problems, Is.Empty, "The runtime observer must find the independently emitted CLR postcondition witness.");
     }
 
     [TestCase(3000036, ContractClaimProgramGenerator.DoesNotThrow, typeof(InvalidOperationException))]
@@ -269,22 +307,24 @@ public sealed class LongFuzzRuntimeCoverageRegressionTests
     {
         System.ArgumentNullException.ThrowIfNull(expectedException);
         System.ArgumentNullException.ThrowIfNull(expectedMode);
+
         var (source, mode, _) = new ContractClaimProgramGenerator(new Random(seed)).Program();
+
         Assert.That(mode, Is.EqualTo(expectedMode));
         Assert.That(source, Does.Contain(seed == 3000036 ? "Thrower((y + 5))" : "case 1: case 2: State++;"));
+
         var compilation = TestCompilation.CreateExact("LongFuzzCoverage" + seed, [("Subject.cs", source)]);
         TestCompilation.AssertNoErrors(compilation);
         using var image = new MemoryStream();
         var emission = compilation.Emit(image);
+
         Assert.That(emission.Success, Is.True, string.Join("\n", emission.Diagnostics));
         image.Position = 0;
         var context = new AssemblyLoadContext("LongFuzzCoverage" + seed, isCollectible: true);
         try
         {
             var type = context.LoadFromStream(image).GetType("C")!;
-            ImmutableArray<object?> arguments = seed == 3000036
-                ? [0, -2, null, null]
-                : [0, 0, SingleItem.ToArray(), null];
+            ImmutableArray<object?> arguments = seed == 3000036 ? [0, -2, null, null] : [0, 0, SingleItem.ToArray(), null];
             TargetInvocationException? thrown = null;
             try
             {
@@ -308,6 +348,7 @@ public sealed class LongFuzzRuntimeCoverageRegressionTests
         var run = oracle.GetMethod("Run", BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Static)!;
         var observation = run.Invoke(null, [source, mode])!;
         var violation = (string?)observation.GetType().GetProperty("Violation")!.GetValue(observation);
+
         Assert.That(violation, Is.Not.Null, $"seed {seed}: emitted CLR witness exists but runtime input grid missed it");
     }
 
@@ -319,13 +360,17 @@ public sealed class LongFuzzRuntimeCoverageRegressionTests
     {
         System.ArgumentNullException.ThrowIfNull(expectedMode);
         System.ArgumentNullException.ThrowIfNull(sourceMarker);
+
         var (source, mode, _) = new ContractClaimProgramGenerator(new Random(seed)).Program();
+
         Assert.That(mode, Is.EqualTo(expectedMode));
         Assert.That(source, Does.Contain(sourceMarker));
+
         var compilation = TestCompilation.CreateExact("LongFuzzBoundary" + seed, [("Subject.cs", source)]);
         TestCompilation.AssertNoErrors(compilation);
         using var image = new MemoryStream();
         var emission = compilation.Emit(image);
+
         Assert.That(emission.Success, Is.True, string.Join("\n", emission.Diagnostics));
         image.Position = 0;
         var context = new AssemblyLoadContext("LongFuzzBoundary" + seed, isCollectible: true);
@@ -338,7 +383,7 @@ public sealed class LongFuzzRuntimeCoverageRegressionTests
             {
                 3001234 => "abcdefg",
                 3001792 => "abcdef",
-                _ => null
+                _ => null,
             };
             Assert.That((bool)type.GetMethod("Pre")!.Invoke(null, [x, 0, array, value])!, Is.True);
             var target = type.GetMethod("Target")!;
@@ -370,6 +415,7 @@ public sealed class LongFuzzRuntimeCoverageRegressionTests
         var run = oracle.GetMethod("Run", BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Static)!;
         var observation = run.Invoke(null, [source, mode])!;
         var violation = (string?)observation.GetType().GetProperty("Violation")!.GetValue(observation);
+
         Assert.That(violation, Is.Not.Null, $"seed {seed}: compiled CLR witness exists but runtime input grid missed it");
     }
 }

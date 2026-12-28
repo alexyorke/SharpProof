@@ -34,18 +34,21 @@ public sealed class OwnedIrStructuralCandidateTests
             var sequenceType = factory.GetOrCreateSequenceType(factory.IntegerType);
             var leftSequence = factory.CreateVariable("leftSequence", sequenceType);
             var rightSequence = factory.CreateVariable("rightSequence", sequenceType);
-            bindingsBuilder[leftSequence] = factory.CreateSequenceValue(sequenceType,
-                [factory.CreateIntegerValue(4), factory.CreateIntegerValue(5), factory.CreateIntegerValue(6)]);
-            bindingsBuilder[rightSequence] = factory.CreateSequenceValue(sequenceType,
-                [factory.CreateIntegerValue(7), factory.CreateIntegerValue(8), factory.CreateIntegerValue(9)]);
+            bindingsBuilder[leftSequence] = factory.CreateSequenceValue(
+                sequenceType,
+                [factory.CreateIntegerValue(4), factory.CreateIntegerValue(5), factory.CreateIntegerValue(6)]
+            );
+            bindingsBuilder[rightSequence] = factory.CreateSequenceValue(
+                sequenceType,
+                [factory.CreateIntegerValue(7), factory.CreateIntegerValue(8), factory.CreateIntegerValue(9)]
+            );
             accessSelection = factory.Conditional(condition, factory.Variable(leftSequence), factory.Variable(rightSequence));
         }
         var bindings = bindingsBuilder.ToImmutable();
         var term = shape switch
         {
             "negate" => factory.Unary(IrUnaryOperator.Negate, sum),
-            "not" => factory.Unary(IrUnaryOperator.Not,
-                factory.Binary(IrBinaryOperator.AndAlso, condition, nestedCondition)),
+            "not" => factory.Unary(IrUnaryOperator.Not, factory.Binary(IrBinaryOperator.AndAlso, condition, nestedCondition)),
             "add" => factory.Binary(IrBinaryOperator.Add, sum, factory.Integer(2)),
             "comparison" => factory.Binary(IrBinaryOperator.GreaterThan, sum, factory.Integer(0)),
             "integer-conditional" => factory.Conditional(nestedCondition, sum, integer),
@@ -53,11 +56,13 @@ public sealed class OwnedIrStructuralCandidateTests
             "string-conditional" => factory.Conditional(nestedCondition, selection, factory.Variable(other)),
             "cast" => factory.Cast(factory.ObjectType, selection),
             "length" => factory.Length(selection),
-            "sequence" => factory.SequenceAccess(accessSelection,
-                factory.Binary(IrBinaryOperator.Add, factory.Variable(index), factory.Integer(1))),
+            "sequence" => factory.SequenceAccess(
+                accessSelection,
+                factory.Binary(IrBinaryOperator.Add, factory.Variable(index), factory.Integer(1))
+            ),
             "concat" => factory.Binary(IrBinaryOperator.StringConcat, selection, factory.Variable(text)),
             "shared-dag" => factory.Binary(IrBinaryOperator.Add, sum, sum),
-            _ => throw new ArgumentOutOfRangeException(nameof(shape))
+            _ => throw new ArgumentOutOfRangeException(nameof(shape)),
         };
         var candidates = IrStructuralShrinker.GetCandidates(factory, term);
         var repeated = IrStructuralShrinker.GetCandidates(factory, term);
@@ -66,8 +71,11 @@ public sealed class OwnedIrStructuralCandidateTests
 
         Assert.That(interpreter.Evaluate(term, bindings).Status, Is.EqualTo(IrEvaluationStatus.Value), shape);
         Assert.That(candidates, Is.Not.Empty, shape);
-        Assert.That(repeated.Select(static candidate => candidate.Id),
-            Is.EqualTo(candidates.Select(static candidate => candidate.Id)), shape);
+        Assert.That(
+            repeated.Select(static candidate => candidate.Id),
+            Is.EqualTo(candidates.Select(static candidate => candidate.Id)),
+            shape
+        );
         Assert.That(candidates.Select(static candidate => candidate.Id).Distinct().Count(), Is.EqualTo(candidates.Length), shape);
         foreach (var candidate in candidates)
         {
@@ -91,27 +99,34 @@ public sealed class OwnedIrStructuralCandidateTests
         var other = factory.CreateVariable("other", factory.StringType);
         var index = factory.CreateVariable("index", factory.IntegerType);
         var selection = factory.Conditional(factory.Variable(flag), factory.Variable(text), factory.Variable(other));
-        var error = Assert.Throws<ArgumentException>((Action)(() => factory.SequenceAccess(selection,
-            factory.Binary(IrBinaryOperator.Add, factory.Variable(index), factory.Integer(1)))));
+
+        var error = Assert.Throws<ArgumentException>(
+            (Action)(
+                () => factory.SequenceAccess(selection, factory.Binary(IrBinaryOperator.Add, factory.Variable(index), factory.Integer(1)))
+            )
+        );
         Assert.That(error!.ParamName, Is.EqualTo("sequence"));
         Assert.That(error.Message, Does.Contain("Sequence access requires a sequence value"));
     }
 
     private static IEnumerable<TestCaseData> NestedShapes()
     {
-        foreach (var shape in ImmutableArray.Create(
-            "negate",
-            "not",
-            "add",
-            "comparison",
-            "integer-conditional",
-            "boolean-conditional",
-            "string-conditional",
-            "cast",
-            "length",
-            "sequence",
-            "concat",
-            "shared-dag"))
+        foreach (
+            var shape in ImmutableArray.Create(
+                "negate",
+                "not",
+                "add",
+                "comparison",
+                "integer-conditional",
+                "boolean-conditional",
+                "string-conditional",
+                "cast",
+                "length",
+                "sequence",
+                "concat",
+                "shared-dag"
+            )
+        )
         {
             yield return new TestCaseData(shape, false);
             yield return new TestCaseData(shape, true);

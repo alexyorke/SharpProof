@@ -18,14 +18,23 @@ internal sealed class Wave8ExceptionInitializationHiddenBoundaryTests
     public async Task AuthoredInitializationFaultCannotBecomeCompleteExceptionProof(string scenario, bool published)
     {
         System.ArgumentNullException.ThrowIfNull(scenario);
+
         var artifact = CreateAndRun(scenario);
         var preparation = Prepare(artifact);
         if (published)
-        { Assert.That(await Publish(artifact), Is.EqualTo(WorkerClaimOutcome.Unknown)); }
+        {
+            Assert.That(await Publish(artifact), Is.EqualTo(WorkerClaimOutcome.Unknown));
+        }
         else
         {
-            var result = await NativeExceptionEffectVerifier.VerifyAsync(preparation, new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
-            await TestContext.Out.WriteLineAsync($"{scenario}: entryComplete={preparation.Total?.EffectsCompleteAtEntry}; native={result.Outcome?.GetType().Name}/{result.Reason}");
+            var result = await NativeExceptionEffectVerifier.VerifyAsync(
+                preparation,
+                new WorkerBudgets(),
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            );
+            await TestContext.Out.WriteLineAsync(
+                $"{scenario}: entryComplete={preparation.Total?.EffectsCompleteAtEntry}; native={result.Outcome?.GetType().Name}/{result.Reason}"
+            );
             Assert.That(result.Outcome, Is.Not.TypeOf<ProvenOutcome>(), result.Reason.ToString());
         }
     }
@@ -35,15 +44,27 @@ internal sealed class Wave8ExceptionInitializationHiddenBoundaryTests
     public async Task NoFaultInitializationAndExistingCalleeBoundariesStayDistinct(string scenario, WorkerClaimOutcome expected)
     {
         System.ArgumentNullException.ThrowIfNull(scenario);
+
         var artifact = CreateAndRun(scenario);
         var preparation = Prepare(artifact);
-        var result = await NativeExceptionEffectVerifier.VerifyAsync(preparation, new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
-        await TestContext.Out.WriteLineAsync($"{scenario}: entryComplete={preparation.Total?.EffectsCompleteAtEntry}; native={result.Outcome?.GetType().Name}/{result.Reason}");
+        var result = await NativeExceptionEffectVerifier.VerifyAsync(
+            preparation,
+            new WorkerBudgets(),
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+        await TestContext.Out.WriteLineAsync(
+            $"{scenario}: entryComplete={preparation.Total?.EffectsCompleteAtEntry}; native={result.Outcome?.GetType().Name}/{result.Reason}"
+        );
+
         Assert.That(await Publish(artifact), Is.EqualTo(expected));
         if (expected == WorkerClaimOutcome.Proven)
-        { Assert.That(result.Outcome, Is.TypeOf<ProvenOutcome>(), result.Reason.ToString()); }
+        {
+            Assert.That(result.Outcome, Is.TypeOf<ProvenOutcome>(), result.Reason.ToString());
+        }
         else
-        { Assert.That(result.Outcome, Is.Null); }
+        {
+            Assert.That(result.Outcome, Is.Null);
+        }
     }
 
     private static string Source(string scenario)
@@ -51,14 +72,26 @@ internal sealed class Wave8ExceptionInitializationHiddenBoundaryTests
         const string target = "[DoesNotThrow] public static int Target() { return 7; }";
         var declaration = scenario switch
         {
-            "module-owner-fault" => "public static class Boot { static Boot() { throw new System.InvalidOperationException(\"module owner\"); } [System.Runtime.CompilerServices.ModuleInitializer] public static void Init() { } } public static class Subject { " + target + " }",
-            "event-initializer-fault" => "public static class Subject { public static event System.Action? Changed = Fail(); static System.Action Fail() { throw new System.InvalidOperationException(\"event initializer\"); } static Subject() { } " + target + " }",
-            "module-owner-empty" => "public static class Boot { static Boot() { } [System.Runtime.CompilerServices.ModuleInitializer] public static void Init() { } } public static class Subject { " + target + " }",
-            "event-null" => "public static class Subject { public static event System.Action? Changed = null; static Subject() { } " + target + " }",
-            _ => throw new ArgumentOutOfRangeException(nameof(scenario))
+            "module-owner-fault" =>
+                "public static class Boot { static Boot() { throw new System.InvalidOperationException(\"module owner\"); } [System.Runtime.CompilerServices.ModuleInitializer] public static void Init() { } } public static class Subject { "
+                    + target
+                    + " }",
+            "event-initializer-fault" =>
+                "public static class Subject { public static event System.Action? Changed = Fail(); static System.Action Fail() { throw new System.InvalidOperationException(\"event initializer\"); } static Subject() { } "
+                    + target
+                    + " }",
+            "module-owner-empty" =>
+                "public static class Boot { static Boot() { } [System.Runtime.CompilerServices.ModuleInitializer] public static void Init() { } } public static class Subject { "
+                    + target
+                    + " }",
+            "event-null" => "public static class Subject { public static event System.Action? Changed = null; static Subject() { } "
+                + target
+                + " }",
+            _ => throw new ArgumentOutOfRangeException(nameof(scenario)),
         };
         return "using SharpProof.Attributes; " + declaration;
     }
+
     private static CompilerManifestArtifact CreateAndRun(string scenario)
     {
         System.ArgumentNullException.ThrowIfNull(scenario);
@@ -78,7 +111,9 @@ internal sealed class Wave8ExceptionInitializationHiddenBoundaryTests
             object? Invoke()
             {
                 if (scenario is "constructor-fault" or "base-constructor-fault")
-                { return type.GetConstructor(Type.EmptyTypes)!.Invoke(null); }
+                {
+                    return type.GetConstructor(Type.EmptyTypes)!.Invoke(null);
+                }
                 var receiver = scenario == "instance-safe-initializer" ? Activator.CreateInstance(type) : null;
                 return type.GetMethod("Target")!.Invoke(receiver, null);
             }
@@ -88,25 +123,46 @@ internal sealed class Wave8ExceptionInitializationHiddenBoundaryTests
                 Exception? fault = error!.InnerException;
                 Assert.That(fault, Is.TypeOf<TypeInitializationException>());
                 while (fault is TypeInitializationException initialization)
-                { fault = initialization.InnerException; }
+                {
+                    fault = initialization.InnerException;
+                }
                 Assert.That(fault, Is.TypeOf<InvalidOperationException>());
             }
             else
             {
                 Assert.That(Invoke(), Is.EqualTo(7));
                 if (scenario is "module-constant-write" or "instance-safe-initializer")
-                { Assert.That(type.GetField("State")!.GetValue(null), Is.EqualTo(1)); }
+                {
+                    Assert.That(type.GetField("State")!.GetValue(null), Is.EqualTo(1));
+                }
             }
         }
-        finally { context.Unload(); }
-        return CompilerManifestArtifactProducer.Create(compilation, "/project", "net9.0", WorkerFeatureSet.All,
-            new ClaimManifestBuilder(compilation).Build(), WorkerBudgets.DefaultMaximumExpressionDepth, TestContext.CurrentContext.CancellationToken);
+        finally
+        {
+            context.Unload();
+        }
+        return CompilerManifestArtifactProducer.Create(
+            compilation,
+            "/project",
+            "net9.0",
+            WorkerFeatureSet.All,
+            new ClaimManifestBuilder(compilation).Build(),
+            WorkerBudgets.DefaultMaximumExpressionDepth,
+            TestContext.CurrentContext.CancellationToken
+        );
     }
 
     private static CompilerCallablePreparation Prepare(CompilerManifestArtifact artifact)
     {
         System.ArgumentNullException.ThrowIfNull(artifact);
-        CompilerManifestArtifactJson.DeserializePrepared(CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken), out var preparations, cancellationToken: TestContext.CurrentContext.CancellationToken);
+        CompilerManifestArtifactJson.DeserializePrepared(
+            CompilerManifestArtifactJson.SerializeProducerValidated(
+                artifact,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            ),
+            out var preparations,
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
         return preparations.Single(item => item.EffectClaims.Length != 0);
     }
 

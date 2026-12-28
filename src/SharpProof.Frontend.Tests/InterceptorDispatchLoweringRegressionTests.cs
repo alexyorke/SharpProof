@@ -23,14 +23,10 @@ public sealed class InterceptorDispatchLoweringRegressionTests
                 public static long Target(long value) => Helper(value);
             }
             """;
-        var options = new CSharpParseOptions(LanguageVersion.CSharp13)
-            .WithFeatures([
-                new KeyValuePair<string, string>(
-                    "InterceptorsNamespaces", "Interception")]);
-        var callerTree = CSharpSyntaxTree.ParseText(
-            callerSource,
-            options,
-            path: "Caller.cs");
+        var options = new CSharpParseOptions(LanguageVersion.CSharp13).WithFeatures([
+            new KeyValuePair<string, string>("InterceptorsNamespaces", "Interception"),
+        ]);
+        var callerTree = CSharpSyntaxTree.ParseText(callerSource, options, path: "Caller.cs");
         var attributeTree = CSharpSyntaxTree.ParseText(
             """
             namespace System.Runtime.CompilerServices
@@ -46,18 +42,21 @@ public sealed class InterceptorDispatchLoweringRegressionTests
             }
             """,
             options,
-            path: "InterceptsLocationAttribute.cs");
+            path: "InterceptsLocationAttribute.cs"
+        );
         var locationCompilation = CSharpCompilation.Create(
             "InterceptorDispatchLocation",
             [callerTree, attributeTree],
             TestMetadataReferences.Platform,
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
         var callerModel = locationCompilation.GetSemanticModel(callerTree);
         var invocationSyntax = (await callerTree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
             .DescendantNodes()
             .OfType<InvocationExpressionSyntax>()
             .Single();
         var location = callerModel.GetInterceptableLocation(invocationSyntax);
+
         Assert.That(location!.Data!, Is.Not.Null.And.Not.Empty);
 
         var interceptorTree = CSharpSyntaxTree.ParseText(
@@ -72,35 +71,33 @@ public sealed class InterceptorDispatchLoweringRegressionTests
                     public static long Replace(long value) => value + 100L;
                 }
             }
-            """.Replace(
-                "VERSION",
-                location!.Version.ToString(CultureInfo.InvariantCulture),
-                StringComparison.Ordinal).Replace(
+            """.Replace("VERSION", location!.Version.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal).Replace(
                 "DATA",
                 EscapeStringLiteral(location!.Data!),
-                StringComparison.Ordinal),
+                StringComparison.Ordinal
+            ),
             options,
-            path: "Interceptors.cs");
+            path: "Interceptors.cs"
+        );
         var compilation = CSharpCompilation.Create(
             "InterceptorDispatchLowering",
             [callerTree, attributeTree, interceptorTree],
             TestMetadataReferences.Platform,
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
-        var errors = compilation.GetDiagnostics()
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
+        var errors = compilation
+            .GetDiagnostics()
             .Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
             .ToImmutableArray();
-        Assert.That(
-            errors,
-            Is.Empty,
-            string.Join(Environment.NewLine, errors.Select(static value => value.ToString())));
+
+        Assert.That(errors, Is.Empty, string.Join(Environment.NewLine, errors.Select(static value => value.ToString())));
 
         var model = compilation.GetSemanticModel(callerTree);
         var operation = (IInvocationOperation)model.GetOperation(invocationSyntax)!;
+
         Assert.That(operation.TargetMethod.Name, Is.EqualTo("Helper"));
         Assert.That(RoslynVersionCompatibility.CheckDispatch(operation, compilation), Is.EqualTo(CompilerSupport.Unsupported));
-        Assert.That(
-            model.GetInterceptorMethod(invocationSyntax)?.Name,
-            Is.EqualTo("Replace"));
+        Assert.That(model.GetInterceptorMethod(invocationSyntax)?.Name, Is.EqualTo("Replace"));
 
         var method = (await callerTree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
             .DescendantNodes()

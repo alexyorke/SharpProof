@@ -22,27 +22,44 @@ public sealed class NestedLocalCfgExceptionBoundaryTests
         using var subject = TypedProgramSubject.Create(members);
         var actual = subject.Invoke([input]);
         if (input == 0)
-        { Assert.That(actual, Is.TypeOf<DivideByZeroException>()); }
+        {
+            Assert.That(actual, Is.TypeOf<DivideByZeroException>());
+        }
         else
-        { Assert.That(actual, Is.EqualTo(5)); }
+        {
+            Assert.That(actual, Is.EqualTo(5));
+        }
 
         var method = subject.Graph.LocalFunctions.Single();
         var graph = subject.Graph.GetLocalFunctionControlFlowGraph(method);
         var factory = new IrFactory();
         var context = new TotalLoweringContext(factory, method);
+
         Assert.That(context.OwnsBody(graph.OriginalOperation), Is.True);
         Assert.That(graph.OriginalOperation.SemanticModel!.Compilation, Is.SameAs(subject.Compilation));
+
         var externalFinally = false;
         for (var region = graph.Root.EnclosingRegion; region != null; region = region.EnclosingRegion)
-        { externalFinally |= region.Kind == ControlFlowRegionKind.TryAndFinally; }
+        {
+            externalFinally |= region.Kind == ControlFlowRegionKind.TryAndFinally;
+        }
+
         Assert.That(externalFinally, Is.EqualTo(enclosingFinally));
 
         var lowered = RoslynProgramLowering.LowerCandidate(graph, context);
+
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
         Assert.That(lowered.ConstructionLimitExceeded, Is.False);
+
         var parameter = context.Parameters.Single();
-        var execution = new IrProgramInterpreter(factory).Execute(lowered.Program,
-            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(parameter.Entry, factory.CreateIntegerValue(factory.GetVariableInfo(parameter.Entry).Type, input)));
+        var execution = new IrProgramInterpreter(factory).Execute(
+            lowered.Program,
+            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(
+                parameter.Entry,
+                factory.CreateIntegerValue(factory.GetVariableInfo(parameter.Entry).Type, input)
+            )
+        );
+
         Assert.That(execution.ConsumedApproximation, Is.False);
         Assert.That(execution.Values[parameter.Current].IntegerNumericValue, Is.EqualTo(new BigInteger(input + 1)));
         if (input == 0)

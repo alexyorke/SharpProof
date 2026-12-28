@@ -12,8 +12,11 @@ internal sealed class OssContractGateTests
     public async Task EveryReviewedContractGetsItsExpectedVerdict()
     {
         var result = await OssContractGate.RunAsync(RepositoryLayout.FindRoot(), TestContext.CurrentContext.CancellationToken);
-        Assert.That(result.Mismatches.Select(static row => $"{row.MethodId}: expected {row.Expected}, got {row.Actual} ({row.Reason})"),
-            Is.Empty);
+
+        Assert.That(
+            result.Mismatches.Select(static row => $"{row.MethodId}: expected {row.Expected}, got {row.Actual} ({row.Reason})"),
+            Is.Empty
+        );
         using (Assert.EnterMultipleScope())
         {
             Assert.That(result.Contracts, Is.EqualTo(15));
@@ -28,6 +31,7 @@ internal sealed class OssContractGateTests
     public void EachContractNamesACompanionOrSharesOne()
     {
         var contracts = OssContractGate.Load(RepositoryLayout.FindRoot()).Contracts;
+
         Assert.That(contracts.All(static contract => (contract.Companion is null) != (contract.SharedWith is null)), Is.True);
         Assert.That(contracts.Select(static contract => contract.MethodId).Distinct().Count(), Is.EqualTo(contracts.Length));
     }

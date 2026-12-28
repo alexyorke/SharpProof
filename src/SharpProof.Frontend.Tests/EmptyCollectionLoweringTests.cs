@@ -22,9 +22,13 @@ public sealed class EmptyCollectionLoweringTests
     {
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(members);
+
         using var subject = TypedProgramSubject.Create("int Target(int x) { " + body + " } " + members);
+
         Assert.That(subject.Invoke([input]), Is.EqualTo(expected));
+
         var lowering = subject.LowerSourceCalls(true, opaqueCalls: true);
+
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
     }
 
@@ -34,12 +38,20 @@ public sealed class EmptyCollectionLoweringTests
     public void AnIdentityCastOfAnEmptyArrayLowersExactly(string body, int input, int expected)
     {
         ArgumentNullException.ThrowIfNull(body);
+
         using var subject = TypedProgramSubject.Create("int Target(int x) { " + body + " }");
+
         Assert.That(subject.Invoke([input]), Is.EqualTo(expected));
+
         var lowering = subject.LowerSourceCalls(true, opaqueCalls: true);
+
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
-        var cast = subject.Graph.OriginalOperation.DescendantsAndSelf().OfType<IConversionOperation>()
+
+        var cast = subject
+            .Graph.OriginalOperation.DescendantsAndSelf()
+            .OfType<IConversionOperation>()
             .Single(static conversion => conversion.Operand is ICollectionExpressionOperation);
+
         Assert.That(CSharpOperationSemantics.EmptyCollectionElement(cast), Is.Not.Null);
     }
 
@@ -52,9 +64,13 @@ public sealed class EmptyCollectionLoweringTests
     {
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(members);
+
         using var subject = TypedProgramSubject.Create("int Target(int x) { " + body + " } " + members);
+
         Assert.That(subject.Invoke([input]), Is.EqualTo(expected));
+
         var lowering = Lower(subject, verified: true);
+
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
     }
 
@@ -64,11 +80,17 @@ public sealed class EmptyCollectionLoweringTests
     public void EmptyCollectionsOfOneElementTypeAreOneArray(string body)
     {
         ArgumentNullException.ThrowIfNull(body);
+
         using var subject = TypedProgramSubject.Create("bool Target(int x) { " + body + " }");
+
         Assert.That(subject.Invoke([0]), Is.EqualTo(true));
+
         var lowering = subject.LowerSourceCalls(true, opaqueCalls: true);
+
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+
         var replay = subject.Execute(lowering, [0]);
+
         Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
         Assert.That(replay.ReturnValue!.Boolean, Is.True);
     }
@@ -79,8 +101,11 @@ public sealed class EmptyCollectionLoweringTests
     {
         using var subject = TypedProgramSubject.Create("int Target(int x) { int[] value = []; return x; }");
         var lowering = Lower(subject, verified: false);
+
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+
         var calls = lowering.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().ToList();
+
         Assert.That(calls, Has.Count.EqualTo(1));
         Assert.That(IrOpaqueCallSite.Effects(subject.Factory, calls[0].Operation), Is.EqualTo(IrOpaqueCallEffects.Allocates));
     }
@@ -91,7 +116,9 @@ public sealed class EmptyCollectionLoweringTests
     public void WithoutAModelOfArrayEmptyTheExpressionIsNotLowered(string body)
     {
         ArgumentNullException.ThrowIfNull(body);
+
         using var subject = TypedProgramSubject.Create("int Target(int x) { " + body + " }");
+
         Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
     }
 
@@ -99,7 +126,10 @@ public sealed class EmptyCollectionLoweringTests
     [Test]
     public void AnInterfaceNeedsTheLoweringThatAdmitsAWidenedArray()
     {
-        using var subject = TypedProgramSubject.Create("int Target(int x) { System.Collections.Generic.IEnumerable<int> value = []; return x; }");
+        using var subject = TypedProgramSubject.Create(
+            "int Target(int x) { System.Collections.Generic.IEnumerable<int> value = []; return x; }"
+        );
+
         Assert.That(subject.LowerSourceCalls(true).IsExact, Is.False);
     }
 
@@ -108,7 +138,9 @@ public sealed class EmptyCollectionLoweringTests
     public void OtherTargetsStayUnlowered(string body)
     {
         ArgumentNullException.ThrowIfNull(body);
+
         using var subject = TypedProgramSubject.Create("int Target(int x) { " + body + " }");
+
         Assert.That(Lower(subject, verified: true).IsExact, Is.False);
     }
 
@@ -123,11 +155,17 @@ public sealed class EmptyCollectionLoweringTests
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(members);
         ArgumentNullException.ThrowIfNull(types);
+
         using var subject = TypedProgramSubject.Create("int Target(int x) { " + body + " } " + members, types);
         var lowering = Lower(subject, verified: true);
+
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
-        var allocations = lowering.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>()
+
+        var allocations = lowering
+            .Program.Blocks.SelectMany(static block => block.Instructions)
+            .OfType<IrCallInstruction>()
             .Count(call => IrOpaqueCallSite.Effects(subject.Factory, call.Operation) == IrOpaqueCallEffects.Allocates);
+
         Assert.That(allocations, Is.EqualTo(boundaries));
     }
 
@@ -138,15 +176,28 @@ public sealed class EmptyCollectionLoweringTests
     public void AnInterfaceViewInAConstructedClassInitializerKeepsItsRefusal()
     {
         const string construct = "int Target(int x) { var h = new Holder(); return x; }";
-        using var refused = TypedProgramSubject.Create(construct, "public sealed class Holder { private readonly System.Collections.Generic.IEnumerable<int> _a = []; }");
+        using var refused = TypedProgramSubject.Create(
+            construct,
+            "public sealed class Holder { private readonly System.Collections.Generic.IEnumerable<int> _a = []; }"
+        );
+
         Assert.That(refused.LowerSourceCalls(false).IsExact, Is.False);
+
         var opaque = Lower(refused, verified: true);
+
         Assert.That(opaque.IsExact, Is.True, opaque.Classification.Abstention.ToString());
-        var effects = opaque.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>()
-            .Select(call => IrOpaqueCallSite.Effects(refused.Factory, call.Operation)).ToArray();
+
+        var effects = opaque
+            .Program.Blocks.SelectMany(static block => block.Instructions)
+            .OfType<IrCallInstruction>()
+            .Select(call => IrOpaqueCallSite.Effects(refused.Factory, call.Operation))
+            .ToArray();
+
         Assert.That(effects, Is.EquivalentTo(new[] { IrOpaqueCallEffects.All, IrOpaqueCallEffects.Writes }));
+
         using var scalar = TypedProgramSubject.Create(construct, "public sealed class Holder { private readonly int _a = 1; }");
         var expanded = Lower(scalar, verified: true);
+
         Assert.That(expanded.IsExact, Is.True);
         Assert.That(expanded.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>(), Is.Empty);
     }
@@ -158,25 +209,53 @@ public sealed class EmptyCollectionLoweringTests
         const string member = "int Target(Box box, int x) { return box.Run(x); }";
         const string types = "public sealed class Box { public int Run(int x) { int[] value = []; return x; } }";
         using var subject = TypedProgramSubject.Create(member, types);
-        var session = TotalSourceCallSession.CreatePrepared(subject.Compilation, static _ => true, null,
-            TestContext.CurrentContext.CancellationToken, opaqueCalls: true, resolveScalarModel: ArrayEmpty(subject));
-        var lowered = new RoslynTotalProgramLowerer(subject.Context, TestContext.CurrentContext.CancellationToken, session)
-            .Lower(subject.Graph);
+        var session = TotalSourceCallSession.CreatePrepared(
+            subject.Compilation,
+            static _ => true,
+            null,
+            TestContext.CurrentContext.CancellationToken,
+            opaqueCalls: true,
+            resolveScalarModel: ArrayEmpty(subject)
+        );
+        var lowered = new RoslynTotalProgramLowerer(subject.Context, TestContext.CurrentContext.CancellationToken, session).Lower(
+            subject.Graph
+        );
+
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
     }
 
     private static FrontendProgramLoweringResult Lower(TypedProgramSubject subject, bool verified)
     {
         var context = new TotalLoweringContext(subject.Factory, subject.Context.Target) { AdmitsUnknownInitializerCalls = verified };
-        return RoslynProgramLowering.LowerCandidate(subject.Graph, context, static _ => true, null,
-            TestContext.CurrentContext.CancellationToken, ArrayEmpty(subject), opaqueCalls: true);
+        return RoslynProgramLowering.LowerCandidate(
+            subject.Graph,
+            context,
+            static _ => true,
+            null,
+            TestContext.CurrentContext.CancellationToken,
+            ArrayEmpty(subject),
+            opaqueCalls: true
+        );
     }
 
     private static Func<IMethodSymbol, TotalScalarCallModel?> ArrayEmpty(TypedProgramSubject subject)
     {
-        return method => method.IsStatic && method.ContainingType.SpecialType == SpecialType.System_Array && method.Name == "Empty" &&
-            method.Arity == 1 && method.Parameters.IsEmpty && CSharpOperationSemantics.IsReferenceDomain(method.ReturnType)
-            ? new(0, _ => CSharpOperationSemantics.ArrayEmpty(subject.Factory, new RoslynTypeMapper(subject.Factory).GetTypeId(method.ReturnType)),
-                effects: IrOpaqueCallEffects.Allocates) : null;
+        return method =>
+            method.IsStatic
+            && method.ContainingType.SpecialType == SpecialType.System_Array
+            && method.Name == "Empty"
+            && method.Arity == 1
+            && method.Parameters.IsEmpty
+            && CSharpOperationSemantics.IsReferenceDomain(method.ReturnType)
+                ? new(
+                    0,
+                    _ =>
+                        CSharpOperationSemantics.ArrayEmpty(
+                            subject.Factory,
+                            new RoslynTypeMapper(subject.Factory).GetTypeId(method.ReturnType)
+                        ),
+                    effects: IrOpaqueCallEffects.Allocates
+                )
+                : null;
     }
 }

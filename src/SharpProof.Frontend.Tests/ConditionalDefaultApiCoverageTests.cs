@@ -9,6 +9,4 @@ using SharpProof.Ir;
 namespace SharpProof.Frontend.Test;
 
 [TestFixture]
-public sealed class ConditionalDefaultApiCoverageTests
-{
-}
+public sealed class ConditionalDefaultApiCoverageTests { }

@@ -12,17 +12,24 @@ public sealed class OrdinaryWideLocalAllocationWorkflowTests
     [TestCase(127, 128, false)]
     [TestCase(299, 300, true)]
     public void ActualDebugEmittedScalarLocalsRemainFreeOfAllocationOpcodes(
-        int declaredLocals, int expectedPeLocals, bool expectedWideLocal)
+        int declaredLocals,
+        int expectedPeLocals,
+        bool expectedWideLocal
+    )
     {
         // Source producer preserved from the measured CompilerScalarIlDecoderTests.
         var declarations = string.Concat(Enumerable.Range(0, declaredLocals).Select(index => $"int value{index}=seed;\n"));
         var sum = string.Join("+", Enumerable.Range(0, declaredLocals).Select(index => $"value{index}"));
         var source = $"public static class ScalarBody {{ public static int Read(int seed) {{ {declarations} return {sum}; }} }}";
-        var compilation = AnalyzerGateHost.CreateCompilation(source,
-            "OrdinaryWideLocalAllocation" + declaredLocals, includeExternalEffectsFixture: false);
+        var compilation = AnalyzerGateHost.CreateCompilation(
+            source,
+            "OrdinaryWideLocalAllocation" + declaredLocals,
+            includeExternalEffectsFixture: false
+        );
         compilation = compilation.WithOptions(compilation.Options.WithOptimizationLevel(OptimizationLevel.Debug));
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
+
         Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
         image.Position = 0;
         var context = new AssemblyLoadContext("OrdinaryWideLocalAllocation" + declaredLocals, isCollectible: true);

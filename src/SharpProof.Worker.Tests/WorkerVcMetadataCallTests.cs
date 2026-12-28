@@ -129,7 +129,9 @@ public sealed class WorkerVcMetadataCallTests
     [Test]
     public async Task AnArgumentThatStopsAnExpansionAfterTheBlockSplitDoesNotCrash()
     {
-        using var subject = await MetadataTestSubject.CreateAsync(LibrarySource, """
+        using var subject = await MetadataTestSubject.CreateAsync(
+            LibrarySource,
+            """
             using SharpProof.Attributes;
             public static class Subject {
                 public static int Target(int x) {
@@ -137,7 +139,9 @@ public sealed class WorkerVcMetadataCallTests
                     return Library.Pack(Library.Div(x), (int)(double)x);
                 }
             }
-            """);
+            """
+        );
+
         Assert.That(subject.CreateArtifact().Callables, Is.Not.Empty);
     }
 
@@ -154,24 +158,60 @@ public sealed class WorkerVcMetadataCallTests
         System.ArgumentNullException.ThrowIfNull(expected);
         System.ArgumentNullException.ThrowIfNull(input);
         System.ArgumentNullException.ThrowIfNull(source);
+
         using var subject = await MetadataTestSubject.CreateAsync(LibrarySource, source);
+
         Assert.That(subject.InvokeRoot(input), Is.EqualTo(expected));
+
         using var project = await ShadowTestProject.CreateAsync(subject.CreateArtifact(), cacheEnabled: true);
-        var target = project.Snapshot.Callables.Single(callable => callable.Entry.CallableId.Contains("Subject.Target", StringComparison.Ordinal));
+        var target = project.Snapshot.Callables.Single(callable =>
+            callable.Entry.CallableId.Contains("Subject.Target", StringComparison.Ordinal)
+        );
+
         Assert.That(target.Total, Is.Not.Null);
+
         var candidate = PassiveCallableArtifactAdapter.Enroll(target)!;
-        Assert.That(PassiveCallableVcBuilder.TryBuild(candidate, out var plan, out var reason, cancellationToken: TestContext.CurrentContext.CancellationToken), Is.True, reason.ToString());
+
+        Assert.That(
+            PassiveCallableVcBuilder.TryBuild(
+                candidate,
+                out var plan,
+                out var reason,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            ),
+            Is.True,
+            reason.ToString()
+        );
+
         using var solver = new PassiveCallableSolver(plan!);
-        Assert.That((await solver.VerifyFeasibilityAsync(cancellationToken: TestContext.CurrentContext.CancellationToken)).Kind, Is.EqualTo(PassiveCallableFeasibilityKind.Feasible));
-        Assert.That((await solver.VerifyEnsuresAsync(0, cancellationToken: TestContext.CurrentContext.CancellationToken)).Outcome, Is.TypeOf<ProvenOutcome>());
+
+        Assert.That(
+            (await solver.VerifyFeasibilityAsync(cancellationToken: TestContext.CurrentContext.CancellationToken)).Kind,
+            Is.EqualTo(PassiveCallableFeasibilityKind.Feasible)
+        );
+        Assert.That(
+            (await solver.VerifyEnsuresAsync(0, cancellationToken: TestContext.CurrentContext.CancellationToken)).Outcome,
+            Is.TypeOf<ProvenOutcome>()
+        );
+
         var refuted = await solver.VerifyEnsuresAsync(1, cancellationToken: TestContext.CurrentContext.CancellationToken);
+
         Assert.That(refuted.Outcome, Is.TypeOf<RefutedOutcome>(), refuted.Reason.ToString());
         Assert.That(refuted.EntryModel.Keys, Is.EquivalentTo(target.Total!.Parameters.Select(parameter => parameter.Entry)));
+
         var execution = new IrProgramInterpreter(candidate.Factory).Execute(candidate.Program, refuted.EntryModel);
+
         Assert.That(execution.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
         Assert.That(execution.ConsumedApproximation, Is.False);
-        Assert.That(execution.ReturnValue!.IntegerNumericValue, Is.EqualTo(expected is ulong number
-            ? new System.Numerics.BigInteger(number) : new System.Numerics.BigInteger(Convert.ToInt64(expected, System.Globalization.CultureInfo.InvariantCulture))));
+        Assert.That(
+            execution.ReturnValue!.IntegerNumericValue,
+            Is.EqualTo(
+                expected is ulong number
+                    ? new System.Numerics.BigInteger(number)
+                    : new System.Numerics.BigInteger(Convert.ToInt64(expected, System.Globalization.CultureInfo.InvariantCulture))
+            )
+        );
+
         using var worker = SharpProofWorker.Create(project.Request.Budgets);
         for (var invocation = 0; invocation < 2; invocation++)
         {
@@ -180,12 +220,21 @@ public sealed class WorkerVcMetadataCallTests
             Assert.That(response.Summary.CacheStatus, Is.EqualTo(invocation == 0 ? WorkerCacheStatus.Written : WorkerCacheStatus.Hit));
             Assert.That(response.Errors, Is.Empty);
             var ordinals = ImmutableDictionaryCapture.Create(
-                response.Manifest.Claims.Where(claim => claim.CallableId == target.Entry.CallableId && claim.Kind == WorkerClaimKind.Postcondition),
+                response.Manifest.Claims.Where(claim =>
+                    claim.CallableId == target.Entry.CallableId && claim.Kind == WorkerClaimKind.Postcondition
+                ),
                 claim => claim.ClaimId,
                 claim => claim.Ordinal,
-                StringComparer.Ordinal);
-            var posts = response.ClaimResults.Where(result => ordinals.ContainsKey(result.ClaimId)).OrderBy(result => ordinals[result.ClaimId]).ToImmutableArray();
-            Assert.That(posts.Select(result => result.Outcome), Is.EqualTo(ImmutableArray.Create(WorkerClaimOutcome.Proven, WorkerClaimOutcome.Refuted)));
+                StringComparer.Ordinal
+            );
+            var posts = response
+                .ClaimResults.Where(result => ordinals.ContainsKey(result.ClaimId))
+                .OrderBy(result => ordinals[result.ClaimId])
+                .ToImmutableArray();
+            Assert.That(
+                posts.Select(result => result.Outcome),
+                Is.EqualTo(ImmutableArray.Create(WorkerClaimOutcome.Proven, WorkerClaimOutcome.Refuted))
+            );
             Assert.That(posts[1].Model, Is.Not.Empty);
         }
     }

@@ -17,22 +17,31 @@ public sealed class SourceSessionModelOwnershipCoverageTests
     [TestCase(true)]
     public async Task ActualSharedSourceTreeKeepsCalleeModelOwnershipClosed(bool sharedWithSourceReference)
     {
-        const string source = "public static class Subject { public static int Target(int value) => Helper(value); public static int Helper(int value) => value + 17; }";
-        var tree = CSharpSyntaxTree.ParseText(source,
-            new CSharpParseOptions(LanguageVersion.CSharp12), "owned-session.cs");
-        var compilation = CSharpCompilation.Create("OwnedSessionRoot", [tree], TestMetadataReferences.Platform,
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release));
+        const string source =
+            "public static class Subject { public static int Target(int value) => Helper(value); public static int Helper(int value) => value + 17; }";
+        var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp12), "owned-session.cs");
+        var compilation = CSharpCompilation.Create(
+            "OwnedSessionRoot",
+            [tree],
+            TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release)
+        );
         if (sharedWithSourceReference)
         {
             var dependency = compilation.WithAssemblyName("OwnedSessionDependency");
             compilation = compilation.AddReferences(dependency.ToMetadataReference());
         }
+
         Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+
         var model = CompilationModelProvider.GetRootSemanticModel(compilation, tree);
-        var targetSyntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>()
+        var targetSyntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+            .DescendantNodes()
+            .OfType<MethodDeclarationSyntax>()
             .Single(method => method.Identifier.ValueText == "Target");
         var target = (IMethodSymbol)model.GetDeclaredSymbol(targetSyntax)!;
         var invocation = (IInvocationOperation)model.GetOperation(targetSyntax.ExpressionBody!.Expression)!;
+
         Assert.That(invocation.TargetMethod.Name, Is.EqualTo("Helper"));
         Assert.That(SymbolEqualityComparer.Default.Equals(invocation.TargetMethod.ContainingAssembly, compilation.Assembly), Is.True);
         Assert.That(compilation.ContainsSyntaxTree(invocation.TargetMethod.DeclaringSyntaxReferences.Single().SyntaxTree), Is.True);
@@ -49,7 +58,9 @@ public sealed class SourceSessionModelOwnershipCoverageTests
         }
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
+
         Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+
         var runtime = new AssemblyLoadContext("OwnedSessionRoot", isCollectible: true);
         try
         {
@@ -64,9 +75,25 @@ public sealed class SourceSessionModelOwnershipCoverageTests
         var factory = new IrFactory();
         var caller = new TotalLoweringContext(factory, target);
         var prepared = 0;
-        var session = new TotalSourceCallSession(compilation, _ => { prepared++; return true; }, null, default);
-        var admitted = session.TryPrepare(caller, invocation.TargetMethod, invocation.Instance, invocation.Arguments,
-            out var frame, out var graph);
+        var session = new TotalSourceCallSession(
+            compilation,
+            _ =>
+            {
+                prepared++;
+                return true;
+            },
+            null,
+            default
+        );
+        var admitted = session.TryPrepare(
+            caller,
+            invocation.TargetMethod,
+            invocation.Instance,
+            invocation.Arguments,
+            out var frame,
+            out var graph
+        );
+
         Assert.That(prepared, Is.EqualTo(1));
         Assert.That(admitted, Is.EqualTo(!sharedWithSourceReference));
         Assert.That(session.ConstructionLimitExceeded, Is.False);
@@ -82,8 +109,11 @@ public sealed class SourceSessionModelOwnershipCoverageTests
             var lowered = RoslynProgramLowering.LowerCandidate(graph!, frame!);
             Assert.That(lowered.IsExact, Is.True);
             Assert.That(lowered.ConstructionLimitExceeded, Is.False);
-            var inputs = ImmutableDictionaryCapture.Create(frame!.Parameters, parameter => parameter.Entry,
-                parameter => factory.CreateIntegerValue(factory.GetVariableInfo(parameter.Entry).Type, 3));
+            var inputs = ImmutableDictionaryCapture.Create(
+                frame!.Parameters,
+                parameter => parameter.Entry,
+                parameter => factory.CreateIntegerValue(factory.GetVariableInfo(parameter.Entry).Type, 3)
+            );
             var replay = new IrProgramInterpreter(factory).Execute(lowered.Program, inputs);
             Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
             Assert.That(replay.ConsumedApproximation, Is.False);

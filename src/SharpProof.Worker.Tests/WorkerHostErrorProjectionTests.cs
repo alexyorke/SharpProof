@@ -16,9 +16,14 @@ public sealed class WorkerHostErrorProjectionTests
         {
             using var stream = File.OpenRead(path);
         };
+
         var exception = Assert.Throws<FileNotFoundException>(openMissing);
-        AssertProjection(exception!, WorkerRunFailureReason.InfrastructureFailure, "worker.infrastructure",
-            "The worker failed before producing a semantic result.");
+        AssertProjection(
+            exception!,
+            WorkerRunFailureReason.InfrastructureFailure,
+            "worker.infrastructure",
+            "The worker failed before producing a semantic result."
+        );
     }
 
     [Test]
@@ -30,9 +35,14 @@ public sealed class WorkerHostErrorProjectionTests
             var handle = NativeLibrary.Load(name);
             NativeLibrary.Free(handle);
         };
+
         var exception = Assert.Throws<DllNotFoundException>(loadMissing);
-        AssertProjection(exception!, WorkerRunFailureReason.BackendUnavailable, "backend.unavailable",
-            "The native SMT backend is unavailable.");
+        AssertProjection(
+            exception!,
+            WorkerRunFailureReason.BackendUnavailable,
+            "backend.unavailable",
+            "The native SMT backend is unavailable."
+        );
     }
 
     private static void AssertProjection(Exception exception, WorkerRunFailureReason reason, string code, string prefix)
@@ -61,18 +71,26 @@ public sealed class WorkerHostErrorProjectionTests
         Assert.That(response.Summary.Budgets.MaximumExpressionDepth, Is.EqualTo(budgets.MaximumExpressionDepth));
         Assert.That(response.Errors, Has.Length.EqualTo(1));
         Assert.That(response.Errors[0].Code, Is.EqualTo(code));
-        var expectedMessage = string.Concat(exception.GetBaseException().Message.Select(character =>
-            char.IsControl(character) || character is '\u2028' or '\u2029' ? ' ' : character));
+        var expectedMessage = string.Concat(
+            exception
+                .GetBaseException()
+                .Message.Select(character => char.IsControl(character) || character is '\u2028' or '\u2029' ? ' ' : character)
+        );
         Assert.That(response.Errors[0].Message, Is.EqualTo(prefix + " " + expectedMessage));
         var validation = WorkerProtocolJson.Validate(response);
         Assert.That(validation.IsValid, Is.True, string.Join(";", validation.Errors.Select(error => error.Code)));
-        TestContext.Progress.WriteLine("ACTUAL-SDK-ERROR-PROJECTION " + System.Text.Json.JsonSerializer.Serialize(new
-        {
-            exceptionType = exception.GetType().FullName,
-            rawMessage = exception.GetBaseException().Message,
-            projectedMessage = response.Errors[0].Message,
-            validationErrors = validation.Errors.Select(error => error.Code).ToImmutableArray()
-        }));
+        TestContext.Progress.WriteLine(
+            "ACTUAL-SDK-ERROR-PROJECTION "
+                + System.Text.Json.JsonSerializer.Serialize(
+                    new
+                    {
+                        exceptionType = exception.GetType().FullName,
+                        rawMessage = exception.GetBaseException().Message,
+                        projectedMessage = response.Errors[0].Message,
+                        validationErrors = validation.Errors.Select(error => error.Code).ToImmutableArray(),
+                    }
+                )
+        );
         var json = WorkerProtocolJson.SerializeResponse(response);
         var decoded = WorkerProtocolJson.DeserializeResponse(json);
         Assert.That(decoded, Is.Not.Null);

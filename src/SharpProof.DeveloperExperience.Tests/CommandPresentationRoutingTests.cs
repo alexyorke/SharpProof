@@ -15,11 +15,22 @@ internal sealed class CommandPresentationRoutingTests
     public async Task NamedExplainFormatsShareTheSameValidatedOutcome(string format)
     {
         ArgumentNullException.ThrowIfNull(format);
+
         using var fixture = await StoredEvidenceFixture.CreateAsync();
         using var output = new StringWriter(CultureInfo.InvariantCulture);
         using var error = new StringWriter(CultureInfo.InvariantCulture);
-        Assert.That(await ToolApplication.RunAsync(["explain", "--format", format, "--result", fixture.ResultPath],
-            output, error, UnexpectedDiscovery, TestContext.CurrentContext.CancellationToken), Is.Zero, error.ToString());
+
+        Assert.That(
+            await ToolApplication.RunAsync(
+                ["explain", "--format", format, "--result", fixture.ResultPath],
+                output,
+                error,
+                UnexpectedDiscovery,
+                TestContext.CurrentContext.CancellationToken
+            ),
+            Is.Zero,
+            error.ToString()
+        );
         Assert.That(error.ToString(), Is.Empty);
         if (format == "json")
         {
@@ -28,17 +39,26 @@ internal sealed class CommandPresentationRoutingTests
             Assert.That(result.GetProperty("schema").GetString(), Is.EqualTo("SharpProof.CommandPresentation"));
             Assert.That(result.GetProperty("command").GetString(), Is.EqualTo("explain"));
             Assert.That(result.GetProperty("exitCode").GetInt32(), Is.Zero);
-            Assert.That(result.GetProperty("outcomes").EnumerateArray().Any(outcome =>
-                outcome.GetProperty("id").GetString() == fixture.Response.Manifest.Claims[0].ClaimId &&
-                outcome.GetProperty("outcome").GetString() == "Unknown" &&
-                outcome.GetProperty("reason").GetString() == "UnsupportedCallable"), Is.True);
+            Assert.That(
+                result
+                    .GetProperty("outcomes")
+                    .EnumerateArray()
+                    .Any(outcome =>
+                        outcome.GetProperty("id").GetString() == fixture.Response.Manifest.Claims[0].ClaimId
+                        && outcome.GetProperty("outcome").GetString() == "Unknown"
+                        && outcome.GetProperty("reason").GetString() == "UnsupportedCallable"
+                    ),
+                Is.True
+            );
             Assert.That(result.TryGetProperty("protocolVersion", out _), Is.False);
         }
         else
         {
             Assert.That(output.ToString(), Does.Contain("Unknown").And.Contain("UnsupportedCallable"));
             if (format == "markdown")
-            { Assert.That(output.ToString(), Does.Contain("#")); }
+            {
+                Assert.That(output.ToString(), Does.Contain("#"));
+            }
         }
     }
 
@@ -49,6 +69,7 @@ internal sealed class CommandPresentationRoutingTests
     public async Task FormattedComparisonKeepsRegressionReportingSeparateFromEnforcement(string format, bool enforce, int exitCode)
     {
         ArgumentNullException.ThrowIfNull(format);
+
         using var baseline = await StoredEvidenceFixture.CreateAsync();
         using var current = await StoredEvidenceFixture.CreateAsync();
         var assumption = new WorkerAssumptionEvidence { Id = "new-user-assumption", Kind = WorkerAssumptionKind.UserAssume };
@@ -59,14 +80,32 @@ internal sealed class CommandPresentationRoutingTests
         _ = await current.LoadAsync();
         var arguments = new List<string>
         {
-            "compare", "--format", format, "--baseline", baseline.ResultPath, "--current", current.ResultPath
+            "compare",
+            "--format",
+            format,
+            "--baseline",
+            baseline.ResultPath,
+            "--current",
+            current.ResultPath,
         };
         if (enforce)
-        { arguments.Add("--fail-on-regression"); }
+        {
+            arguments.Add("--fail-on-regression");
+        }
         using var output = new StringWriter(CultureInfo.InvariantCulture);
         using var error = new StringWriter(CultureInfo.InvariantCulture);
-        Assert.That(await ToolApplication.RunAsync([.. arguments], output, error, UnexpectedDiscovery,
-            TestContext.CurrentContext.CancellationToken), Is.EqualTo(exitCode), error.ToString());
+
+        Assert.That(
+            await ToolApplication.RunAsync(
+                [.. arguments],
+                output,
+                error,
+                UnexpectedDiscovery,
+                TestContext.CurrentContext.CancellationToken
+            ),
+            Is.EqualTo(exitCode),
+            error.ToString()
+        );
         Assert.That(error.ToString(), Is.Empty);
         if (format == "json")
         {
@@ -74,7 +113,10 @@ internal sealed class CommandPresentationRoutingTests
             var result = document.RootElement;
             Assert.That(result.GetProperty("command").GetString(), Is.EqualTo("compare"));
             Assert.That(result.GetProperty("exitCode").GetInt32(), Is.EqualTo(exitCode));
-            Assert.That(result.GetProperty("outcomes").EnumerateArray().Any(outcome => outcome.GetProperty("isRegression").GetBoolean()), Is.True);
+            Assert.That(
+                result.GetProperty("outcomes").EnumerateArray().Any(outcome => outcome.GetProperty("isRegression").GetBoolean()),
+                Is.True
+            );
         }
         else
         {
@@ -88,6 +130,7 @@ internal sealed class CommandPresentationRoutingTests
     public async Task IncompatibleEvidenceDoesNotPublishPartialComparisonNotes(string format)
     {
         ArgumentNullException.ThrowIfNull(format);
+
         using var baseline = await StoredEvidenceFixture.CreateAsync();
         using var current = await StoredEvidenceFixture.CreateAsync();
         current.Request.Budgets.QueryRlimit++;
@@ -95,14 +138,27 @@ internal sealed class CommandPresentationRoutingTests
         {
             Summary = current.Response.Summary with
             {
-                Versions = current.Response.Summary.Versions with { ApiSpecContentSha256 = new string('a', 64), WorkerVersion = "other-worker" }
-            }
+                Versions = current.Response.Summary.Versions with
+                {
+                    ApiSpecContentSha256 = new string('a', 64),
+                    WorkerVersion = "other-worker",
+                },
+            },
         };
         await current.SaveAsync();
         using var output = new StringWriter(CultureInfo.InvariantCulture);
         using var error = new StringWriter(CultureInfo.InvariantCulture);
-        Assert.That(await ToolApplication.RunAsync(["compare", "--baseline", baseline.ResultPath, "--current", current.ResultPath,
-            "--format", format], output, error, UnexpectedDiscovery, TestContext.CurrentContext.CancellationToken), Is.EqualTo(2));
+
+        Assert.That(
+            await ToolApplication.RunAsync(
+                ["compare", "--baseline", baseline.ResultPath, "--current", current.ResultPath, "--format", format],
+                output,
+                error,
+                UnexpectedDiscovery,
+                TestContext.CurrentContext.CancellationToken
+            ),
+            Is.EqualTo(2)
+        );
         Assert.That(output.ToString(), Is.Empty);
         Assert.That(error.ToString(), Does.StartWith("SharpProof: ").And.Contain("incompatible"));
     }
@@ -114,10 +170,29 @@ internal sealed class CommandPresentationRoutingTests
         using var original = new StringWriter(CultureInfo.InvariantCulture);
         using var formatted = new StringWriter(CultureInfo.InvariantCulture);
         using var error = new StringWriter(CultureInfo.InvariantCulture);
-        Assert.That(await ToolApplication.RunAsync(["explain", "--result", fixture.ResultPath], original, error,
-            UnexpectedDiscovery, TestContext.CurrentContext.CancellationToken), Is.Zero, error.ToString());
-        Assert.That(await ToolApplication.RunAsync(["explain", "--result", fixture.ResultPath, "--format", "text"], formatted, error,
-            UnexpectedDiscovery, TestContext.CurrentContext.CancellationToken), Is.Zero, error.ToString());
+
+        Assert.That(
+            await ToolApplication.RunAsync(
+                ["explain", "--result", fixture.ResultPath],
+                original,
+                error,
+                UnexpectedDiscovery,
+                TestContext.CurrentContext.CancellationToken
+            ),
+            Is.Zero,
+            error.ToString()
+        );
+        Assert.That(
+            await ToolApplication.RunAsync(
+                ["explain", "--result", fixture.ResultPath, "--format", "text"],
+                formatted,
+                error,
+                UnexpectedDiscovery,
+                TestContext.CurrentContext.CancellationToken
+            ),
+            Is.Zero,
+            error.ToString()
+        );
         Assert.That(formatted.ToString(), Is.EqualTo(original.ToString()));
         Assert.That(error.ToString(), Is.Empty);
     }

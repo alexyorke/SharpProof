@@ -10,23 +10,11 @@ public sealed class ForwardDataflowAnalysisTests
     {
         var domain = NullnessDomain.Instance;
         var graph = new DataflowGraph<NullnessValue>(
-            [
-                new(0, value => value),
-                new(1, domain.AssumeNull),
-                new(2, domain.AssumeNonNull),
-                new(3, value => value)
-            ],
-            [
-                new(0, 1),
-                new(0, 2),
-                new(1, 3),
-                new(2, 3)
-            ]);
+            [new(0, value => value), new(1, domain.AssumeNull), new(2, domain.AssumeNonNull), new(3, value => value)],
+            [new(0, 1), new(0, 2), new(1, 3), new(2, 3)]
+        );
 
-        var result = ForwardDataflowAnalysis.Analyze(
-            graph,
-            domain,
-            NullnessValue.MaybeNull);
+        var result = ForwardDataflowAnalysis.Analyze(graph, domain, NullnessValue.MaybeNull);
 
         Assert.That(result.GetOutputState(1), Is.EqualTo(NullnessValue.Null));
         Assert.That(result.GetOutputState(2), Is.EqualTo(NullnessValue.NonNull));
@@ -38,26 +26,14 @@ public sealed class ForwardDataflowAnalysisTests
     public void ReachableNonBottomStrictTransferRunsAtBottomInput()
     {
         var domain = NullnessDomain.Instance;
-        var graph = new DataflowGraph<NullnessValue>(
-            [
-                new(0, domain.AssumeNonNull),
-                new(1, _ => NullnessValue.Null)
-            ],
-            [new(0, 1)]);
+        var graph = new DataflowGraph<NullnessValue>([new(0, domain.AssumeNonNull), new(1, _ => NullnessValue.Null)], [new(0, 1)]);
 
-        var result = ForwardDataflowAnalysis.Analyze(
-            graph,
-            domain,
-            NullnessValue.Null);
+        var result = ForwardDataflowAnalysis.Analyze(graph, domain, NullnessValue.Null);
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(
-                result.GetInputState(1),
-                Is.EqualTo(NullnessValue.Bottom));
-            Assert.That(
-                result.GetOutputState(1),
-                Is.EqualTo(NullnessValue.Null));
+            Assert.That(result.GetInputState(1), Is.EqualTo(NullnessValue.Bottom));
+            Assert.That(result.GetOutputState(1), Is.EqualTo(NullnessValue.Null));
         }
     }
 
@@ -65,9 +41,7 @@ public sealed class ForwardDataflowAnalysisTests
     public void CanonicalDomainStoresStrictGrowthWithoutJoining()
     {
         var domain = new TrackingCanonicalDomain();
-        var graph = new DataflowGraph<int>(
-            [new(0, _ => 1)],
-            []);
+        var graph = new DataflowGraph<int>([new(0, _ => 1)], []);
 
         var result = ForwardDataflowAnalysis.Analyze(graph, domain, 0);
 
@@ -82,12 +56,7 @@ public sealed class ForwardDataflowAnalysisTests
     public void CanonicalDomainStoresLaterStrictGrowthWithoutJoining()
     {
         var domain = new TrackingCanonicalDomain();
-        var graph = new DataflowGraph<int>(
-            [
-                new(0, _ => 1),
-                new(1, value => value == 0 ? 1 : 2)
-            ],
-            [new(0, 1)]);
+        var graph = new DataflowGraph<int>([new(0, _ => 1), new(1, value => value == 0 ? 1 : 2)], [new(0, 1)]);
 
         var result = ForwardDataflowAnalysis.Analyze(graph, domain, 0);
 
@@ -104,9 +73,7 @@ public sealed class ForwardDataflowAnalysisTests
     public void CanonicalDomainRetainsJoinNormalizationForNonCanonicalTransfer()
     {
         var domain = new NormalizingDomain();
-        var graph = new DataflowGraph<int>(
-            [new(0, _ => 1)],
-            []);
+        var graph = new DataflowGraph<int>([new(0, _ => 1)], []);
 
         var result = ForwardDataflowAnalysis.Analyze(graph, domain, 0);
 
@@ -124,11 +91,7 @@ public sealed class ForwardDataflowAnalysisTests
         var graph = CreateAscendingIntervalGraph(domain);
         var options = new ForwardDataflowAnalysisOptions(widenAfter: 1, maxIterations: 100);
 
-        var result = ForwardDataflowAnalysis.Analyze(
-            graph,
-            domain,
-            IntervalValue.Constant(0),
-            options);
+        var result = ForwardDataflowAnalysis.Analyze(graph, domain, IntervalValue.Constant(0), options);
 
         Assert.That(result.Iterations, Is.LessThan(100));
         Assert.That(result.GetInputState(3).UpperBound, Is.Null);
@@ -145,21 +108,17 @@ public sealed class ForwardDataflowAnalysisTests
                 new(1, value => AddConstant(domain, value, 1)),
                 new(2, value => AddConstant(domain, value, 1)),
                 new(3, value => AddConstant(domain, value, 1)),
-                new(4, value => value)
+                new(4, value => value),
             ],
-            [
-                new(0, 1),
-                new(0, 2),
-                new(1, 4),
-                new(2, 3),
-                new(3, 4)
-            ]);
+            [new(0, 1), new(0, 2), new(1, 4), new(2, 3), new(3, 4)]
+        );
 
         var result = ForwardDataflowAnalysis.Analyze(
             graph,
             domain,
             IntervalValue.Constant(0),
-            new ForwardDataflowAnalysisOptions(widenAfter: 0));
+            new ForwardDataflowAnalysisOptions(widenAfter: 0)
+        );
 
         Assert.That(graph.IsCyclicBlock(4), Is.False);
         Assert.That(result.GetInputState(4), Is.EqualTo(IntervalValue.Range(1, 2)));
@@ -169,19 +128,9 @@ public sealed class ForwardDataflowAnalysisTests
     public void CycleClassificationMarksOnlyCyclicComponents()
     {
         var graph = new DataflowGraph<int>(
-            Enumerable.Range(0, 9)
-                .Select(static id => new DataflowBlock<int>(id, value => value)),
-            [
-                new(0, 1),
-                new(1, 2),
-                new(2, 1),
-                new(2, 3),
-                new(3, 4),
-                new(4, 5),
-                new(5, 4),
-                new(6, 6),
-                new(7, 8)
-            ]);
+            Enumerable.Range(0, 9).Select(static id => new DataflowBlock<int>(id, value => value)),
+            [new(0, 1), new(1, 2), new(2, 1), new(2, 3), new(3, 4), new(4, 5), new(5, 4), new(6, 6), new(7, 8)]
+        );
 
         using (Assert.EnterMultipleScope())
         {
@@ -201,10 +150,8 @@ public sealed class ForwardDataflowAnalysisTests
     public void SparseAcyclicCycleClassificationCompletesWithinLinearBudget()
     {
         const int blockCount = 30_000;
-        var blocks = Enumerable.Range(0, blockCount)
-            .Select(static id => new DataflowBlock<int>(id, value => value));
-        var edges = Enumerable.Range(0, blockCount - 1)
-            .Select(static id => new DataflowEdge(id, id + 1));
+        var blocks = Enumerable.Range(0, blockCount).Select(static id => new DataflowBlock<int>(id, value => value));
+        var edges = Enumerable.Range(0, blockCount - 1).Select(static id => new DataflowEdge(id, id + 1));
 
         var stopwatch = Stopwatch.StartNew();
         var graph = new DataflowGraph<int>(blocks, edges);
@@ -213,16 +160,9 @@ public sealed class ForwardDataflowAnalysisTests
         using (Assert.EnterMultipleScope())
         {
             Assert.That(graph.IsCyclicBlock(0), Is.False);
-            Assert.That(
-                graph.IsCyclicBlock(blockCount / 2),
-                Is.False);
-            Assert.That(
-                graph.IsCyclicBlock(blockCount - 1),
-                Is.False);
-            Assert.That(
-                stopwatch.Elapsed,
-                Is.LessThan(TimeSpan.FromSeconds(5)),
-                $"Sparse DAG construction took {stopwatch.Elapsed}.");
+            Assert.That(graph.IsCyclicBlock(blockCount / 2), Is.False);
+            Assert.That(graph.IsCyclicBlock(blockCount - 1), Is.False);
+            Assert.That(stopwatch.Elapsed, Is.LessThan(TimeSpan.FromSeconds(5)), $"Sparse DAG construction took {stopwatch.Elapsed}.");
         }
     }
 
@@ -233,37 +173,27 @@ public sealed class ForwardDataflowAnalysisTests
         var graph = new DataflowGraph<NullnessValue>(
             [
                 new(0, value => value),
-                new(1, value => value == NullnessValue.Bottom
-                    ? NullnessValue.Bottom
-                    : NullnessValue.NonNull),
+                new(1, value => value == NullnessValue.Bottom ? NullnessValue.Bottom : NullnessValue.NonNull),
                 new(2, value => value),
-                new(3, value => value switch
-                {
-                    NullnessValue.Bottom => NullnessValue.Bottom,
-                    NullnessValue.Null => NullnessValue.NonNull,
-                    _ => NullnessValue.Null
-                }),
-                new(4, value => value)
+                new(3, value =>
+                    value switch
+                    {
+                        NullnessValue.Bottom => NullnessValue.Bottom,
+                        NullnessValue.Null => NullnessValue.NonNull,
+                        _ => NullnessValue.Null,
+                    }
+                ),
+                new(4, value => value),
             ],
-            [
-                new(0, 1),
-                new(0, 3),
-                new(1, 2),
-                new(2, 3),
-                new(3, 4)
-            ]);
+            [new(0, 1), new(0, 3), new(1, 2), new(2, 3), new(3, 4)]
+        );
 
-        var failure = Assert.Throws<InvalidOperationException>((Action)(() =>
-            ForwardDataflowAnalysis.Analyze(
-                graph,
-                domain,
-                NullnessValue.Null)));
+        var failure = Assert.Throws<InvalidOperationException>(
+            (Action)(() => ForwardDataflowAnalysis.Analyze(graph, domain, NullnessValue.Null))
+        );
 
-        Assert.That(
-            failure!.Message,
-            Does.Contain("Block 3").And.Contain("monotone"));
-        Assert.That(failure.InnerException,
-            Is.TypeOf<ForwardDataflowAnalysis.DataflowMonotonicityException>());
+        Assert.That(failure!.Message, Does.Contain("Block 3").And.Contain("monotone"));
+        Assert.That(failure.InnerException, Is.TypeOf<ForwardDataflowAnalysis.DataflowMonotonicityException>());
         Assert.That(failure.InnerException!.Message, Is.EqualTo(failure.Message));
         Assert.That(failure.InnerException.InnerException, Is.Null);
     }
@@ -272,16 +202,18 @@ public sealed class ForwardDataflowAnalysisTests
     public void MonotonicityExceptionConstructorsPreserveMessageAndCause()
     {
         var defaultFailure = new ForwardDataflowAnalysis.DataflowMonotonicityException();
-        Assert.That(defaultFailure.Message,
-            Is.EqualTo("The dataflow transfer function violated monotonicity."));
+
+        Assert.That(defaultFailure.Message, Is.EqualTo("The dataflow transfer function violated monotonicity."));
         Assert.That(defaultFailure.InnerException, Is.Null);
 
         var messageFailure = new ForwardDataflowAnalysis.DataflowMonotonicityException("transfer failure");
+
         Assert.That(messageFailure.Message, Is.EqualTo("transfer failure"));
         Assert.That(messageFailure.InnerException, Is.Null);
 
         var cause = new InvalidOperationException("underlying failure");
         var causedFailure = new ForwardDataflowAnalysis.DataflowMonotonicityException("transfer failure", cause);
+
         Assert.That(causedFailure.Message, Is.EqualTo("transfer failure"));
         Assert.That(causedFailure.InnerException, Is.SameAs(cause));
     }
@@ -289,34 +221,22 @@ public sealed class ForwardDataflowAnalysisTests
     [Test]
     public void GraphCanonicalizesEdgesAndRejectsNonContiguousBlocks()
     {
-        var graph = new DataflowGraph<NullnessValue>(
-            [
-                new(0, value => value),
-                new(1, value => value)
-            ],
-            [
-                new(0, 1),
-                new(0, 1)
-            ]);
+        var graph = new DataflowGraph<NullnessValue>([new(0, value => value), new(1, value => value)], [new(0, 1), new(0, 1)]);
 
         Assert.That(graph.Edges, Has.Length.EqualTo(1));
-        Assert.Throws<ArgumentException>((Action)(() => new DataflowGraph<NullnessValue>(
-                [
-                    new(0, value => value),
-                    new(2, value => value)
-                ],
-                [])));
+        Assert.Throws<ArgumentException>(
+            (Action)(() => new DataflowGraph<NullnessValue>([new(0, value => value), new(2, value => value)], []))
+        );
     }
 
     [Test]
     public void GraphRejectsEmptyBlocksAndEdgesOutsideTheGraph()
     {
-        Assert.Throws<ArgumentException>((Action)(() =>
-            new DataflowGraph<int>([], [])));
-        Assert.Throws<ArgumentException>((Action)(() =>
-            new DataflowGraph<int>([new(0, value => value)], [new(0, 1)])));
+        Assert.Throws<ArgumentException>((Action)(() => new DataflowGraph<int>([], [])));
+        Assert.Throws<ArgumentException>((Action)(() => new DataflowGraph<int>([new(0, value => value)], [new(0, 1)])));
 
         var valid = new DataflowGraph<int>([new(0, value => value)], []);
+
         Assert.That(valid.Blocks, Has.Length.EqualTo(1));
         Assert.That(valid.Edges, Is.Empty);
     }
@@ -325,22 +245,16 @@ public sealed class ForwardDataflowAnalysisTests
     public void WideningThatIsNotAnUpperBoundIsRejected()
     {
         var domain = new NonUpperBoundWidenDomain();
-        var cyclic = new DataflowGraph<int>(
-            [new(0, _ => 1), new(1, value => value)],
-            [new(0, 1), new(1, 1)]);
+        var cyclic = new DataflowGraph<int>([new(0, _ => 1), new(1, value => value)], [new(0, 1), new(1, 1)]);
 
-        var failure = Assert.Throws<InvalidOperationException>((Action)(() =>
-            ForwardDataflowAnalysis.Analyze(
-                cyclic, domain, 0,
-                new ForwardDataflowAnalysisOptions(widenAfter: 0))));
+        var failure = Assert.Throws<InvalidOperationException>(
+            (Action)(() => ForwardDataflowAnalysis.Analyze(cyclic, domain, 0, new ForwardDataflowAnalysisOptions(widenAfter: 0)))
+        );
         Assert.That(failure!.Message, Does.Contain("widening must be an upper bound"));
 
-        var acyclic = new DataflowGraph<int>(
-            [new(0, _ => 1), new(1, value => value)],
-            [new(0, 1)]);
-        var result = ForwardDataflowAnalysis.Analyze(
-            acyclic, domain, 0,
-            new ForwardDataflowAnalysisOptions(widenAfter: 0));
+        var acyclic = new DataflowGraph<int>([new(0, _ => 1), new(1, value => value)], [new(0, 1)]);
+        var result = ForwardDataflowAnalysis.Analyze(acyclic, domain, 0, new ForwardDataflowAnalysisOptions(widenAfter: 0));
+
         Assert.That(result.GetOutputState(1), Is.EqualTo(1));
     }
 
@@ -348,11 +262,17 @@ public sealed class ForwardDataflowAnalysisTests
     public void SideEffectOnlyAnalysisReportsSuccessAndNonmonotoneTransfer()
     {
         var visits = 0;
-        var valid = new DataflowGraph<NullnessValue>(
-            [new(0, value => { visits++; return value; })], []);
+        var valid = new DataflowGraph<NullnessValue>([new(0, value =>
+                {
+                    visits++;
+                    return value;
+                })], []);
         var completed = ForwardDataflowAnalysis.AnalyzeWithoutResult(
-            valid, NullnessDomain.Instance, NullnessValue.Null,
-            new ForwardDataflowAnalysisOptions());
+            valid,
+            NullnessDomain.Instance,
+            NullnessValue.Null,
+            new ForwardDataflowAnalysisOptions()
+        );
 
         Assert.That(completed, Is.True);
         Assert.That(visits, Is.EqualTo(1));
@@ -360,17 +280,20 @@ public sealed class ForwardDataflowAnalysisTests
         visits = 0;
         var invalid = new DataflowGraph<NullnessValue>(
             [new(0, _ => ++visits == 1 ? NullnessValue.MaybeNull : NullnessValue.Null)],
-            [new(0, 0)]);
+            [new(0, 0)]
+        );
         var rejected = ForwardDataflowAnalysis.AnalyzeWithoutResult(
-            invalid, NullnessDomain.Instance, NullnessValue.Null,
-            new ForwardDataflowAnalysisOptions());
+            invalid,
+            NullnessDomain.Instance,
+            NullnessValue.Null,
+            new ForwardDataflowAnalysisOptions()
+        );
 
         Assert.That(rejected, Is.False);
         Assert.That(visits, Is.EqualTo(2));
     }
 
-    private static DataflowGraph<IntervalValue> CreateAscendingIntervalGraph(
-        IntervalDomain domain)
+    private static DataflowGraph<IntervalValue> CreateAscendingIntervalGraph(IntervalDomain domain)
     {
         System.ArgumentNullException.ThrowIfNull(domain);
         return new(
@@ -379,16 +302,10 @@ public sealed class ForwardDataflowAnalysisTests
                 new(1, value => AddConstant(domain, value, 1)),
                 new(2, value => AddConstant(domain, value, 2)),
                 new(3, value => AddConstant(domain, value, 1)),
-                new(4, value => value)
+                new(4, value => value),
             ],
-            [
-                new(0, 1),
-                new(0, 2),
-                new(1, 3),
-                new(2, 3),
-                new(3, 3),
-                new(3, 4)
-            ]);
+            [new(0, 1), new(0, 2), new(1, 3), new(2, 3), new(3, 3), new(3, 4)]
+        );
     }
 
     [Test]
@@ -399,23 +316,21 @@ public sealed class ForwardDataflowAnalysisTests
         // A self-loop that keeps incrementing never reaches a fixed point while
         // widening is disabled, so the solver must hit its iteration bound.
         var graph = new DataflowGraph<IntervalValue>(
-            [
-                new(0, value => value),
-                new(1, value => AddConstant(domain, value, 1))
-            ],
-            [
-                new(0, 1),
-                new(1, 1)
-            ]);
+            [new(0, value => value), new(1, value => AddConstant(domain, value, 1))],
+            [new(0, 1), new(1, 1)]
+        );
 
-        var failure = Assert.Throws<DataflowConvergenceException>((Action)(() =>
-            ForwardDataflowAnalysis.Analyze(
-                graph,
-                domain,
-                IntervalValue.Constant(0),
-                new ForwardDataflowAnalysisOptions(
-                    widenAfter: int.MaxValue,
-                    maxIterations: 8))));
+        var failure = Assert.Throws<DataflowConvergenceException>(
+            (Action)(
+                () =>
+                    ForwardDataflowAnalysis.Analyze(
+                        graph,
+                        domain,
+                        IntervalValue.Constant(0),
+                        new ForwardDataflowAnalysisOptions(widenAfter: int.MaxValue, maxIterations: 8)
+                    )
+            )
+        );
 
         Assert.That(failure!.Message, Does.Contain("did not converge"));
     }
@@ -429,16 +344,13 @@ public sealed class ForwardDataflowAnalysisTests
         var withMessage = new DataflowConvergenceException("explicit");
         var withInner = new DataflowConvergenceException("wrapped", inner);
 
-        Assert.That(
-            new DataflowConvergenceException().Message,
-            Does.Contain("did not converge"));
+        Assert.That(new DataflowConvergenceException().Message, Does.Contain("did not converge"));
         Assert.That(withMessage.Message, Is.EqualTo("explicit"));
         Assert.That(withInner.Message, Is.EqualTo("wrapped"));
         Assert.That(withInner.InnerException, Is.SameAs(inner));
     }
 
-    private static IntervalValue AddConstant(
-        IntervalDomain domain, IntervalValue value, long addend)
+    private static IntervalValue AddConstant(IntervalDomain domain, IntervalValue value, long addend)
     {
         System.ArgumentNullException.ThrowIfNull(domain);
         if (value.IsBottom)
@@ -449,12 +361,9 @@ public sealed class ForwardDataflowAnalysisTests
         try
         {
             return domain.Range(
-                value.LowerBound.HasValue
-                    ? checked(value.LowerBound.Value + addend)
-                    : null,
-                value.UpperBound.HasValue
-                    ? checked(value.UpperBound.Value + addend)
-                    : null);
+                value.LowerBound.HasValue ? checked(value.LowerBound.Value + addend) : null,
+                value.UpperBound.HasValue ? checked(value.UpperBound.Value + addend) : null
+            );
         }
         catch (OverflowException)
         {
@@ -569,8 +478,14 @@ public sealed class AdvisoryDataflowOutcomeTests
     public void SuccessfulAnalysisReturnsStatesAndNoFailure()
     {
         var graph = new DataflowGraph<NullnessValue>([new(0, value => value)], []);
-        var success = ForwardDataflowAnalysis.TryAnalyze(graph, NullnessDomain.Instance,
-            NullnessValue.Null, out var result, out var failure);
+        var success = ForwardDataflowAnalysis.TryAnalyze(
+            graph,
+            NullnessDomain.Instance,
+            NullnessValue.Null,
+            out var result,
+            out var failure
+        );
+
         Assert.That(success, Is.True);
         Assert.That(failure, Is.EqualTo(DataflowAnalysisFailure.None));
         Assert.That(result!.GetOutputState(0), Is.EqualTo(NullnessValue.Null));
@@ -582,9 +497,16 @@ public sealed class AdvisoryDataflowOutcomeTests
         var visits = 0;
         var graph = new DataflowGraph<NullnessValue>(
             [new(0, _ => ++visits == 1 ? NullnessValue.MaybeNull : NullnessValue.Null)],
-            [new(0, 0)]);
-        var success = ForwardDataflowAnalysis.TryAnalyze(graph, NullnessDomain.Instance,
-            NullnessValue.Null, out var result, out var failure);
+            [new(0, 0)]
+        );
+        var success = ForwardDataflowAnalysis.TryAnalyze(
+            graph,
+            NullnessDomain.Instance,
+            NullnessValue.Null,
+            out var result,
+            out var failure
+        );
+
         Assert.That(success, Is.False);
         Assert.That(result, Is.Null);
         Assert.That(failure, Is.EqualTo(DataflowAnalysisFailure.NonmonotoneTransfer));
@@ -594,9 +516,15 @@ public sealed class AdvisoryDataflowOutcomeTests
     public void IterationLimitReturnsTypedFailureWithoutPartialStates()
     {
         var graph = new DataflowGraph<NullnessValue>([new(0, _ => NullnessValue.MaybeNull)], [new(0, 0)]);
-        var success = ForwardDataflowAnalysis.TryAnalyze(graph, NullnessDomain.Instance,
-            NullnessValue.Null, out var result, out var failure,
-            new ForwardDataflowAnalysisOptions(maxIterations: 1));
+        var success = ForwardDataflowAnalysis.TryAnalyze(
+            graph,
+            NullnessDomain.Instance,
+            NullnessValue.Null,
+            out var result,
+            out var failure,
+            new ForwardDataflowAnalysisOptions(maxIterations: 1)
+        );
+
         Assert.That(success, Is.False);
         Assert.That(result, Is.Null);
         Assert.That(failure, Is.EqualTo(DataflowAnalysisFailure.IterationLimit));
@@ -607,13 +535,14 @@ public sealed class AdvisoryDataflowOutcomeTests
     {
         using var cancelled = new CancellationTokenSource();
         var graph = new DataflowGraph<NullnessValue>([new(0, value =>
-        {
-            cancelled.Cancel();
-            cancelled.Token.ThrowIfCancellationRequested();
-            return value;
-        })], []);
-        Assert.Throws<OperationCanceledException>((Action)(() =>
-            ForwardDataflowAnalysis.TryAnalyze(graph, NullnessDomain.Instance,
-                NullnessValue.Null, out _, out _)));
+                {
+                    cancelled.Cancel();
+                    cancelled.Token.ThrowIfCancellationRequested();
+                    return value;
+                })], []);
+
+        Assert.Throws<OperationCanceledException>(
+            (Action)(() => ForwardDataflowAnalysis.TryAnalyze(graph, NullnessDomain.Instance, NullnessValue.Null, out _, out _))
+        );
     }
 }

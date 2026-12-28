@@ -15,8 +15,12 @@ public sealed class TypeInitializerReferenceAssemblyTests
     {
         var packs = "/usr/share/dotnet/packs/Microsoft.NETCore.App.Ref";
         var directory = Directory.GetDirectories(packs, "8.*").Order(StringComparer.Ordinal).Last();
-        return [.. Directory.GetFiles(Path.Combine(directory, "ref", "net8.0"), "*.dll")
-            .Select(static path => (MetadataReference)MetadataReference.CreateFromFile(path))];
+        return
+        [
+            .. Directory
+                .GetFiles(Path.Combine(directory, "ref", "net8.0"), "*.dll")
+                .Select(static path => (MetadataReference)MetadataReference.CreateFromFile(path)),
+        ];
     });
 
     [TestCase("private static readonly System.TimeSpan Timeout = System.TimeSpan.FromSeconds(30);")]
@@ -24,7 +28,9 @@ public sealed class TypeInitializerReferenceAssemblyTests
     [TestCase("private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<object, string> Names = new();")]
     [TestCase("private static readonly System.Threading.SemaphoreSlim Gate = new(1, 4);")]
     [TestCase("private static readonly System.Text.UTF8Encoding Utf8 = new(false);")]
-    [TestCase("private static readonly System.Lazy<int> Size = new(() => 4, System.Threading.LazyThreadSafetyMode.ExecutionAndPublication);")]
+    [TestCase(
+        "private static readonly System.Lazy<int> Size = new(() => 4, System.Threading.LazyThreadSafetyMode.ExecutionAndPublication);"
+    )]
     [TestCase("private static readonly System.Globalization.CultureInfo Culture = System.Globalization.CultureInfo.InvariantCulture;")]
     [TestCase("private static readonly System.TimeSpan Zero = System.TimeSpan.Zero;")]
     [TestCase("private static readonly System.Guid Empty = System.Guid.Empty;")]
@@ -34,13 +40,22 @@ public sealed class TypeInitializerReferenceAssemblyTests
     [TestCase("private static readonly byte[] Buffer = System.GC.AllocateUninitializedArray<byte>(16);")]
     [TestCase("private static readonly System.Collections.Generic.List<int> Items = [];")]
     [TestCase("private static readonly System.Collections.Generic.Dictionary<string, int> Map = [];")]
-    [TestCase("private static readonly System.Collections.ObjectModel.ReadOnlyDictionary<int, int> Map = new(new System.Collections.Generic.Dictionary<int, int> { { 1, 2 } });")]
-    [TestCase("private static readonly System.Collections.Immutable.ImmutableArray<int> Empty = System.Collections.Immutable.ImmutableArray<int>.Empty;")]
-    [TestCase("private static readonly System.Collections.Immutable.ImmutableHashSet<string> Single = System.Collections.Immutable.ImmutableHashSet.Create(System.StringComparer.Ordinal, \"a\");")]
-    [TestCase("private static readonly System.Collections.Immutable.ImmutableHashSet<string> Names = System.Collections.Immutable.ImmutableHashSet.Create(System.StringComparer.Ordinal, \"a\", \"b\");")]
+    [TestCase(
+        "private static readonly System.Collections.ObjectModel.ReadOnlyDictionary<int, int> Map = new(new System.Collections.Generic.Dictionary<int, int> { { 1, 2 } });"
+    )]
+    [TestCase(
+        "private static readonly System.Collections.Immutable.ImmutableArray<int> Empty = System.Collections.Immutable.ImmutableArray<int>.Empty;"
+    )]
+    [TestCase(
+        "private static readonly System.Collections.Immutable.ImmutableHashSet<string> Single = System.Collections.Immutable.ImmutableHashSet.Create(System.StringComparer.Ordinal, \"a\");"
+    )]
+    [TestCase(
+        "private static readonly System.Collections.Immutable.ImmutableHashSet<string> Names = System.Collections.Immutable.ImmutableHashSet.Create(System.StringComparer.Ordinal, \"a\", \"b\");"
+    )]
     public void FrameworkValuesAreAdmittedAgainstReferenceAssemblies(string members)
     {
         System.ArgumentNullException.ThrowIfNull(members);
+
         Assert.That(Classify("public static class C { " + members + " }"), Is.EqualTo(InitializationEffect.FreshValues));
     }
 
@@ -50,6 +65,7 @@ public sealed class TypeInitializerReferenceAssemblyTests
     public void NearMissesStayEffectfulAgainstReferenceAssemblies(string members)
     {
         System.ArgumentNullException.ThrowIfNull(members);
+
         Assert.That(Classify("public static class C { " + members + " }"), Is.EqualTo(InitializationEffect.Effectful));
     }
 
@@ -57,9 +73,11 @@ public sealed class TypeInitializerReferenceAssemblyTests
     [Test]
     public void AConstantRegexIsAdmittedAgainstEitherReferenceAssembly()
     {
-        const string source = "public static class C { private static readonly System.Text.RegularExpressions.Regex Name = " +
-            "new(\"^[a-z]+$\", System.Text.RegularExpressions.RegexOptions.Compiled); }";
+        const string source =
+            "public static class C { private static readonly System.Text.RegularExpressions.Regex Name = "
+            + "new(\"^[a-z]+$\", System.Text.RegularExpressions.RegexOptions.Compiled); }";
         var netstandard = "/usr/share/dotnet/packs/NETStandard.Library.Ref/2.1.0/ref/netstandard2.1/netstandard.dll";
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(Classify(source), Is.EqualTo(InitializationEffect.FreshValues));
@@ -74,9 +92,17 @@ public sealed class TypeInitializerReferenceAssemblyTests
     {
         var packs = "/usr/share/dotnet/packs/Microsoft.NETCore.App.Ref";
         var directory = Directory.GetDirectories(packs, "9.*").Order(StringComparer.Ordinal).Last();
-        ImmutableArray<MetadataReference> references = [.. Directory.GetFiles(Path.Combine(directory, "ref", "net9.0"), "*.dll")
-            .Select(static path => (MetadataReference)MetadataReference.CreateFromFile(path))];
-        var source = "public static class C { private static readonly System.Collections.Immutable.ImmutableHashSet<string> Names = " + initializer + "; }";
+        ImmutableArray<MetadataReference> references =
+        [
+            .. Directory
+                .GetFiles(Path.Combine(directory, "ref", "net9.0"), "*.dll")
+                .Select(static path => (MetadataReference)MetadataReference.CreateFromFile(path)),
+        ];
+        var source =
+            "public static class C { private static readonly System.Collections.Immutable.ImmutableHashSet<string> Names = "
+            + initializer
+            + "; }";
+
         Assert.That(Classify(source, references), Is.EqualTo(InitializationEffect.FreshValues));
     }
 
@@ -88,8 +114,12 @@ public sealed class TypeInitializerReferenceAssemblyTests
     private static InitializationEffect Classify(string source, ImmutableArray<MetadataReference> references)
     {
         var token = TestContext.CurrentContext.CancellationToken;
-        var compilation = CSharpCompilation.Create("TypeInitializerReference", [CSharpSyntaxTree.ParseText(source, cancellationToken: token)],
-            references, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var compilation = CSharpCompilation.Create(
+            "TypeInitializerReference",
+            [CSharpSyntaxTree.ParseText(source, cancellationToken: token)],
+            references,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
         var type = compilation.GetTypeByMetadataName("C");
         Assert.That(type, Is.Not.Null);
         return TypeInitialization.Classify(compilation, type!, token);

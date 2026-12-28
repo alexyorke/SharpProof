@@ -19,24 +19,53 @@ public sealed class OrdinaryAllocationOverloadWorkflowTests
             }
             """;
         var root = CSharpSyntaxTree.ParseText(source).GetCompilationUnitRoot();
-        var declaration = root.DescendantNodes().OfType<MethodDeclarationSyntax>()
+        var declaration = root.DescendantNodes()
+            .OfType<MethodDeclarationSyntax>()
             .Single(static method => method.Modifiers.Any(static modifier => modifier.RawKind == (int)SyntaxKind.PublicKeyword));
         var span = declaration.GetLocation().GetLineSpan();
-        var file = new OpenSourceCorpusFile("fixture", "ordinary-generic-overloads.cs",
-            OpenSourceCorpusCatalog.ComputeNormalizedSha256(source), source);
-        var method = new OpenSourceCorpusMethod("sample", "fixture", file.Path,
-            span.StartLinePosition.Line + 1, span.EndLinePosition.Line + 1,
+        var file = new OpenSourceCorpusFile(
+            "fixture",
+            "ordinary-generic-overloads.cs",
+            OpenSourceCorpusCatalog.ComputeNormalizedSha256(source),
+            source
+        );
+        var method = new OpenSourceCorpusMethod(
+            "sample",
+            "fixture",
+            file.Path,
+            span.StartLinePosition.Line + 1,
+            span.EndLinePosition.Line + 1,
             OpenSourceCorpusCatalog.ComputeNormalizedSha256(OpenSourceCorpusCatalog.GetDeclaration(declaration)),
-            "Target", "effects", CorpusVerdict.Proven, CorpusSupport.Supported);
+            "Target",
+            "effects",
+            CorpusVerdict.Proven,
+            CorpusSupport.Supported
+        );
         var document = new OpenSourceCorpusDocument(2, [], [file], [method]);
-        var compilation = OpenSourceCorpusRunner.PrepareExceptionProbe(document, TestContext.CurrentContext.CancellationToken, allocations: true);
-        Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error), Is.Empty);
+        var compilation = OpenSourceCorpusRunner.PrepareExceptionProbe(
+            document,
+            TestContext.CurrentContext.CancellationToken,
+            allocations: true
+        );
 
-        await Assert.ThatAsync(async () =>
-            await NativeEffectOracleGate.ObserveAsync(compilation, ["sample"],
-                RepositoryLayout.FindRoot(), "ordinary-generic-overloads", 1, allocations: true, cancellationToken: TestContext.CurrentContext.CancellationToken),
-            Throws.TypeOf<InvalidDataException>().With.Message.EqualTo("A source allocation witness has an ambiguous emitted method."));
+        Assert.That(
+            compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error),
+            Is.Empty
+        );
 
+        await Assert.ThatAsync(
+            async () =>
+                await NativeEffectOracleGate.ObserveAsync(
+                    compilation,
+                    ["sample"],
+                    RepositoryLayout.FindRoot(),
+                    "ordinary-generic-overloads",
+                    1,
+                    allocations: true,
+                    cancellationToken: TestContext.CurrentContext.CancellationToken
+                ),
+            Throws.TypeOf<InvalidDataException>().With.Message.EqualTo("A source allocation witness has an ambiguous emitted method.")
+        );
     }
 
     [TestCase("private static int Target(string value) => 0;")]
@@ -44,6 +73,7 @@ public sealed class OrdinaryAllocationOverloadWorkflowTests
     public async Task AllocationReplaySelectsTheActualPublicScalarOverload(string otherOverload)
     {
         System.ArgumentNullException.ThrowIfNull(otherOverload);
+
         var source = $$"""
             public static class C {
                 {{otherOverload}}
@@ -51,20 +81,44 @@ public sealed class OrdinaryAllocationOverloadWorkflowTests
             }
             """;
         var root = CSharpSyntaxTree.ParseText(source).GetCompilationUnitRoot();
-        var declaration = root.DescendantNodes().OfType<MethodDeclarationSyntax>()
+        var declaration = root.DescendantNodes()
+            .OfType<MethodDeclarationSyntax>()
             .Single(static method => method.Modifiers.Any(static modifier => modifier.RawKind == (int)SyntaxKind.PublicKeyword));
         var span = declaration.GetLocation().GetLineSpan();
-        var file = new OpenSourceCorpusFile("fixture", "ordinary-overloads.cs",
-            OpenSourceCorpusCatalog.ComputeNormalizedSha256(source), source);
-        var method = new OpenSourceCorpusMethod("sample", "fixture", file.Path,
-            span.StartLinePosition.Line + 1, span.EndLinePosition.Line + 1,
+        var file = new OpenSourceCorpusFile(
+            "fixture",
+            "ordinary-overloads.cs",
+            OpenSourceCorpusCatalog.ComputeNormalizedSha256(source),
+            source
+        );
+        var method = new OpenSourceCorpusMethod(
+            "sample",
+            "fixture",
+            file.Path,
+            span.StartLinePosition.Line + 1,
+            span.EndLinePosition.Line + 1,
             OpenSourceCorpusCatalog.ComputeNormalizedSha256(OpenSourceCorpusCatalog.GetDeclaration(declaration)),
-            "Target", "effects", CorpusVerdict.Proven, CorpusSupport.Supported);
+            "Target",
+            "effects",
+            CorpusVerdict.Proven,
+            CorpusSupport.Supported
+        );
         var document = new OpenSourceCorpusDocument(2, [], [file], [method]);
-        var compilation = OpenSourceCorpusRunner.PrepareExceptionProbe(document, TestContext.CurrentContext.CancellationToken, allocations: true);
+        var compilation = OpenSourceCorpusRunner.PrepareExceptionProbe(
+            document,
+            TestContext.CurrentContext.CancellationToken,
+            allocations: true
+        );
 
-        var report = await NativeEffectOracleGate.ObserveAsync(compilation, ["sample"],
-            RepositoryLayout.FindRoot(), "ordinary-overloads", 1, allocations: true, cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var report = await NativeEffectOracleGate.ObserveAsync(
+            compilation,
+            ["sample"],
+            RepositoryLayout.FindRoot(),
+            "ordinary-overloads",
+            1,
+            allocations: true,
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
 
         using (Assert.EnterMultipleScope())
         {

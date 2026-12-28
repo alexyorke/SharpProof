@@ -9,10 +9,14 @@ namespace SharpProof.Analyzer.Test;
 [TestFixture]
 public sealed class LocalFunctionRequiresRegressionTests
 {
-    [TestCase("return Need(-1); static int Need(int value) { Contract.Requires(value > 0); return value; }",
-        "Call to 'Need' violates precondition 'value > 0'")]
-    [TestCase("int Need(int value) { Contract.Requires(value > 0); return value; } return Need(0);",
-        "Call to 'Need' violates precondition 'value > 0'")]
+    [TestCase(
+        "return Need(-1); static int Need(int value) { Contract.Requires(value > 0); return value; }",
+        "Call to 'Need' violates precondition 'value > 0'"
+    )]
+    [TestCase(
+        "int Need(int value) { Contract.Requires(value > 0); return value; } return Need(0);",
+        "Call to 'Need' violates precondition 'value > 0'"
+    )]
     [TestCase("return Need(Zero()); static int Zero() => 0;", "Call to 'Need' violates precondition 'value > 0'")]
     [TestCase("return Pass(0); static int Pass(int value) => Need(value);", "Call to 'Need' violates precondition 'value > 0'")]
     // A site in a local function's own body that its caller also reaches is
@@ -28,12 +32,20 @@ public sealed class LocalFunctionRequiresRegressionTests
     public async Task ReportsViolationsThroughLocalFunctions(string body, string? message)
     {
         System.ArgumentNullException.ThrowIfNull(body);
+
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
-            "using SharpProof.Attributes; public static class Subject { " +
-            "private static int Need(int value) { Contract.Requires(value > 0); return value; } " +
-            "public static int Caller(int input) { " + body + " } }",
-            "contracts", ["SP0027"]);
-        Assert.That(diagnostics.Select(static diagnostic => diagnostic.GetMessage(CultureInfo.InvariantCulture)),
-            message == null ? Is.Empty : Is.EqualTo([message]));
+            "using SharpProof.Attributes; public static class Subject { "
+                + "private static int Need(int value) { Contract.Requires(value > 0); return value; } "
+                + "public static int Caller(int input) { "
+                + body
+                + " } }",
+            "contracts",
+            ["SP0027"]
+        );
+
+        Assert.That(
+            diagnostics.Select(static diagnostic => diagnostic.GetMessage(CultureInfo.InvariantCulture)),
+            message == null ? Is.Empty : Is.EqualTo([message])
+        );
     }
 }

@@ -17,6 +17,7 @@ public sealed class AnalyzerCoreTransferCoverageTests
     public void EmptyOperandRemainsEmptyThroughNegationAndCast()
     {
         var type = Int32();
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(CoreIrScalarIntervalTransfer.Negate(type, IntervalValue.Bottom).IsBottom, Is.True);
@@ -29,7 +30,16 @@ public sealed class AnalyzerCoreTransferCoverageTests
     [Test]
     public void ScalarArithmeticRejectsOperatorsOutsideItsContract()
     {
-        Assert.Throws<ArgumentOutOfRangeException>((Action)(() => CoreIrScalarIntervalTransfer.Binary(
-            IrBinaryOperator.Equal, Int32(), IntervalValue.Constant(1), IntervalValue.Constant(1))));
+        Assert.Throws<ArgumentOutOfRangeException>(
+            (Action)(
+                () =>
+                    CoreIrScalarIntervalTransfer.Binary(
+                        IrBinaryOperator.Equal,
+                        Int32(),
+                        IntervalValue.Constant(1),
+                        IntervalValue.Constant(1)
+                    )
+            )
+        );
     }
 }

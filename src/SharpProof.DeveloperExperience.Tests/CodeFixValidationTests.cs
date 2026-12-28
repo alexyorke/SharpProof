@@ -17,13 +17,18 @@ public sealed class CodeFixValidationTests
     public async Task AnErrorIsTheSameOnlyWhileItsTextIs(string changed, bool isNew)
     {
         System.ArgumentNullException.ThrowIfNull(changed);
+
         using var workspace = new AdhocWorkspace();
-        var document = workspace.AddProject("Fixes", LanguageNames.CSharp)
+        var document = workspace
+            .AddProject("Fixes", LanguageNames.CSharp)
             .AddMetadataReference(MetadataReference.CreateFromFile(typeof(object).Assembly.Location))
             .AddDocument("C.cs", SourceText.From(Broken));
 
-        var result = await CodeFixCompilationValidation.HasNewErrorsAsync(document.Project,
-            document.WithText(SourceText.From(changed)).Project, TestContext.CurrentContext.CancellationToken);
+        var result = await CodeFixCompilationValidation.HasNewErrorsAsync(
+            document.Project,
+            document.WithText(SourceText.From(changed)).Project,
+            TestContext.CurrentContext.CancellationToken
+        );
 
         Assert.That(result, Is.EqualTo(isNew));
     }

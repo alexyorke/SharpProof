@@ -17,14 +17,21 @@ public sealed class StringCastEncodingTests
         var isNull = factory.Binary(IrBinaryOperator.Equal, factory.Variable(input), factory.Null(factory.ObjectType));
         var castIsNull = factory.Binary(IrBinaryOperator.Equal, cast, factory.Null(factory.StringType));
         var nonNegLen = factory.Binary(IrBinaryOperator.GreaterThanOrEqual, factory.Length(cast), factory.Integer(0));
-        var claim = factory.Binary(IrBinaryOperator.AndAlso,
+        var claim = factory.Binary(
+            IrBinaryOperator.AndAlso,
             factory.Binary(IrBinaryOperator.OrElse, factory.Unary(IrUnaryOperator.Not, isNull), castIsNull),
-            nonNegLen);
-        var query = new VerificationQuery(factory, [],
-            new Goal(factory, claim, ProofDiagnosticKind.Postcondition, new SourceLocationId(0)), [input]);
+            nonNegLen
+        );
+        var query = new VerificationQuery(
+            factory,
+            [],
+            new Goal(factory, claim, ProofDiagnosticKind.Postcondition, new SourceLocationId(0)),
+            [input]
+        );
         using var session = new CallableSolverSession(factory, new IrSmtBackendOptions());
 
         var outcome = await new ProofKernel(session).VerifyAsync(query, TestContext.CurrentContext.CancellationToken);
+
         Assert.That(outcome, Is.TypeOf<ProvenOutcome>(), outcome.ToString());
     }
 
@@ -35,11 +42,16 @@ public sealed class StringCastEncodingTests
         var input = factory.CreateVariable("o", factory.ObjectType);
         var cast = factory.Cast(factory.StringType, factory.Variable(input));
         var claim = factory.Binary(IrBinaryOperator.Equal, factory.Length(cast), factory.Integer(3));
-        var query = new VerificationQuery(factory, [],
-            new Goal(factory, claim, ProofDiagnosticKind.Postcondition, new SourceLocationId(0)), [input]);
+        var query = new VerificationQuery(
+            factory,
+            [],
+            new Goal(factory, claim, ProofDiagnosticKind.Postcondition, new SourceLocationId(0)),
+            [input]
+        );
         using var session = new CallableSolverSession(factory, new IrSmtBackendOptions());
 
         var outcome = await new ProofKernel(session).VerifyAsync(query, TestContext.CurrentContext.CancellationToken);
+
         Assert.That(outcome, Is.Not.TypeOf<ProvenOutcome>(), outcome.ToString());
     }
 }

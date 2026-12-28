@@ -11,17 +11,72 @@ public sealed class TypedRegionProgramLoweringTests
     {
         yield return Case("captured-return", "int Target(int x) { try { return x; } finally { x = 7; } }", 3, 3);
         yield return Case("normal-finally", "int Target(int x) { try { x++; } finally { x += 2; } return x; }", 3, 6);
-        yield return Case("exceptional-finally", "int Target(int x) { try { try { x = 10 / x; } finally { x = 7; } } catch (System.DivideByZeroException) { return x; } return x; }", 0, 7);
-        yield return Case("finally-replaces-exception", "int Target(int x) { try { return 10 / x; } finally { x = checked((byte)(unchecked(256 + x))); } }", 0, typeof(OverflowException));
-        yield return Case("ordered-catches", "int Target(int x) { try { return 10 / x; } catch (System.OverflowException) { return 1; } catch (System.ArithmeticException) { return 2; } catch (System.Exception) { return 3; } }", 0, 2);
-        yield return Case("unmatched-catch", "int Target(int x) { try { return 10 / x; } catch (System.OverflowException) { return 2; } }", 0, typeof(DivideByZeroException));
-        yield return Case("nested-rethrow", "int Target(int x) { try { try { return 10 / x; } catch (System.DivideByZeroException) { try { x = checked((byte)(unchecked(256 + x))); } catch (System.OverflowException) { } throw; } } catch (System.DivideByZeroException) { return 1; } catch (System.OverflowException) { return 2; } }", 0, 1);
-        yield return Case("rethrow-finally", "int Target(int x) { try { try { return 10 / x; } catch (System.DivideByZeroException) { x = 3; throw; } finally { x = 7; } } catch (System.DivideByZeroException) { return x; } }", 0, 7);
-        yield return Case("null-throw", "int Target(int x) { try { throw null!; } catch (System.NullReferenceException) { return 9; } }", 0, 9);
-        yield return Case("shared-finally-return", "int Target(int x) { try { if (x < 0) return 1; x++; } finally { x = 7; } return x; }", -1, 1);
-        yield return Case("shared-finally-normal", "int Target(int x) { try { if (x < 0) return 1; x++; } finally { x = 7; } return x; }", 3, 7);
-        yield return Case("first-catch-type", "int Target(int x) { try { return x / -1; } catch (System.OverflowException) { return 1; } catch (System.ArithmeticException) { return 2; } }", int.MinValue, 1);
-        yield return Case("finally-caught-fault-preserves-return", "int Target(int x) { try { return x; } finally { try { x = 10 / x; } catch (System.DivideByZeroException) { x = 7; } } }", 0, 0);
+        yield return Case(
+            "exceptional-finally",
+            "int Target(int x) { try { try { x = 10 / x; } finally { x = 7; } } catch (System.DivideByZeroException) { return x; } return x; }",
+            0,
+            7
+        );
+        yield return Case(
+            "finally-replaces-exception",
+            "int Target(int x) { try { return 10 / x; } finally { x = checked((byte)(unchecked(256 + x))); } }",
+            0,
+            typeof(OverflowException)
+        );
+        yield return Case(
+            "ordered-catches",
+            "int Target(int x) { try { return 10 / x; } catch (System.OverflowException) { return 1; } catch (System.ArithmeticException) { return 2; } catch (System.Exception) { return 3; } }",
+            0,
+            2
+        );
+        yield return Case(
+            "unmatched-catch",
+            "int Target(int x) { try { return 10 / x; } catch (System.OverflowException) { return 2; } }",
+            0,
+            typeof(DivideByZeroException)
+        );
+        yield return Case(
+            "nested-rethrow",
+            "int Target(int x) { try { try { return 10 / x; } catch (System.DivideByZeroException) { try { x = checked((byte)(unchecked(256 + x))); } catch (System.OverflowException) { } throw; } } catch (System.DivideByZeroException) { return 1; } catch (System.OverflowException) { return 2; } }",
+            0,
+            1
+        );
+        yield return Case(
+            "rethrow-finally",
+            "int Target(int x) { try { try { return 10 / x; } catch (System.DivideByZeroException) { x = 3; throw; } finally { x = 7; } } catch (System.DivideByZeroException) { return x; } }",
+            0,
+            7
+        );
+        yield return Case(
+            "null-throw",
+            "int Target(int x) { try { throw null!; } catch (System.NullReferenceException) { return 9; } }",
+            0,
+            9
+        );
+        yield return Case(
+            "shared-finally-return",
+            "int Target(int x) { try { if (x < 0) return 1; x++; } finally { x = 7; } return x; }",
+            -1,
+            1
+        );
+        yield return Case(
+            "shared-finally-normal",
+            "int Target(int x) { try { if (x < 0) return 1; x++; } finally { x = 7; } return x; }",
+            3,
+            7
+        );
+        yield return Case(
+            "first-catch-type",
+            "int Target(int x) { try { return x / -1; } catch (System.OverflowException) { return 1; } catch (System.ArithmeticException) { return 2; } }",
+            int.MinValue,
+            1
+        );
+        yield return Case(
+            "finally-caught-fault-preserves-return",
+            "int Target(int x) { try { return x; } finally { try { x = 10 / x; } catch (System.DivideByZeroException) { x = 7; } } }",
+            0,
+            0
+        );
         yield return Case("catch-all", "int Target(int x) { try { return 10 / x; } catch { return 9; } }", 0, 9);
     }
 
@@ -31,8 +86,10 @@ public sealed class TypedRegionProgramLoweringTests
         System.ArgumentNullException.ThrowIfNull(expected);
         System.ArgumentNullException.ThrowIfNull(members);
         System.ArgumentNullException.ThrowIfNull(name);
+
         using var subject = TypedProgramSubject.Create(members);
         var actual = subject.Invoke([argument]);
+
         Assert.That(expected is Type type ? actual?.GetType() : actual, Is.EqualTo(expected));
         if (name == "catch-all")
         {
@@ -42,23 +99,35 @@ public sealed class TypedRegionProgramLoweringTests
             {
                 regions = regions.Pop(out var region);
                 if (region.Kind == Microsoft.CodeAnalysis.FlowAnalysis.ControlFlowRegionKind.Catch)
-                { Assert.That(region.ExceptionType!.SpecialType, Is.EqualTo(Microsoft.CodeAnalysis.SpecialType.System_Object)); }
+                {
+                    Assert.That(region.ExceptionType!.SpecialType, Is.EqualTo(Microsoft.CodeAnalysis.SpecialType.System_Object));
+                }
                 foreach (var child in region.NestedRegions)
-                { regions = regions.Push(child); }
+                {
+                    regions = regions.Push(child);
+                }
             }
         }
         var lowered = subject.Lower();
+
         Assert.That(lowered.IsExact, Is.True, name + " " + lowered.Classification.Abstention);
+
         var execution = subject.Execute(lowered, [argument]);
         if (actual is Exception exceptionResult)
         {
             Assert.That(execution.Status, Is.EqualTo(IrProgramExecutionStatus.Exception));
-            Assert.That(execution.Exception!.Kind, Is.EqualTo(exceptionResult is DivideByZeroException ? IrExceptionKind.DivideByZero : IrExceptionKind.Overflow));
+            Assert.That(
+                execution.Exception!.Kind,
+                Is.EqualTo(exceptionResult is DivideByZeroException ? IrExceptionKind.DivideByZero : IrExceptionKind.Overflow)
+            );
         }
         else
         {
             Assert.That(execution.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
-            Assert.That(execution.ReturnValue!.IntegerNumericValue, Is.EqualTo(subject.Value(subject.Context.Result!.Value, actual!).IntegerNumericValue));
+            Assert.That(
+                execution.ReturnValue!.IntegerNumericValue,
+                Is.EqualTo(subject.Value(subject.Context.Result!.Value, actual!).IntegerNumericValue)
+            );
         }
     }
 
@@ -75,7 +144,9 @@ public sealed class TypedRegionProgramLoweringTests
     public void NestedHandledFaultCannotReplaceOriginalRethrowSite(int argument, string site)
     {
         System.ArgumentNullException.ThrowIfNull(site);
-        using var subject = TypedProgramSubject.Create("""
+
+        using var subject = TypedProgramSubject.Create(
+            """
             int Target(int x) {
                 try { if (x == 0) return 10 / x; return 20 / (x - 1); }
                 catch (System.DivideByZeroException) {
@@ -84,14 +155,20 @@ public sealed class TypedRegionProgramLoweringTests
                     throw;
                 }
             }
-            """);
+            """
+        );
         var lowered = subject.Lower();
+
         Assert.That(lowered.IsExact, Is.True);
         Assert.That(subject.Invoke([argument]), Is.TypeOf<DivideByZeroException>());
+
         var execution = subject.Execute(lowered, [argument]);
+
         Assert.That(execution.Status, Is.EqualTo(IrProgramExecutionStatus.Exception));
         Assert.That(execution.Exception!.Kind, Is.EqualTo(IrExceptionKind.DivideByZero));
+
         var span = subject.Factory.GetOperationInfo(execution.Instruction!.Operation).SourceSpan!;
+
         Assert.That(subject.Source.Substring(span.Start, span.Length), Is.EqualTo(site));
     }
 
@@ -100,12 +177,18 @@ public sealed class TypedRegionProgramLoweringTests
     {
         using var subject = TypedProgramSubject.Create(
             "int Target(int x) { try { return 10 / x; } catch (System.DivideByZeroException) { return 7; } }",
-            "namespace System { public sealed class DivideByZeroException : Exception { } }");
+            "namespace System { public sealed class DivideByZeroException : Exception { } }"
+        );
+
         // The source type is not the runtime fault's type, so it never catches it.
         Assert.That(subject.Invoke([0]), Is.TypeOf<DivideByZeroException>());
+
         var lowered = subject.Lower();
+
         Assert.That(lowered.IsExact, Is.True);
+
         var execution = subject.Execute(lowered, [0]);
+
         Assert.That(execution.Status, Is.EqualTo(IrProgramExecutionStatus.Exception));
         Assert.That(execution.Exception!.Kind, Is.EqualTo(IrExceptionKind.DivideByZero));
     }
@@ -117,15 +200,22 @@ public sealed class TypedRegionProgramLoweringTests
     public void NormalOnlyLocalHasCompiledResultAndOriginalFaultAfterFinally(bool skipUnreachable, int divisor)
     {
         var jump = skipUnreachable ? "goto L; d = 2; L:" : "";
-        using var subject = TypedProgramSubject.Create($$"""
+        using var subject = TypedProgramSubject.Create(
+            $$"""
             int Target(int d) { int y; {{jump}} try { y = 10 / d; } finally { d = 1; } return y; }
-            """);
+            """
+        );
         var actual = subject.Invoke([divisor]);
         var lowered = subject.Lower();
+
         Assert.That(lowered.IsExact, Is.True);
+
         var execution = subject.Execute(lowered, [divisor]);
-        Assert.That(execution.GetCurrentValue(subject.Context.Parameters[0].Current)!.IntegerNumericValue,
-            Is.EqualTo(new System.Numerics.BigInteger(1)));
+
+        Assert.That(
+            execution.GetCurrentValue(subject.Context.Parameters[0].Current)!.IntegerNumericValue,
+            Is.EqualTo(new System.Numerics.BigInteger(1))
+        );
         if (divisor == 0)
         {
             Assert.That(actual, Is.TypeOf<DivideByZeroException>());
@@ -145,20 +235,29 @@ public sealed class TypedRegionProgramLoweringTests
     public void IncompleteRegionFormsStayClosed(string members)
     {
         System.ArgumentNullException.ThrowIfNull(members);
+
         using var subject = TypedProgramSubject.Create(members);
+
         Assert.That(subject.Lower().IsExact, Is.False);
     }
 
     [Test]
     public async Task CandidateConstructionIsBoundedAndHonorsCancellation()
     {
-        using var subject = TypedProgramSubject.Create("int Target(int x) { " + string.Concat(Enumerable.Repeat("x = 0;", 5000)) + "return x; }");
+        using var subject = TypedProgramSubject.Create(
+            "int Target(int x) { " + string.Concat(Enumerable.Repeat("x = 0;", 5000)) + "return x; }"
+        );
         var lowered = subject.Lower();
+
         Assert.That(lowered.IsExact, Is.False);
         Assert.That(lowered.Program.Blocks.Sum(block => block.Instructions.Length), Is.EqualTo(1));
+
         using var cancellation = new CancellationTokenSource();
         await cancellation.CancelAsync();
-        Assert.Throws<OperationCanceledException>(new Action(() => RoslynProgramLowering.LowerCandidate(subject.Graph, subject.Context, cancellation.Token)));
+
+        Assert.Throws<OperationCanceledException>(
+            new Action(() => RoslynProgramLowering.LowerCandidate(subject.Graph, subject.Context, cancellation.Token))
+        );
     }
 
     [Test]
@@ -177,12 +276,19 @@ public sealed class TypedRegionProgramLoweringTests
                 unnamed |= string.IsNullOrEmpty(local.Name);
             }
             foreach (var child in region.NestedRegions)
-            { pending = pending.Push(child); }
+            {
+                pending = pending.Push(child);
+            }
         }
+
         Assert.That(unnamed, Is.True);
+
         var lowered = subject.Lower();
+
         Assert.That(lowered.IsExact, Is.True);
+
         var instructions = lowered.Program.Blocks.SelectMany(block => block.Instructions).ToImmutableArray();
+
         Assert.That(instructions.OfType<IrAllocationInstruction>().Single().Target, Is.Not.Null);
         Assert.That(instructions.OfType<IrLockInstruction>().Count(), Is.EqualTo(2));
     }

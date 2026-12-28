@@ -38,17 +38,29 @@ public sealed class InitializedStaticPropertyReadTests
         }
         """;
 
-    [TestCase("public static int M(int x) { Contract.Requires(x < 1000 && x > -1000); Contract.Ensures(Contract.Result<int>() == x + 1); return Cache.Hits >= 0 ? x + 1 : x + 1; }")]
-    [TestCase("public static int M(int x) { Contract.Requires(x < 1000 && x > -1000); Contract.Ensures(Contract.Result<int>() == x + 1); return H.Tag(Cache.Items, x); }")]
-    [TestCase("public static int M(int x) { Contract.Requires(x < 1000 && x > -1000); Contract.Ensures(Contract.Result<int>() == x + 1); return Cache.Misses >= 0 ? x + 1 : x + 1; }")]
-    [TestCase("public static int M(int x) { Contract.Requires(x < 1000 && x > -1000); Contract.Ensures(Contract.Result<int>() == x + 1); return Cache.Total >= 0 ? x + 1 : x + 1; }")]
+    [TestCase(
+        "public static int M(int x) { Contract.Requires(x < 1000 && x > -1000); Contract.Ensures(Contract.Result<int>() == x + 1); return Cache.Hits >= 0 ? x + 1 : x + 1; }"
+    )]
+    [TestCase(
+        "public static int M(int x) { Contract.Requires(x < 1000 && x > -1000); Contract.Ensures(Contract.Result<int>() == x + 1); return H.Tag(Cache.Items, x); }"
+    )]
+    [TestCase(
+        "public static int M(int x) { Contract.Requires(x < 1000 && x > -1000); Contract.Ensures(Contract.Result<int>() == x + 1); return Cache.Misses >= 0 ? x + 1 : x + 1; }"
+    )]
+    [TestCase(
+        "public static int M(int x) { Contract.Requires(x < 1000 && x > -1000); Contract.Ensures(Contract.Result<int>() == x + 1); return Cache.Total >= 0 ? x + 1 : x + 1; }"
+    )]
     // A static auto-property on a type with an explicit static constructor runs
     // as an unknown call at the access, so an independent postcondition holds.
-    [TestCase("public static int M(int x) { Contract.Requires(x < 1000 && x > -1000); Contract.Ensures(Contract.Result<int>() == x + 1); return Loud.Count >= 0 ? x + 1 : x + 1; }")]
+    [TestCase(
+        "public static int M(int x) { Contract.Requires(x < 1000 && x > -1000); Contract.Ensures(Contract.Result<int>() == x + 1); return Loud.Count >= 0 ? x + 1 : x + 1; }"
+    )]
     public async Task AdmittedInitializerStaticPropertiesAreRead(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
+
         var result = await ResultAsync(member);
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
@@ -66,24 +78,34 @@ public sealed class InitializedStaticPropertyReadTests
     [TestCase("[DoesNotThrow] public static int M() { return Loud.Count; }")]
     [TestCase("[EnforcePure] public static int M() { return Loud.Count; }")]
     [TestCase("[ZeroAllocations] public static int M() { return Loud.Count; }")]
-    [TestCase("public static int M(Box b) { Contract.Requires(b != null); Contract.Ensures(Contract.Result<int>() == 1); int before = b.Value; var _ = Loud.Count; return before == b.Value ? 1 : 0; }")]
-    [TestCase("public static int M(int x) { Contract.Requires(x < 1000 && x > -1000); Contract.Ensures(Contract.Result<int>() == x + 1); return Eager.Count >= 0 ? x + 1 : x + 1; }")]
+    [TestCase(
+        "public static int M(Box b) { Contract.Requires(b != null); Contract.Ensures(Contract.Result<int>() == 1); int before = b.Value; var _ = Loud.Count; return before == b.Value ? 1 : 0; }"
+    )]
+    [TestCase(
+        "public static int M(int x) { Contract.Requires(x < 1000 && x > -1000); Contract.Ensures(Contract.Result<int>() == x + 1); return Eager.Count >= 0 ? x + 1 : x + 1; }"
+    )]
     public async Task TheReadStaysConservative(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
+
         var result = await ResultAsync(member);
+
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
     // Boxing the result of an unsupported lifted user-defined conversion to
     // bool? inside a try block is approximated as an object rather than as a
     // bool?, keeping the claim unknown instead of failing type checking.
-    [TestCase("public static object M(J? j) { Contract.Ensures(true); try { return (bool?)j; } catch (System.ArgumentException) { return null; } }")]
+    [TestCase(
+        "public static object M(J? j) { Contract.Ensures(true); try { return (bool?)j; } catch (System.ArgumentException) { return null; } }"
+    )]
     [TestCase("public static object M(J? j) { Contract.Ensures(true); return (bool?)j; }")]
     public async Task ABoxedUnsupportedNullableIsApproximatedAsTheBox(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
+
         var result = await ResultAsync(member, "public struct J { public static explicit operator bool(J v) { return false; } }\n");
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.Reason.ToString());
     }
 
@@ -95,8 +117,10 @@ public sealed class InitializedStaticPropertyReadTests
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
-        var claim = response.Manifest.Claims.Single(static claim => claim.CallableId.Contains("C.M", StringComparison.Ordinal) &&
-            claim.Kind is WorkerClaimKind.Postcondition or WorkerClaimKind.Effect);
+        var claim = response.Manifest.Claims.Single(static claim =>
+            claim.CallableId.Contains("C.M", StringComparison.Ordinal)
+            && claim.Kind is WorkerClaimKind.Postcondition or WorkerClaimKind.Effect
+        );
         return response.ClaimResults.Single(result => result.ClaimId == claim.ClaimId);
     }
 }

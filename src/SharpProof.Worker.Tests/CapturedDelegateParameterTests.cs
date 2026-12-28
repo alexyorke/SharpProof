@@ -22,16 +22,28 @@ public sealed class CapturedDelegateParameterTests
     [TestCase("public int Run() { Count = 1; action(); return Count; }", "int", "Contract.Result<int>() == 1", "NotProven")]
     [TestCase("public int Run() { Count = 1; action?.Invoke(); return Count; }", "int", "Contract.Result<int>() == 1", "NotProven")]
     [TestCase("public int Run() { return limit > 0 ? 1 : 1; }", "int", "Contract.Result<int>() == 1", "Proven")]
-    public async Task AMemberReadsACapturedDelegateParameterAsAnUnknownReference(string member, string returns, string claim, string expected)
+    public async Task AMemberReadsACapturedDelegateParameterAsAnUnknownReference(
+        string member,
+        string returns,
+        string claim,
+        string expected
+    )
     {
         ArgumentNullException.ThrowIfNull(returns);
+
         var control = await VerifyAsync(Probed(member, "!probe || Contract.Result<" + returns + ">() == default(" + returns + ")"));
+
         Assert.That(control.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), "the member must lower: " + control.Reason);
+
         var result = await VerifyAsync(Probed(member, "probe || (" + claim + ")"));
         if (expected == "Proven")
-        { Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString()); }
+        {
+            Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+        }
         else
-        { Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString()); }
+        {
+            Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+        }
     }
 
     // Creating a delegate from a method group and comparing delegates with `==` do not lower, so their controls are not Proven.
@@ -40,7 +52,9 @@ public sealed class CapturedDelegateParameterTests
     public async Task AMemberThatDoesNotLowerFailsItsControl(string member, string returns)
     {
         ArgumentNullException.ThrowIfNull(returns);
+
         var control = await VerifyAsync(Probed(member, "!probe || Contract.Result<" + returns + ">() == default(" + returns + ")"));
+
         Assert.That(control.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), control.Reason.ToString());
     }
 

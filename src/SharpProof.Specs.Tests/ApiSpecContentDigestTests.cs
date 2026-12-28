@@ -16,44 +16,32 @@ public sealed class ApiSpecContentDigestTests
         using (Assert.EnterMultipleScope())
         {
             Assert.That(ApiSpecTable.DefaultTableVersion, Is.EqualTo("13"));
-            Assert.That(ApiSpecTable.Default.ContentSha256, Is.EqualTo(
-                "9dff4dfa50e9aa8a3e07259c62607d52b79260a6fcf575c39fe96150c0bb9e19"));
+            Assert.That(ApiSpecTable.Default.ContentSha256, Is.EqualTo("9dff4dfa50e9aa8a3e07259c62607d52b79260a6fcf575c39fe96150c0bb9e19"));
         }
     }
 
     [Test]
     public void MayThrowExceptionMetadataIsHashedAsASet()
     {
-        var canonical = CreateTable([
-            "System.ArgumentException",
-            "System.InvalidOperationException"
-        ]);
+        var canonical = CreateTable(["System.ArgumentException", "System.InvalidOperationException"]);
         var reorderedWithDuplicates = CreateTable([
             "System.InvalidOperationException",
             "System.ArgumentException",
-            "System.InvalidOperationException"
+            "System.InvalidOperationException",
         ]);
-        var different = CreateTable([
-            "System.InvalidOperationException"
-        ]);
+        var different = CreateTable(["System.InvalidOperationException"]);
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(
-                reorderedWithDuplicates.ContentSha256,
-                Is.EqualTo(canonical.ContentSha256));
-            Assert.That(
-                different.ContentSha256,
-                Is.Not.EqualTo(canonical.ContentSha256));
+            Assert.That(reorderedWithDuplicates.ContentSha256, Is.EqualTo(canonical.ContentSha256));
+            Assert.That(different.ContentSha256, Is.Not.EqualTo(canonical.ContentSha256));
         }
     }
 
     [Test]
     public void NormalCompletionConditionIsHashed()
     {
-        var evidence = new SpecEvidence(
-            SpecEvidenceKind.Documented,
-            "normal-completion-test");
+        var evidence = new SpecEvidence(SpecEvidenceKind.Documented, "normal-completion-test");
         var target = new ApiSpecTarget(
             "normal-completion-test",
             "M:Missing.NormalCompletion.Run",
@@ -65,7 +53,8 @@ public sealed class ApiSpecContentDigestTests
             null,
             [],
             IrTypeKind.Integer,
-            [new ApiSpecAssemblyIdentity("Missing", string.Empty)]);
+            [new ApiSpecAssemblyIdentity("Missing", string.Empty)]
+        );
         ApiSpecTable Create(SpecTermDeclaration completion)
         {
             System.ArgumentNullException.ThrowIfNull(completion);
@@ -74,43 +63,28 @@ public sealed class ApiSpecContentDigestTests
                     target,
                     new ApiSpecFacets(
                         new SpecEffectFacet(SpecEffect.None, evidence),
-                        new SpecAllocationFacet(
-                            SpecAllocationBehavior.None,
-                            evidence),
-                        new SpecThrowFacet(
-                            SpecThrowBehavior.MayThrow,
-                            ["System.Exception"],
-                            evidence,
-                            completion),
-                        new SpecNullnessFacet(
-                            SpecNullness.NotApplicable,
-                            evidence),
-                        new SpecCardinalityFacet(
-                            SpecCardinality.NotApplicable,
-                            null,
-                            evidence)),
-                    [])
+                        new SpecAllocationFacet(SpecAllocationBehavior.None, evidence),
+                        new SpecThrowFacet(SpecThrowBehavior.MayThrow, ["System.Exception"], evidence, completion),
+                        new SpecNullnessFacet(SpecNullness.NotApplicable, evidence),
+                        new SpecCardinalityFacet(SpecCardinality.NotApplicable, null, evidence)
+                    ),
+                    []
+                ),
             ]);
         }
         var alwaysComplete = Create(new SpecBooleanDeclaration(true));
         var sometimesComplete = Create(new SpecBooleanDeclaration(false));
 
-        Assert.That(
-            alwaysComplete.ContentSha256,
-            Is.Not.EqualTo(sometimesComplete.ContentSha256));
+        Assert.That(alwaysComplete.ContentSha256, Is.Not.EqualTo(sometimesComplete.ContentSha256));
     }
 
-    private static ApiSpecTable CreateTable(
-        ImmutableArray<string> exceptionMetadataNames)
+    private static ApiSpecTable CreateTable(ImmutableArray<string> exceptionMetadataNames)
     {
-
         if (exceptionMetadataNames.IsDefault)
         {
             throw new System.ArgumentException("Array must be initialized.", nameof(exceptionMetadataNames));
         }
-        var evidence = new SpecEvidence(
-            SpecEvidenceKind.Documented,
-            "exception-set-test");
+        var evidence = new SpecEvidence(SpecEvidenceKind.Documented, "exception-set-test");
         return ApiSpecTable.Create([
             new ApiSpecDeclaration(
                 new ApiSpecTarget(
@@ -124,24 +98,17 @@ public sealed class ApiSpecContentDigestTests
                     null,
                     [],
                     IrTypeKind.Integer,
-                    [new ApiSpecAssemblyIdentity("Missing", string.Empty)]),
+                    [new ApiSpecAssemblyIdentity("Missing", string.Empty)]
+                ),
                 new ApiSpecFacets(
                     new SpecEffectFacet(SpecEffect.None, evidence),
-                    new SpecAllocationFacet(
-                        SpecAllocationBehavior.None,
-                        evidence),
-                    new SpecThrowFacet(
-                        SpecThrowBehavior.MayThrow,
-                        exceptionMetadataNames,
-                        evidence),
-                    new SpecNullnessFacet(
-                        SpecNullness.NotApplicable,
-                        evidence),
-                    new SpecCardinalityFacet(
-                        SpecCardinality.NotApplicable,
-                        null,
-                        evidence)),
-                [])
+                    new SpecAllocationFacet(SpecAllocationBehavior.None, evidence),
+                    new SpecThrowFacet(SpecThrowBehavior.MayThrow, exceptionMetadataNames, evidence),
+                    new SpecNullnessFacet(SpecNullness.NotApplicable, evidence),
+                    new SpecCardinalityFacet(SpecCardinality.NotApplicable, null, evidence)
+                ),
+                []
+            ),
         ]);
     }
 }

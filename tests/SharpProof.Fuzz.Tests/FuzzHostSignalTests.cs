@@ -28,9 +28,10 @@ public sealed class FuzzHostSignalTests : IDisposable
             File.Copy(source, target);
         }
 
-        var platformAssemblies = (string?)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") ??
-            throw new InvalidOperationException("Trusted platform assemblies are unavailable.");
-        var references = platformAssemblies.Split(Path.PathSeparator)
+        var platformAssemblies = (string?)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")
+            ?? throw new InvalidOperationException("Trusted platform assemblies are unavailable.");
+        var references = platformAssemblies
+            .Split(Path.PathSeparator)
             .Append(typeof(FuzzRunner).Assembly.Location)
             .Distinct(StringComparer.Ordinal)
             .Select(static path => MetadataReference.CreateFromFile(path));
@@ -38,7 +39,8 @@ public sealed class FuzzHostSignalTests : IDisposable
             "SharpProof.Fuzz.SignalHost",
             [CSharpSyntaxTree.ParseText(HostSource, new CSharpParseOptions(LanguageVersion.CSharp12))],
             references,
-            new CSharpCompilationOptions(OutputKind.ConsoleApplication));
+            new CSharpCompilationOptions(OutputKind.ConsoleApplication)
+        );
         using var assembly = File.Create(Path.Combine(runtimeDirectory, "SharpProof.Fuzz.SignalHost.dll"));
         var emitted = compilation.Emit(assembly);
         Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
@@ -57,9 +59,12 @@ public sealed class FuzzHostSignalTests : IDisposable
     public async Task HostWithoutSignalPreservesRealFuzzResults()
     {
         var result = await RunHostAsync(cases: 24, sendSignal: false);
+
         Assert.That(result.ExitCode, Is.Zero, result.CombinedOutput);
         Assert.That(result.Error, Is.Empty);
+
         var summary = JsonSerializer.Deserialize<FuzzSummary>(result.Output);
+
         Assert.That(summary, Is.Not.Null);
         using (Assert.EnterMultipleScope())
         {
@@ -82,10 +87,13 @@ public sealed class FuzzHostSignalTests : IDisposable
     public async Task HostReceivesOneSignalAndCancelsRealFuzzTask()
     {
         var result = await RunHostAsync(FuzzOptions.DefaultCases, sendSignal: true);
+
         Assert.That(result.ExitCode, Is.EqualTo(130), result.CombinedOutput);
         Assert.That(result.Error, Is.Empty);
+
         using var document = JsonDocument.Parse(result.Output);
         var observation = document.RootElement;
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(observation.GetProperty("Signals").GetInt32(), Is.EqualTo(1));
@@ -98,13 +106,20 @@ public sealed class FuzzHostSignalTests : IDisposable
     {
         var elapsed = Stopwatch.StartNew();
         var ready = Path.Combine(directory!.FullName, "ready-" + Guid.NewGuid().ToString("N"));
-        var start = ProcessRunner.CreateStartInfo(runtimeDirectory!, "dotnet",
-        [
-            "exec", "--runtimeconfig", Path.Combine(runtimeDirectory!, "SharpProof.Fuzz.Tests.runtimeconfig.json"),
-            "--depsfile", Path.Combine(runtimeDirectory!, "SharpProof.Fuzz.Tests.deps.json"),
-            Path.Combine(runtimeDirectory!, "SharpProof.Fuzz.SignalHost.dll"),
-            cases.ToString(CultureInfo.InvariantCulture), ready
-        ]);
+        var start = ProcessRunner.CreateStartInfo(
+            runtimeDirectory!,
+            "dotnet",
+            [
+                "exec",
+                "--runtimeconfig",
+                Path.Combine(runtimeDirectory!, "SharpProof.Fuzz.Tests.runtimeconfig.json"),
+                "--depsfile",
+                Path.Combine(runtimeDirectory!, "SharpProof.Fuzz.Tests.deps.json"),
+                Path.Combine(runtimeDirectory!, "SharpProof.Fuzz.SignalHost.dll"),
+                cases.ToString(CultureInfo.InvariantCulture),
+                ready,
+            ]
+        );
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(180));
         using var child = Process.Start(start) ?? throw new InvalidOperationException("The fuzz host did not start.");
         var output = child.StandardOutput.ReadToEndAsync();
@@ -127,8 +142,11 @@ public sealed class FuzzHostSignalTests : IDisposable
                 // It does not identify the native query phase at the instant of this one signal.
                 using var senderTimeout = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
                 senderTimeout.CancelAfter(TimeSpan.FromSeconds(10));
-                var sender = ProcessRunner.CreateStartInfo(runtimeDirectory!, "/bin/bash",
-                    ["-c", "kill -INT \"$1\"", "--", child.Id.ToString(CultureInfo.InvariantCulture)]);
+                var sender = ProcessRunner.CreateStartInfo(
+                    runtimeDirectory!,
+                    "/bin/bash",
+                    ["-c", "kill -INT \"$1\"", "--", child.Id.ToString(CultureInfo.InvariantCulture)]
+                );
                 var sent = await ProcessRunner.RunCapturedAsync(sender, senderTimeout.Token);
                 Assert.That(sent.ExitCode, Is.Zero, sent.CombinedOutput);
             }

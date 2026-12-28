@@ -1,9 +1,9 @@
 using System.Collections.Immutable;
+using IrVarId = SharpProof.Ir.ScopedIrId<SharpProof.Ir.IrVariableTag>;
 using Z3Context = Microsoft.Z3.Context;
 using Z3Expr = Microsoft.Z3.Expr;
 using Z3Object = Microsoft.Z3.Z3Object;
 using Z3Status = Microsoft.Z3.Status;
-using IrVarId = SharpProof.Ir.ScopedIrId<SharpProof.Ir.IrVariableTag>;
 
 namespace SharpProof.Smt.Test;
 
@@ -16,31 +16,20 @@ public sealed class NativeSmtRegressionTests
         var factory = new IrFactory();
         var variable = factory.CreateVariable("source name is irrelevant", factory.IntegerType);
         var operation = factory.CreateOperation("lowered");
-        var lowerBound = factory.Binary(
-            IrBinaryOperator.GreaterThanOrEqual,
-            factory.Variable(variable),
-            factory.Integer(1));
-        var goal = factory.Binary(
-            IrBinaryOperator.GreaterThan,
-            factory.Variable(variable),
-            factory.Integer(0));
+        var lowerBound = factory.Binary(IrBinaryOperator.GreaterThanOrEqual, factory.Variable(variable), factory.Integer(1));
+        var goal = factory.Binary(IrBinaryOperator.GreaterThan, factory.Variable(variable), factory.Integer(0));
         var query = new VerificationQuery(
             factory,
             [new Assumption(factory, lowerBound, new LoweredJustification(operation))],
-            new Goal(
-                factory,
-                goal,
-                ProofDiagnosticKind.Precondition,
-                new SourceLocationId(0)));
+            new Goal(factory, goal, ProofDiagnosticKind.Precondition, new SourceLocationId(0))
+        );
 
         using var backend = new CallableSolverSession(factory, new IrSmtBackendOptions());
         var outcome = await new ProofKernel(backend).VerifyAsync(query, TestContext.CurrentContext.CancellationToken);
 
         Assert.That(outcome, Is.TypeOf<ProvenOutcome>());
         Assert.That(((ProvenOutcome)outcome).Core.Length, Is.EqualTo(1));
-        Assert.That(
-            ((LoweredJustification)((ProvenOutcome)outcome).Core[0]).Operation,
-            Is.EqualTo(operation));
+        Assert.That(((LoweredJustification)((ProvenOutcome)outcome).Core[0]).Operation, Is.EqualTo(operation));
     }
 
     [Test]
@@ -48,24 +37,16 @@ public sealed class NativeSmtRegressionTests
     {
         var factory = new IrFactory();
         var variable = factory.CreateVariable("value", factory.IntegerType);
-        var goal = factory.Binary(
-            IrBinaryOperator.GreaterThan,
-            factory.Variable(variable),
-            factory.Integer(0));
-        var query = new VerificationQuery(
-            factory,
-            [],
-            new Goal(
-                factory,
-                goal,
-                ProofDiagnosticKind.Precondition,
-                new SourceLocationId(0)));
+        var goal = factory.Binary(IrBinaryOperator.GreaterThan, factory.Variable(variable), factory.Integer(0));
+        var query = new VerificationQuery(factory, [], new Goal(factory, goal, ProofDiagnosticKind.Precondition, new SourceLocationId(0)));
 
         using var backend = new CallableSolverSession(factory, new IrSmtBackendOptions());
         var outcome = await new ProofKernel(backend).VerifyAsync(query, TestContext.CurrentContext.CancellationToken);
 
         Assert.That(outcome, Is.TypeOf<RefutedOutcome>());
+
         var value = ((RefutedOutcome)outcome).Model.Assignments[variable].Integer;
+
         Assert.That(value, Is.LessThanOrEqualTo(0));
     }
 
@@ -75,33 +56,19 @@ public sealed class NativeSmtRegressionTests
         var factory = new IrFactory();
         var variable = factory.CreateVariable("value", factory.IntegerType);
         var operation = factory.CreateOperation("equal to zero");
-        var equalToZero = factory.Binary(
-            IrBinaryOperator.Equal,
-            factory.Variable(variable),
-            factory.Integer(0));
-        var strictlyNegative = factory.Binary(
-            IrBinaryOperator.LessThan,
-            factory.Variable(variable),
-            factory.Integer(0));
+        var equalToZero = factory.Binary(IrBinaryOperator.Equal, factory.Variable(variable), factory.Integer(0));
+        var strictlyNegative = factory.Binary(IrBinaryOperator.LessThan, factory.Variable(variable), factory.Integer(0));
         var query = new VerificationQuery(
             factory,
-            [new Assumption(
-                factory,
-                equalToZero,
-                new LoweredJustification(operation))],
-            new Goal(
-                factory,
-                strictlyNegative,
-                ProofDiagnosticKind.Postcondition,
-                new SourceLocationId(0)));
+            [new Assumption(factory, equalToZero, new LoweredJustification(operation))],
+            new Goal(factory, strictlyNegative, ProofDiagnosticKind.Postcondition, new SourceLocationId(0))
+        );
 
         using var backend = new CallableSolverSession(factory, new IrSmtBackendOptions());
         var outcome = await new ProofKernel(backend).VerifyAsync(query, TestContext.CurrentContext.CancellationToken);
 
         Assert.That(outcome, Is.TypeOf<RefutedOutcome>());
-        Assert.That(
-            ((RefutedOutcome)outcome).Model.Assignments[variable].Integer,
-            Is.Zero);
+        Assert.That(((RefutedOutcome)outcome).Model.Assignments[variable].Integer, Is.Zero);
     }
 
     [Test]
@@ -114,12 +81,9 @@ public sealed class NativeSmtRegressionTests
         var query = new VerificationQuery(
             factory,
             [],
-            new Goal(
-                factory,
-                factory.Variable(formula),
-                ProofDiagnosticKind.Postcondition,
-                new SourceLocationId(0)),
-            [boolean, integer]);
+            new Goal(factory, factory.Variable(formula), ProofDiagnosticKind.Postcondition, new SourceLocationId(0)),
+            [boolean, integer]
+        );
 
         using var backend = new CallableSolverSession(factory, new IrSmtBackendOptions());
         var outcome = await new ProofKernel(backend).VerifyAsync(query, TestContext.CurrentContext.CancellationToken);
@@ -129,7 +93,9 @@ public sealed class NativeSmtRegressionTests
         Assert.That(query.ModelVariables[0], Is.EqualTo(integer));
         Assert.That(query.ModelVariables[1], Is.EqualTo(boolean));
         Assert.That(query.ModelVariables[2], Is.EqualTo(formula));
+
         var assignments = ((RefutedOutcome)outcome).Model.Assignments;
+
         Assert.That(assignments, Has.Count.EqualTo(3));
         Assert.That(assignments[integer].Kind, Is.EqualTo(IrValueKind.Integer));
         Assert.That(assignments[boolean].Kind, Is.EqualTo(IrValueKind.Boolean));
@@ -142,26 +108,14 @@ public sealed class NativeSmtRegressionTests
         var factory = new IrFactory();
         var variable = factory.CreateVariable("value", factory.IntegerType);
         var operation = factory.CreateOperation("nonzero");
-        var nonzero = factory.Binary(
-            IrBinaryOperator.NotEqual,
-            factory.Variable(variable),
-            factory.Integer(0));
-        var quotient = factory.Binary(
-            IrBinaryOperator.Divide,
-            factory.Variable(variable),
-            factory.Variable(variable));
-        var goal = factory.Binary(
-            IrBinaryOperator.Equal,
-            quotient,
-            factory.Integer(1));
+        var nonzero = factory.Binary(IrBinaryOperator.NotEqual, factory.Variable(variable), factory.Integer(0));
+        var quotient = factory.Binary(IrBinaryOperator.Divide, factory.Variable(variable), factory.Variable(variable));
+        var goal = factory.Binary(IrBinaryOperator.Equal, quotient, factory.Integer(1));
         var query = new VerificationQuery(
             factory,
             [new Assumption(factory, nonzero, new LoweredJustification(operation))],
-            new Goal(
-                factory,
-                goal,
-                ProofDiagnosticKind.Postcondition,
-                new SourceLocationId(0)));
+            new Goal(factory, goal, ProofDiagnosticKind.Postcondition, new SourceLocationId(0))
+        );
 
         using var backend = new CallableSolverSession(factory, new IrSmtBackendOptions());
         var outcome = await new ProofKernel(backend).VerifyAsync(query, TestContext.CurrentContext.CancellationToken);
@@ -175,39 +129,26 @@ public sealed class NativeSmtRegressionTests
         var factory = new IrFactory();
         var dividend = factory.CreateVariable("dividend", factory.IntegerType);
         var divisor = factory.CreateVariable("divisor", factory.IntegerType);
-        var dividendIsMinimum = factory.Binary(
-            IrBinaryOperator.Equal,
-            factory.Variable(dividend),
-            factory.Integer(int.MinValue));
-        var divisorIsNegativeOne = factory.Binary(
-            IrBinaryOperator.Equal,
-            factory.Variable(divisor),
-            factory.Integer(-1));
-        var remainder = factory.Binary(
-            IrBinaryOperator.Remainder,
-            factory.Variable(dividend),
-            factory.Variable(divisor));
+        var dividendIsMinimum = factory.Binary(IrBinaryOperator.Equal, factory.Variable(dividend), factory.Integer(int.MinValue));
+        var divisorIsNegativeOne = factory.Binary(IrBinaryOperator.Equal, factory.Variable(divisor), factory.Integer(-1));
+        var remainder = factory.Binary(IrBinaryOperator.Remainder, factory.Variable(dividend), factory.Variable(divisor));
         var query = new VerificationQuery(
             factory,
             [
-                new Assumption(
-                    factory,
-                    dividendIsMinimum,
-                    new LoweredJustification(factory.CreateOperation("minimum"))),
-                new Assumption(
-                    factory,
-                    divisorIsNegativeOne,
-                    new LoweredJustification(factory.CreateOperation("negative-one")))
+                new Assumption(factory, dividendIsMinimum, new LoweredJustification(factory.CreateOperation("minimum"))),
+                new Assumption(factory, divisorIsNegativeOne, new LoweredJustification(factory.CreateOperation("negative-one"))),
             ],
             new Goal(
                 factory,
                 factory.Binary(
                     IrBinaryOperator.AndAlso,
-                    factory.Unary(IrUnaryOperator.Not,
-                        factory.Binary(IrBinaryOperator.AndAlso, dividendIsMinimum, divisorIsNegativeOne)),
-                    factory.Binary(IrBinaryOperator.Equal, remainder, factory.Integer(0))),
+                    factory.Unary(IrUnaryOperator.Not, factory.Binary(IrBinaryOperator.AndAlso, dividendIsMinimum, divisorIsNegativeOne)),
+                    factory.Binary(IrBinaryOperator.Equal, remainder, factory.Integer(0))
+                ),
                 ProofDiagnosticKind.Postcondition,
-                new SourceLocationId(0)));
+                new SourceLocationId(0)
+            )
+        );
 
         using var backend = new CallableSolverSession(factory, new IrSmtBackendOptions());
         var outcome = await new ProofKernel(backend).VerifyAsync(query, TestContext.CurrentContext.CancellationToken);
@@ -222,52 +163,35 @@ public sealed class NativeSmtRegressionTests
         long dividendValue,
         long divisorValue,
         long expectedQuotient,
-        long expectedRemainder)
+        long expectedRemainder
+    )
     {
         var factory = new IrFactory();
         var dividend = factory.CreateVariable("dividend", factory.IntegerType);
         var divisor = factory.CreateVariable("divisor", factory.IntegerType);
-        var quotient = factory.Binary(
-            IrBinaryOperator.Divide,
-            factory.Variable(dividend),
-            factory.Variable(divisor));
-        var remainder = factory.Binary(
-            IrBinaryOperator.Remainder,
-            factory.Variable(dividend),
-            factory.Variable(divisor));
+        var quotient = factory.Binary(IrBinaryOperator.Divide, factory.Variable(dividend), factory.Variable(divisor));
+        var remainder = factory.Binary(IrBinaryOperator.Remainder, factory.Variable(dividend), factory.Variable(divisor));
         var goal = factory.Binary(
             IrBinaryOperator.AndAlso,
-            factory.Binary(
-                IrBinaryOperator.Equal,
-                quotient,
-                factory.Integer(expectedQuotient)),
-            factory.Binary(
-                IrBinaryOperator.Equal,
-                remainder,
-                factory.Integer(expectedRemainder)));
+            factory.Binary(IrBinaryOperator.Equal, quotient, factory.Integer(expectedQuotient)),
+            factory.Binary(IrBinaryOperator.Equal, remainder, factory.Integer(expectedRemainder))
+        );
         var query = new VerificationQuery(
             factory,
             [
                 new Assumption(
                     factory,
-                    factory.Binary(
-                        IrBinaryOperator.Equal,
-                        factory.Variable(dividend),
-                        factory.Integer(dividendValue)),
-                    new LoweredJustification(factory.CreateOperation("dividend"))),
+                    factory.Binary(IrBinaryOperator.Equal, factory.Variable(dividend), factory.Integer(dividendValue)),
+                    new LoweredJustification(factory.CreateOperation("dividend"))
+                ),
                 new Assumption(
                     factory,
-                    factory.Binary(
-                        IrBinaryOperator.Equal,
-                        factory.Variable(divisor),
-                        factory.Integer(divisorValue)),
-                    new LoweredJustification(factory.CreateOperation("divisor")))
+                    factory.Binary(IrBinaryOperator.Equal, factory.Variable(divisor), factory.Integer(divisorValue)),
+                    new LoweredJustification(factory.CreateOperation("divisor"))
+                ),
             ],
-            new Goal(
-                factory,
-                goal,
-                ProofDiagnosticKind.Postcondition,
-                new SourceLocationId(0)));
+            new Goal(factory, goal, ProofDiagnosticKind.Postcondition, new SourceLocationId(0))
+        );
 
         using var backend = new CallableSolverSession(factory, new IrSmtBackendOptions());
         var outcome = await new ProofKernel(backend).VerifyAsync(query, TestContext.CurrentContext.CancellationToken);
@@ -280,22 +204,13 @@ public sealed class NativeSmtRegressionTests
     {
         var factory = new IrFactory();
         var variable = factory.CreateVariable("value", factory.IntegerType);
-        var quotient = factory.Binary(
-            IrBinaryOperator.Divide,
-            factory.Integer(0),
-            factory.Variable(variable));
+        var quotient = factory.Binary(IrBinaryOperator.Divide, factory.Integer(0), factory.Variable(variable));
         var goal = factory.Binary(
             IrBinaryOperator.AndAlso,
             factory.Binary(IrBinaryOperator.NotEqual, factory.Variable(variable), factory.Integer(0)),
-            factory.Binary(IrBinaryOperator.Equal, quotient, factory.Integer(0)));
-        var query = new VerificationQuery(
-            factory,
-            [],
-            new Goal(
-                factory,
-                goal,
-                ProofDiagnosticKind.Postcondition,
-                new SourceLocationId(0)));
+            factory.Binary(IrBinaryOperator.Equal, quotient, factory.Integer(0))
+        );
+        var query = new VerificationQuery(factory, [], new Goal(factory, goal, ProofDiagnosticKind.Postcondition, new SourceLocationId(0)));
 
         using var backend = new CallableSolverSession(factory, new IrSmtBackendOptions());
         var outcome = await new ProofKernel(backend).VerifyAsync(query, TestContext.CurrentContext.CancellationToken);
@@ -308,14 +223,8 @@ public sealed class NativeSmtRegressionTests
     {
         var factory = new IrFactory();
         var variable = factory.CreateVariable("text", factory.StringType);
-        var goal = factory.Binary(
-            IrBinaryOperator.GreaterThan,
-            factory.Length(factory.Variable(variable)),
-            factory.Integer(0));
-        await AssertRefuted(
-            factory,
-            goal,
-            ProofDiagnosticKind.Precondition);
+        var goal = factory.Binary(IrBinaryOperator.GreaterThan, factory.Length(factory.Variable(variable)), factory.Integer(0));
+        await AssertRefuted(factory, goal, ProofDiagnosticKind.Precondition);
     }
 
     [Test]
@@ -323,20 +232,22 @@ public sealed class NativeSmtRegressionTests
     {
         var factory = new IrFactory();
         var variable = factory.CreateVariable("text", factory.StringType);
-        var goal = factory.Binary(
-            IrBinaryOperator.Equal,
-            factory.String("left\0right"),
-            factory.Variable(variable));
-        var input = new Assumption(factory,
+        var goal = factory.Binary(IrBinaryOperator.Equal, factory.String("left\0right"), factory.Variable(variable));
+        var input = new Assumption(
+            factory,
             factory.Binary(IrBinaryOperator.Equal, factory.Variable(variable), factory.String("leftright")),
-            new LoweredJustification(factory.CreateOperation("string-input")));
-        var query = new VerificationQuery(factory, [input],
-            new Goal(factory, goal, ProofDiagnosticKind.Precondition, new SourceLocationId(0)));
+            new LoweredJustification(factory.CreateOperation("string-input"))
+        );
+        var query = new VerificationQuery(
+            factory,
+            [input],
+            new Goal(factory, goal, ProofDiagnosticKind.Precondition, new SourceLocationId(0))
+        );
         using var backend = new CallableSolverSession(factory, new IrSmtBackendOptions());
         var outcome = await new ProofKernel(backend).VerifyAsync(query, TestContext.CurrentContext.CancellationToken);
+
         Assert.That(outcome, Is.TypeOf<RefutedOutcome>());
-        Assert.That(((RefutedOutcome)outcome).Model.Assignments[variable].String,
-            Is.EqualTo("leftright"));
+        Assert.That(((RefutedOutcome)outcome).Model.Assignments[variable].String, Is.EqualTo("leftright"));
     }
 
     [TestCase(@"\u{41}", "A")]
@@ -344,38 +255,22 @@ public sealed class NativeSmtRegressionTests
     [TestCase("\U0001F600", "??")]
     [TestCase("\U00004E2D", "?")]
     [TestCase("left\0right", "leftright")]
-    public async Task DistinctStringLiteralBranchesRemainDistinct(
-        string first,
-        string second)
+    public async Task DistinctStringLiteralBranchesRemainDistinct(string first, string second)
     {
         System.ArgumentNullException.ThrowIfNull(first);
         System.ArgumentNullException.ThrowIfNull(second);
+
         var factory = new IrFactory();
         var flag = factory.CreateVariable("flag", factory.BooleanType);
-        var selected = factory.Conditional(
-            factory.Variable(flag),
-            factory.String(first),
-            factory.String(second));
-        var goal = factory.Binary(
-            IrBinaryOperator.Equal,
-            selected,
-            factory.String(second));
-        var query = new VerificationQuery(
-            factory,
-            [],
-            new Goal(
-                factory,
-                goal,
-                ProofDiagnosticKind.Postcondition,
-                new SourceLocationId(0)));
+        var selected = factory.Conditional(factory.Variable(flag), factory.String(first), factory.String(second));
+        var goal = factory.Binary(IrBinaryOperator.Equal, selected, factory.String(second));
+        var query = new VerificationQuery(factory, [], new Goal(factory, goal, ProofDiagnosticKind.Postcondition, new SourceLocationId(0)));
 
         using var backend = new CallableSolverSession(factory, new IrSmtBackendOptions());
         var outcome = await new ProofKernel(backend).VerifyAsync(query, TestContext.CurrentContext.CancellationToken);
 
         Assert.That(outcome, Is.TypeOf<RefutedOutcome>());
-        Assert.That(
-            ((RefutedOutcome)outcome).Model.Assignments[flag].Boolean,
-            Is.True);
+        Assert.That(((RefutedOutcome)outcome).Model.Assignments[flag].Boolean, Is.True);
     }
 
     [Test]
@@ -383,18 +278,9 @@ public sealed class NativeSmtRegressionTests
     {
         var factory = new IrFactory();
         var variable = factory.CreateVariable("text", factory.StringType);
-        var concatenated = factory.Binary(
-            IrBinaryOperator.StringConcat,
-            factory.Variable(variable),
-            factory.String(string.Empty));
-        var goal = factory.Binary(
-            IrBinaryOperator.Equal,
-            concatenated,
-            factory.Variable(variable));
-        await AssertRefuted(
-            factory,
-            goal,
-            ProofDiagnosticKind.Postcondition);
+        var concatenated = factory.Binary(IrBinaryOperator.StringConcat, factory.Variable(variable), factory.String(string.Empty));
+        var goal = factory.Binary(IrBinaryOperator.Equal, concatenated, factory.Variable(variable));
+        await AssertRefuted(factory, goal, ProofDiagnosticKind.Postcondition);
     }
 
     private static async Task AssertRefuted(IrFactory factory, IrTerm goal, ProofDiagnosticKind diagnosticKind)
@@ -403,7 +289,10 @@ public sealed class NativeSmtRegressionTests
         System.ArgumentNullException.ThrowIfNull(goal);
         using var backend = new CallableSolverSession(factory, new IrSmtBackendOptions());
         var query = new VerificationQuery(factory, [], new Goal(factory, goal, diagnosticKind, new SourceLocationId(0)));
-        Assert.That(await new ProofKernel(backend).VerifyAsync(query, TestContext.CurrentContext.CancellationToken), Is.TypeOf<RefutedOutcome>());
+        Assert.That(
+            await new ProofKernel(backend).VerifyAsync(query, TestContext.CurrentContext.CancellationToken),
+            Is.TypeOf<RefutedOutcome>()
+        );
     }
 
     [Test]
@@ -412,9 +301,11 @@ public sealed class NativeSmtRegressionTests
         var factory = new IrFactory();
         var type = factory.GetOrCreateIntegerType(64, false);
         var variable = factory.CreateVariable("value", type);
-        await AssertRefuted(factory,
-            factory.Binary(IrBinaryOperator.GreaterThan, factory.Variable(variable),
-                factory.Integer(type, ulong.MaxValue)), ProofDiagnosticKind.Postcondition);
+        await AssertRefuted(
+            factory,
+            factory.Binary(IrBinaryOperator.GreaterThan, factory.Variable(variable), factory.Integer(type, ulong.MaxValue)),
+            ProofDiagnosticKind.Postcondition
+        );
     }
 
     [Test]
@@ -423,13 +314,14 @@ public sealed class NativeSmtRegressionTests
         var factory = new IrFactory();
         var type = factory.GetOrCreateIntegerType(32, true);
         var choice = factory.CreateVariable("choice", factory.BooleanType);
-        var value = factory.Conditional(factory.Variable(choice),
-            factory.Integer(type, int.MaxValue), factory.Integer(type, 1));
+        var value = factory.Conditional(factory.Variable(choice), factory.Integer(type, int.MaxValue), factory.Integer(type, 1));
         var wrapped = factory.Binary(IrBinaryOperator.Add, value, factory.Integer(type, 1));
         // The selected maximum wraps to a negative signed bitvector.
-        await AssertRefuted(factory,
+        await AssertRefuted(
+            factory,
             factory.Binary(IrBinaryOperator.GreaterThan, wrapped, factory.Integer(type, 0)),
-            ProofDiagnosticKind.Postcondition);
+            ProofDiagnosticKind.Postcondition
+        );
     }
 
     [Test]
@@ -441,22 +333,18 @@ public sealed class NativeSmtRegressionTests
             factory.ObjectType,
             "Unknown",
             factory.BooleanType,
-            isStatic: true);
+            isStatic: true
+        );
         var query = new VerificationQuery(
             factory,
             [],
-            new Goal(
-                factory,
-                factory.PureOpaque(member, receiver: null),
-                ProofDiagnosticKind.Precondition,
-                new SourceLocationId(0)));
+            new Goal(factory, factory.PureOpaque(member, receiver: null), ProofDiagnosticKind.Precondition, new SourceLocationId(0))
+        );
 
         using var backend = new CallableSolverSession(factory, new IrSmtBackendOptions());
         var outcome = await new ProofKernel(backend).VerifyAsync(query, TestContext.CurrentContext.CancellationToken);
 
-        Assert.That(
-            ((UnknownOutcome)outcome).Reason,
-            Is.EqualTo(AbstentionReason.UnsupportedEncoding));
+        Assert.That(((UnknownOutcome)outcome).Reason, Is.EqualTo(AbstentionReason.UnsupportedEncoding));
     }
 
     [Test]
@@ -466,11 +354,8 @@ public sealed class NativeSmtRegressionTests
         var query = new VerificationQuery(
             factory,
             [],
-            new Goal(
-                factory,
-                factory.Boolean(true),
-                ProofDiagnosticKind.InternalConsistency,
-                new SourceLocationId(0)));
+            new Goal(factory, factory.Boolean(true), ProofDiagnosticKind.InternalConsistency, new SourceLocationId(0))
+        );
         using var backend = new CallableSolverSession(factory, new IrSmtBackendOptions());
         using var cancellation = new CancellationTokenSource();
         await cancellation.CancelAsync();
@@ -484,25 +369,16 @@ public sealed class NativeSmtRegressionTests
     {
         var classify = typeof(SmtNativeUtilities).GetMethod(
             "ClassifyUnknown",
-            System.Reflection.BindingFlags.Static |
-            System.Reflection.BindingFlags.NonPublic);
+            System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic
+        );
+
         Assert.That(classify, Is.Not.Null);
 
-        Assert.That(
-            classify!.Invoke(null, ["timeout"]),
-            Is.EqualTo(BackendFailureReason.Timeout));
-        Assert.That(
-            classify.Invoke(null, ["resource limit"]),
-            Is.EqualTo(BackendFailureReason.ResourceLimit));
-        Assert.That(
-            classify.Invoke(null, ["(incomplete (theory arithmetic))"]),
-            Is.EqualTo(BackendFailureReason.Incomplete));
-        Assert.That(
-            classify.Invoke(null, ["opaque backend failure"]),
-            Is.EqualTo(BackendFailureReason.InfrastructureFailure));
-        Assert.That(
-            classify.Invoke(null, [string.Empty]),
-            Is.EqualTo(BackendFailureReason.InfrastructureFailure));
+        Assert.That(classify!.Invoke(null, ["timeout"]), Is.EqualTo(BackendFailureReason.Timeout));
+        Assert.That(classify.Invoke(null, ["resource limit"]), Is.EqualTo(BackendFailureReason.ResourceLimit));
+        Assert.That(classify.Invoke(null, ["(incomplete (theory arithmetic))"]), Is.EqualTo(BackendFailureReason.Incomplete));
+        Assert.That(classify.Invoke(null, ["opaque backend failure"]), Is.EqualTo(BackendFailureReason.InfrastructureFailure));
+        Assert.That(classify.Invoke(null, [string.Empty]), Is.EqualTo(BackendFailureReason.InfrastructureFailure));
     }
 
     [Test]
@@ -510,9 +386,7 @@ public sealed class NativeSmtRegressionTests
     {
         using var context = new Z3Context();
         var contextFactoryCalls = 0;
-        Action action = () => _ = new CallableSolverSession(
-            new IrFactory(), null!,
-            () =>
+        Action action = () => _ = new CallableSolverSession(new IrFactory(), null!, () =>
             {
                 contextFactoryCalls++;
                 return context;
@@ -533,6 +407,7 @@ public sealed class NativeSmtRegressionTests
         using var context = new Z3Context();
         using var parameters = context.MkParams();
         var symbol = context.MkSymbol("rlimit");
+
         Assert.That(NativeObject(symbol), Is.Not.EqualTo(IntPtr.Zero));
 
         SmtNativeUtilities.AddOwnedParameter(parameters, symbol, 100);
@@ -546,32 +421,25 @@ public sealed class NativeSmtRegressionTests
         const uint queryLimit = 1_000_000;
         var factory = new IrFactory();
         var operation = factory.CreateOperation("tracked");
-        var assumptions = Enumerable.Range(0, 256)
+        var assumptions = Enumerable
+            .Range(0, 256)
             .Select(index => new Assumption(
                 factory,
-                factory.Variable(factory.CreateVariable(
-                    "tracked-" + index,
-                    factory.BooleanType)),
-                new LoweredJustification(operation)))
+                factory.Variable(factory.CreateVariable("tracked-" + index, factory.BooleanType)),
+                new LoweredJustification(operation)
+            ))
             .ToImmutableArray();
         var expensive = new VerificationQuery(
             factory,
             assumptions,
-            new Goal(
-                factory,
-                factory.Boolean(true),
-                ProofDiagnosticKind.InternalConsistency,
-                new SourceLocationId(0)));
+            new Goal(factory, factory.Boolean(true), ProofDiagnosticKind.InternalConsistency, new SourceLocationId(0))
+        );
         var inexpensive = new VerificationQuery(
             factory,
             [],
-            new Goal(
-                factory,
-                factory.Boolean(true),
-                ProofDiagnosticKind.InternalConsistency,
-                new SourceLocationId(0)));
-        using var backend = new CallableSolverSession(factory,
-            new IrSmtBackendOptions(queryLimit));
+            new Goal(factory, factory.Boolean(true), ProofDiagnosticKind.InternalConsistency, new SourceLocationId(0))
+        );
+        using var backend = new CallableSolverSession(factory, new IrSmtBackendOptions(queryLimit));
 
         _ = await backend.CheckAsync(expensive, TestContext.CurrentContext.CancellationToken);
         var afterExpensive = backend.ConsumedResourceCount;
@@ -601,7 +469,9 @@ public sealed class NativeSmtRegressionTests
         var success = CallableSolverSession.DecodeCore(
             successful,
             active,
-            "goal", new SmtQueryResourceMeter(1_000_000, TestContext.CurrentContext.CancellationToken));
+            "goal",
+            new SmtQueryResourceMeter(1_000_000, TestContext.CurrentContext.CancellationToken)
+        );
 
         using var missingLabel = new DisposableLabel("missing");
         using var unvisitedLabel = new DisposableLabel("unvisited");
@@ -609,19 +479,17 @@ public sealed class NativeSmtRegressionTests
         var failure = CallableSolverSession.DecodeCore(
             malformed,
             ImmutableDictionary.Create<string, int>(StringComparer.Ordinal),
-            "goal", new SmtQueryResourceMeter(1_000_000, TestContext.CurrentContext.CancellationToken));
+            "goal",
+            new SmtQueryResourceMeter(1_000_000, TestContext.CurrentContext.CancellationToken)
+        );
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(
-                success.Status,
-                Is.EqualTo(BackendCheckStatus.Unsatisfiable));
+            Assert.That(success.Status, Is.EqualTo(BackendCheckStatus.Unsatisfiable));
             Assert.That(success.UnsatCore, Is.EqualTo(ImmutableArray.Create(1, 2)));
             Assert.That(successful.All(static item => item.IsDisposed), Is.True);
             Assert.That(failure.Status, Is.EqualTo(BackendCheckStatus.Unknown));
-            Assert.That(
-                failure.FailureReason,
-                Is.EqualTo(BackendFailureReason.MalformedResult));
+            Assert.That(failure.FailureReason, Is.EqualTo(BackendFailureReason.MalformedResult));
             Assert.That(malformed.All(static item => item.IsDisposed), Is.True);
         }
     }
@@ -629,9 +497,7 @@ public sealed class NativeSmtRegressionTests
     [Test]
     public void QueryExpressionOwnerDisposesPinnedZ3ExpressionsWithoutManagedGc()
     {
-        Assert.That(
-            typeof(Z3Context).Assembly.GetName().Version,
-            Is.EqualTo(new System.Version(4, 12, 2, 0)));
+        Assert.That(typeof(Z3Context).Assembly.GetName().Version, Is.EqualTo(new System.Version(4, 12, 2, 0)));
 
         using var context = new Z3Context();
         using var solver = context.MkSolver();
@@ -641,11 +507,8 @@ public sealed class NativeSmtRegressionTests
         {
             var left = owner.Own(context.MkIntConst("owner-left-" + index));
             var right = owner.Own(context.MkInt(index));
-            var sum = owner.Own(context.MkAdd(
-                (Microsoft.Z3.ArithExpr)left,
-                (Microsoft.Z3.ArithExpr)right));
-            var constraint = owner.Own(
-                context.MkEq(sum, right));
+            var sum = owner.Own(context.MkAdd((Microsoft.Z3.ArithExpr)left, (Microsoft.Z3.ArithExpr)right));
+            var constraint = owner.Own(context.MkEq(sum, right));
             expressionsBuilder.Add(left);
             expressionsBuilder.Add(right);
             expressionsBuilder.Add(sum);
@@ -654,7 +517,9 @@ public sealed class NativeSmtRegressionTests
         }
 
         Assert.That(solver.Check(), Is.EqualTo(Z3Status.SATISFIABLE));
+
         var expressions = expressionsBuilder.ToImmutable();
+
         Assert.That(owner.OwnedCount, Is.EqualTo(expressions.Length));
         Assert.That(expressions.All(IsLiveNativeObject), Is.True);
 
@@ -663,8 +528,7 @@ public sealed class NativeSmtRegressionTests
         using (Assert.EnterMultipleScope())
         {
             Assert.That(owner.OwnedCount, Is.Zero);
-            Assert.That(expressions.All(static expression =>
-                NativeObject(expression) == IntPtr.Zero), Is.True);
+            Assert.That(expressions.All(static expression => NativeObject(expression) == IntPtr.Zero), Is.True);
             Assert.That(solver.Check(), Is.EqualTo(Z3Status.SATISFIABLE));
         }
     }
@@ -673,19 +537,15 @@ public sealed class NativeSmtRegressionTests
     public void QueryExpressionOwnerDisposesOnExceptionalAndCanceledExit()
     {
         using var context = new Z3Context();
-        AssertOwnedExpressionDisposed<InvalidOperationException>(
-            context,
-            static _ => { });
+        AssertOwnedExpressionDisposed<InvalidOperationException>(context, static _ => { });
 
         using var cancellation = new CancellationTokenSource();
-        AssertOwnedExpressionDisposed<OperationCanceledException>(
-            context,
-            expression =>
-            {
-                System.ArgumentNullException.ThrowIfNull(expression);
-                cancellation.Cancel();
-                cancellation.Token.ThrowIfCancellationRequested();
-            });
+        AssertOwnedExpressionDisposed<OperationCanceledException>(context, expression =>
+        {
+            System.ArgumentNullException.ThrowIfNull(expression);
+            cancellation.Cancel();
+            cancellation.Token.ThrowIfCancellationRequested();
+        });
     }
 
     [Test]
@@ -695,21 +555,17 @@ public sealed class NativeSmtRegressionTests
         var query = new VerificationQuery(
             factory,
             [],
-            new Goal(
-                factory,
-                factory.Boolean(true),
-                ProofDiagnosticKind.InternalConsistency,
-                new SourceLocationId(0)));
+            new Goal(factory, factory.Boolean(true), ProofDiagnosticKind.InternalConsistency, new SourceLocationId(0))
+        );
         using var backend = new CallableSolverSession(factory, new IrSmtBackendOptions());
-        var queryGate = (SemaphoreSlim)typeof(SmtNativeRunner).GetField(
-                "_queryGate",
-                System.Reflection.BindingFlags.Instance |
-                System.Reflection.BindingFlags.NonPublic)!
-            .GetValue(GetRunner(backend))!;
+        var queryGate = (SemaphoreSlim)
+            typeof(SmtNativeRunner)
+                .GetField("_queryGate", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                .GetValue(GetRunner(backend))!;
         var disposeStarted = typeof(SmtNativeRunner).GetField(
-                "_disposeStarted",
-                System.Reflection.BindingFlags.Instance |
-                System.Reflection.BindingFlags.NonPublic)!;
+            "_disposeStarted",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic
+        )!;
 
         await queryGate.WaitAsync();
         var check = backend.CheckAsync(query, TestContext.CurrentContext.CancellationToken);
@@ -732,9 +588,7 @@ public sealed class NativeSmtRegressionTests
         await dispose.WaitAsync(TimeSpan.FromSeconds(5));
 
         Assert.That(result.Status, Is.EqualTo(BackendCheckStatus.Unknown));
-        Assert.That(
-            result.FailureReason,
-            Is.EqualTo(BackendFailureReason.Unavailable));
+        Assert.That(result.FailureReason, Is.EqualTo(BackendFailureReason.Unavailable));
     }
 
     [Test]
@@ -746,12 +600,9 @@ public sealed class NativeSmtRegressionTests
         var query = new VerificationQuery(
             factory,
             [],
-            new Goal(
-                factory,
-                factory.Variable(boolean),
-                ProofDiagnosticKind.InternalConsistency,
-                new SourceLocationId(0)),
-            [boolean, text]);
+            new Goal(factory, factory.Variable(boolean), ProofDiagnosticKind.InternalConsistency, new SourceLocationId(0)),
+            [boolean, text]
+        );
         using var backend = new CallableSolverSession(factory, new IrSmtBackendOptions());
 
         var result = await backend.CheckAsync(query, TestContext.CurrentContext.CancellationToken);
@@ -773,12 +624,8 @@ public sealed class NativeSmtRegressionTests
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(
-                result.Status,
-                Is.EqualTo(BackendCheckStatus.Satisfiable));
-            Assert.That(
-                backend.ConsumedResourceCount,
-                Is.GreaterThanOrEqualTo(variableCount));
+            Assert.That(result.Status, Is.EqualTo(BackendCheckStatus.Satisfiable));
+            Assert.That(backend.ConsumedResourceCount, Is.GreaterThanOrEqualTo(variableCount));
         }
     }
 
@@ -795,9 +642,7 @@ public sealed class NativeSmtRegressionTests
         using (Assert.EnterMultipleScope())
         {
             Assert.That(result.Status, Is.EqualTo(BackendCheckStatus.Unknown));
-            Assert.That(
-                result.FailureReason,
-                Is.EqualTo(BackendFailureReason.ResourceLimit));
+            Assert.That(result.FailureReason, Is.EqualTo(BackendFailureReason.ResourceLimit));
             Assert.That(backend.ConsumedResourceCount, Is.LessThanOrEqualTo(queryLimit));
         }
     }
@@ -814,27 +659,19 @@ public sealed class NativeSmtRegressionTests
             sharedPredicate = factory.Unary(IrUnaryOperator.Not, sharedPredicate);
         }
         var operation = factory.CreateOperation("shared-depth");
-        var assumption = new Assumption(
-            factory,
-            sharedPredicate,
-            new LoweredJustification(operation));
+        var assumption = new Assumption(factory, sharedPredicate, new LoweredJustification(operation));
         var query = new VerificationQuery(
             factory,
             Enumerable.Repeat(assumption, 100),
-            new Goal(
-                factory,
-                factory.Boolean(true),
-                ProofDiagnosticKind.InternalConsistency,
-                new SourceLocationId(0)));
+            new Goal(factory, factory.Boolean(true), ProofDiagnosticKind.InternalConsistency, new SourceLocationId(0))
+        );
         using var backend = new CallableSolverSession(factory, new IrSmtBackendOptions(queryLimit));
 
         var result = await backend.CheckAsync(query, TestContext.CurrentContext.CancellationToken);
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(
-                result.Status,
-                Is.EqualTo(BackendCheckStatus.Unsatisfiable));
+            Assert.That(result.Status, Is.EqualTo(BackendCheckStatus.Unsatisfiable));
             Assert.That(backend.ConsumedResourceCount, Is.LessThan(queryLimit));
         }
     }
@@ -848,16 +685,12 @@ public sealed class NativeSmtRegressionTests
         var beyondBoundary = NestNot(factory, factory.Variable(variable), 256);
         using var backend = new CallableSolverSession(factory, new IrSmtBackendOptions());
 
-        var supported = await backend.CheckAsync(
-            Query(factory, variable, atBoundary), TestContext.CurrentContext.CancellationToken);
-        var unsupported = await backend.CheckAsync(
-            Query(factory, variable, beyondBoundary), TestContext.CurrentContext.CancellationToken);
+        var supported = await backend.CheckAsync(Query(factory, variable, atBoundary), TestContext.CurrentContext.CancellationToken);
+        var unsupported = await backend.CheckAsync(Query(factory, variable, beyondBoundary), TestContext.CurrentContext.CancellationToken);
 
         Assert.That(supported.Status, Is.Not.EqualTo(BackendCheckStatus.Unknown));
         Assert.That(unsupported.Status, Is.EqualTo(BackendCheckStatus.Unknown));
-        Assert.That(
-            unsupported.FailureReason,
-            Is.EqualTo(BackendFailureReason.UnsupportedEncoding));
+        Assert.That(unsupported.FailureReason, Is.EqualTo(BackendFailureReason.UnsupportedEncoding));
 
         static IrTerm NestNot(IrFactory factory, IrTerm term, int count)
         {
@@ -870,10 +703,7 @@ public sealed class NativeSmtRegressionTests
             return term;
         }
 
-        static VerificationQuery Query(
-            IrFactory factory,
-            ScopedIrId<IrVariableTag> variable,
-            IrTerm goal)
+        static VerificationQuery Query(IrFactory factory, ScopedIrId<IrVariableTag> variable, IrTerm goal)
         {
             if (variable.IsDefault)
             {
@@ -884,12 +714,9 @@ public sealed class NativeSmtRegressionTests
             return new VerificationQuery(
                 factory,
                 [],
-                new Goal(
-                    factory,
-                    goal,
-                    ProofDiagnosticKind.InternalConsistency,
-                    new SourceLocationId(0)),
-                [variable]);
+                new Goal(factory, goal, ProofDiagnosticKind.InternalConsistency, new SourceLocationId(0)),
+                [variable]
+            );
         }
     }
 
@@ -897,19 +724,14 @@ public sealed class NativeSmtRegressionTests
     {
         var factory = new IrFactory();
         var variables = System.Collections.Immutable.ImmutableArray.CreateRange(
-            Enumerable.Range(0, variableCount)
-                .Select(index => factory.CreateVariable(
-                    "unused-model-" + index,
-                    factory.BooleanType)));
+            Enumerable.Range(0, variableCount).Select(index => factory.CreateVariable("unused-model-" + index, factory.BooleanType))
+        );
         return new VerificationQuery(
             factory,
             [],
-            new Goal(
-                factory,
-                factory.Boolean(false),
-                ProofDiagnosticKind.InternalConsistency,
-                new SourceLocationId(0)),
-            variables);
+            new Goal(factory, factory.Boolean(false), ProofDiagnosticKind.InternalConsistency, new SourceLocationId(0)),
+            variables
+        );
     }
 
     private static bool IsLiveNativeObject(Z3Expr expression)
@@ -923,16 +745,13 @@ public sealed class NativeSmtRegressionTests
         System.ArgumentNullException.ThrowIfNull(expression);
         var property = typeof(Z3Object).GetProperty(
             "NativeObject",
-            System.Reflection.BindingFlags.Instance |
-            System.Reflection.BindingFlags.NonPublic |
-            System.Reflection.BindingFlags.Public);
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public
+        );
         Assert.That(property, Is.Not.Null);
         return (IntPtr)property!.GetValue(expression)!;
     }
 
-    private static void ThrowAfterOwning(
-        Z3Context context,
-        Action<Z3Expr> afterOwn)
+    private static void ThrowAfterOwning(Z3Context context, Action<Z3Expr> afterOwn)
     {
         System.ArgumentNullException.ThrowIfNull(afterOwn);
         System.ArgumentNullException.ThrowIfNull(context);
@@ -942,17 +761,13 @@ public sealed class NativeSmtRegressionTests
         throw new InvalidOperationException("pinned query failure");
     }
 
-    private static void AssertOwnedExpressionDisposed<TException>(
-        Z3Context context,
-        Action<Z3Expr> afterOwn)
+    private static void AssertOwnedExpressionDisposed<TException>(Z3Context context, Action<Z3Expr> afterOwn)
         where TException : Exception
     {
         System.ArgumentNullException.ThrowIfNull(afterOwn);
         System.ArgumentNullException.ThrowIfNull(context);
         Z3Expr? expression = null;
-        Action throwAction = () => ThrowAfterOwning(
-            context,
-            owned =>
+        Action throwAction = () => ThrowAfterOwning(context, owned =>
             {
                 System.ArgumentNullException.ThrowIfNull(owned);
                 expression = owned;
@@ -965,10 +780,12 @@ public sealed class NativeSmtRegressionTests
     private sealed class DisposableLabel(string label) : IDisposable
     {
         private readonly string _guarded_label = label ?? throw new System.ArgumentNullException(nameof(label));
+
         public override string ToString()
         {
             return _guarded_label;
         }
+
         internal bool IsDisposed { get; private set; }
 
         public void Dispose()
@@ -976,10 +793,13 @@ public sealed class NativeSmtRegressionTests
             IsDisposed = true;
         }
     }
+
     private static SmtNativeRunner GetRunner(CallableSolverSession backend)
     {
         System.ArgumentNullException.ThrowIfNull(backend);
-        return (SmtNativeRunner)typeof(CallableSolverSession).GetField("_runner",
-            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(backend)!;
+        return (SmtNativeRunner)
+            typeof(CallableSolverSession)
+                .GetField("_runner", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                .GetValue(backend)!;
     }
 }

@@ -22,6 +22,7 @@ internal sealed class StrongNameIdentityTests
         var corHeader = pe.PEHeaders.CorHeader ?? throw new InvalidDataException("Missing CLR header.");
         var metadata = pe.GetMetadataReader();
         var definition = metadata.GetAssemblyDefinition();
+
         Assert.That(metadata.GetString(definition.Name), Is.EqualTo(identity.Name));
         Assert.That(definition.Version, Is.EqualTo(identity.Version));
         Assert.That(metadata.GetBlobBytes(definition.PublicKey), Is.EqualTo(identity.GetPublicKey()));
@@ -29,8 +30,11 @@ internal sealed class StrongNameIdentityTests
         Assert.That(Convert.ToHexString(identity.GetPublicKeyToken()!), Is.EqualTo("75825C3E099F5FAC"));
         Assert.That(corHeader.Flags.HasFlag(CorFlags.StrongNameSigned), Is.True);
         Assert.That(corHeader.StrongNameSignatureDirectory.Size, Is.EqualTo(256));
-        Assert.That(VerifySignature(image), Is.True,
-            "A public key token or public-sign flag alone is insufficient for .NET Framework consumers.");
+        Assert.That(
+            VerifySignature(image),
+            Is.True,
+            "A public key token or public-sign flag alone is insufficient for .NET Framework consumers."
+        );
     }
 
     [TestCase(false)]
@@ -55,15 +59,21 @@ internal sealed class StrongNameIdentityTests
         }
         else
         {
-            Array.Clear(image, FileOffset(pe.PEHeaders, corHeader.StrongNameSignatureDirectory.RelativeVirtualAddress),
-                corHeader.StrongNameSignatureDirectory.Size);
+            Array.Clear(
+                image,
+                FileOffset(pe.PEHeaders, corHeader.StrongNameSignatureDirectory.RelativeVirtualAddress),
+                corHeader.StrongNameSignatureDirectory.Size
+            );
         }
+
         Assert.That(VerifySignature(image.ToImmutableArray()), Is.False);
     }
 
     private static async Task<ImmutableArray<byte>> ReadOriginalSignedAssemblyAsync()
     {
-        return ImmutableArray.CreateRange(await File.ReadAllBytesAsync(typeof(Contract).Assembly.Location, TestContext.CurrentContext.CancellationToken));
+        return ImmutableArray.CreateRange(
+            await File.ReadAllBytesAsync(typeof(Contract).Assembly.Location, TestContext.CurrentContext.CancellationToken)
+        );
     }
 
     private static bool VerifySignature(ImmutableArray<byte> image)
@@ -101,8 +111,12 @@ internal sealed class StrongNameIdentityTests
         }
         var signedImage = signedImageBuilder.ToImmutable();
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA1);
-        hash.AppendData(signedImage.AsSpan(0,
-            headers.PEHeaderStartOffset + headers.CoffHeader.SizeOfOptionalHeader + headers.SectionHeaders.Length * 40));
+        hash.AppendData(
+            signedImage.AsSpan(
+                0,
+                headers.PEHeaderStartOffset + headers.CoffHeader.SizeOfOptionalHeader + headers.SectionHeaders.Length * 40
+            )
+        );
         foreach (var section in headers.SectionHeaders)
         {
             var start = section.PointerToRawData;
@@ -110,8 +124,9 @@ internal sealed class StrongNameIdentityTests
             if (signatureOffset >= start && signatureOffset < end)
             {
                 hash.AppendData(signedImage.AsSpan(start, signatureOffset - start));
-                hash.AppendData(signedImage.AsSpan(signatureOffset + signatureDirectory.Size,
-                    end - signatureOffset - signatureDirectory.Size));
+                hash.AppendData(
+                    signedImage.AsSpan(signatureOffset + signatureDirectory.Size, end - signatureOffset - signatureDirectory.Size)
+                );
             }
             else
             {
@@ -126,8 +141,10 @@ internal sealed class StrongNameIdentityTests
         ArgumentNullException.ThrowIfNull(headers);
         foreach (var section in headers.SectionHeaders)
         {
-            if (relativeVirtualAddress >= section.VirtualAddress &&
-                relativeVirtualAddress < section.VirtualAddress + Math.Max(section.VirtualSize, section.SizeOfRawData))
+            if (
+                relativeVirtualAddress >= section.VirtualAddress
+                && relativeVirtualAddress < section.VirtualAddress + Math.Max(section.VirtualSize, section.SizeOfRawData)
+            )
             {
                 return section.PointerToRawData + relativeVirtualAddress - section.VirtualAddress;
             }

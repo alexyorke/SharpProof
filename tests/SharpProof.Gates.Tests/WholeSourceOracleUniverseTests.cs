@@ -18,8 +18,10 @@ public sealed class WholeSourceOracleUniverseTests
     public void WholeSourceCoversEverySelectedMethodOfThatSourceOnly()
     {
         var document = OpenSourceCorpusCatalog.Load(RepositoryLayout.FindRoot());
-        var selected = document.Methods.Where(static method => method.SourceId == "nodatime")
-            .Select(static method => method.DeclarationSha256).ToHashSet(StringComparer.Ordinal);
+        var selected = document
+            .Methods.Where(static method => method.SourceId == "nodatime")
+            .Select(static method => method.DeclarationSha256)
+            .ToHashSet(StringComparer.Ordinal);
 
         var whole = NativeEffectOracleGate.ExpandToWholeSource(document, "nodatime", TestContext.CurrentContext.CancellationToken);
 
@@ -36,8 +38,9 @@ public sealed class WholeSourceOracleUniverseTests
     {
         var document = OpenSourceCorpusCatalog.Load(RepositoryLayout.FindRoot());
 
-        Assert.Throws<ArgumentException>((Action)(() =>
-            NativeEffectOracleGate.ExpandToWholeSource(document, "missing", TestContext.CurrentContext.CancellationToken)));
+        Assert.Throws<ArgumentException>(
+            (Action)(() => NativeEffectOracleGate.ExpandToWholeSource(document, "missing", TestContext.CurrentContext.CancellationToken))
+        );
     }
 
     [Test]
@@ -55,40 +58,68 @@ public sealed class WholeSourceOracleUniverseTests
             """;
         var tree = CSharpSyntaxTree.ParseText(Source);
         var rootNode = await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken);
-        var methods = rootNode.DescendantNodes().OfType<MethodDeclarationSyntax>()
-            .Select((method, index) =>
-            {
-                var span = method.GetLocation().GetLineSpan();
-                return new OpenSourceCorpusMethod(
-                    $"B{index + 1:D2}",
-                    "batch",
-                    "sample.cs",
-                    span.StartLinePosition.Line + 1,
-                    span.EndLinePosition.Line + 1,
-                    $"hash-{index + 1}",
-                    method.Identifier.ValueText,
-                    "effects",
-                    CorpusVerdict.Unknown,
-                    CorpusSupport.Supported);
-            })
+        var methods = rootNode
+            .DescendantNodes()
+            .OfType<MethodDeclarationSyntax>()
+            .Select(
+                (method, index) =>
+                {
+                    var span = method.GetLocation().GetLineSpan();
+                    return new OpenSourceCorpusMethod(
+                        $"B{index + 1:D2}",
+                        "batch",
+                        "sample.cs",
+                        span.StartLinePosition.Line + 1,
+                        span.EndLinePosition.Line + 1,
+                        $"hash-{index + 1}",
+                        method.Identifier.ValueText,
+                        "effects",
+                        CorpusVerdict.Unknown,
+                        CorpusSupport.Supported
+                    );
+                }
+            )
             .ToImmutableArray();
         var document = new OpenSourceCorpusDocument(2, [], [new("batch", "sample.cs", "hash", Source)], methods);
-        var fullCompilation = OpenSourceCorpusRunner.PrepareExceptionProbe(document, document, TestContext.CurrentContext.CancellationToken);
+        var fullCompilation = OpenSourceCorpusRunner.PrepareExceptionProbe(
+            document,
+            document,
+            TestContext.CurrentContext.CancellationToken
+        );
         var fullDiscovery = new ClaimManifestBuilder(fullCompilation, WorkerFeatureSet.Effects).Build();
         var fullArtifact = CompilerManifestArtifactProducer.Create(
-            fullCompilation, root, "net9.0", WorkerFeatureSet.Effects, fullDiscovery,
-            WorkerBudgets.DefaultMaximumExpressionDepth, TestContext.CurrentContext.CancellationToken);
+            fullCompilation,
+            root,
+            "net9.0",
+            WorkerFeatureSet.Effects,
+            fullDiscovery,
+            WorkerBudgets.DefaultMaximumExpressionDepth,
+            TestContext.CurrentContext.CancellationToken
+        );
         var fullBytes = Encoding.UTF8.GetByteCount(
-            CompilerManifestArtifactJson.SerializeProducerValidated(fullArtifact, TestContext.CurrentContext.CancellationToken));
+            CompilerManifestArtifactJson.SerializeProducerValidated(fullArtifact, TestContext.CurrentContext.CancellationToken)
+        );
 
         var singleMethodDoc = document with { Methods = [methods[0]] };
-        var singleCompilation = OpenSourceCorpusRunner.PrepareExceptionProbe(singleMethodDoc, document, TestContext.CurrentContext.CancellationToken);
+        var singleCompilation = OpenSourceCorpusRunner.PrepareExceptionProbe(
+            singleMethodDoc,
+            document,
+            TestContext.CurrentContext.CancellationToken
+        );
         var singleDiscovery = new ClaimManifestBuilder(singleCompilation, WorkerFeatureSet.Effects).Build();
         var singleArtifact = CompilerManifestArtifactProducer.Create(
-            singleCompilation, root, "net9.0", WorkerFeatureSet.Effects, singleDiscovery,
-            WorkerBudgets.DefaultMaximumExpressionDepth, TestContext.CurrentContext.CancellationToken);
+            singleCompilation,
+            root,
+            "net9.0",
+            WorkerFeatureSet.Effects,
+            singleDiscovery,
+            WorkerBudgets.DefaultMaximumExpressionDepth,
+            TestContext.CurrentContext.CancellationToken
+        );
         var singleBytes = Encoding.UTF8.GetByteCount(
-            CompilerManifestArtifactJson.SerializeProducerValidated(singleArtifact, TestContext.CurrentContext.CancellationToken));
+            CompilerManifestArtifactJson.SerializeProducerValidated(singleArtifact, TestContext.CurrentContext.CancellationToken)
+        );
+
         Assert.That(fullBytes, Is.GreaterThan(singleBytes));
 
         var tightLimit = fullBytes - 1;
@@ -106,12 +137,16 @@ public sealed class WholeSourceOracleUniverseTests
             summary: false,
             allowAdaptiveSplit: true,
             maximumManifestBytes: tightLimit,
-            TestContext.CurrentContext.CancellationToken);
+            TestContext.CurrentContext.CancellationToken
+        );
 
         Assert.That(reports.Count, Is.GreaterThan(1));
-        var rows = reports.SelectMany(static report => report.Rows)
+
+        var rows = reports
+            .SelectMany(static report => report.Rows)
             .OrderBy(static row => row.MethodId, StringComparer.Ordinal)
             .ToImmutableArray();
+
         Assert.That(rows.Select(static row => row.MethodId), Is.EqualTo(methods.Select(static method => method.Id)));
         Assert.That(rows.Single(static row => row.MethodId == "B01").NativeOutcome, Is.EqualTo(WorkerClaimOutcome.Proven));
         Assert.That(rows.Single(static row => row.MethodId == "B03").NativeOutcome, Is.EqualTo(WorkerClaimOutcome.Refuted));
@@ -132,6 +167,7 @@ public sealed class WholeSourceOracleUniverseTests
     public void DefaultCorpusWorkerBudgetsRaiseMethodWallTimeWithoutChangingRlimits()
     {
         var budgets = CorpusExecutionDefaults.ResolveDefaultWorkerBudgets();
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(budgets.MaxParallelism, Is.EqualTo(1));
@@ -154,9 +190,10 @@ public sealed class WholeSourceOracleUniverseTests
             [],
             budgets,
             WorkerCacheStatus.Disabled,
-            12_345);
-        var failure = Assert.Throws<InvalidOperationException>(
-            (Action)(() => NativeCorpusVerifier.EnsureComplete(response, budgets)));
+            12_345
+        );
+
+        var failure = Assert.Throws<InvalidOperationException>((Action)(() => NativeCorpusVerifier.EnsureComplete(response, budgets)));
         Assert.That(failure!.Message, Does.Contain("\"RunStatus\":\"TimedOut\""));
         Assert.That(failure.Message, Does.Contain("\"MethodWallTimeMilliseconds\":60000"));
     }

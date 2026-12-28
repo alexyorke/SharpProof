@@ -20,23 +20,36 @@ public sealed class BulkFrontendCallsConditionalFinallyMutationControls
     [TestCase(true, true)]
     public async Task ConditionalArgumentMutationsAndFinallyKeepTheirCompiledEffects(bool partial, bool enabled)
     {
-        const string targetSource = "public static int Target(bool flag) { int result = 17; " +
-            "try { Log(flag ? ++result : --result); result += 2; } finally { result *= 3; } return result; }";
+        const string targetSource =
+            "public static int Target(bool flag) { int result = 17; "
+            + "try { Log(flag ? ++result : --result); result += 2; } finally { result *= 3; } return result; }";
         var declaration = partial
             ? "static partial void Log(int argument);" + (enabled ? "static partial void Log(int argument) { }" : "")
             : "[System.Diagnostics.Conditional(\"ABSENT\")] static void Log(int argument) { }";
         var source = "public static partial class Subject { " + targetSource + declaration + " }";
-        var tree = CSharpSyntaxTree.ParseText(source,
-            new CSharpParseOptions(LanguageVersion.CSharp12, preprocessorSymbols: enabled ? ["ABSENT"] : []), "conditional-finally-mutation.cs");
-        var compilation = CSharpCompilation.Create("ConditionalFinallyMutation_" + partial + "_" + enabled,
-            [tree], TestMetadataReferences.Platform,
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release));
+        var tree = CSharpSyntaxTree.ParseText(
+            source,
+            new CSharpParseOptions(LanguageVersion.CSharp12, preprocessorSymbols: enabled ? ["ABSENT"] : []),
+            "conditional-finally-mutation.cs"
+        );
+        var compilation = CSharpCompilation.Create(
+            "ConditionalFinallyMutation_" + partial + "_" + enabled,
+            [tree],
+            TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release)
+        );
+
         Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
+
         Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+
         var model = compilation.GetSemanticModel(tree);
-        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>()
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+            .DescendantNodes()
+            .OfType<MethodDeclarationSyntax>()
             .Single(method => method.Identifier.ValueText == "Target");
         var target = (IMethodSymbol)model.GetDeclaredSymbol(syntax)!;
         var graph = ControlFlowGraph.Create(syntax, model)!;
@@ -49,7 +62,18 @@ public sealed class BulkFrontendCallsConditionalFinallyMutationControls
             var method = runtime.LoadFromStream(image).GetType("Subject")!.GetMethod("Target")!;
             // Establish both compiled outcomes before asserting CFG geometry.
             foreach (var flag in ImmutableArray.Create(false, true))
-            { Assert.That(method.Invoke(null, [flag]), Is.EqualTo(enabled ? flag ? 60 : 54 : 57)); }
+            {
+                Assert.That(
+                    method.Invoke(null, [flag]),
+                    Is.EqualTo(
+                        enabled
+                            ? flag
+                                ? 60
+                                : 54
+                            : 57
+                    )
+                );
+            }
 
             Assert.That(context.OwnsBody(graph.OriginalOperation), Is.True);
             Assert.That(context.HasScalarSignature, Is.True);
@@ -62,26 +86,42 @@ public sealed class BulkFrontendCallsConditionalFinallyMutationControls
                 pending = pending.Pop(out var region);
                 regionsBuilder.Add(region);
                 foreach (var child in region.NestedRegions)
-                { pending = pending.Push(child); }
+                {
+                    pending = pending.Push(child);
+                }
             }
             var regions = regionsBuilder.ToImmutable();
             Assert.That(regions.Any(region => region.Kind == ControlFlowRegionKind.TryAndFinally), Is.True);
-            Assert.That(graph.Blocks.SelectMany(block => ImmutableArray.Create(block.FallThroughSuccessor, block.ConditionalSuccessor))
-                .Any(edge => edge != null && !edge.FinallyRegions.IsEmpty), Is.True);
-            Assert.That(graph.Blocks.SelectMany(block => ImmutableArray.Create(block.FallThroughSuccessor, block.ConditionalSuccessor))
-                .Any(edge => edge?.Semantics is ControlFlowBranchSemantics.Throw or ControlFlowBranchSemantics.Rethrow), Is.False);
+            Assert.That(
+                graph
+                    .Blocks.SelectMany(block => ImmutableArray.Create(block.FallThroughSuccessor, block.ConditionalSuccessor))
+                    .Any(edge => edge != null && !edge.FinallyRegions.IsEmpty),
+                Is.True
+            );
+            Assert.That(
+                graph
+                    .Blocks.SelectMany(block => ImmutableArray.Create(block.FallThroughSuccessor, block.ConditionalSuccessor))
+                    .Any(edge => edge?.Semantics is ControlFlowBranchSemantics.Throw or ControlFlowBranchSemantics.Rethrow),
+                Is.False
+            );
             var ownerSyntax = syntax.DescendantNodes().OfType<InvocationExpressionSyntax>().Single();
             var owner = (IInvocationOperation)model.GetOperation(ownerSyntax)!;
             var emission = new CSharpInvocationEmissionPolicy(compilation);
             Assert.That(owner.TargetMethod.IsConditional, Is.EqualTo(!partial));
             if (partial)
-            { Assert.That(owner.TargetMethod.PartialImplementationPart != null, Is.EqualTo(enabled)); }
+            {
+                Assert.That(owner.TargetMethod.PartialImplementationPart != null, Is.EqualTo(enabled));
+            }
             Assert.That(emission.IsElided(owner, requireOwningInvocation: true), Is.EqualTo(!enabled));
             Assert.That(owner.Syntax.SyntaxTree, Is.SameAs(tree));
             Assert.That(owner.Syntax.Span, Is.EqualTo(ownerSyntax.Span));
             var outer = (ConditionalExpressionSyntax)ownerSyntax.ArgumentList.Arguments.Single().Expression;
-            var conditionalBlock = graph.Blocks.Single(block => block.ConditionKind != ControlFlowConditionKind.None &&
-                block.BranchValue is { } branch && ReferenceEquals(branch.Syntax.SyntaxTree, tree) && branch.Syntax.Span == outer.Condition.Span);
+            var conditionalBlock = graph.Blocks.Single(block =>
+                block.ConditionKind != ControlFlowConditionKind.None
+                && block.BranchValue is { } branch
+                && ReferenceEquals(branch.Syntax.SyntaxTree, tree)
+                && branch.Syntax.Span == outer.Condition.Span
+            );
             Assert.That(conditionalBlock.BranchValue, Is.Not.Null);
             var conditionalValue = conditionalBlock.BranchValue!;
             Assert.That(emission.IsElided(conditionalValue), Is.EqualTo(!enabled));
@@ -110,8 +150,13 @@ public sealed class BulkFrontendCallsConditionalFinallyMutationControls
                 Assert.That(emission.IsElided(operation!), Is.False);
             }
 
-            var lowering = RoslynProgramLowering.LowerCandidate(graph, context,
-                static _ => true, null, TestContext.CurrentContext.CancellationToken);
+            var lowering = RoslynProgramLowering.LowerCandidate(
+                graph,
+                context,
+                static _ => true,
+                null,
+                TestContext.CurrentContext.CancellationToken
+            );
             if (partial && enabled)
             {
                 Assert.That(lowering.IsExact, Is.False);
@@ -123,15 +168,33 @@ public sealed class BulkFrontendCallsConditionalFinallyMutationControls
             Assert.That(lowering.ConstructionLimitExceeded, Is.False);
             foreach (var flag in ImmutableArray.Create(false, true))
             {
-                var replay = new IrProgramInterpreter(factory).Execute(lowering.Program,
-                    global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(context.Parameters.Single().Entry, factory.CreateBooleanValue(flag)));
+                var replay = new IrProgramInterpreter(factory).Execute(
+                    lowering.Program,
+                    global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(
+                        context.Parameters.Single().Entry,
+                        factory.CreateBooleanValue(flag)
+                    )
+                );
                 Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
-                Assert.That(replay.ReturnValue!.IntegerNumericValue, Is.EqualTo(new BigInteger(enabled ? flag ? 60 : 54 : 57)));
+                Assert.That(
+                    replay.ReturnValue!.IntegerNumericValue,
+                    Is.EqualTo(
+                        new BigInteger(
+                            enabled
+                                ? flag
+                                    ? 60
+                                    : 54
+                                : 57
+                        )
+                    )
+                );
                 Assert.That(replay.ConsumedApproximation, Is.False);
                 Assert.That(replay.ApproximationVariables, Is.Empty);
             }
         }
         finally
-        { runtime.Unload(); }
+        {
+            runtime.Unload();
+        }
     }
 }

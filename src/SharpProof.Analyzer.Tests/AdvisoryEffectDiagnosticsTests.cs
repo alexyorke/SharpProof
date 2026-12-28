@@ -19,9 +19,10 @@ public sealed class AdvisoryEffectDiagnosticsTests
         System.ArgumentNullException.ThrowIfNull(body);
         System.ArgumentNullException.ThrowIfNull(detail);
         System.ArgumentNullException.ThrowIfNull(id);
+
         var factory = new RecordingSessionFactory();
-        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(Source(attribute, body), "effects", [id],
-            new SharpProofAnalyzer(factory));
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(Source(attribute, body), "effects", [id], new SharpProofAnalyzer(factory));
+
         using (Assert.EnterMultipleScope())
         {
             AnalyzerTestHost.AssertIds(diagnostics, [id]);
@@ -36,10 +37,16 @@ public sealed class AdvisoryEffectDiagnosticsTests
         const string shadow = " namespace System { public sealed class DivideByZeroException : Exception { } }";
         var allowed = await AnalyzerTestHost.AnalyzeAsync(
             Source("[AllowedExceptions(typeof(System.ArithmeticException))]", "return 10 / x;") + shadow,
-            "effects", ["SP0046"]);
+            "effects",
+            ["SP0046"]
+        );
         var unrelated = await AnalyzerTestHost.AnalyzeAsync(
-            Source("[AllowedExceptions(typeof(System.DivideByZeroException), typeof(System.OverflowException))]", "return 10 / x;") + shadow,
-            "effects", ["SP0046"]);
+            Source("[AllowedExceptions(typeof(System.DivideByZeroException), typeof(System.OverflowException))]", "return 10 / x;")
+                + shadow,
+            "effects",
+            ["SP0046"]
+        );
+
         using (Assert.EnterMultipleScope())
         {
             AnalyzerTestHost.AssertIds(allowed, []);
@@ -50,12 +57,17 @@ public sealed class AdvisoryEffectDiagnosticsTests
     [Test]
     public async Task ACompanionEffectClaimIsAdvisedOnTheTarget()
     {
-        var diagnostics = await AnalyzerTestHost.AnalyzeAsync("""
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
+            """
             using SharpProof.Attributes;
             public static class Fixture { public static int Target(int x) => 10 / x; }
             [ContractFor(typeof(Fixture))]
             public static class FixtureContracts { [DoesNotThrow] public static int Target(int x) => 0; }
-            """, "effects", ["SP0046"]);
+            """,
+            "effects",
+            ["SP0046"]
+        );
+
         AnalyzerTestHost.AssertIds(diagnostics, ["SP0046"]);
     }
 
@@ -64,7 +76,8 @@ public sealed class AdvisoryEffectDiagnosticsTests
     [Test]
     public async Task ACompanionAllowanceDoesNotWidenTheTargetsAllowance()
     {
-        var diagnostics = await AnalyzerTestHost.AnalyzeAsync("""
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
+            """
             using SharpProof.Attributes;
             public static class Fixture {
                 [AllowedCapabilities(SharpProofCapability.None)]
@@ -75,7 +88,11 @@ public sealed class AdvisoryEffectDiagnosticsTests
                 [AllowedCapabilities(SharpProofCapability.Synchronization)]
                 public static int Target(object gate) => 0;
             }
-            """, "effects", ["SP0016"]);
+            """,
+            "effects",
+            ["SP0016"]
+        );
+
         AnalyzerTestHost.AssertIds(diagnostics, ["SP0016"]);
     }
 
@@ -84,8 +101,12 @@ public sealed class AdvisoryEffectDiagnosticsTests
     {
         var factory = new RecordingSessionFactory();
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
-            Source("[ZeroAllocations, EnforcePure, DoesNotThrow]", "return x + 1;"), "effects",
-            ["SP0002", "SP0045", "SP0046", "SP0047"], new SharpProofAnalyzer(factory));
+            Source("[ZeroAllocations, EnforcePure, DoesNotThrow]", "return x + 1;"),
+            "effects",
+            ["SP0002", "SP0045", "SP0046", "SP0047"],
+            new SharpProofAnalyzer(factory)
+        );
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(diagnostics, Is.Empty);
@@ -99,21 +120,32 @@ public sealed class AdvisoryEffectDiagnosticsTests
     public async Task OnlyADirectReadOnlyFieldAddressHasAnEffectSummary(string method, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(method);
+
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
             "using SharpProof.Attributes; public static class C { static int F; [ZeroAllocations] " + method + " }",
-            "effects", ["SP0045", "SP0047"]);
+            "effects",
+            ["SP0045", "SP0047"]
+        );
+
         AnalyzerTestHost.AssertIds(diagnostics, admitted ? [] : ["SP0047"]);
     }
 
     [TestCase("public struct C { static int F; [ZeroAllocations] public static ref readonly int Target() => ref F; }", true)]
     [TestCase("public sealed class C<T> { T F; [ZeroAllocations] public ref readonly T Target() => ref F; }", true)]
-    [TestCase("public struct C { static int F; static C() { System.Console.WriteLine(); } [ZeroAllocations] public static ref readonly int Target() => ref F; }", false)]
-    [TestCase("public sealed class C<T> { static T F; static C() { System.Console.WriteLine(); } [ZeroAllocations] public static ref readonly T Target() => ref F; }", false)]
+    [TestCase(
+        "public struct C { static int F; static C() { System.Console.WriteLine(); } [ZeroAllocations] public static ref readonly int Target() => ref F; }",
+        false
+    )]
+    [TestCase(
+        "public sealed class C<T> { static T F; static C() { System.Console.WriteLine(); } [ZeroAllocations] public static ref readonly T Target() => ref F; }",
+        false
+    )]
     public async Task StructStaticAndGenericTypeFieldAddressesKeepEntryInitialization(string type, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(type);
-        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
-            "using SharpProof.Attributes; " + type, "effects", ["SP0045", "SP0047"]);
+
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync("using SharpProof.Attributes; " + type, "effects", ["SP0045", "SP0047"]);
+
         AnalyzerTestHost.AssertIds(diagnostics, admitted ? [] : ["SP0047"]);
     }
 
@@ -121,7 +153,11 @@ public sealed class AdvisoryEffectDiagnosticsTests
     public async Task ABodyTheIrCannotLowerIsReportedIncomplete()
     {
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
-            Source("[ZeroAllocations]", "dynamic value = x; return (int)value;"), "effects", ["SP0047"]);
+            Source("[ZeroAllocations]", "dynamic value = x; return (int)value;"),
+            "effects",
+            ["SP0047"]
+        );
+
         AnalyzerTestHost.AssertIds(diagnostics, ["SP0047"]);
     }
 
@@ -135,14 +171,18 @@ public sealed class AdvisoryEffectDiagnosticsTests
     {
         System.ArgumentNullException.ThrowIfNull(allowed);
         System.ArgumentNullException.ThrowIfNull(thrown);
+
         var factory = new RecordingSessionFactory();
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
-            Source($"[AllowedExceptions(typeof({allowed}))]", $"throw new {thrown}(" + (explicitMessage ? "\"message\"" : "") + ");"), "effects",
-            ["SP0046"], new SharpProofAnalyzer(factory));
+            Source($"[AllowedExceptions(typeof({allowed}))]", $"throw new {thrown}(" + (explicitMessage ? "\"message\"" : "") + ");"),
+            "effects",
+            ["SP0046"],
+            new SharpProofAnalyzer(factory)
+        );
+
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(diagnostics.Select(static diagnostic => diagnostic.Id),
-                warns ? Is.EqualTo(["SP0046"]) : Is.Empty);
+            Assert.That(diagnostics.Select(static diagnostic => diagnostic.Id), warns ? Is.EqualTo(["SP0046"]) : Is.Empty);
             Assert.That(factory.Outcomes["Target"], Is.EqualTo(AnalyzerSemanticOutcome.Unknown));
         }
     }
@@ -151,7 +191,11 @@ public sealed class AdvisoryEffectDiagnosticsTests
     [TestCase("System.ArithmeticException", "return 10 / x;", false)]
     [TestCase("System.Exception", "return 10 / x;", false)]
     [TestCase("System.OverflowException", "try { _ = 10 / x; } catch (System.Exception) { } return checked(x + 1);", false)]
-    [TestCase("System.InvalidOperationException", "try { return 10 / x; } catch (System.Exception) { throw new System.InvalidOperationException(\"message\"); }", false)]
+    [TestCase(
+        "System.InvalidOperationException",
+        "try { return 10 / x; } catch (System.Exception) { throw new System.InvalidOperationException(\"message\"); }",
+        false
+    )]
     [TestCase("System.OverflowException", "try { return 10 / x; } catch (System.Exception) { throw; }", true)]
     [TestCase("System.ArgumentException", "throw new System.InvalidOperationException(\"message\");", true)]
     [TestCase("System.InvalidOperationException", "throw new System.InvalidOperationException(\"message\");", false)]
@@ -159,14 +203,25 @@ public sealed class AdvisoryEffectDiagnosticsTests
     {
         System.ArgumentNullException.ThrowIfNull(allowed);
         System.ArgumentNullException.ThrowIfNull(body);
+
         var factory = new RecordingSessionFactory();
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
-            Source("[EffectContract(SharpProofEffect.Throws | SharpProofEffect.Allocates, " +
-                $"ThrownExceptions = new[] {{ typeof({allowed}) }}, Complete = true)]", body),
-            "effects", ["SP0052", "SP0047", "SP0024"], new SharpProofAnalyzer(factory));
+            Source(
+                "[EffectContract(SharpProofEffect.Throws | SharpProofEffect.Allocates, "
+                    + $"ThrownExceptions = new[] {{ typeof({allowed}) }}, Complete = true)]",
+                body
+            ),
+            "effects",
+            ["SP0052", "SP0047", "SP0024"],
+            new SharpProofAnalyzer(factory)
+        );
+
         AnalyzerTestHost.AssertIds(diagnostics, warns ? ["SP0052"] : []);
         if (warns)
-        { AnalyzerTestHost.AssertMessageContains(diagnostics[0], "undeclared effects: Throws"); }
+        {
+            AnalyzerTestHost.AssertMessageContains(diagnostics[0], "undeclared effects: Throws");
+        }
+
         Assert.That(factory.Outcomes["Target"], Is.EqualTo(AnalyzerSemanticOutcome.Unknown));
     }
 
@@ -177,16 +232,21 @@ public sealed class AdvisoryEffectDiagnosticsTests
     public async Task EffectContractAccountsForCaughtAndEscapingFaultAllocations(bool declaresAllocation, bool catchesException)
     {
         var effects = "SharpProofEffect.Throws" + (declaresAllocation ? " | SharpProofEffect.Allocates" : "");
-        var body = catchesException
-            ? "try { return 10 / x; } catch (System.Exception) { return 0; }"
-            : "return 10 / x;";
+        var body = catchesException ? "try { return 10 / x; } catch (System.Exception) { return 0; }" : "return 10 / x;";
         var factory = new RecordingSessionFactory();
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
             Source("[EffectContract(" + effects + ", ThrownExceptions = new[] { typeof(System.Exception) }, Complete = true)]", body),
-            "effects", ["SP0052", "SP0047", "SP0024"], new SharpProofAnalyzer(factory));
+            "effects",
+            ["SP0052", "SP0047", "SP0024"],
+            new SharpProofAnalyzer(factory)
+        );
+
         AnalyzerTestHost.AssertIds(diagnostics, declaresAllocation ? [] : ["SP0052"]);
         if (!declaresAllocation)
-        { AnalyzerTestHost.AssertMessageContains(diagnostics[0], "undeclared effects: Allocates"); }
+        {
+            AnalyzerTestHost.AssertMessageContains(diagnostics[0], "undeclared effects: Allocates");
+        }
+
         Assert.That(factory.Outcomes["Target"], Is.EqualTo(AnalyzerSemanticOutcome.Unknown));
     }
 
@@ -194,9 +254,14 @@ public sealed class AdvisoryEffectDiagnosticsTests
     public async Task CaughtFaultNeedsAllocationPermissionWithoutAnEscapingThrowPermission()
     {
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
-            Source("[EffectContract(SharpProofEffect.Allocates, Complete = true)]",
-                "try { return 10 / x; } catch (System.Exception) { return 0; }"),
-            "effects", ["SP0052", "SP0047", "SP0024"]);
+            Source(
+                "[EffectContract(SharpProofEffect.Allocates, Complete = true)]",
+                "try { return 10 / x; } catch (System.Exception) { return 0; }"
+            ),
+            "effects",
+            ["SP0052", "SP0047", "SP0024"]
+        );
+
         Assert.That(diagnostics, Is.Empty);
     }
 
@@ -205,16 +270,22 @@ public sealed class AdvisoryEffectDiagnosticsTests
     public async Task ATrustedBoundaryDecidesTheClaimsItsContractSatisfies(string effects, bool proven)
     {
         System.ArgumentNullException.ThrowIfNull(effects);
+
         var factory = new RecordingSessionFactory();
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
-            "using SharpProof.Attributes; public static class Fixture { [SharpProofTrusted(\"Reviewed.\")] " +
-            "[EffectContract(" + effects + ", Complete = true)] [DoesNotThrow] public static extern int Target(); }",
-            "effects", ["SP0046"], new SharpProofAnalyzer(factory));
+            "using SharpProof.Attributes; public static class Fixture { [SharpProofTrusted(\"Reviewed.\")] "
+                + "[EffectContract("
+                + effects
+                + ", Complete = true)] [DoesNotThrow] public static extern int Target(); }",
+            "effects",
+            ["SP0046"],
+            new SharpProofAnalyzer(factory)
+        );
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(diagnostics.Select(static diagnostic => diagnostic.Id), proven ? Is.Empty : Is.EqualTo(["SP0046"]));
-            Assert.That(factory.Outcomes["Target"],
-                Is.EqualTo(proven ? AnalyzerSemanticOutcome.Proven : AnalyzerSemanticOutcome.Unknown));
+            Assert.That(factory.Outcomes["Target"], Is.EqualTo(proven ? AnalyzerSemanticOutcome.Proven : AnalyzerSemanticOutcome.Unknown));
         }
     }
 
@@ -222,7 +293,10 @@ public sealed class AdvisoryEffectDiagnosticsTests
     {
         System.ArgumentNullException.ThrowIfNull(attribute);
         System.ArgumentNullException.ThrowIfNull(body);
-        return "using SharpProof.Attributes; public static class Fixture { public static int State; " +
-            attribute + " public static int Target(int x, object gate) { " + body + " } }";
+        return "using SharpProof.Attributes; public static class Fixture { public static int State; "
+            + attribute
+            + " public static int Target(int x, object gate) { "
+            + body
+            + " } }";
     }
 }

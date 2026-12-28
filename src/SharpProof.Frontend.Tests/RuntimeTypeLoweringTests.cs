@@ -43,7 +43,9 @@ public sealed class RuntimeTypeLoweringTests
     [TestCase("int Target(int x) { System.IComparable c = x; return c is int ? 1 : 0; }")]
     // A boxed enum is not a box of its underlying type.
     [TestCase("int Target(int x) { object o = (Small)x; return o is byte ? 1 : o is Small ? 2 : 0; } enum Small : byte { A }")]
-    [TestCase("int Target(int x) { System.DayOfWeek? d = x > 0 ? (System.DayOfWeek)x : null; object o = d; return o is System.DayOfWeek e ? (int)e : -1; }")]
+    [TestCase(
+        "int Target(int x) { System.DayOfWeek? d = x > 0 ? (System.DayOfWeek)x : null; object o = d; return o is System.DayOfWeek e ? (int)e : -1; }"
+    )]
     [TestCase("int Target(int x) { object o = x; return x.Equals(o) ? 1 : 0; }")]
     [TestCase("int Target(int x) { object o = (long)x; return x.Equals(o) ? 1 : 0; }")]
     [TestCase("int Target(int x) { object o = x > 0 ? (object)x : null; int? n = 2; return n.Equals(o) ? 1 : 0; }")]
@@ -62,33 +64,54 @@ public sealed class RuntimeTypeLoweringTests
     [TestCase("int Target(int x) { object o = new Span(x); return o is Span s ? (int)s.Ticks : -1; }")]
     [TestCase("int Target(int x) { object o = new Span(x); return (int)((Span)o).Ticks; }")]
     [TestCase("int Target(int x) { object o = x > 0 ? (object)x : x < 0 ? (object)(long)x : null; return o is int or long ? 1 : 0; }")]
-    [TestCase("int Target(int x) { object o = x > 0 ? (object)x : x < 0 ? (object)(long)x : new object(); return o is int or System.DayOfWeek or long ? 1 : 0; }")]
-    [TestCase("int Target(int x) { object o = x > 0 ? (object)x : x < 0 ? (object)(long)x : null; return o is not (int or long) ? 1 : 0; }")]
+    [TestCase(
+        "int Target(int x) { object o = x > 0 ? (object)x : x < 0 ? (object)(long)x : new object(); return o is int or System.DayOfWeek or long ? 1 : 0; }"
+    )]
+    [TestCase(
+        "int Target(int x) { object o = x > 0 ? (object)x : x < 0 ? (object)(long)x : null; return o is not (int or long) ? 1 : 0; }"
+    )]
     [TestCase("int Target(int x) { object o = x > 0 ? (object)x : x < 0 ? (object)(long)x : null; return o is null or int ? 1 : 0; }")]
-    [TestCase("int Target(int x) { object o = x > 0 ? (object)x : x < 0 ? (object)(long)x : null; return o is not null and not int ? 1 : 0; }")]
-    [TestCase("int Target(int x) { object o = x > 0 ? (object)x : x < 0 ? (object)(long)x : null; return o is not int and not long ? 1 : 0; }")]
-    [TestCase("int Target(int x) { object o = x > 0 ? new B() : x < 0 ? new D() : null; return o is B or D ? 1 : 0; } class A { } class B : A { } class D : A { }")]
-    [TestCase("int Target(int x) { object o = x > 0 ? new B() : x < 0 ? new D() : null; return o is not (B or D) ? 1 : 0; } class A { } class B : A { } class D : A { }")]
-    [TestCase("int Target(int x) { object o = x > 0 ? (object)new B() : x < 0 ? (object)new D() : (object)new A(); return o is A and not B ? 1 : 0; } class A { } class B : A { } class D : A { }")]
-    [TestCase("int Target(int x) { object o = x > 0 ? (object)new B() : x < 0 ? (object)new D() : (object)new A(); return o is A and not D ? 1 : 0; } interface I { } class A { } class B : A, I { } class D : A, I { }")]
+    [TestCase(
+        "int Target(int x) { object o = x > 0 ? (object)x : x < 0 ? (object)(long)x : null; return o is not null and not int ? 1 : 0; }"
+    )]
+    [TestCase(
+        "int Target(int x) { object o = x > 0 ? (object)x : x < 0 ? (object)(long)x : null; return o is not int and not long ? 1 : 0; }"
+    )]
+    [TestCase(
+        "int Target(int x) { object o = x > 0 ? new B() : x < 0 ? new D() : null; return o is B or D ? 1 : 0; } class A { } class B : A { } class D : A { }"
+    )]
+    [TestCase(
+        "int Target(int x) { object o = x > 0 ? new B() : x < 0 ? new D() : null; return o is not (B or D) ? 1 : 0; } class A { } class B : A { } class D : A { }"
+    )]
+    [TestCase(
+        "int Target(int x) { object o = x > 0 ? (object)new B() : x < 0 ? (object)new D() : (object)new A(); return o is A and not B ? 1 : 0; } class A { } class B : A { } class D : A { }"
+    )]
+    [TestCase(
+        "int Target(int x) { object o = x > 0 ? (object)new B() : x < 0 ? (object)new D() : (object)new A(); return o is A and not D ? 1 : 0; } interface I { } class A { } class B : A, I { } class D : A, I { }"
+    )]
     public void RuntimeTypesReplayLikeTheRuntime(string members)
     {
         foreach (var input in new[] { -2, 0, 1, 3 })
-        { AssertAgrees(members + Types, [input]); }
+        {
+            AssertAgrees(members + Types, [input]);
+        }
     }
 
     // An object is not bridged to an array, so a variable for one keeps its refusal.
     [TestCase("int Target(int x) { object o = x > 0 ? new int[1] : null; return o is int[] t ? t.Length : -1; }")]
-    [TestCase("int Target(int x) { System.Collections.Generic.IEnumerable<int> e = x > 0 ? new int[1] : null; return e is int[] t ? t.Length : -1; }")]
+    [TestCase(
+        "int Target(int x) { System.Collections.Generic.IEnumerable<int> e = x > 0 ? new int[1] : null; return e is int[] t ? t.Length : -1; }"
+    )]
     public void ADeclarationOfAStringOrArrayFromAnotherTypeKeepsItsRefusal(string members)
     {
         using var subject = TypedProgramSubject.Create(members + Types);
+
         Assert.That(subject.LowerSourceCalls().IsExact, Is.False);
     }
 
     private const string Nodes =
-        " class Node { public int Count; public string Name; public Node Next; public int Size => Count * 2; }" +
-        " class Leaf : Node { public int Extra; }";
+        " class Node { public int Count; public string Name; public Node Next; public int Size => Count * 2; }"
+        + " class Leaf : Node { public int Extra; }";
 
     private const string Maybe = "Node n = x > 0 ? new Node { Count = x, Name = x > 2 ? \"big\" : null } : x < 0 ? null : new Node(); ";
 
@@ -108,10 +131,19 @@ public sealed class RuntimeTypeLoweringTests
     [TestCase("int Target(int x) { " + Maybe + "return n is Node { Count: 1 } ? 1 : 0; }")]
     [TestCase("int Target(int x) { " + Maybe + "if (n is { Count: > 0 } m) { return m.Count; } return -1; }")]
     [TestCase("int Target(int x) { " + Maybe + "return n is { Count: 1 } && n is { Name: null } ? 1 : 0; }")]
-    [TestCase("int Target(int x) { object o = " + "x > 0 ? (object)new Node { Count = x } : x < 0 ? null : new object(); return o is Node { Count: 1 } ? 1 : 0; }")]
-    [TestCase("int Target(int x) { object o = x > 0 ? (object)new Leaf { Extra = x } : x < 0 ? null : (object)new Node(); return o is Leaf { Extra: > 1 } ? 1 : 0; }")]
-    [TestCase("int Target(int x) { object o = x > 0 ? (object)new Leaf { Extra = x } : x < 0 ? null : (object)new Node(); return o is Node { Count: 0 } ? 1 : 0; }")]
-    [TestCase("int Target(int x) { object o = x > 0 ? (object)new Leaf { Extra = x } : x < 0 ? null : (object)new Node(); return o is not Leaf { Extra: 1 } ? 1 : 0; }")]
+    [TestCase(
+        "int Target(int x) { object o = "
+            + "x > 0 ? (object)new Node { Count = x } : x < 0 ? null : new object(); return o is Node { Count: 1 } ? 1 : 0; }"
+    )]
+    [TestCase(
+        "int Target(int x) { object o = x > 0 ? (object)new Leaf { Extra = x } : x < 0 ? null : (object)new Node(); return o is Leaf { Extra: > 1 } ? 1 : 0; }"
+    )]
+    [TestCase(
+        "int Target(int x) { object o = x > 0 ? (object)new Leaf { Extra = x } : x < 0 ? null : (object)new Node(); return o is Node { Count: 0 } ? 1 : 0; }"
+    )]
+    [TestCase(
+        "int Target(int x) { object o = x > 0 ? (object)new Leaf { Extra = x } : x < 0 ? null : (object)new Node(); return o is not Leaf { Extra: 1 } ? 1 : 0; }"
+    )]
     [TestCase("int Target(int x) { " + Maybe + "return n is { Size: 4 } ? 1 : 0; }")]
     [TestCase("int Target(int x) { " + Maybe + "return n is { Size: > 0, Count: 1 } ? 1 : 0; }")]
     [TestCase("int Target(int x) { string s = x > 0 ? \"ab\" : null; return s is { Length: 2 } ? 1 : 0; }")]
@@ -123,16 +155,23 @@ public sealed class RuntimeTypeLoweringTests
     public void PropertyPatternsReplayLikeTheRuntime(string members)
     {
         foreach (var input in new[] { -2, 0, 1, 3 })
-        { AssertAgrees(members + Nodes, [input]); }
+        {
+            AssertAgrees(members + Nodes, [input]);
+        }
     }
 
     // A member that is not modeled or a captured pattern variable stays closed.
     [TestCase("int Target(int x) { return System.Environment.CommandLine is { Length: > 0 } ? 1 : 0; }")]
     [TestCase("int Target(int x) { System.Exception e = x > 0 ? new System.Exception() : null; return e is { Message: \"a\" } ? 1 : 0; }")]
-    [TestCase("int Target(int x) { " + Maybe + "return n is { Count: 1 } m && System.Math.Abs(((System.Func<int>)(() => m.Count))()) > 0 ? 1 : 0; }")]
+    [TestCase(
+        "int Target(int x) { "
+            + Maybe
+            + "return n is { Count: 1 } m && System.Math.Abs(((System.Func<int>)(() => m.Count))()) > 0 ? 1 : 0; }"
+    )]
     public void APropertyPatternOfOtherShapesKeepsItsRefusal(string members)
     {
         using var subject = TypedProgramSubject.Create(members + Nodes);
+
         Assert.That(subject.LowerSourceCalls().IsExact, Is.False);
     }
 
@@ -149,6 +188,7 @@ public sealed class RuntimeTypeLoweringTests
     {
         using var subject = TypedProgramSubject.Create(members + Types);
         var lowered = subject.LowerSourceCalls();
+
         Assert.That(lowered.IsExact, Is.False);
         Assert.That(lowered.Classification.Abstention, Is.EqualTo(FrontendAbstention.ConversionMayChangeValue));
     }
@@ -161,6 +201,7 @@ public sealed class RuntimeTypeLoweringTests
     public void ACombinedPatternOfOtherTestsKeepsItsRefusal(string members)
     {
         using var subject = TypedProgramSubject.Create(members + Types);
+
         Assert.That(subject.LowerSourceCalls().IsExact, Is.False);
     }
 
@@ -168,7 +209,10 @@ public sealed class RuntimeTypeLoweringTests
     public void ACombinedPatternNestedTooDeeplyKeepsItsRefusal()
     {
         var chain = string.Join(" or ", System.Linq.Enumerable.Repeat("string", 300));
-        using var subject = TypedProgramSubject.Create("int Target(int x) { object o = x > 0 ? \"s\" : null; return o is " + chain + " ? 1 : 0; }");
+        using var subject = TypedProgramSubject.Create(
+            "int Target(int x) { object o = x > 0 ? \"s\" : null; return o is " + chain + " ? 1 : 0; }"
+        );
+
         Assert.That(subject.LowerSourceCalls().IsExact, Is.False);
     }
 
@@ -177,8 +221,11 @@ public sealed class RuntimeTypeLoweringTests
     [Test]
     public void AParameterHasNoKnownRuntimeType()
     {
-        using var subject = TypedProgramSubject.Create("int Target(int x) { return Check(\"s\"); } static int Check(object o) => o is string ? 1 : 0;");
+        using var subject = TypedProgramSubject.Create(
+            "int Target(int x) { return Check(\"s\"); } static int Check(object o) => o is string ? 1 : 0;"
+        );
         var lowered = subject.LowerSourceCalls();
+
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
         Assert.That(subject.Execute(lowered, [1]).ConsumedApproximation, Is.True);
     }
@@ -198,7 +245,10 @@ public sealed class RuntimeTypeLoweringTests
             return;
         }
         Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned), context);
-        Assert.That(replay.ReturnValue!.IntegerNumericValue,
-            Is.EqualTo(new System.Numerics.BigInteger(System.Convert.ToInt64(expected, System.Globalization.CultureInfo.InvariantCulture))), context);
+        Assert.That(
+            replay.ReturnValue!.IntegerNumericValue,
+            Is.EqualTo(new System.Numerics.BigInteger(System.Convert.ToInt64(expected, System.Globalization.CultureInfo.InvariantCulture))),
+            context
+        );
     }
 }

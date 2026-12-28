@@ -13,17 +13,13 @@ public sealed class LocalizationTests
     [Test]
     public void AnalyzerResourcesAreLocalizedForAllVisualStudioLocales()
     {
-        LocalizationAssertions.AssertResourceTableLocalized(
-            AnalyzerResources.ResourceManager,
-            typeof(AnalyzerResources));
+        LocalizationAssertions.AssertResourceTableLocalized(AnalyzerResources.ResourceManager, typeof(AnalyzerResources));
     }
 
     [Test]
     public void CompilerCollectorResourcesAreLocalizedForAllVisualStudioLocales()
     {
-        LocalizationAssertions.AssertResourceTableLocalized(
-            CompilerCollectorResources.ResourceManager,
-            typeof(CompilerCollectorResources));
+        LocalizationAssertions.AssertResourceTableLocalized(CompilerCollectorResources.ResourceManager, typeof(CompilerCollectorResources));
     }
 
     [Test]
@@ -41,7 +37,9 @@ public sealed class LocalizationTests
         {
             CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo("ja");
             var (_, nestedReason) = AnalyzerDiagnosticCatalog.DescribeIntrinsicViolation(
-                ContractBindingFailure.NestedOld, ContractIntrinsic.Result);
+                ContractBindingFailure.NestedOld,
+                ContractIntrinsic.Result
+            );
             var placementReason = AnalyzerDiagnosticCatalog.DescribePlacement(ContractClausePlacement.Late);
             using (Assert.EnterMultipleScope())
             {
@@ -64,7 +62,9 @@ public sealed class LocalizationTests
             Assert.Throws<ArgumentNullException>((Action)(() => AnalyzerResources.Localizable(null!)));
             Assert.Throws<ArgumentNullException>((Action)(() => AnalyzerResources.GetString(null!)));
             Assert.Throws<ArgumentNullException>((Action)(() => AnalyzerResources.Format(null!, "x")));
-            Assert.Throws<ArgumentNullException>((Action)(() => AnalyzerResources.Format(nameof(AnalyzerResources.Intrinsic_NestedOld), null!)));
+            Assert.Throws<ArgumentNullException>(
+                (Action)(() => AnalyzerResources.Format(nameof(AnalyzerResources.Intrinsic_NestedOld), null!))
+            );
             Assert.Throws<ArgumentNullException>((Action)(() => CompilerCollectorResources.Localizable(null!)));
         }
     }
@@ -100,7 +100,8 @@ public sealed class LocalizationTests
                     Assert.That(
                         LocalizationAssertions.ExtractPlaceholderIndices(format),
                         Is.EquivalentTo(expectedPlaceholders),
-                        $"{descriptor.Id} MessageFormat placeholders [{localeName}]");
+                        $"{descriptor.Id} MessageFormat placeholders [{localeName}]"
+                    );
                 }
                 if (sampleArgs.Length > 0)
                 {

@@ -19,9 +19,13 @@ public sealed class AnonymousObjectCreationLoweringTests
     {
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(members);
+
         using var subject = TypedProgramSubject.Create("int Target(int x) { " + body + " } " + members);
+
         Assert.That(subject.Invoke([input]), Is.EqualTo(expected));
+
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
     }
 
@@ -31,9 +35,13 @@ public sealed class AnonymousObjectCreationLoweringTests
     public void AFaultInAValueFaults(string body)
     {
         ArgumentNullException.ThrowIfNull(body);
+
         using var subject = TypedProgramSubject.Create("int Target(int x) { " + body + " }");
+
         Assert.That(subject.Invoke([0]), Is.TypeOf<DivideByZeroException>());
+
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
         Assert.That(subject.Execute(lowering, [0]).Status, Is.EqualTo(IrProgramExecutionStatus.Exception));
     }
@@ -44,9 +52,12 @@ public sealed class AnonymousObjectCreationLoweringTests
     {
         using var subject = TypedProgramSubject.Create("int Target(int x) { var o = new { A = x, B = x }; return x; }");
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+
         var instructions = lowering.Program.Blocks.SelectMany(static block => block.Instructions).ToList();
         var calls = instructions.OfType<IrCallInstruction>().ToList();
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(instructions.OfType<IrAllocationInstruction>().Count(), Is.EqualTo(1));
@@ -61,6 +72,7 @@ public sealed class AnonymousObjectCreationLoweringTests
     public void AValueTheModelCannotLowerLeavesTheCreationUnlowered()
     {
         using var subject = TypedProgramSubject.Create("int Target(int x) { var o = new { A = (nint)x + 1 }; return x; }");
+
         Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
     }
 
@@ -71,10 +83,17 @@ public sealed class AnonymousObjectCreationLoweringTests
         const string member = "int Target(Box box, int x) { return box.Run(x); }";
         const string types = "public sealed class Box { public int Run(int x) { var o = new { A = x }; return x; } }";
         using var subject = TypedProgramSubject.Create(member, types);
-        var session = TotalSourceCallSession.CreatePrepared(subject.Compilation, static _ => true, null,
-            TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
-        var lowered = new RoslynTotalProgramLowerer(subject.Context, TestContext.CurrentContext.CancellationToken, session)
-            .Lower(subject.Graph);
+        var session = TotalSourceCallSession.CreatePrepared(
+            subject.Compilation,
+            static _ => true,
+            null,
+            TestContext.CurrentContext.CancellationToken,
+            opaqueCalls: true
+        );
+        var lowered = new RoslynTotalProgramLowerer(subject.Context, TestContext.CurrentContext.CancellationToken, session).Lower(
+            subject.Graph
+        );
+
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
     }
 }

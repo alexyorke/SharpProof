@@ -23,9 +23,12 @@ public sealed class ResourceExpressionTests
     {
         var input = Input();
         var cost = ResourceExpression.Add(ResourceExpression.Multiply(input, input), ResourceExpression.Literal(3));
+
         Assert.That(Evaluate(cost, 20), Is.EqualTo(new BigInteger(403)));
         Assert.That(cost.Maximum, Is.EqualTo(new BigInteger(1000003)));
+
         var large = ResourceExpression.Multiply(ResourceExpression.Literal(long.MaxValue), ResourceExpression.Literal(long.MaxValue));
+
         Assert.That(large.Constant, Is.GreaterThan(new BigInteger(long.MaxValue)));
     }
 
@@ -37,14 +40,21 @@ public sealed class ResourceExpressionTests
     [TestCase(17, 5, 5)]
     public void GeometricOperationsHaveExactIntegerBoundaries(int value, int digits, int ceilingLog)
     {
-        Assert.That(Evaluate(ResourceExpression.Geometric(Input(), 2, true, TestContext.CurrentContext.CancellationToken), value), Is.EqualTo(new BigInteger(digits)));
-        Assert.That(Evaluate(ResourceExpression.Geometric(Input(), 2, false, TestContext.CurrentContext.CancellationToken), value), Is.EqualTo(new BigInteger(ceilingLog)));
+        Assert.That(
+            Evaluate(ResourceExpression.Geometric(Input(), 2, true, TestContext.CurrentContext.CancellationToken), value),
+            Is.EqualTo(new BigInteger(digits))
+        );
+        Assert.That(
+            Evaluate(ResourceExpression.Geometric(Input(), 2, false, TestContext.CurrentContext.CancellationToken), value),
+            Is.EqualTo(new BigInteger(ceilingLog))
+        );
     }
 
     [Test]
     public void DivisionDifferenceAndAlignmentPreserveNonnegativeSemantics()
     {
         var input = Input();
+
         Assert.That(Evaluate(ResourceExpression.Difference(input, 30), 20), Is.EqualTo(BigInteger.Zero));
         Assert.That(Evaluate(ResourceExpression.DivideCeiling(input, 3), 20), Is.EqualTo(new BigInteger(7)));
         Assert.That(Evaluate(ResourceExpression.Aligned(input, 8), 20), Is.EqualTo(new BigInteger(24)));
@@ -56,10 +66,13 @@ public sealed class ResourceExpressionTests
     {
         var first = Input(0);
         var second = Input(1);
+
         Assert.That(first.ToDisplayString(), Is.EqualTo(second.ToDisplayString()));
         Assert.That(first.Equals(second), Is.False);
+
         var maximum = ResourceExpression.Max(first, second);
         var value = maximum.Evaluate(input => input.Ordinal == 0 ? 2 : 7, TestContext.CurrentContext.CancellationToken);
+
         Assert.That(value, Is.EqualTo(new BigInteger(7)));
     }
 
@@ -68,9 +81,12 @@ public sealed class ResourceExpressionTests
     {
         var scalar = Input();
         var length = Input(kind: ResourceInputKind.ArrayLength);
+
         Assert.That(scalar.Equals(length), Is.False);
+
         Action negativeLength = () => Evaluate(length, -1);
         Action aboveMaximum = () => Evaluate(scalar, 1001);
+
         Assert.Throws<ArgumentOutOfRangeException>(negativeLength);
         Assert.Throws<ArgumentOutOfRangeException>(aboveMaximum);
     }
@@ -80,6 +96,7 @@ public sealed class ResourceExpressionTests
     {
         var original = Input();
         var renamed = ResourceExpression.InputSize(new ResourceInput(0, ResourceInputKind.NonNegativeScalar, "renamed", 1000));
+
         Assert.That(original.Equals(renamed), Is.True);
         Assert.That(original.GetHashCode(), Is.EqualTo(renamed.GetHashCode()));
         Assert.That(original.ToDisplayString(), Is.Not.EqualTo(renamed.ToDisplayString()));
@@ -94,6 +111,7 @@ public sealed class ResourceExpressionTests
         Action invalidKind = () => _ = new ResourceInput(0, (ResourceInputKind)99, "n", 10);
         Action invalidOrdinal = () => _ = new ResourceInput(-1, ResourceInputKind.ArrayLength, "n", 10);
         Action controlName = () => _ = new ResourceInput(0, ResourceInputKind.ArrayLength, "n\n", 10);
+
         Assert.Throws<ArgumentOutOfRangeException>(negative);
         Assert.Throws<ArgumentOutOfRangeException>(zeroDivisor);
         Assert.Throws<ArgumentOutOfRangeException>(unitBase);
@@ -109,8 +127,11 @@ public sealed class ResourceExpressionTests
         {
             var value = Input();
             for (int index = 0; index < ResourceExpression.MaximumDepth + 1; index++)
-            { value = ResourceExpression.Add(value, ResourceExpression.One); }
+            {
+                value = ResourceExpression.Add(value, ResourceExpression.One);
+            }
         };
+
         Assert.Throws<ResourceExpressionLimitException>(construct);
     }
 
@@ -119,6 +140,7 @@ public sealed class ResourceExpressionTests
     {
         var huge = BigInteger.One << 65536;
         Action construct = () => ResourceExpression.Difference(Input(), huge);
+
         Assert.Throws<ResourceExpressionLimitException>(construct);
     }
 
@@ -126,6 +148,7 @@ public sealed class ResourceExpressionTests
     public void EvaluationPropagatesCancellation()
     {
         Action evaluate = () => Input().Evaluate(static _ => BigInteger.One, new CancellationToken(true));
+
         Assert.Throws<OperationCanceledException>(evaluate);
     }
 
@@ -134,6 +157,7 @@ public sealed class ResourceExpressionTests
     {
         var first = ResourceExpression.Add(Input(), ResourceExpression.Literal(3));
         var second = ResourceExpression.Add(Input(), ResourceExpression.Literal(3));
+
         Assert.That(first.Equals(second), Is.True);
         Assert.That(first.GetHashCode(), Is.EqualTo(second.GetHashCode()));
         Assert.That(ResourceExpression.Max(first, second), Is.SameAs(first));

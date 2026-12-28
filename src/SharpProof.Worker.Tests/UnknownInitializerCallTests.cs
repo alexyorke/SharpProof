@@ -43,7 +43,9 @@ public sealed class UnknownInitializerCallTests
     public async Task ACallRunningAnExplicitStaticConstructorLowers(string body)
     {
         System.ArgumentNullException.ThrowIfNull(body);
+
         var result = await VerifyAsync(body);
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
@@ -58,7 +60,9 @@ public sealed class UnknownInitializerCallTests
     public async Task ItsEffectsAndResultAreUnknown(string body)
     {
         System.ArgumentNullException.ThrowIfNull(body);
+
         var result = await VerifyAsync(body);
+
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven));
     }
 
@@ -70,7 +74,9 @@ public sealed class UnknownInitializerCallTests
     public async Task OtherCallsIntoSuchTypesStayUnsupported(string body)
     {
         System.ArgumentNullException.ThrowIfNull(body);
+
         var result = await VerifyAsync(body);
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
         Assert.That(result.Reason, Is.EqualTo(WorkerClaimReason.UnsupportedBody));
     }
@@ -94,18 +100,24 @@ public sealed class UnknownInitializerCallTests
         using var project = await ShadowTestProject.CreateAsync(source);
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+
         Assert.That(response.ClaimResults.Select(static result => result.Outcome), Does.Not.Contain(WorkerClaimOutcome.Refuted));
     }
 
     private static async Task<WorkerClaimResult> VerifyAsync(string body)
     {
-        var source = Declarations + "public static class C { public static int M(Box b) { " +
-            "Contract.Requires(b != null); Contract.Ensures(Contract.Result<int>() == 1); " + body + " } }";
+        var source =
+            Declarations
+            + "public static class C { public static int M(Box b) { "
+            + "Contract.Requires(b != null); Contract.Ensures(Contract.Result<int>() == 1); "
+            + body
+            + " } }";
         using var project = await ShadowTestProject.CreateAsync(source);
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
-        var claim = response.Manifest.Claims.Single(static claim => claim.CallableId.Contains("C.M", System.StringComparison.Ordinal) &&
-            claim.Kind == WorkerClaimKind.Postcondition);
+        var claim = response.Manifest.Claims.Single(static claim =>
+            claim.CallableId.Contains("C.M", System.StringComparison.Ordinal) && claim.Kind == WorkerClaimKind.Postcondition
+        );
         return response.ClaimResults.Single(result => result.ClaimId == claim.ClaimId);
     }
 }

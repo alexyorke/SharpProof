@@ -16,7 +16,9 @@ internal sealed class LargeAssemblyEntryInitializationTests
     public async Task ATrivialBodyInALargeAssemblyIsProven(string attribute)
     {
         ArgumentNullException.ThrowIfNull(attribute);
+
         var claim = await VerifyAsync(attribute, moduleInitializer: false);
+
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());
     }
 
@@ -26,6 +28,7 @@ internal sealed class LargeAssemblyEntryInitializationTests
     public async Task AModuleInitializerAfterManySymbolsStillBlocksPurity()
     {
         var claim = await VerifyAsync("[EnforcePure]", moduleInitializer: true);
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
@@ -37,16 +40,23 @@ internal sealed class LargeAssemblyEntryInitializationTests
     {
         ArgumentNullException.ThrowIfNull(attribute);
         var source = new StringBuilder("using SharpProof.Attributes; public static class Subject { ")
-            .Append(attribute).Append(" public static bool Target(int year) => (year & 3) == 0; } ");
+            .Append(attribute)
+            .Append(" public static bool Target(int year) => (year & 3) == 0; } ");
         for (var type = 0; type < 60; type++)
         {
             source.Append("public static class Filler").Append(type).Append(" { ");
             for (var member = 0; member < 80; member++)
-            { source.Append("public static int M").Append(member).Append("() => ").Append(member).Append("; "); }
+            {
+                source.Append("public static int M").Append(member).Append("() => ").Append(member).Append("; ");
+            }
             source.Append("} ");
         }
         if (moduleInitializer)
-        { source.Append("public static class Startup { [System.Runtime.CompilerServices.ModuleInitializer] public static void Run() { } }"); }
+        {
+            source.Append(
+                "public static class Startup { [System.Runtime.CompilerServices.ModuleInitializer] public static void Run() { } }"
+            );
+        }
         using var project = await WorkerTests.TestProject.CreateAsync(source.ToString());
         project.UseNetCoreReferencePack();
         var request = await project.CreateRequestAsync(cacheEnabled: false, targetFramework: "net9.0");

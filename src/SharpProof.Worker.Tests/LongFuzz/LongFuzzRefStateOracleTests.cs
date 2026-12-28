@@ -9,8 +9,10 @@ public sealed class LongFuzzRefStateOracleTests
     public void RetainedSwitchSectionSeedHasNoRuntimeHarnessError()
     {
         var (source, mode, _) = new ContractClaimProgramGenerator(new Random(1442402408)).Program();
+
         Assert.That(source, Does.Contain("ref int r0 = ref State;"));
         Assert.That(source, Does.Contain("=> y != y;"));
+
         var observation = AnalyzerPipelineLongFuzzTests.RuntimeOracle.Run(source, mode);
 
         using (Assert.EnterMultipleScope())
@@ -25,7 +27,8 @@ public sealed class LongFuzzRefStateOracleTests
     public void SwitchSectionRefAliasIsAdmittedBeforeUnsatisfiablePrecondition()
     {
         // Retained RuntimeHarness seed 1442402408: admission precedes Pre.
-        var observation = Observe("""
+        var observation = Observe(
+            """
             x = checked(y * 2 + 1);
             switch (2 * y)
             {
@@ -39,7 +42,9 @@ public sealed class LongFuzzRefStateOracleTests
             }
             Other += 1;
             return x;
-            """, "y != y");
+            """,
+            "y != y"
+        );
 
         using (Assert.EnterMultipleScope())
         {
@@ -54,6 +59,7 @@ public sealed class LongFuzzRefStateOracleTests
     public void SameValueWriteThroughSwitchSectionRefAliasIsObserved(string labels)
     {
         ArgumentNullException.ThrowIfNull(labels);
+
         var observation = Observe($"switch (x) {{ {labels} ref int stateRef = ref State; stateRef = 0; break; }} return 0;");
 
         using (Assert.EnterMultipleScope())
@@ -87,6 +93,7 @@ public sealed class LongFuzzRefStateOracleTests
     public void UnsupportedSwitchSectionRefAliasUseFailsExplicitly(string statements)
     {
         ArgumentNullException.ThrowIfNull(statements);
+
         var observation = Observe($"switch (x) {{ case 0: ref int stateRef = ref State; {statements} break; }} return 0;");
 
         using (Assert.EnterMultipleScope())
@@ -180,6 +187,7 @@ public sealed class LongFuzzRefStateOracleTests
     public void UnsupportedRefAliasMutationFailsTheOracleExplicitly(string body)
     {
         ArgumentNullException.ThrowIfNull(body);
+
         var observation = Observe(body);
 
         using (Assert.EnterMultipleScope())

@@ -1,11 +1,11 @@
-using SharpProof.Ir;
+using System.Collections.Immutable;
 using System.Text;
 using System.Text.Json;
-using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using NUnit.Framework;
 using SharpProof.Analyzer;
 using SharpProof.Gates.Corpus;
+using SharpProof.Ir;
 
 namespace SharpProof.Gates.Test;
 
@@ -18,6 +18,7 @@ public sealed class CorpusGateTests
         var document = OpenSourceCorpusCatalog.Load(RepositoryLayout.FindRoot());
         var method = document.Methods.Single(static item => item.Id == "OSS0015");
         var file = document.Files.Single(item => item.Path == method.Path);
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(method.Support, Is.EqualTo(CorpusSupport.IntentionallyUnsupported));
@@ -27,9 +28,13 @@ public sealed class CorpusGateTests
             Assert.That(OpenSourceCorpusCatalog.ComputeNormalizedSha256(file.Content), Is.EqualTo(file.ContentSha256));
         }
 
-        var compilation = AnalyzerGateHost.CreateCompilation(file.Content,
-            "PinnedGcdResourceWitness", includeExternalEffectsFixture: false);
+        var compilation = AnalyzerGateHost.CreateCompilation(
+            file.Content,
+            "PinnedGcdResourceWitness",
+            includeExternalEffectsFixture: false
+        );
         using var image = new MemoryStream();
+
         Assert.That(compilation.Emit(image).Success, Is.True);
         image.Position = 0;
         var context = new System.Runtime.Loader.AssemblyLoadContext("PinnedGcdResourceWitness", isCollectible: true);
@@ -41,8 +46,11 @@ public sealed class CorpusGateTests
         OverflowException? observed = null;
         try
         {
-            var target = context.LoadFromStream(image).GetType("Algorithms.Numeric.GreatestCommonDivisor")!
-                .GetMethod("FindGCDEuclidean")!.CreateDelegate<Func<int, int, int>>();
+            var target = context
+                .LoadFromStream(image)
+                .GetType("Algorithms.Numeric.GreatestCommonDivisor")!
+                .GetMethod("FindGCDEuclidean")!
+                .CreateDelegate<Func<int, int, int>>();
             System.Globalization.CultureInfo.CurrentUICulture = culture;
             culture.Armed = true;
             normalResult = target(24, 18);
@@ -63,13 +71,17 @@ public sealed class CorpusGateTests
             System.Globalization.CultureInfo.CurrentUICulture = previous;
             context.Unload();
         }
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(normalResult, Is.EqualTo(6));
             Assert.That(normalReads, Is.Zero);
             Assert.That(observed, Is.Not.Null);
-            Assert.That(faultReads, Is.GreaterThan(0),
-                "The pinned method mutates the caller's ambient culture object on its exceptional path.");
+            Assert.That(
+                faultReads,
+                Is.GreaterThan(0),
+                "The pinned method mutates the caller's ambient culture object on its exceptional path."
+            );
         }
     }
 
@@ -83,7 +95,9 @@ public sealed class CorpusGateTests
             get
             {
                 if (Armed)
-                { Reads++; }
+                {
+                    Reads++;
+                }
                 return base.Name;
             }
         }
@@ -94,47 +108,86 @@ public sealed class CorpusGateTests
     public void NativeContractCoverageUsesCompanionTreeIdentity(bool collidingPaths)
     {
         var options = new Microsoft.CodeAnalysis.CSharp.CSharpParseOptions(Microsoft.CodeAnalysis.CSharp.LanguageVersion.CSharp12);
-        var implementation = Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText("""
+        var implementation = Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText(
+            """
             public static class Helper { public static int Target(int value) => value; }
             public static class Caller { public static int Root(int value) => Helper.Target(value); }
-            """, options, "Implementation.cs");
-        var companion = Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText("""
+            """,
+            options,
+            "Implementation.cs"
+        );
+        var companion = Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText(
+            """
             #undef SHARPPROOF_CONTRACTS
             using SharpProof.Attributes;
             [ContractFor(typeof(Helper))]
             public static class HelperContracts {
                 public static int Target(int value) { Contract.Requires(value > 0); return value; }
             }
-            """, options, collidingPaths ? "Implementation.cs" : "Companion.cs");
+            """,
+            options,
+            collidingPaths ? "Implementation.cs" : "Companion.cs"
+        );
         var occupiedSuffix = Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText(
-            "internal class Unused {}", options, "Implementation.cs#1");
-        var compilation = AnalyzerGateHost.CreateCompilation("", "CompanionCoverage")
-            .RemoveAllSyntaxTrees().AddSyntaxTrees(implementation, companion, occupiedSuffix);
+            "internal class Unused {}",
+            options,
+            "Implementation.cs#1"
+        );
+        var compilation = AnalyzerGateHost
+            .CreateCompilation("", "CompanionCoverage")
+            .RemoveAllSyntaxTrees()
+            .AddSyntaxTrees(implementation, companion, occupiedSuffix);
+
         Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
-        var batch = SharpProof.CompilerCollector.CompilerTotalCallableLowerer.PrepareShadowCallers(compilation,
+
+        var batch = SharpProof.CompilerCollector.CompilerTotalCallableLowerer.PrepareShadowCallers(
+            compilation,
             SharpProof.Worker.Protocol.WorkerFeatureSet.All,
-            SharpProof.CompilerCollector.CompilerCompilationCapture.CaptureTrees(compilation, TestContext.CurrentContext.CancellationToken).ToImmutableArray(), null,
-            SharpProof.CompilerCollector.CompilerSpecificationPackProvider.ResolveConfiguration([]), TestContext.CurrentContext.CancellationToken);
+            SharpProof
+                .CompilerCollector.CompilerCompilationCapture.CaptureTrees(compilation, TestContext.CurrentContext.CancellationToken)
+                .ToImmutableArray(),
+            null,
+            SharpProof.CompilerCollector.CompilerSpecificationPackProvider.ResolveConfiguration([]),
+            TestContext.CurrentContext.CancellationToken
+        );
+
         Assert.That(batch.Gaps.All(static gap => gap.Reason == "UnsupportedOwnContracts"), Is.True);
+
         var body = batch.Callers.Single().Body;
-        var detached = SharpProof.CompilerArtifact.CompilerTotalCallableArtifactCodec.DecodeShadowBody(body.CallableId,
-            SharpProof.CompilerArtifact.CompilerTotalCallableArtifactCodec.Encode(body)!, TestContext.CurrentContext.CancellationToken);
+        var detached = SharpProof.CompilerArtifact.CompilerTotalCallableArtifactCodec.DecodeShadowBody(
+            body.CallableId,
+            SharpProof.CompilerArtifact.CompilerTotalCallableArtifactCodec.Encode(body)!,
+            TestContext.CurrentContext.CancellationToken
+        );
         var match = CorpusGate.MatchNativeContractCalls(compilation, [detached.Body], TestContext.CurrentContext.CancellationToken);
+
         Assert.That(match.Expected, Is.EqualTo(1));
         Assert.That(match.Matched, Is.EqualTo(1));
         Assert.That(match.Failures, Is.Empty);
-        var missing = CorpusGate.MatchNativeContractCalls(compilation,
-            [detached.Body with { CallPreconditions = [] }], TestContext.CurrentContext.CancellationToken);
+
+        var missing = CorpusGate.MatchNativeContractCalls(
+            compilation,
+            [detached.Body with { CallPreconditions = [] }],
+            TestContext.CurrentContext.CancellationToken
+        );
+
         Assert.That(missing.Expected, Is.EqualTo(1));
         Assert.That(missing.Matched, Is.Zero);
         Assert.That(missing.Failures, Has.Some.StartsWith("MissingNativeObligation:"));
+
         var row = detached.Body.CallPreconditions.Single();
         var factory = detached.Body.Program.Factory;
         var span = factory.GetOperationInfo(row.ClauseSite).SourceSpan!;
-        var wrongSite = factory.CreateOperation("coverage-negative",
-            new SharpProof.Ir.IrSourceSpan(span.Document, span.Start + 1, span.Length));
-        var substituted = CorpusGate.MatchNativeContractCalls(compilation,
-            [detached.Body with { CallPreconditions = [row with { ClauseSite = wrongSite }] }], TestContext.CurrentContext.CancellationToken);
+        var wrongSite = factory.CreateOperation(
+            "coverage-negative",
+            new SharpProof.Ir.IrSourceSpan(span.Document, span.Start + 1, span.Length)
+        );
+        var substituted = CorpusGate.MatchNativeContractCalls(
+            compilation,
+            [detached.Body with { CallPreconditions = [row with { ClauseSite = wrongSite }] }],
+            TestContext.CurrentContext.CancellationToken
+        );
+
         Assert.That(substituted.Expected, Is.EqualTo(1));
         Assert.That(substituted.Matched, Is.Zero);
         Assert.That(substituted.Failures, Has.Some.StartsWith("UnexpectedNativeObligation:"));
@@ -148,9 +201,16 @@ public sealed class CorpusGateTests
         var root = RepositoryLayout.FindRoot();
         var snapshotPath = Path.Combine(root, "tests/SharpProof.Gates", "Corpus", "expected.canonical.snapshot");
         var snapshotBefore = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(await File.ReadAllBytesAsync(snapshotPath)));
-        var frozen = ImmutableDictionaryCapture.Create((await File.ReadAllLinesAsync(snapshotPath)).Where(static line => line.StartsWith('C') && line.Contains('|', StringComparison.Ordinal))
-, static line => line.Split('|')[0], static line => line, StringComparer.Ordinal);
+        var frozen = ImmutableDictionaryCapture.Create(
+            (await File.ReadAllLinesAsync(snapshotPath)).Where(static line =>
+                line.StartsWith('C') && line.Contains('|', StringComparison.Ordinal)
+            ),
+            static line => line.Split('|')[0],
+            static line => line,
+            StringComparer.Ordinal
+        );
         var cases = CorpusCatalog.CreateSyntheticCases().Where(static item => item.Mode == "contracts").ToImmutableArray();
+
         Assert.That(cases, Has.Length.EqualTo(100));
         Assert.That(cases.Select(static item => item.SeedId).Distinct().Count(), Is.EqualTo(10));
         Assert.That(frozen.Keys, Is.EquivalentTo(cases.Select(static item => item.Id)));
@@ -163,7 +223,7 @@ public sealed class CorpusGateTests
         {
             var compilation = AnalyzerGateHost.CreateCompilation(item.Source, "ShadowCorpus_" + item.SeedId);
             var census = CorpusGate.CensusContractCalls(compilation);
-            Assert.Multiple(new Action(() =>
+            using (Assert.EnterMultipleScope())
             {
                 Assert.That(census.PublicOwners, Is.EqualTo(1), item.Id);
                 Assert.That(census.PotentialCalls, Is.EqualTo(1), item.Id);
@@ -172,16 +232,27 @@ public sealed class CorpusGateTests
                 Assert.That(census.Unpublished, Is.True, item.Id);
                 Assert.That(census.ManifestUnchanged, Is.True, item.Id);
                 Assert.That(census.Failures, Is.Empty, item.Id);
-            }));
+            }
             var originalManifest = System.Text.Json.JsonSerializer.Serialize(
-                new SharpProof.CompilerCollector.ClaimManifestBuilder(compilation).Build().Manifest);
-            var batch = SharpProof.CompilerCollector.CompilerTotalCallableLowerer.PrepareShadowCallers(compilation,
+                new SharpProof.CompilerCollector.ClaimManifestBuilder(compilation).Build().Manifest
+            );
+            var batch = SharpProof.CompilerCollector.CompilerTotalCallableLowerer.PrepareShadowCallers(
+                compilation,
                 SharpProof.Worker.Protocol.WorkerFeatureSet.All,
-                SharpProof.CompilerCollector.CompilerCompilationCapture.CaptureTrees(compilation, TestContext.CurrentContext.CancellationToken).ToImmutableArray(), null,
-                SharpProof.CompilerCollector.CompilerSpecificationPackProvider.ResolveConfiguration([]), TestContext.CurrentContext.CancellationToken);
-            Assert.That(System.Text.Json.JsonSerializer.Serialize(
-                new SharpProof.CompilerCollector.ClaimManifestBuilder(compilation).Build().Manifest),
-                Is.EqualTo(originalManifest), item.Id);
+                SharpProof
+                    .CompilerCollector.CompilerCompilationCapture.CaptureTrees(compilation, TestContext.CurrentContext.CancellationToken)
+                    .ToImmutableArray(),
+                null,
+                SharpProof.CompilerCollector.CompilerSpecificationPackProvider.ResolveConfiguration([]),
+                TestContext.CurrentContext.CancellationToken
+            );
+            Assert.That(
+                System.Text.Json.JsonSerializer.Serialize(
+                    new SharpProof.CompilerCollector.ClaimManifestBuilder(compilation).Build().Manifest
+                ),
+                Is.EqualTo(originalManifest),
+                item.Id
+            );
             Assert.That(batch.Gaps, Is.Empty, item.Id);
             Assert.That(batch.Callers, Has.Length.EqualTo(1), item.Id);
             var body = batch.Callers.Single().Body;
@@ -192,23 +263,40 @@ public sealed class CorpusGateTests
             Assert.That(body.CallPreconditions, Has.Length.EqualTo(1), item.Id);
             var encoded = SharpProof.CompilerArtifact.CompilerTotalCallableArtifactCodec.Encode(body)!;
             var detached = SharpProof.CompilerArtifact.CompilerTotalCallableArtifactCodec.DecodeShadowBody(
-                body.CallableId, encoded, TestContext.CurrentContext.CancellationToken);
+                body.CallableId,
+                encoded,
+                TestContext.CurrentContext.CancellationToken
+            );
             Assert.That(detached.Body.Program.Factory, Is.Not.SameAs(body.Program.Factory), item.Id);
             var coverage = CorpusGate.MatchNativeContractCalls(compilation, [detached.Body], TestContext.CurrentContext.CancellationToken);
             Assert.That(coverage.Expected, Is.EqualTo(1), item.Id);
             Assert.That(coverage.Matched, Is.EqualTo(1), item.Id);
             Assert.That(coverage.Failures, Is.Empty, item.Id);
             var nativeClause = detached.Body.CallPreconditions.Single();
-            var marker = detached.Body.Program.Blocks.SelectMany(static block => block.Instructions)
+            var marker = detached
+                .Body.Program.Blocks.SelectMany(static block => block.Instructions)
                 .Single(instruction => instruction.Id == nativeClause.Instruction);
             var callSpan = detached.Body.Program.Factory.GetOperationInfo(marker.Operation).SourceSpan!;
             var clauseSpan = detached.Body.Program.Factory.GetOperationInfo(nativeClause.ClauseSite).SourceSpan!;
-            var nativeKey = new ContractCoverageKey(body.CallableId, nativeClause.CalleeIdentity, nativeClause.ClauseOrdinal,
+            var nativeKey = new ContractCoverageKey(
+                body.CallableId,
+                nativeClause.CalleeIdentity,
+                nativeClause.ClauseOrdinal,
                 new(callSpan.Document, callSpan.Start, callSpan.Length),
-                new(clauseSpan.Document, clauseSpan.Start, clauseSpan.Length));
+                new(clauseSpan.Document, clauseSpan.Start, clauseSpan.Length)
+            );
             Assert.That(coverage.Matched, Is.EqualTo(1), nativeKey.ToString());
             var candidate = SharpProof.Worker.PassiveCallableArtifactAdapter.EnrollShadow(detached);
-            Assert.That(SharpProof.Worker.PassiveCallableVcBuilder.TryBuild(candidate, out var plan, out var reason, cancellationToken: TestContext.CurrentContext.CancellationToken), Is.True, item.Id + ":" + reason);
+            Assert.That(
+                SharpProof.Worker.PassiveCallableVcBuilder.TryBuild(
+                    candidate,
+                    out var plan,
+                    out var reason,
+                    cancellationToken: TestContext.CurrentContext.CancellationToken
+                ),
+                Is.True,
+                item.Id + ":" + reason
+            );
             using var solver = new SharpProof.Worker.PassiveCallableSolver(plan!);
             var result = await solver.VerifyCallPreconditionAsync(0, cancellationToken: TestContext.CurrentContext.CancellationToken);
             Assert.That(result.Reason, Is.EqualTo(SharpProof.Worker.Protocol.WorkerClaimReason.None), item.Id);
@@ -216,7 +304,7 @@ public sealed class CorpusGateTests
             {
                 SharpProof.Smt.ProvenOutcome => "Proven",
                 SharpProof.Smt.RefutedOutcome => "Refuted",
-                _ => "Unknown"
+                _ => "Unknown",
             };
             rows.Add((item.SeedId, outcome, result.Reason.ToString()));
             var expected = item.SeedId is "C01" or "C03" or "C09" ? "Proven" : "Refuted";
@@ -230,13 +318,17 @@ public sealed class CorpusGateTests
             var legacy = await CorpusGate.ObserveCaseAsync(item, TestContext.CurrentContext.CancellationToken);
             Assert.That(legacy.ToCanonicalLine(), Is.EqualTo(frozen[item.Id]), item.Id + ": legacy changed");
         }
+
         Assert.That(rows.Count(static row => row.Outcome == "Proven"), Is.EqualTo(30));
         Assert.That(rows.Count(static row => row.Outcome == "Refuted"), Is.EqualTo(70));
+
         var snapshotAfter = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(await File.ReadAllBytesAsync(snapshotPath)));
+
         Assert.That(snapshotAfter, Is.EqualTo(snapshotBefore));
     }
 
-    private const string CorpusSnapshotHeader = "# SharpProof analyzer corpus snapshot schema 3\n# case-id|verdict|semantic-outcome|sorted-diagnostics\n# diagnostic=id@effective-severity@normalized-location@base64-invariant-message\n";
+    private const string CorpusSnapshotHeader =
+        "# SharpProof analyzer corpus snapshot schema 3\n# case-id|verdict|semantic-outcome|sorted-diagnostics\n# diagnostic=id@effective-severity@normalized-location@base64-invariant-message\n";
 
     [Test]
     public async Task OssImporterRejectsLicensesWithAppendedRestrictions()
@@ -247,14 +339,28 @@ public sealed class CorpusGateTests
         {
             foreach (var reviewed in source.Notices.Prepend(source.License))
             {
-                var copy = await File.ReadAllTextAsync(Path.Combine(
-                    OpenSourceCorpusCatalog.GetCorpusDirectory(repositoryRoot),
-                    "third-party", source.Id, reviewed.Path), TestContext.CurrentContext.CancellationToken);
-                Assert.That(OpenSourceCorpusImporter.ValidateReviewedUpstreamFile(source.Id, reviewed, copy.Replace("\n", "\r\n", StringComparison.Ordinal)),
-                    Is.EqualTo(copy));
-                Assert.Throws<InvalidDataException>((Action)(() =>
-                    OpenSourceCorpusImporter.ValidateReviewedUpstreamFile(source.Id, reviewed,
-                        copy + "\nAdditional restriction: no commercial use.\n")));
+                var copy = await File.ReadAllTextAsync(
+                    Path.Combine(OpenSourceCorpusCatalog.GetCorpusDirectory(repositoryRoot), "third-party", source.Id, reviewed.Path),
+                    TestContext.CurrentContext.CancellationToken
+                );
+                Assert.That(
+                    OpenSourceCorpusImporter.ValidateReviewedUpstreamFile(
+                        source.Id,
+                        reviewed,
+                        copy.Replace("\n", "\r\n", StringComparison.Ordinal)
+                    ),
+                    Is.EqualTo(copy)
+                );
+                Assert.Throws<InvalidDataException>(
+                    (Action)(
+                        () =>
+                            OpenSourceCorpusImporter.ValidateReviewedUpstreamFile(
+                                source.Id,
+                                reviewed,
+                                copy + "\nAdditional restriction: no commercial use.\n"
+                            )
+                    )
+                );
             }
         }
     }
@@ -262,15 +368,12 @@ public sealed class CorpusGateTests
     [TestCase("https://github.com/aalhour/C-Sharp-Algorithms.git", "https://github.com/aalhour/C-Sharp-Algorithms")]
     [TestCase("git@github.com:aalhour/C-Sharp-Algorithms.git", "https://github.com/aalhour/C-Sharp-Algorithms")]
     [TestCase("https://github.com/aalhour/C-Sharp-Algorithms.git-mirror", "https://github.com/aalhour/C-Sharp-Algorithms.git-mirror")]
-    public void OssImporterRepositoryUrlNormalizationOnlyRemovesTerminalGitSuffix(
-        string input,
-        string expected)
+    public void OssImporterRepositoryUrlNormalizationOnlyRemovesTerminalGitSuffix(string input, string expected)
     {
         System.ArgumentNullException.ThrowIfNull(expected);
         System.ArgumentNullException.ThrowIfNull(input);
-        Assert.That(
-            OpenSourceCorpusImporter.NormalizeRepositoryUrl(input),
-            Is.EqualTo(expected));
+
+        Assert.That(OpenSourceCorpusImporter.NormalizeRepositoryUrl(input), Is.EqualTo(expected));
     }
 
     [Test]
@@ -280,30 +383,46 @@ public sealed class CorpusGateTests
             0,
             0,
             1,
-            ImmutableDictionaryCapture.Create(ImmutableArray.Create(new KeyValuePair<string, int>("SP0002", 1), new KeyValuePair<string, int>("SP0047", 1
-)), static pair => pair.Key, static pair => pair.Value, StringComparer.Ordinal));
-        var actual = ImmutableArray.Create(
-            new CorpusUnknownReasonCount("SP0002", 1));
+            ImmutableDictionaryCapture.Create(
+                ImmutableArray.Create(new KeyValuePair<string, int>("SP0002", 1), new KeyValuePair<string, int>("SP0047", 1)),
+                static pair => pair.Key,
+                static pair => pair.Value,
+                StringComparer.Ordinal
+            )
+        );
+        var actual = ImmutableArray.Create(new CorpusUnknownReasonCount("SP0002", 1));
         var failures = ImmutableArray.CreateBuilder<string>();
 
-        CorpusGate.ValidateUnknownReasonRatchet(
-            ratchet, actual, 1, 0, 0, failures);
+        CorpusGate.ValidateUnknownReasonRatchet(ratchet, actual, 1, 0, 0, failures);
 
-        Assert.That(
-            failures,
-            Has.Some.Contains("SP0047"));
+        Assert.That(failures, Has.Some.Contains("SP0047"));
         Assert.That(failures, Has.Some.Contains("stale ratchet ceiling"));
     }
 
     [Test]
     public void UnknownReasonRatchetEnforcesSupportAndEveryUnknownCeiling()
     {
-        var ratchet = new CorpusUnknownReasonRatchet(5, 3, 2,
-            ImmutableDictionaryCapture.Create(ImmutableArray.Create(new KeyValuePair<string, int>("known", 1)), static pair => pair.Key, static pair => pair.Value, StringComparer.Ordinal));
+        var ratchet = new CorpusUnknownReasonRatchet(
+            5,
+            3,
+            2,
+            ImmutableDictionaryCapture.Create(
+                ImmutableArray.Create(new KeyValuePair<string, int>("known", 1)),
+                static pair => pair.Key,
+                static pair => pair.Value,
+                StringComparer.Ordinal
+            )
+        );
         var failures = ImmutableArray.CreateBuilder<string>();
-        CorpusGate.ValidateUnknownReasonRatchet(ratchet,
+        CorpusGate.ValidateUnknownReasonRatchet(
+            ratchet,
             [new CorpusUnknownReasonCount("known", 2), new CorpusUnknownReasonCount("new", 1)],
-            3, 4, 2, failures);
+            3,
+            4,
+            2,
+            failures
+        );
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(failures, Has.Count.EqualTo(5));
@@ -314,8 +433,8 @@ public sealed class CorpusGateTests
             Assert.That(failures, Has.Some.Contains("new unreviewed Unknown reason 'new'"));
         }
         failures.Clear();
-        CorpusGate.ValidateUnknownReasonRatchet(ratchet,
-            [new CorpusUnknownReasonCount("known", 1)], 2, 5, 3, failures);
+        CorpusGate.ValidateUnknownReasonRatchet(ratchet, [new CorpusUnknownReasonCount("known", 1)], 2, 5, 3, failures);
+
         Assert.That(failures, Is.Empty);
     }
 
@@ -342,12 +461,17 @@ public sealed class CorpusGateTests
     public async Task OssCatalogRejectsIndividuallyCorruptedPinnedEvidence(string field, string message)
     {
         System.ArgumentNullException.ThrowIfNull(message);
+
         var repository = RepositoryLayout.FindRoot();
         var document = OpenSourceCorpusCatalog.Load(repository);
         using var temporary = new TempDirectory("SharpProof.Gates.Test-catalog-");
         var corpus = Path.Combine(temporary.FullName, "tests/SharpProof.Gates", "Corpus");
         Directory.CreateDirectory(corpus);
-        foreach (var copied in document.Sources.SelectMany(static source => source.NoticeFiles.Select(static notice => notice.File).Prepend(source.LicenseFile)))
+        foreach (
+            var copied in document.Sources.SelectMany(static source =>
+                source.NoticeFiles.Select(static notice => notice.File).Prepend(source.LicenseFile)
+            )
+        )
         {
             var destination = Path.Combine(corpus, copied);
             Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
@@ -355,7 +479,12 @@ public sealed class CorpusGateTests
         }
         var manifestPath = Path.Combine(corpus, "oss-methods.json");
         await File.WriteAllTextAsync(manifestPath, JsonSerializer.Serialize(document), TestContext.CurrentContext.CancellationToken);
-        Assert.That(JsonSerializer.Serialize(OpenSourceCorpusCatalog.Load(temporary.FullName)), Is.EqualTo(JsonSerializer.Serialize(document)));
+
+        Assert.That(
+            JsonSerializer.Serialize(OpenSourceCorpusCatalog.Load(temporary.FullName)),
+            Is.EqualTo(JsonSerializer.Serialize(document))
+        );
+
         var sourceEntry = document.Sources[0];
         var file = document.Files[0];
         var method = document.Methods[0];
@@ -372,7 +501,10 @@ public sealed class CorpusGateTests
             "method-file" => document with { Methods = document.Methods.SetItem(0, method with { Path = "missing.cs" }) },
             "range" => document with { Methods = document.Methods.SetItem(0, method with { StartLine = 0 }) },
             "location" => document with { Methods = document.Methods.SetItem(1, method with { Id = document.Methods[1].Id }) },
-            "declaration" => document with { Methods = document.Methods.SetItem(0, method with { DeclarationSha256 = new string('0', 64) }) },
+            "declaration" => document with
+            {
+                Methods = document.Methods.SetItem(0, method with { DeclarationSha256 = new string('0', 64) }),
+            },
             "name" => document with { Methods = document.Methods.SetItem(0, method with { MethodName = "WrongName" }) },
             "mode" => document with { Methods = document.Methods.SetItem(0, method with { Mode = "contracts" }) },
             "support" => document with { Methods = document.Methods.SetItem(0, method with { Support = (CorpusSupport)int.MaxValue }) },
@@ -380,21 +512,49 @@ public sealed class CorpusGateTests
             "commit" => document with { Sources = document.Sources.SetItem(0, sourceEntry with { Commit = "short" }) },
             "license" => document with { Sources = document.Sources.SetItem(0, sourceEntry with { LicenseSpdx = "unreviewed" }) },
             "missing-license" => document with { Sources = document.Sources.SetItem(0, sourceEntry with { LicenseFile = "missing.txt" }) },
-            "license-hash" => document with { Sources = document.Sources.SetItem(0, sourceEntry with { LicenseSha256 = new string('0', 64) }) },
-            _ => throw new ArgumentOutOfRangeException(nameof(field))
+            "license-hash" => document with
+            {
+                Sources = document.Sources.SetItem(0, sourceEntry with { LicenseSha256 = new string('0', 64) }),
+            },
+            _ => throw new ArgumentOutOfRangeException(nameof(field)),
         };
         await File.WriteAllTextAsync(manifestPath, JsonSerializer.Serialize(document), TestContext.CurrentContext.CancellationToken);
-        Assert.That(Assert.Throws<InvalidDataException>((Action)(() =>
-            OpenSourceCorpusCatalog.Load(temporary.FullName)))!.Message, Does.Contain(message));
+
+        Assert.That(
+            Assert.Throws<InvalidDataException>((Action)(() => OpenSourceCorpusCatalog.Load(temporary.FullName)))!.Message,
+            Does.Contain(message)
+        );
     }
 
     [Test]
     public void CorpusFileCountIncludesSourceIdentity()
     {
-        var methods = ImmutableArray.Create(new OpenSourceCorpusMethod("OSS0001", "one", "shared.cs", 1, 1,
-                "hash-one", "A", "effects", CorpusVerdict.Proven, CorpusSupport.Supported), new OpenSourceCorpusMethod("OSS0002", "two", "shared.cs", 1, 1,
-                "hash-two", "B", "effects", CorpusVerdict.Proven, CorpusSupport.Supported)
-);
+        var methods = ImmutableArray.Create(
+            new OpenSourceCorpusMethod(
+                "OSS0001",
+                "one",
+                "shared.cs",
+                1,
+                1,
+                "hash-one",
+                "A",
+                "effects",
+                CorpusVerdict.Proven,
+                CorpusSupport.Supported
+            ),
+            new OpenSourceCorpusMethod(
+                "OSS0002",
+                "two",
+                "shared.cs",
+                1,
+                1,
+                "hash-two",
+                "B",
+                "effects",
+                CorpusVerdict.Proven,
+                CorpusSupport.Supported
+            )
+        );
 
         Assert.That(OpenSourceCorpusCatalog.CountSourceFiles(methods), Is.EqualTo(2));
     }
@@ -403,28 +563,27 @@ public sealed class CorpusGateTests
     public void CorpusSourceIdsRejectDuplicatesDeterministically()
     {
         var source = new OpenSourceCorpusSource(
-            "shared", "https://example.invalid", new string('a', 40),
-            "MIT", "LICENSE", new string('b', 64));
+            "shared",
+            "https://example.invalid",
+            new string('a', 40),
+            "MIT",
+            "LICENSE",
+            new string('b', 64)
+        );
 
-        var exception = Assert.Throws<InvalidDataException>((Action)(() =>
-            OpenSourceCorpusCatalog.ValidateSourceIds([source, source])));
+        var exception = Assert.Throws<InvalidDataException>((Action)(() => OpenSourceCorpusCatalog.ValidateSourceIds([source, source])));
 
-        Assert.That(exception!.Message, Is.EqualTo(
-            "Duplicate OSS corpus source ID: shared."));
+        Assert.That(exception!.Message, Is.EqualTo("Duplicate OSS corpus source ID: shared."));
     }
 
     [Test]
     public void CorpusSourceIdsRejectEmptyValuesDeterministically()
     {
-        var source = new OpenSourceCorpusSource(
-            " ", "https://example.invalid", new string('a', 40),
-            "MIT", "LICENSE", new string('b', 64));
+        var source = new OpenSourceCorpusSource(" ", "https://example.invalid", new string('a', 40), "MIT", "LICENSE", new string('b', 64));
 
-        var exception = Assert.Throws<InvalidDataException>((Action)(() =>
-            OpenSourceCorpusCatalog.ValidateSourceIds([source])));
+        var exception = Assert.Throws<InvalidDataException>((Action)(() => OpenSourceCorpusCatalog.ValidateSourceIds([source])));
 
-        Assert.That(exception!.Message, Is.EqualTo(
-            "OSS corpus source IDs must not be empty."));
+        Assert.That(exception!.Message, Is.EqualTo("OSS corpus source IDs must not be empty."));
     }
 
     [Test]
@@ -432,14 +591,12 @@ public sealed class CorpusGateTests
     {
         using var temporary = new TempDirectory("SharpProof.Gates.Test-");
         var root = temporary.FullName;
-        var exception = Assert.Throws<InvalidDataException>((Action)(() =>
-            OpenSourceCorpusCatalog.EnsureContained(
-                root,
-                Path.Combine(root, "..", "outside.txt"))));
 
-        Assert.That(
-            exception!.Message,
-            Does.Contain("escaped its directory"));
+        var exception = Assert.Throws<InvalidDataException>(
+            (Action)(() => OpenSourceCorpusCatalog.EnsureContained(root, Path.Combine(root, "..", "outside.txt")))
+        );
+
+        Assert.That(exception!.Message, Does.Contain("escaped its directory"));
     }
 
     [Test]
@@ -456,12 +613,9 @@ public sealed class CorpusGateTests
         await File.WriteAllTextAsync(target, "outside\n", TestContext.CurrentContext.CancellationToken);
         File.CreateSymbolicLink(link, target);
 
-        var exception = Assert.Throws<InvalidDataException>((Action)(() =>
-            OpenSourceCorpusCatalog.EnsureContained(root, link)));
+        var exception = Assert.Throws<InvalidDataException>((Action)(() => OpenSourceCorpusCatalog.EnsureContained(root, link)));
 
-        Assert.That(
-            exception!.Message,
-            Does.Contain("follows a link outside its directory"));
+        Assert.That(exception!.Message, Does.Contain("follows a link outside its directory"));
     }
 
     [Test]
@@ -473,25 +627,19 @@ public sealed class CorpusGateTests
             "Test diagnostic",
             "Test",
             DiagnosticSeverity.Warning,
-            isEnabledByDefault: true);
+            isEnabledByDefault: true
+        );
         var diagnostic = Diagnostic.Create(descriptor, Location.None);
 
         Assert.That(
-            (Action)(() =>
-                OpenSourceCorpusRunner.RequireCompleteDiagnosticAssignment(
-                    [diagnostic],
-                    [0])),
-            Throws.TypeOf<InvalidDataException>());
-        Assert.DoesNotThrow((Action)(() =>
-            OpenSourceCorpusRunner.RequireCompleteDiagnosticAssignment(
-                [diagnostic],
-                [1])));
+            (Action)(() => OpenSourceCorpusRunner.RequireCompleteDiagnosticAssignment([diagnostic], [0])),
+            Throws.TypeOf<InvalidDataException>()
+        );
+        Assert.DoesNotThrow((Action)(() => OpenSourceCorpusRunner.RequireCompleteDiagnosticAssignment([diagnostic], [1])));
         Assert.That(
-            (Action)(() =>
-                OpenSourceCorpusRunner.RequireCompleteDiagnosticAssignment(
-                    [diagnostic],
-                    [2])),
-            Throws.TypeOf<InvalidDataException>());
+            (Action)(() => OpenSourceCorpusRunner.RequireCompleteDiagnosticAssignment([diagnostic], [2])),
+            Throws.TypeOf<InvalidDataException>()
+        );
     }
 
     [Test]
@@ -503,34 +651,26 @@ public sealed class CorpusGateTests
         var second = Path.Combine(root, "second.txt");
         await File.WriteAllTextAsync(first, "old-first\n");
         await File.WriteAllTextAsync(second, "old-second\n");
-        Func<Task> write = () => CorpusFileTransaction.WriteAllAsync(
-            root,
-            [
-                new CorpusFileUpdate(first, "new-first\n"),
-                new CorpusFileUpdate(second, "new-second\n")
-            ],
-            TestContext.CurrentContext.CancellationToken,
-            index =>
-            {
-                if (index == 1)
+        Func<Task> write = () =>
+            CorpusFileTransaction.WriteAllAsync(
+                root,
+                [new CorpusFileUpdate(first, "new-first\n"), new CorpusFileUpdate(second, "new-second\n")],
+                TestContext.CurrentContext.CancellationToken,
+                index =>
                 {
-                    throw new IOException("injected failure");
+                    if (index == 1)
+                    {
+                        throw new IOException("injected failure");
+                    }
                 }
-            });
+            );
+
         await Assert.ThatAsync(write, Throws.TypeOf<IOException>());
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(
-                await File.ReadAllTextAsync(first),
-                Is.EqualTo("old-first\n"));
-            Assert.That(
-                await File.ReadAllTextAsync(second),
-                Is.EqualTo("old-second\n"));
-            Assert.That(
-                File.Exists(Path.Combine(
-                    root,
-                    ".sharpproof-corpus-transaction.json")),
-                Is.False);
+            Assert.That(await File.ReadAllTextAsync(first), Is.EqualTo("old-first\n"));
+            Assert.That(await File.ReadAllTextAsync(second), Is.EqualTo("old-second\n"));
+            Assert.That(File.Exists(Path.Combine(root, ".sharpproof-corpus-transaction.json")), Is.False);
         }
     }
 
@@ -545,9 +685,7 @@ public sealed class CorpusGateTests
         var secondStage = Path.Combine(root, "second.new");
         var firstBackup = Path.Combine(root, "first.old");
         var secondBackup = Path.Combine(root, "second.old");
-        var marker = Path.Combine(
-            root,
-            ".sharpproof-corpus-transaction.json");
+        var marker = Path.Combine(root, ".sharpproof-corpus-transaction.json");
         await File.WriteAllTextAsync(first, "new-first\n");
         await File.WriteAllTextAsync(second, "old-second\n");
         await File.WriteAllTextAsync(secondStage, "new-second\n");
@@ -555,34 +693,35 @@ public sealed class CorpusGateTests
         await File.WriteAllTextAsync(secondBackup, "old-second\n");
         await File.WriteAllTextAsync(
             marker,
-            JsonSerializer.Serialize(new
-            {
-                SchemaVersion = 1,
-                Entries = ImmutableArray.Create(new
+            JsonSerializer.Serialize(
+                new
                 {
-                    DestinationPath = first,
-                    StagedPath = firstStage,
-                    BackupPath = firstBackup,
-                    DestinationExisted = true
-                }, new
-                {
-                    DestinationPath = second,
-                    StagedPath = secondStage,
-                    BackupPath = secondBackup,
-                    DestinationExisted = true
+                    SchemaVersion = 1,
+                    Entries = ImmutableArray.Create(
+                        new
+                        {
+                            DestinationPath = first,
+                            StagedPath = firstStage,
+                            BackupPath = firstBackup,
+                            DestinationExisted = true,
+                        },
+                        new
+                        {
+                            DestinationPath = second,
+                            StagedPath = secondStage,
+                            BackupPath = secondBackup,
+                            DestinationExisted = true,
+                        }
+                    ),
                 }
-)
-            }));
+            )
+        );
         CorpusFileTransaction.Recover(root);
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(
-                await File.ReadAllTextAsync(first),
-                Is.EqualTo("old-first\n"));
-            Assert.That(
-                await File.ReadAllTextAsync(second),
-                Is.EqualTo("old-second\n"));
+            Assert.That(await File.ReadAllTextAsync(first), Is.EqualTo("old-first\n"));
+            Assert.That(await File.ReadAllTextAsync(second), Is.EqualTo("old-second\n"));
             Assert.That(File.Exists(marker), Is.False);
             Assert.That(File.Exists(secondStage), Is.False);
             Assert.That(File.Exists(firstBackup), Is.False);
@@ -602,6 +741,7 @@ public sealed class CorpusGateTests
     public async Task CorpusRecoveryPreflightsEveryPathBeforeMutation(string corruption)
     {
         System.ArgumentNullException.ThrowIfNull(corruption);
+
         using var temporary = new TempDirectory("SharpProof.Gates.Test-");
         var root = Path.Combine(temporary.FullName, "transaction");
         Directory.CreateDirectory(root);
@@ -648,18 +788,22 @@ public sealed class CorpusGateTests
                 break;
         }
         var marker = Path.Combine(root, ".sharpproof-corpus-transaction.json");
-        var json = JsonSerializer.Serialize(new
-        {
-            SchemaVersion = 1,
-            Entries = ImmutableArray.Create<object?>(new
+        var json = JsonSerializer.Serialize(
+            new
             {
-                DestinationPath = destination,
-                StagedPath = staged,
-                BackupPath = backup,
-                DestinationExisted = true
-            }, corruption == "null-entry" ? null : second.ToImmutable()
-)
-        });
+                SchemaVersion = 1,
+                Entries = ImmutableArray.Create<object?>(
+                    new
+                    {
+                        DestinationPath = destination,
+                        StagedPath = staged,
+                        BackupPath = backup,
+                        DestinationExisted = true,
+                    },
+                    corruption == "null-entry" ? null : second.ToImmutable()
+                ),
+            }
+        );
         await File.WriteAllTextAsync(marker, json, TestContext.CurrentContext.CancellationToken);
         if (corruption == "missing-existed")
         {
@@ -669,6 +813,7 @@ public sealed class CorpusGateTests
         {
             Assert.Throws<InvalidDataException>((Action)(() => CorpusFileTransaction.Recover(root)));
         }
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(await File.ReadAllTextAsync(outside, TestContext.CurrentContext.CancellationToken), Is.EqualTo("outside"));
@@ -685,8 +830,13 @@ public sealed class CorpusGateTests
         using var temporary = new TempDirectory("SharpProof.Gates.Test-");
         var destination = Path.Combine(temporary.FullName, "existing.txt");
         await File.WriteAllTextAsync(destination, "original", TestContext.CurrentContext.CancellationToken);
-        Func<Task> write = () => CorpusFileTransaction.WriteAllAsync(
-            temporary.FullName, [new CorpusFileUpdate(destination, null!)], TestContext.CurrentContext.CancellationToken);
+        Func<Task> write = () =>
+            CorpusFileTransaction.WriteAllAsync(
+                temporary.FullName,
+                [new CorpusFileUpdate(destination, null!)],
+                TestContext.CurrentContext.CancellationToken
+            );
+
         await Assert.ThatAsync(write, Throws.TypeOf<ArgumentNullException>());
         Assert.That(await File.ReadAllTextAsync(destination, TestContext.CurrentContext.CancellationToken), Is.EqualTo("original"));
         Assert.That(Directory.GetFiles(temporary.FullName), Is.EqualTo(ImmutableArray.Create(destination)));
@@ -701,34 +851,19 @@ public sealed class CorpusGateTests
         var root = temporary.FullName;
         var executable = Path.Combine(root, "git-probe.sh");
         var pidPath = Path.Combine(root, "child.pid");
-        await File.WriteAllTextAsync(
-            executable,
-            "#!/bin/sh\nprintf '%s\\n' \"$$\" > child.pid\n" +
-            "while :; do sleep 1; done\n");
-        File.SetUnixFileMode(
-            executable,
-            UnixFileMode.UserRead |
-            UnixFileMode.UserWrite |
-            UnixFileMode.UserExecute);
+        await File.WriteAllTextAsync(executable, "#!/bin/sh\nprintf '%s\\n' \"$$\" > child.pid\n" + "while :; do sleep 1; done\n");
+        File.SetUnixFileMode(executable, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         var processId = -1;
         try
         {
             using var cancellation = new CancellationTokenSource();
-            var read = OpenSourceCorpusImporter.ReadGitAsync(
-                root,
-                ["status", "--porcelain"],
-                cancellation.Token,
-                executable);
-            for (var attempt = 0;
-                 attempt < 100 && !File.Exists(pidPath);
-                 attempt++)
+            var read = OpenSourceCorpusImporter.ReadGitAsync(root, ["status", "--porcelain"], cancellation.Token, executable);
+            for (var attempt = 0; attempt < 100 && !File.Exists(pidPath); attempt++)
             {
                 await Task.Delay(10);
             }
             Assert.That(File.Exists(pidPath), Is.True);
-            processId = int.Parse(
-                await File.ReadAllTextAsync(pidPath),
-                System.Globalization.CultureInfo.InvariantCulture);
+            processId = int.Parse(await File.ReadAllTextAsync(pidPath), System.Globalization.CultureInfo.InvariantCulture);
 
             await cancellation.CancelAsync();
             var canceled = false;
@@ -741,9 +876,7 @@ public sealed class CorpusGateTests
                 canceled = true;
             }
 
-            for (var attempt = 0;
-                 attempt < 100 && ProcessExists(processId);
-                 attempt++)
+            for (var attempt = 0; attempt < 100 && ProcessExists(processId); attempt++)
             {
                 await Task.Delay(10);
             }
@@ -757,8 +890,7 @@ public sealed class CorpusGateTests
         {
             if (processId > 0 && ProcessExists(processId))
             {
-                using var process = System.Diagnostics.Process.GetProcessById(
-                    processId);
+                using var process = System.Diagnostics.Process.GetProcessById(processId);
                 process.Kill(entireProcessTree: true);
                 await process.WaitForExitAsync();
             }
@@ -779,10 +911,41 @@ public sealed class CorpusGateTests
         {
             Assert.Fail("The canonical schema-three snapshot must be accepted.");
         }
+
         Assert.That(parsed, Is.EqualTo(ImmutableArray.Create(data)));
         Assert.That(CorpusSnapshotFormat.Render(ImmutableArray.Create(data)), Is.EqualTo(CorpusSnapshotHeader + data + "\n"));
-        var invalid = ImmutableArray.Create(Encoding.UTF8.GetBytes(data + "\n").ToImmutableArray(), Encoding.UTF8.GetBytes(CorpusSnapshotHeader.Split('\n')[0] + "\n" + data + "\n").ToImmutableArray(), Encoding.UTF8.GetBytes(CorpusSnapshotHeader + CorpusSnapshotHeader + data + "\n").ToImmutableArray(), Encoding.UTF8.GetBytes((CorpusSnapshotHeader + data + "\n").Replace("schema 3", "schema 2", StringComparison.Ordinal)).ToImmutableArray(), Encoding.UTF8.GetBytes((CorpusSnapshotHeader + data + "\n").Replace("schema 3", "schema 999", StringComparison.Ordinal)).ToImmutableArray(), Encoding.UTF8.GetBytes((CorpusSnapshotHeader + data + "\n").Replace("SharpProof", "sharpproof", StringComparison.Ordinal)).ToImmutableArray(), Encoding.UTF8.GetBytes((CorpusSnapshotHeader + data + "\n").Replace("schema 3", "schema  3", StringComparison.Ordinal)).ToImmutableArray(), Encoding.UTF8.GetBytes("# case-id|verdict|semantic-outcome|sorted-diagnostics\n# SharpProof analyzer corpus snapshot schema 3\n# diagnostic=id@effective-severity@normalized-location@base64-invariant-message\n" + data + "\n").ToImmutableArray(), Encoding.UTF8.GetBytes(CorpusSnapshotHeader + "# extra\n" + data + "\n").ToImmutableArray(), Encoding.UTF8.GetBytes(CorpusSnapshotHeader + "\n" + data + "\n").ToImmutableArray(), Encoding.UTF8.GetBytes((CorpusSnapshotHeader + data + "\n").Replace("\n", "\r\n", StringComparison.Ordinal)).ToImmutableArray(), Encoding.UTF8.GetBytes(CorpusSnapshotHeader + data).ToImmutableArray(), Encoding.UTF8.GetBytes(CorpusSnapshotHeader + data + "\n\n").ToImmutableArray(), ImmutableArray.Create<byte>(0xEF, 0xBB, 0xBF).Concat(canonical).ToImmutableArray(), canonical[..^1].Concat(ImmutableArray.Create<byte>(0xFF, (byte)'\n')).ToImmutableArray()
-);
+
+        var invalid = ImmutableArray.Create(
+            Encoding.UTF8.GetBytes(data + "\n").ToImmutableArray(),
+            Encoding.UTF8.GetBytes(CorpusSnapshotHeader.Split('\n')[0] + "\n" + data + "\n").ToImmutableArray(),
+            Encoding.UTF8.GetBytes(CorpusSnapshotHeader + CorpusSnapshotHeader + data + "\n").ToImmutableArray(),
+            Encoding
+                .UTF8.GetBytes((CorpusSnapshotHeader + data + "\n").Replace("schema 3", "schema 2", StringComparison.Ordinal))
+                .ToImmutableArray(),
+            Encoding
+                .UTF8.GetBytes((CorpusSnapshotHeader + data + "\n").Replace("schema 3", "schema 999", StringComparison.Ordinal))
+                .ToImmutableArray(),
+            Encoding
+                .UTF8.GetBytes((CorpusSnapshotHeader + data + "\n").Replace("SharpProof", "sharpproof", StringComparison.Ordinal))
+                .ToImmutableArray(),
+            Encoding
+                .UTF8.GetBytes((CorpusSnapshotHeader + data + "\n").Replace("schema 3", "schema  3", StringComparison.Ordinal))
+                .ToImmutableArray(),
+            Encoding
+                .UTF8.GetBytes(
+                    "# case-id|verdict|semantic-outcome|sorted-diagnostics\n# SharpProof analyzer corpus snapshot schema 3\n# diagnostic=id@effective-severity@normalized-location@base64-invariant-message\n"
+                        + data
+                        + "\n"
+                )
+                .ToImmutableArray(),
+            Encoding.UTF8.GetBytes(CorpusSnapshotHeader + "# extra\n" + data + "\n").ToImmutableArray(),
+            Encoding.UTF8.GetBytes(CorpusSnapshotHeader + "\n" + data + "\n").ToImmutableArray(),
+            Encoding.UTF8.GetBytes((CorpusSnapshotHeader + data + "\n").Replace("\n", "\r\n", StringComparison.Ordinal)).ToImmutableArray(),
+            Encoding.UTF8.GetBytes(CorpusSnapshotHeader + data).ToImmutableArray(),
+            Encoding.UTF8.GetBytes(CorpusSnapshotHeader + data + "\n\n").ToImmutableArray(),
+            ImmutableArray.Create<byte>(0xEF, 0xBB, 0xBF).Concat(canonical).ToImmutableArray(),
+            canonical[..^1].Concat(ImmutableArray.Create<byte>(0xFF, (byte)'\n')).ToImmutableArray()
+        );
         foreach (var bytes in invalid)
         {
             Assert.Throws<InvalidDataException>((Action)(() => CorpusSnapshotFormat.Parse(bytes.ToArray())));
@@ -796,14 +959,13 @@ public sealed class CorpusGateTests
         const string second = "b|Proven|Proven|";
 
         Assert.That(
-            CorpusSnapshotFormat.Parse(Encoding.UTF8.GetBytes(
-                CorpusSnapshotHeader + first + "\n" + second + "\n")),
-            Is.EqualTo(ImmutableArray.Create(first, second)));
-        Assert.Throws<InvalidDataException>((Action)(() =>
-            CorpusSnapshotFormat.Parse(Encoding.UTF8.GetBytes(
-                CorpusSnapshotHeader + second + "\n" + first + "\n"))));
-        Assert.Throws<InvalidDataException>((Action)(() =>
-            CorpusSnapshotFormat.Render([second, first])));
+            CorpusSnapshotFormat.Parse(Encoding.UTF8.GetBytes(CorpusSnapshotHeader + first + "\n" + second + "\n")),
+            Is.EqualTo(ImmutableArray.Create(first, second))
+        );
+        Assert.Throws<InvalidDataException>(
+            (Action)(() => CorpusSnapshotFormat.Parse(Encoding.UTF8.GetBytes(CorpusSnapshotHeader + second + "\n" + first + "\n")))
+        );
+        Assert.Throws<InvalidDataException>((Action)(() => CorpusSnapshotFormat.Render([second, first])));
     }
 
     [Test]
@@ -819,32 +981,34 @@ public sealed class CorpusGateTests
         {
             System.ArgumentNullException.ThrowIfNull(data);
             System.ArgumentNullException.ThrowIfNull(header);
-            Assert.That(
-                CorpusSnapshotFormat.Render([data]),
-                Is.EqualTo(header + data + "\n"));
-            Assert.That(
-                CorpusSnapshotFormat.Parse(Snapshot(header, data).ToArray()),
-                Is.EqualTo(ImmutableArray.Create(data)));
+            Assert.That(CorpusSnapshotFormat.Render([data]), Is.EqualTo(header + data + "\n"));
+            Assert.That(CorpusSnapshotFormat.Parse(Snapshot(header, data).ToArray()), Is.EqualTo(ImmutableArray.Create(data)));
         }
 
-        foreach (var verdict in ImmutableArray.Create("Proven", "Refuted", "Unknown", "SilentUnknown"
-))
+        foreach (var verdict in ImmutableArray.Create("Proven", "Refuted", "Unknown", "SilentUnknown"))
         {
             AssertAccepted(CorpusSnapshotHeader, $"case|{verdict}|Proven|");
         }
-        foreach (var semanticOutcome in ImmutableArray.Create("NotApplicable", "Proven", "Suppressed", "Abstained", "Unknown", "Refuted"
-))
+        foreach (var semanticOutcome in ImmutableArray.Create("NotApplicable", "Proven", "Suppressed", "Abstained", "Unknown", "Refuted"))
         {
             AssertAccepted(CorpusSnapshotHeader, $"case|Proven|{semanticOutcome}|");
         }
 
-        foreach (var noncanonical in ImmutableArray.Create("case|0|Proven|", "case| Proven|Proven|", "case|Proven |Proven|", "case|Proven|1|", "case|Proven| Proven|", "case|Proven|Proven |"
-))
+        foreach (
+            var noncanonical in ImmutableArray.Create(
+                "case|0|Proven|",
+                "case| Proven|Proven|",
+                "case|Proven |Proven|",
+                "case|Proven|1|",
+                "case|Proven| Proven|",
+                "case|Proven|Proven |"
+            )
+        )
         {
-            Assert.Throws<InvalidDataException>((Action)(() =>
-                CorpusSnapshotFormat.Parse(Snapshot(CorpusSnapshotHeader, noncanonical).ToArray())));
-            Assert.Throws<InvalidDataException>((Action)(() =>
-                CorpusSnapshotFormat.Render([noncanonical])));
+            Assert.Throws<InvalidDataException>(
+                (Action)(() => CorpusSnapshotFormat.Parse(Snapshot(CorpusSnapshotHeader, noncanonical).ToArray()))
+            );
+            Assert.Throws<InvalidDataException>((Action)(() => CorpusSnapshotFormat.Render([noncanonical])));
         }
     }
 
@@ -852,8 +1016,7 @@ public sealed class CorpusGateTests
     {
         try
         {
-            using var process = System.Diagnostics.Process.GetProcessById(
-                processId);
+            using var process = System.Diagnostics.Process.GetProcessById(processId);
             return !process.HasExited;
         }
         catch (ArgumentException)
@@ -866,35 +1029,24 @@ public sealed class CorpusGateTests
     public void GeneratorHasDocumentedMetamorphicCoverage()
     {
         var cases = CorpusCatalog.CreateCases();
-        var synthetic = cases.Where(static item =>
-            item.Origin == CorpusOrigin.SyntheticMetamorphic).ToImmutableArray();
-        var openSource = cases.Where(static item =>
-            item.Origin == CorpusOrigin.OpenSource).ToImmutableArray();
+        var synthetic = cases.Where(static item => item.Origin == CorpusOrigin.SyntheticMetamorphic).ToImmutableArray();
+        var openSource = cases.Where(static item => item.Origin == CorpusOrigin.OpenSource).ToImmutableArray();
 
         using (Assert.EnterMultipleScope())
         {
             Assert.That(synthetic, Has.Length.EqualTo(262));
-            Assert.That(
-                synthetic.Select(static item => item.SeedId).Distinct().Count(),
-                Is.EqualTo(28));
-            Assert.That(
-                synthetic.Select(static item => item.Variant).Distinct(),
-                Is.EquivalentTo(Enum.GetValues<CorpusVariant>()));
-            Assert.That(
-                synthetic.Select(static item => item.Support),
-                Has.None.EqualTo(CorpusSupport.Unspecified));
+            Assert.That(synthetic.Select(static item => item.SeedId).Distinct().Count(), Is.EqualTo(28));
+            Assert.That(synthetic.Select(static item => item.Variant).Distinct(), Is.EquivalentTo(Enum.GetValues<CorpusVariant>()));
+            Assert.That(synthetic.Select(static item => item.Support), Has.None.EqualTo(CorpusSupport.Unspecified));
             Assert.That(
                 openSource.Length,
-                Is.InRange(
-                    OpenSourceCorpusCatalog.MinimumMethodCount,
-                    OpenSourceCorpusCatalog.MaximumMethodCount));
+                Is.InRange(OpenSourceCorpusCatalog.MinimumMethodCount, OpenSourceCorpusCatalog.MaximumMethodCount)
+            );
             Assert.That(
-                openSource.Select(static item => item.ProvenanceId)
-                    .Distinct(StringComparer.Ordinal).Count(),
-                Is.EqualTo(openSource.Length));
-            Assert.That(
-                cases.Select(static item => item.Id).Distinct().Count(),
-                Is.EqualTo(cases.Length));
+                openSource.Select(static item => item.ProvenanceId).Distinct(StringComparer.Ordinal).Count(),
+                Is.EqualTo(openSource.Length)
+            );
+            Assert.That(cases.Select(static item => item.Id).Distinct().Count(), Is.EqualTo(cases.Length));
         }
     }
 
@@ -909,40 +1061,40 @@ public sealed class CorpusGateTests
         using (Assert.EnterMultipleScope())
         {
             Assert.That(document.SchemaVersion, Is.EqualTo(OpenSourceCorpusCatalog.SchemaVersion));
-            Assert.That(document.Sources.Select(static source => source.Id),
-                Is.EqualTo(gateSources.Select(static source => source.Id)));
-            Assert.That(document.Sources.Select(static source => source.LicenseSpdx).Distinct(),
-                Is.EquivalentTo(OpenSourceCorpusCatalog.AllowedLicenses));
+            Assert.That(document.Sources.Select(static source => source.Id), Is.EqualTo(gateSources.Select(static source => source.Id)));
+            Assert.That(
+                document.Sources.Select(static source => source.LicenseSpdx).Distinct(),
+                Is.EquivalentTo(OpenSourceCorpusCatalog.AllowedLicenses)
+            );
             foreach (var (pinned, reviewed) in document.Sources.Zip(gateSources))
             {
                 Assert.That(pinned.Repository, Is.EqualTo(reviewed.Repository));
                 Assert.That(pinned.Commit, Is.EqualTo(reviewed.Commit));
                 Assert.That(pinned.LicenseSpdx, Is.EqualTo(reviewed.LicenseSpdx));
                 Assert.That(pinned.LicenseSha256, Is.EqualTo(reviewed.License.Sha256));
-                Assert.That(pinned.NoticeFiles.Select(static notice => notice.Sha256),
-                    Is.EqualTo(reviewed.Notices.Select(static notice => notice.Sha256)));
+                Assert.That(
+                    pinned.NoticeFiles.Select(static notice => notice.Sha256),
+                    Is.EqualTo(reviewed.Notices.Select(static notice => notice.Sha256))
+                );
                 Assert.That(pinned.Compilation.Nullable, Is.EqualTo(reviewed.Compilation.Nullable));
                 Assert.That(pinned.Compilation.CheckOverflow, Is.EqualTo(reviewed.Compilation.CheckOverflow));
                 Assert.That(pinned.Compilation.GlobalUsings, Is.EqualTo(reviewed.Compilation.GlobalUsings));
                 Assert.That(pinned.Compilation.PreprocessorSymbols, Is.EqualTo(reviewed.Compilation.PreprocessorSymbols));
                 var methods = document.Methods.Where(method => method.SourceId == pinned.Id).ToImmutableArray();
                 Assert.That(methods, Has.Length.EqualTo(reviewed.MethodQuota), pinned.Id);
-                Assert.That(methods.Select(static method => method.Path).Distinct(StringComparer.Ordinal).Count(),
-                    Is.GreaterThanOrEqualTo(OpenSourceCorpusCatalog.MinimumSourceFileCount), pinned.Id);
+                Assert.That(
+                    methods.Select(static method => method.Path).Distinct(StringComparer.Ordinal).Count(),
+                    Is.GreaterThanOrEqualTo(OpenSourceCorpusCatalog.MinimumSourceFileCount),
+                    pinned.Id
+                );
             }
             Assert.That(document.Methods, Has.Length.EqualTo(gateSources.Sum(static source => source.MethodQuota)));
+            Assert.That(document.Methods.Count(static method => method.Support == CorpusSupport.Supported), Is.EqualTo(105));
+            Assert.That(document.Methods.Select(static method => method.Support), Has.None.EqualTo(CorpusSupport.Unspecified));
             Assert.That(
-                document.Methods.Count(static method =>
-                    method.Support == CorpusSupport.Supported),
-                Is.EqualTo(105));
-            Assert.That(
-                document.Methods.Select(static method => method.Support),
-                Has.None.EqualTo(CorpusSupport.Unspecified));
-            Assert.That(
-                document.Methods.Select(static method =>
-                    method.DeclarationSha256).Distinct(StringComparer.Ordinal)
-                    .Count(),
-                Is.EqualTo(document.Methods.Length));
+                document.Methods.Select(static method => method.DeclarationSha256).Distinct(StringComparer.Ordinal).Count(),
+                Is.EqualTo(document.Methods.Length)
+            );
         }
     }
 
@@ -963,13 +1115,12 @@ public sealed class CorpusGateTests
             throw;
         }
 
-        Assert.That(
-            result.Failures,
-            Is.Empty,
-            string.Join(Environment.NewLine, result.Failures));
+        Assert.That(result.Failures, Is.Empty, string.Join(Environment.NewLine, result.Failures));
+
         var document = OpenSourceCorpusCatalog.Load(root);
         var syntheticCases = CorpusCatalog.CreateSyntheticCases();
         var supportedOpenSource = document.Methods.Count(static method => method.Support == CorpusSupport.Supported);
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(result.Passed, Is.True);
@@ -979,46 +1130,52 @@ public sealed class CorpusGateTests
             Assert.That(result.SupportedOpenSourceMethodCount, Is.EqualTo(supportedOpenSource));
             Assert.That(result.OpenSourceFileCount, Is.EqualTo(OpenSourceCorpusCatalog.CountSourceFiles(document.Methods)));
             Assert.That(result.SyntheticSeedCount, Is.EqualTo(28));
-            Assert.That(result.SupportedCaseCount,
-                Is.EqualTo(syntheticCases.Count(static item => item.Support == CorpusSupport.Supported) + supportedOpenSource));
             Assert.That(
-                result.IntentionallyUnsupportedCaseCount,
-                Is.EqualTo(result.CaseCount - result.SupportedCaseCount));
-            Assert.That(result.OpenSourceCoverage, Is.EqualTo(document.Sources.Select(source =>
-            {
-                var methods = document.Methods.Where(method => method.SourceId == source.Id).ToImmutableArray();
-                return new CorpusSourceCoverage(source.Id, methods.Length,
-                    methods.Count(static method => method.Support == CorpusSupport.Supported),
-                    methods.Count(static method => method.ExpectedVerdict == CorpusVerdict.Proven),
-                    methods.Count(static method => method.ExpectedVerdict == CorpusVerdict.Refuted),
-                    methods.Count(static method => method.ExpectedVerdict is CorpusVerdict.Unknown or CorpusVerdict.SilentUnknown));
-            })));
+                result.SupportedCaseCount,
+                Is.EqualTo(syntheticCases.Count(static item => item.Support == CorpusSupport.Supported) + supportedOpenSource)
+            );
+            Assert.That(result.IntentionallyUnsupportedCaseCount, Is.EqualTo(result.CaseCount - result.SupportedCaseCount));
+            Assert.That(
+                result.OpenSourceCoverage,
+                Is.EqualTo(
+                    document.Sources.Select(source =>
+                    {
+                        var methods = document.Methods.Where(method => method.SourceId == source.Id).ToImmutableArray();
+                        return new CorpusSourceCoverage(
+                            source.Id,
+                            methods.Length,
+                            methods.Count(static method => method.Support == CorpusSupport.Supported),
+                            methods.Count(static method => method.ExpectedVerdict == CorpusVerdict.Proven),
+                            methods.Count(static method => method.ExpectedVerdict == CorpusVerdict.Refuted),
+                            methods.Count(static method => method.ExpectedVerdict is CorpusVerdict.Unknown or CorpusVerdict.SilentUnknown)
+                        );
+                    })
+                )
+            );
             Assert.That(result.SupportedUnknownCount, Is.Zero);
             Assert.That(result.UnknownCount, Is.EqualTo(431));
             Assert.That(result.SilentUnknownCount, Is.Zero);
             Assert.That(result.TotalUnknownCount, Is.EqualTo(431));
             Assert.That(
-                ImmutableDictionaryCapture.Create(result.UnknownReasons
-, static item => item.Reason, static item => item.Count),
+                ImmutableDictionaryCapture.Create(result.UnknownReasons, static item => item.Reason, static item => item.Count),
                 Is.EquivalentTo(
-                    ImmutableDictionaryCapture.Create(ImmutableArray.Create(
-                        new KeyValuePair<string, int>("SP0002", 318),
-                        new KeyValuePair<string, int>("SP0016", 18),
-                        new KeyValuePair<string, int>("SP0045", 9),
-                        new KeyValuePair<string, int>("SP0046", 9),
-                        new KeyValuePair<string, int>("SP0047", 77)),
-                        static pair => pair.Key, static pair => pair.Value, StringComparer.Ordinal)));
-            Assert.That(
-                result.UnknownRate,
-                Is.EqualTo(result.UnknownCount / (double)result.CaseCount));
-            Assert.That(
-                result.SilentUnknownRate,
-                Is.EqualTo(
-                    result.SilentUnknownCount / (double)result.CaseCount));
-            Assert.That(
-                result.TotalUnknownRate,
-                Is.EqualTo(
-                    result.TotalUnknownCount / (double)result.CaseCount));
+                    ImmutableDictionaryCapture.Create(
+                        ImmutableArray.Create(
+                            new KeyValuePair<string, int>("SP0002", 318),
+                            new KeyValuePair<string, int>("SP0016", 18),
+                            new KeyValuePair<string, int>("SP0045", 9),
+                            new KeyValuePair<string, int>("SP0046", 9),
+                            new KeyValuePair<string, int>("SP0047", 77)
+                        ),
+                        static pair => pair.Key,
+                        static pair => pair.Value,
+                        StringComparer.Ordinal
+                    )
+                )
+            );
+            Assert.That(result.UnknownRate, Is.EqualTo(result.UnknownCount / (double)result.CaseCount));
+            Assert.That(result.SilentUnknownRate, Is.EqualTo(result.SilentUnknownCount / (double)result.CaseCount));
+            Assert.That(result.TotalUnknownRate, Is.EqualTo(result.TotalUnknownCount / (double)result.CaseCount));
             Assert.That(result.CacheReplayCount, Is.GreaterThan(0));
             Assert.That(result.FreshReplayCount, Is.GreaterThan(0));
         }
@@ -1034,61 +1191,35 @@ public sealed class CorpusGateTests
             "effects",
             CorpusVerdict.Unknown,
             CorpusSupport.Supported,
-            "public static int Value() => 1;");
-        var failures = CorpusGate.ValidateSupportedOutcomes(
-            [item],
-            [(item.Id, CorpusVerdict.Unknown)]);
+            "public static int Value() => 1;"
+        );
+        var failures = CorpusGate.ValidateSupportedOutcomes([item], [(item.Id, CorpusVerdict.Unknown)]);
 
         Assert.That(
             failures,
             Is.EqualTo([
-                "1 supported corpus cases produced Unknown; supported cases " +
-                "must have an accountable Proven or Refuted result."
-            ]));
+                "1 supported corpus cases produced Unknown; supported cases " + "must have an accountable Proven or Refuted result.",
+            ])
+        );
     }
 
     [Test]
     public void AlphaRenameDoesNotEmitDuplicateEffectSources()
     {
         var cases = CorpusCatalog.CreateSyntheticCases();
-        Assert.That(
-            cases.Any(item => item.SeedId.StartsWith('E') &&
-                item.Variant == CorpusVariant.AlphaRenameContractFormals),
-            Is.False);
-        Assert.That(
-            cases.Any(item => item.SeedId == "C07" &&
-                item.Variant == CorpusVariant.AlphaRenameContractFormals),
-            Is.True);
+
+        Assert.That(cases.Any(item => item.SeedId.StartsWith('E') && item.Variant == CorpusVariant.AlphaRenameContractFormals), Is.False);
+        Assert.That(cases.Any(item => item.SeedId == "C07" && item.Variant == CorpusVariant.AlphaRenameContractFormals), Is.True);
     }
 
     [Test]
     public async Task MetamorphicVariantsMustRetainSeedOutcomeAndDiagnosticClasses()
     {
         var catalog = CorpusCatalog.CreateSyntheticCases();
-        var baseline = catalog.Single(static item =>
-            item.Id == "C02.baseline") with
-        {
-            Id = "seed.baseline",
-            SeedId = "seed"
-        };
-        var renamed = catalog.Single(static item =>
-            item.Id == "C02.rename") with
-        {
-            Id = "seed.rename",
-            SeedId = "seed"
-        };
-        var temporary = catalog.Single(static item =>
-            item.Id == "C01.temporary") with
-        {
-            Id = "seed.temporary",
-            SeedId = "seed"
-        };
-        var trivia = catalog.Single(static item =>
-            item.Id == "E02.trivia") with
-        {
-            Id = "seed.trivia",
-            SeedId = "seed"
-        };
+        var baseline = catalog.Single(static item => item.Id == "C02.baseline") with { Id = "seed.baseline", SeedId = "seed" };
+        var renamed = catalog.Single(static item => item.Id == "C02.rename") with { Id = "seed.rename", SeedId = "seed" };
+        var temporary = catalog.Single(static item => item.Id == "C01.temporary") with { Id = "seed.temporary", SeedId = "seed" };
+        var trivia = catalog.Single(static item => item.Id == "E02.trivia") with { Id = "seed.trivia", SeedId = "seed" };
         var cases = ImmutableArray.Create(baseline, renamed, temporary, trivia);
         var observations = ImmutableArray.CreateBuilder<CorpusObservation>(cases.Length);
         foreach (var item in cases)
@@ -1100,40 +1231,38 @@ public sealed class CorpusGateTests
         Assert.That(
             failures,
             Is.EqualTo([
-                "Metamorphic variant seed.trivia changed semantic outcome " +
-                "from Refuted to Unknown relative to seed.baseline.",
-                "Metamorphic variant seed.trivia changed diagnostic classes " +
-                "from [SP0027@Warning] to [SP0002@Warning] relative to " +
-                "seed.baseline.",
-                "Metamorphic variant seed.temporary changed semantic outcome " +
-                "from Refuted to Unknown relative to seed.baseline.",
-                "Metamorphic variant seed.temporary changed diagnostic classes " +
-                "from [SP0027@Warning] to [] relative to seed.baseline."
-            ]));
+                "Metamorphic variant seed.trivia changed semantic outcome " + "from Refuted to Unknown relative to seed.baseline.",
+                "Metamorphic variant seed.trivia changed diagnostic classes "
+                    + "from [SP0027@Warning] to [SP0002@Warning] relative to "
+                    + "seed.baseline.",
+                "Metamorphic variant seed.temporary changed semantic outcome " + "from Refuted to Unknown relative to seed.baseline.",
+                "Metamorphic variant seed.temporary changed diagnostic classes " + "from [SP0027@Warning] to [] relative to seed.baseline.",
+            ])
+        );
     }
 
     [Test]
     public async Task SnapshotCapturesSemanticOutcomeAndCanonicalDiagnostics()
     {
         var root = RepositoryLayout.FindRoot();
-        var lines = (await File.ReadAllLinesAsync(
-            Path.Combine(
-                root,
-                "tests/SharpProof.Gates",
-                "Corpus",
-                "expected.canonical.snapshot"), TestContext.CurrentContext.CancellationToken)).ToImmutableArray();
-        var refuted = lines.Single(static line =>
-            line.StartsWith("C02.baseline|", StringComparison.Ordinal));
+        var lines = (
+            await File.ReadAllLinesAsync(
+                Path.Combine(root, "tests/SharpProof.Gates", "Corpus", "expected.canonical.snapshot"),
+                TestContext.CurrentContext.CancellationToken
+            )
+        ).ToImmutableArray();
+        var refuted = lines.Single(static line => line.StartsWith("C02.baseline|", StringComparison.Ordinal));
         var refutedParts = refuted.Split('|').ToImmutableArray();
         var diagnosticParts = refutedParts[3].Split('@').ToImmutableArray();
-        var message = Encoding.UTF8.GetString(
-            Convert.FromBase64String(diagnosticParts[3]));
-        var unsupportedInitialization = lines.Single(static line =>
-            line.StartsWith("OSS0139.baseline|", StringComparison.Ordinal))
-            .Split('|').ToImmutableArray();
-        var openSource = lines.Single(static line =>
-            line.StartsWith("OSS0003.baseline|", StringComparison.Ordinal))
-            .Split('|').ToImmutableArray();
+        var message = Encoding.UTF8.GetString(Convert.FromBase64String(diagnosticParts[3]));
+        var unsupportedInitialization = lines
+            .Single(static line => line.StartsWith("OSS0139.baseline|", StringComparison.Ordinal))
+            .Split('|')
+            .ToImmutableArray();
+        var openSource = lines
+            .Single(static line => line.StartsWith("OSS0003.baseline|", StringComparison.Ordinal))
+            .Split('|')
+            .ToImmutableArray();
 
         using (Assert.EnterMultipleScope())
         {
@@ -1143,13 +1272,8 @@ public sealed class CorpusGateTests
             Assert.That(diagnosticParts, Has.Length.EqualTo(4));
             Assert.That(diagnosticParts[0], Is.EqualTo("SP0027"));
             Assert.That(diagnosticParts[1], Is.EqualTo("Warning"));
-            Assert.That(
-                diagnosticParts[2],
-                Does.StartWith("input.cs:"));
-            Assert.That(
-                message,
-                Is.EqualTo(
-                    "Call to 'Positive' violates precondition 'value > 0'"));
+            Assert.That(diagnosticParts[2], Does.StartWith("input.cs:"));
+            Assert.That(message, Is.EqualTo("Call to 'Positive' violates precondition 'value > 0'"));
             Assert.That(unsupportedInitialization[1], Is.EqualTo("Unknown"));
             Assert.That(unsupportedInitialization[2], Is.EqualTo("Unknown"));
             Assert.That(unsupportedInitialization[3], Does.StartWith("SP0002@Warning@"));
@@ -1161,18 +1285,28 @@ public sealed class CorpusGateTests
     }
 }
 
-
 [TestFixture]
 public sealed class IndependentPinnedRequiresCensusTests
 {
-    private sealed record Row(string Owner, string Callee, int ClauseOrdinal, int CallStart, int CallLength,
-        int ClauseStart, int ClauseLength)
+    private sealed record Row(
+        string Owner,
+        string Callee,
+        int ClauseOrdinal,
+        int CallStart,
+        int CallLength,
+        int ClauseStart,
+        int ClauseLength
+    )
     {
         public string Owner { get; init; } = Owner ?? throw new System.ArgumentNullException(nameof(Owner));
         public string Callee { get; init; } = Callee ?? throw new System.ArgumentNullException(nameof(Callee));
     }
 
-    private static ImmutableArray<Row> Census(Microsoft.CodeAnalysis.CSharp.CSharpCompilation compilation, out int declarations, out int declaredRequires)
+    private static ImmutableArray<Row> Census(
+        Microsoft.CodeAnalysis.CSharp.CSharpCompilation compilation,
+        out int declarations,
+        out int declaredRequires
+    )
     {
         System.ArgumentNullException.ThrowIfNull(compilation);
         Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
@@ -1180,8 +1314,15 @@ public sealed class IndependentPinnedRequiresCensusTests
         Assert.That(api, Is.Not.Null);
         Assert.That(api.Locations.Any(static location => location.IsInSource), Is.False);
         Assert.That(api.ContainingAssembly.Identity.Name, Is.EqualTo(typeof(SharpProof.Attributes.Contract).Assembly.GetName().Name));
-        var clauses = ImmutableDictionary.CreateBuilder<IMethodSymbol, ImmutableArray<Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax>.Builder>(SymbolEqualityComparer.Default);
-        var calls = ImmutableArray.CreateBuilder<(IMethodSymbol Owner, IMethodSymbol Target, Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax Syntax)>();
+        var clauses = ImmutableDictionary.CreateBuilder<
+            IMethodSymbol,
+            ImmutableArray<Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax>.Builder
+        >(SymbolEqualityComparer.Default);
+        var calls = ImmutableArray.CreateBuilder<(
+            IMethodSymbol Owner,
+            IMethodSymbol Target,
+            Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax Syntax
+        )>();
         declarations = 0;
         foreach (var tree in compilation.SyntaxTrees)
         {
@@ -1191,17 +1332,32 @@ public sealed class IndependentPinnedRequiresCensusTests
             foreach (var invocation in root.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax>())
             {
                 if (Microsoft.CodeAnalysis.CSharp.CSharpExtensions.GetSymbolInfo(model, invocation).Symbol is not IMethodSymbol target)
-                { continue; }
+                {
+                    continue;
+                }
                 if (model.GetEnclosingSymbol(invocation.SpanStart) is not IMethodSymbol owner)
-                { continue; }
+                {
+                    continue;
+                }
                 if (SymbolEqualityComparer.Default.Equals(target.ContainingType, api))
                 {
                     if (target.Name == "Requires")
                     {
-                        Assert.That(target.IsStatic && target.ReturnsVoid && target.Arity == 0 && target.Parameters.Length == 1 &&
-                            target.Parameters[0].Type.SpecialType == SpecialType.System_Boolean, Is.True);
+                        Assert.That(
+                            target.IsStatic
+                                && target.ReturnsVoid
+                                && target.Arity == 0
+                                && target.Parameters.Length == 1
+                                && target.Parameters[0].Type.SpecialType == SpecialType.System_Boolean,
+                            Is.True
+                        );
                         if (!clauses.TryGetValue(owner.OriginalDefinition, out var owned))
-                        { clauses.Add(owner.OriginalDefinition, owned = ImmutableArray.CreateBuilder<Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax>()); }
+                        {
+                            clauses.Add(
+                                owner.OriginalDefinition,
+                                owned = ImmutableArray.CreateBuilder<Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax>()
+                            );
+                        }
                         owned.Add(invocation);
                     }
                     continue;
@@ -1214,12 +1370,23 @@ public sealed class IndependentPinnedRequiresCensusTests
         foreach (var call in calls)
         {
             if (!clauses.TryGetValue(call.Target, out var required))
-            { continue; }
+            {
+                continue;
+            }
             var ordinal = 0;
             foreach (var clause in required.OrderBy(static clause => clause.SpanStart))
             {
-                rows.Add(new(call.Owner.GetDocumentationCommentId()!, call.Target.GetDocumentationCommentId()!, ordinal++,
-                    call.Syntax.SpanStart, call.Syntax.Span.Length, clause.SpanStart, clause.Span.Length));
+                rows.Add(
+                    new(
+                        call.Owner.GetDocumentationCommentId()!,
+                        call.Target.GetDocumentationCommentId()!,
+                        ordinal++,
+                        call.Syntax.SpanStart,
+                        call.Syntax.Span.Length,
+                        clause.SpanStart,
+                        clause.Span.Length
+                    )
+                );
             }
         }
         return rows.ToImmutable();
@@ -1230,7 +1397,9 @@ public sealed class IndependentPinnedRequiresCensusTests
     {
         var root = RepositoryLayout.FindRoot();
         var synthetic = CorpusCatalog.CreateSyntheticCases();
+
         Assert.That(synthetic, Has.Length.EqualTo(262));
+
         var declarations = 0;
         var obligations = 0;
         var contractIds = ImmutableHashSet.CreateBuilder<string>(StringComparer.Ordinal);
@@ -1242,20 +1411,36 @@ public sealed class IndependentPinnedRequiresCensusTests
             Assert.That(clauseDeclarations, Is.EqualTo(item.Mode == "contracts" ? 1 : 0), item.Id);
             Assert.That(rows, Has.Length.EqualTo(item.Mode == "contracts" ? 1 : 0), item.Id);
             if (item.Mode != "contracts")
-            { continue; }
+            {
+                continue;
+            }
             Assert.That(contractIds.Add(item.Id), Is.True);
             obligations += rows.Length;
             var row = rows.Single();
             Assert.That(row.ClauseOrdinal, Is.Zero, item.Id);
             var tree = compilation.SyntaxTrees.Single();
             var model = compilation.GetSemanticModel(tree);
-            var syntax = (await tree.GetRootAsync()).DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax>()
+            var syntax = (await tree.GetRootAsync())
+                .DescendantNodes()
+                .OfType<Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax>()
                 .Single(invocation => invocation.SpanStart == row.CallStart && invocation.Span.Length == row.CallLength);
             var owner = (IMethodSymbol)model.GetEnclosingSymbol(syntax.SpanStart)!;
-            Assert.That(owner.IsStatic && owner.MethodKind == MethodKind.Ordinary && owner.DeclaredAccessibility == Accessibility.Public,
-                Is.True, item.Id);
-            Assert.That(syntax.Ancestors().Any(static node => node is Microsoft.CodeAnalysis.CSharp.Syntax.LocalFunctionStatementSyntax or
-                Microsoft.CodeAnalysis.CSharp.Syntax.AnonymousFunctionExpressionSyntax), Is.False, item.Id);
+            Assert.That(
+                owner.IsStatic && owner.MethodKind == MethodKind.Ordinary && owner.DeclaredAccessibility == Accessibility.Public,
+                Is.True,
+                item.Id
+            );
+            Assert.That(
+                syntax
+                    .Ancestors()
+                    .Any(static node =>
+                        node
+                            is Microsoft.CodeAnalysis.CSharp.Syntax.LocalFunctionStatementSyntax
+                                or Microsoft.CodeAnalysis.CSharp.Syntax.AnonymousFunctionExpressionSyntax
+                    ),
+                Is.False,
+                item.Id
+            );
             var existing = CorpusGate.CensusContractCalls(compilation);
             Assert.That(existing.PublicOwners, Is.EqualTo(1), item.Id);
             Assert.That(existing.PotentialCalls, Is.EqualTo(rows.Length), item.Id);
@@ -1263,16 +1448,28 @@ public sealed class IndependentPinnedRequiresCensusTests
             Assert.That(existing.Complete && existing.Unpublished && existing.ManifestUnchanged, Is.True, item.Id);
             Assert.That(existing.Failures, Is.Empty, item.Id);
         }
+
         Assert.That(obligations, Is.EqualTo(100));
-        var snapshot = (await File.ReadAllLinesAsync(Path.Combine(root, "tests/SharpProof.Gates", "Corpus", "expected.canonical.snapshot"))).ToImmutableArray();
-        var pinnedContractIds = snapshot.Where(static line => line.StartsWith('C') && line.Contains('|', StringComparison.Ordinal))
-            .Select(static line => line.Split('|')[0]).ToImmutableArray();
+
+        var snapshot = (
+            await File.ReadAllLinesAsync(Path.Combine(root, "tests/SharpProof.Gates", "Corpus", "expected.canonical.snapshot"))
+        ).ToImmutableArray();
+        var pinnedContractIds = snapshot
+            .Where(static line => line.StartsWith('C') && line.Contains('|', StringComparison.Ordinal))
+            .Select(static line => line.Split('|')[0])
+            .ToImmutableArray();
+
         Assert.That(contractIds, Is.EquivalentTo(pinnedContractIds));
+
         var document = OpenSourceCorpusCatalog.Load(root);
+
         Assert.That(document.Methods, Has.Length.EqualTo(500));
+
         // Each pinned source is its own assembly.
         var probes = OpenSourceCorpusRunner.PrepareExceptionProbes(document, TestContext.CurrentContext.CancellationToken, purity: true);
+
         Assert.That(probes, Has.Length.EqualTo(document.Sources.Length));
+
         var ossRows = ImmutableArray<Row>.Empty;
         var ossDeclarations = 0;
         var ossTrees = 0;
@@ -1283,8 +1480,11 @@ public sealed class IndependentPinnedRequiresCensusTests
             ossDeclarations += declared;
             ossTrees += oss.SyntaxTrees.Length;
         }
+
         Assert.That(ossRows, Is.Empty);
-        await TestContext.Progress.WriteLineAsync($"independent-census synthetic={synthetic.Length} methodDeclarations={declarations} requiresObligations={obligations} " +
-            $"ossSelected={document.Methods.Length} ossTrees={ossTrees} ossMethodDeclarations={ossDeclarations} ossRequiresObligations={ossRows.Length}");
+        await TestContext.Progress.WriteLineAsync(
+            $"independent-census synthetic={synthetic.Length} methodDeclarations={declarations} requiresObligations={obligations} "
+                + $"ossSelected={document.Methods.Length} ossTrees={ossTrees} ossMethodDeclarations={ossDeclarations} ossRequiresObligations={ossRows.Length}"
+        );
     }
 }

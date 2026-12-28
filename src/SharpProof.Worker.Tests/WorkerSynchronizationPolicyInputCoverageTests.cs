@@ -22,11 +22,23 @@ internal sealed partial class WorkerTests
     {
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(SynchronizationPolicyBoundarySource);
         CompilerManifestArtifactJson.DeserializePrepared(
-            CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken), out var preparations, cancellationToken: TestContext.CurrentContext.CancellationToken);
+            CompilerManifestArtifactJson.SerializeProducerValidated(
+                artifact,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            ),
+            out var preparations,
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
         var candidate = PassiveCallableArtifactAdapter.Enroll(preparations.Single());
+
         Assert.That(candidate, Is.Not.Null);
-        var result = await NativeEffectSiteVerifier.VerifySynchronizationProjectionAsync(candidate!,
-            WorkerEffectCapabilitySet.IO, new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
+
+        var result = await NativeEffectSiteVerifier.VerifySynchronizationProjectionAsync(
+            candidate!,
+            WorkerEffectCapabilitySet.IO,
+            new WorkerBudgets(),
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
 
         using (Assert.EnterMultipleScope())
         {
@@ -49,8 +61,7 @@ internal sealed partial class WorkerTests
         {
             Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
             Assert.That(response.Errors, Is.Empty);
-            Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven),
-                WorkerProtocolJson.SerializeResponse(response));
+            Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), WorkerProtocolJson.SerializeResponse(response));
             Assert.That(result.Reason, Is.EqualTo(WorkerClaimReason.None));
             Assert.That(WorkerProtocolJson.Validate(response).IsValid, Is.True);
         }

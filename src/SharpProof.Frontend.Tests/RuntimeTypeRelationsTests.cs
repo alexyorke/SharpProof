@@ -42,13 +42,21 @@ public sealed class RuntimeTypeRelationsTests
 
     private static readonly Lazy<(CSharpCompilation Compilation, Dictionary<string, ITypeSymbol> Types)> Subject = new(static () =>
     {
-        var compilation = CSharpCompilation.Create("Relations", [CSharpSyntaxTree.ParseText(Source)],
-            [MetadataReference.CreateFromFile(typeof(object).Assembly.Location),
+        var compilation = CSharpCompilation.Create(
+            "Relations",
+            [CSharpSyntaxTree.ParseText(Source)],
+            [
+                MetadataReference.CreateFromFile(typeof(object).Assembly.Location),
                 MetadataReference.CreateFromFile(typeof(System.Collections.Generic.IList<>).Assembly.Location),
                 MetadataReference.CreateFromFile(typeof(System.Collections.IEnumerable).Assembly.Location),
-                MetadataReference.CreateFromFile(System.Reflection.Assembly.Load("System.Runtime").Location)],
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true));
-        var fields = compilation.GetTypeByMetadataName("Fields`1")!.GetMembers().OfType<IFieldSymbol>()
+                MetadataReference.CreateFromFile(System.Reflection.Assembly.Load("System.Runtime").Location),
+            ],
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true)
+        );
+        var fields = compilation
+            .GetTypeByMetadataName("Fields`1")!
+            .GetMembers()
+            .OfType<IFieldSymbol>()
             .ToDictionary(static field => field.Name, static field => field.Type, StringComparer.Ordinal);
         return (compilation, fields);
     });
@@ -57,12 +65,18 @@ public sealed class RuntimeTypeRelationsTests
     private static bool? Converts(string runtime, bool box, string target, char kind)
     {
         var (compilation, types) = Subject.Value;
-        return RuntimeTypeRelations.Converts(compilation, types[runtime], box, types[target], kind switch
-        {
-            'R' => RuntimeTypeRelations.TestKind.Reference,
-            'B' => RuntimeTypeRelations.TestKind.Box,
-            _ => RuntimeTypeRelations.TestKind.Unbox
-        });
+        return RuntimeTypeRelations.Converts(
+            compilation,
+            types[runtime],
+            box,
+            types[target],
+            kind switch
+            {
+                'R' => RuntimeTypeRelations.TestKind.Reference,
+                'B' => RuntimeTypeRelations.TestKind.Box,
+                _ => RuntimeTypeRelations.TestKind.Unbox,
+            }
+        );
     }
 
     [TestCase("StringArray", false, "O", 'R', true)]
@@ -124,10 +138,17 @@ public sealed class RuntimeTypeRelationsTests
     [TestCase("DerivedValue", true, "BaseValue", 'U', false)]
     [TestCase("I", true, "Str", 'U', false)]
     [TestCase("DateArray", true, "DateArray", 'U', true)]
-    public void AnObjectConvertsToATestedTypeAsTheClrDecidesWhereCSharpAgrees(string runtime, bool box, string target, char kind, object? expected)
+    public void AnObjectConvertsToATestedTypeAsTheClrDecidesWhereCSharpAgrees(
+        string runtime,
+        bool box,
+        string target,
+        char kind,
+        object? expected
+    )
     {
         System.ArgumentNullException.ThrowIfNull(runtime);
         System.ArgumentNullException.ThrowIfNull(target);
+
         Assert.That(Converts(runtime, box, target, kind), Is.EqualTo((bool?)expected));
     }
 
@@ -136,6 +157,10 @@ public sealed class RuntimeTypeRelationsTests
     public void AReferenceTestWithoutACompilationIsUnknown()
     {
         var types = Subject.Value.Types;
-        Assert.That(RuntimeTypeRelations.Converts(null, types["DerivedValue"], false, types["BaseValue"], RuntimeTypeRelations.TestKind.Reference), Is.Null);
+
+        Assert.That(
+            RuntimeTypeRelations.Converts(null, types["DerivedValue"], false, types["BaseValue"], RuntimeTypeRelations.TestKind.Reference),
+            Is.Null
+        );
     }
 }

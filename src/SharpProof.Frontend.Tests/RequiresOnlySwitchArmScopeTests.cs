@@ -30,29 +30,34 @@ public sealed class RequiresOnlySwitchArmScopeTests
 
     private static void Observe(bool hasSwitch)
     {
-        var predicate = hasSwitch
-            ? "value switch { int matched => matched > 0, _ => true }"
-            : "value != null";
-        var source = "using System; using SharpProof.Attributes; public static class Subject { " +
-            "public static int Target(object value) { Contract.Requires(value != null); " +
-            "Contract.Ensures(" + predicate + "); try { return 7; } catch (Exception) { return 9; } } }";
+        var predicate = hasSwitch ? "value switch { int matched => matched > 0, _ => true }" : "value != null";
+        var source =
+            "using System; using SharpProof.Attributes; public static class Subject { "
+            + "public static int Target(object value) { Contract.Requires(value != null); "
+            + "Contract.Ensures("
+            + predicate
+            + "); try { return 7; } catch (Exception) { return 9; } } }";
         using var subject = Subject.Create(source, hasSwitch);
-        Assert.That(((CSharpParseOptions)subject.Syntax.SyntaxTree.Options).PreprocessorSymbolNames,
-            Does.Not.Contain(SharpProof.Attributes.Contract.ConditionalSymbol));
+        Assert.That(
+            ((CSharpParseOptions)subject.Syntax.SyntaxTree.Options).PreprocessorSymbolNames,
+            Does.Not.Contain(SharpProof.Attributes.Contract.ConditionalSymbol)
+        );
         var model = subject.Compilation.GetSemanticModel(subject.Syntax.SyntaxTree);
-        var calls = subject.Syntax.DescendantNodes().OfType<InvocationExpressionSyntax>()
-            .Select(syntax => (IInvocationOperation)model.GetOperation(syntax)!).ToImmutableArray();
+        var calls = subject
+            .Syntax.DescendantNodes()
+            .OfType<InvocationExpressionSyntax>()
+            .Select(syntax => (IInvocationOperation)model.GetOperation(syntax)!)
+            .ToImmutableArray();
         Assert.That(calls, Has.Length.EqualTo(2));
         var requiresCall = calls.Single(call => call.TargetMethod.Name == "Requires");
         var ensuresCall = calls.Single(call => call.TargetMethod.Name == "Ensures");
         foreach (var call in calls)
         {
-            Assert.That(call.TargetMethod.ContainingType.ToDisplayString(),
-                Is.EqualTo("SharpProof.Attributes.Contract"));
-            var conditional = call.TargetMethod.GetAttributes().Single(attribute =>
-                attribute.AttributeClass!.ToDisplayString() == "System.Diagnostics.ConditionalAttribute");
-            Assert.That(conditional.ConstructorArguments.Single().Value,
-                Is.EqualTo(SharpProof.Attributes.Contract.ConditionalSymbol));
+            Assert.That(call.TargetMethod.ContainingType.ToDisplayString(), Is.EqualTo("SharpProof.Attributes.Contract"));
+            var conditional = call
+                .TargetMethod.GetAttributes()
+                .Single(attribute => attribute.AttributeClass!.ToDisplayString() == "System.Diagnostics.ConditionalAttribute");
+            Assert.That(conditional.ConstructorArguments.Single().Value, Is.EqualTo(SharpProof.Attributes.Contract.ConditionalSymbol));
         }
 
         var factory = new IrFactory();
@@ -70,9 +75,10 @@ public sealed class RequiresOnlySwitchArmScopeTests
         var completeFactory = new IrFactory();
         var completeContext = new TotalLoweringContext(completeFactory, subject.Target);
         var completeBinding = new TotalContractBinder(subject.Compilation, completeFactory).BindTotal(completeContext);
-        Assert.That(completeBinding.Failure, Is.EqualTo(hasSwitch
-            ? ContractBindingFailure.UnsupportedExpression
-            : ContractBindingFailure.None));
+        Assert.That(
+            completeBinding.Failure,
+            Is.EqualTo(hasSwitch ? ContractBindingFailure.UnsupportedExpression : ContractBindingFailure.None)
+        );
         Assert.That(completeBinding.IsSuccess, Is.EqualTo(!hasSwitch));
         Assert.That(Regions(subject.Graph.Root).Any(region => region.Kind == ControlFlowRegionKind.Try), Is.True);
         Assert.That(Regions(subject.Graph.Root).Any(region => region.Kind == ControlFlowRegionKind.Catch), Is.True);
@@ -103,35 +109,46 @@ public sealed class RequiresOnlySwitchArmScopeTests
             {
                 var parameter = context.Parameters.Single();
                 var type = factory.GetVariableInfo(parameter.Entry).Type;
-                var execution = new IrProgramInterpreter(factory).Execute(lowered.Program,
-                    global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(parameter.Entry, factory.CreateReferenceValue(type, input)));
+                var execution = new IrProgramInterpreter(factory).Execute(
+                    lowered.Program,
+                    global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(
+                        parameter.Entry,
+                        factory.CreateReferenceValue(type, input)
+                    )
+                );
                 Assert.That(execution.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
                 Assert.That(execution.ConsumedApproximation, Is.False);
                 Assert.That(execution.ReturnValue!.IntegerNumericValue, Is.EqualTo(new BigInteger(7)));
             }
         }
 
-        WriteObservation(new
-        {
-            Scenario = hasSwitch ? "try-switch-arm-scope" : "try-simple-predicate-control",
-            SourceSha256HexUpper = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(source))),
-            CompilerErrors = 0,
-            EmitSucceeded = true,
-            ClrReturns = expectedClrReturns,
-            RequiresOnlyFailure = binding.Failure.ToString(),
-            FullBindingFailure = completeBinding.Failure.ToString(),
-            ExcludedRequires = context.IsExcludedSpecificationCall(requiresCall),
-            ExcludedEnsures = context.IsExcludedSpecificationCall(ensuresCall),
-            EnsuresSpan = new { ensuresCall.Syntax.Span.Start, ensuresCall.Syntax.Span.Length },
-            ScopeWitness = witness,
-            LoweringIsExact = lowered.IsExact,
-            LoweringAbstention = lowered.Classification.Abstention.ToString(),
-            lowered.ConstructionLimitExceeded
-        });
+        WriteObservation(
+            new
+            {
+                Scenario = hasSwitch ? "try-switch-arm-scope" : "try-simple-predicate-control",
+                SourceSha256HexUpper = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(source))),
+                CompilerErrors = 0,
+                EmitSucceeded = true,
+                ClrReturns = expectedClrReturns,
+                RequiresOnlyFailure = binding.Failure.ToString(),
+                FullBindingFailure = completeBinding.Failure.ToString(),
+                ExcludedRequires = context.IsExcludedSpecificationCall(requiresCall),
+                ExcludedEnsures = context.IsExcludedSpecificationCall(ensuresCall),
+                EnsuresSpan = new { ensuresCall.Syntax.Span.Start, ensuresCall.Syntax.Span.Length },
+                ScopeWitness = witness,
+                LoweringIsExact = lowered.IsExact,
+                LoweringAbstention = lowered.Classification.Abstention.ToString(),
+                lowered.ConstructionLimitExceeded,
+            }
+        );
     }
 
-    private static object ObserveActualArmScope(Subject subject, SemanticModel model,
-        IInvocationOperation ensuresCall, TotalLoweringContext context)
+    private static object ObserveActualArmScope(
+        Subject subject,
+        SemanticModel model,
+        IInvocationOperation ensuresCall,
+        TotalLoweringContext context
+    )
     {
         System.ArgumentNullException.ThrowIfNull(context);
         System.ArgumentNullException.ThrowIfNull(ensuresCall);
@@ -143,23 +160,40 @@ public sealed class RequiresOnlySwitchArmScopeTests
         Assert.That(local.Name, Is.EqualTo("matched"));
         Assert.That(SymbolEqualityComparer.Default.Equals(local.ContainingSymbol, subject.Target), Is.True);
         Assert.That(local.DeclaringSyntaxReferences.Single().SyntaxTree, Is.SameAs(subject.Syntax.SyntaxTree));
-        var owner = Regions(subject.Graph.Root).Single(region =>
-            region.Kind == ControlFlowRegionKind.LocalLifetime &&
-            region.Locals.Any(candidate => candidate is null ? throw new System.ArgumentNullException(nameof(candidate)) : (SymbolEqualityComparer.Default.Equals(candidate, local))));
-        var condition = subject.Graph.Blocks.Single(block => block.IsReachable &&
-            block.ConditionKind != ControlFlowConditionKind.None && block.BranchValue != null &&
-            block.BranchValue.DescendantsAndSelf().OfType<IIsPatternOperation>().Any(pattern =>
-                pattern.Pattern.Syntax.SyntaxTree == declaration.SyntaxTree &&
-                pattern.Pattern.Syntax.Span == declaration.Span));
+        var owner = Regions(subject.Graph.Root)
+            .Single(region =>
+                region.Kind == ControlFlowRegionKind.LocalLifetime
+                && region.Locals.Any(candidate =>
+                    candidate is null
+                        ? throw new System.ArgumentNullException(nameof(candidate))
+                        : (SymbolEqualityComparer.Default.Equals(candidate, local))
+                )
+            );
+        var condition = subject.Graph.Blocks.Single(block =>
+            block.IsReachable
+            && block.ConditionKind != ControlFlowConditionKind.None
+            && block.BranchValue != null
+            && block
+                .BranchValue.DescendantsAndSelf()
+                .OfType<IIsPatternOperation>()
+                .Any(pattern =>
+                    pattern.Pattern.Syntax.SyntaxTree == declaration.SyntaxTree && pattern.Pattern.Syntax.Span == declaration.Span
+                )
+        );
         Assert.That(Regions(owner).Contains(condition.EnclosingRegion), Is.True);
         var conditionalValue = condition.BranchValue!;
         Assert.That(ensuresCall.Syntax.Span.Contains(conditionalValue.Syntax.Span), Is.True);
         Assert.That(context.IsSpecificationOperation(conditionalValue), Is.True);
         var edges = ImmutableArray.Create(condition.FallThroughSuccessor, condition.ConditionalSuccessor);
-        Assert.That(edges.All(edge => edge is { Destination: not null, Semantics: ControlFlowBranchSemantics.Regular } &&
-            edge.FinallyRegions.IsEmpty), Is.True);
-        var crossings = edges.Where(edge => edge!.Destination!.IsReachable &&
-            !ReferenceEquals(condition.EnclosingRegion, edge.Destination.EnclosingRegion)).ToImmutableArray();
+        Assert.That(
+            edges.All(edge =>
+                edge is { Destination: not null, Semantics: ControlFlowBranchSemantics.Regular } && edge.FinallyRegions.IsEmpty
+            ),
+            Is.True
+        );
+        var crossings = edges
+            .Where(edge => edge!.Destination!.IsReachable && !ReferenceEquals(condition.EnclosingRegion, edge.Destination.EnclosingRegion))
+            .ToImmutableArray();
         Assert.That(crossings, Is.Not.Empty);
         return new
         {
@@ -168,11 +202,13 @@ public sealed class RequiresOnlySwitchArmScopeTests
             OwningLocalLifetime = DescribeRegion(owner),
             ConditionalBlock = condition.Ordinal,
             ConditionalRegion = DescribeRegion(condition.EnclosingRegion),
-            Crossings = crossings.Select(edge => new
-            {
-                DestinationBlock = edge!.Destination!.Ordinal,
-                DestinationRegion = DescribeRegion(edge.Destination.EnclosingRegion)
-            }).ToImmutableArray()
+            Crossings = crossings
+                .Select(edge => new
+                {
+                    DestinationBlock = edge!.Destination!.Ordinal,
+                    DestinationRegion = DescribeRegion(edge.Destination.EnclosingRegion),
+                })
+                .ToImmutableArray(),
         };
     }
 
@@ -197,7 +233,7 @@ public sealed class RequiresOnlySwitchArmScopeTests
             Kind = region.Kind.ToString(),
             region.FirstBlockOrdinal,
             region.LastBlockOrdinal,
-            Locals = region.Locals.Select(local => local.Name).ToImmutableArray()
+            Locals = region.Locals.Select(local => local.Name).ToImmutableArray(),
         };
     }
 
@@ -207,8 +243,14 @@ public sealed class RequiresOnlySwitchArmScopeTests
         TestContext.Out.WriteLine("SP_REQUIRES_SWITCH_SCOPE_V1 " + JsonSerializer.Serialize(observation));
     }
 
-    private sealed class Subject(CSharpCompilation compilation, MethodDeclarationSyntax syntax,
-        IMethodSymbol target, ControlFlowGraph graph, AssemblyLoadContext runtime, MethodInfo entry) : IDisposable
+    private sealed class Subject(
+        CSharpCompilation compilation,
+        MethodDeclarationSyntax syntax,
+        IMethodSymbol target,
+        ControlFlowGraph graph,
+        AssemblyLoadContext runtime,
+        MethodInfo entry
+    ) : IDisposable
     {
         private readonly AssemblyLoadContext _runtime = runtime ?? throw new System.ArgumentNullException(nameof(runtime));
         private readonly MethodInfo _entry = entry ?? throw new System.ArgumentNullException(nameof(entry));
@@ -220,15 +262,14 @@ public sealed class RequiresOnlySwitchArmScopeTests
         internal static Subject Create(string source, bool hasSwitch)
         {
             System.ArgumentNullException.ThrowIfNull(source);
-            var tree = CSharpSyntaxTree.ParseText(source,
-                new CSharpParseOptions(LanguageVersion.CSharp12), "requires-switch.cs");
+            var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp12), "requires-switch.cs");
             var compilation = CSharpCompilation.Create(
-                hasSwitch ? "RequiresSwitchScope" : "RequiresSimpleScope", [tree],
+                hasSwitch ? "RequiresSwitchScope" : "RequiresSimpleScope",
+                [tree],
                 TestMetadataReferences.WithSharpProof,
-                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary,
-                    optimizationLevel: OptimizationLevel.Release));
-            Assert.That(compilation.GetDiagnostics().Where(diagnostic =>
-                diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release)
+            );
+            Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
             var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
             var model = compilation.GetSemanticModel(tree);
             var target = (IMethodSymbol)model.GetDeclaredSymbol(syntax)!;

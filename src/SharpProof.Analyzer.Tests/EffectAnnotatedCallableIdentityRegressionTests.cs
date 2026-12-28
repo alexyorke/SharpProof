@@ -25,31 +25,26 @@ public sealed class EffectAnnotatedCallableIdentityRegressionTests
                 public static void ThrowFormat() => throw new FormatException();
             }
             """,
-            []);
+            []
+        );
 
-        var result = new ClaimManifestBuilder(
-            compilation,
-            WorkerFeatureSet.All).Build();
+        var result = new ClaimManifestBuilder(compilation, WorkerFeatureSet.All).Build();
         var target = result.Targets.Single(pair => pair.Key.Name == "ThrowFormat").Value;
         var claim = target.EffectClaims.Single();
         var expectedExceptions = ImmutableArray.Create("System.FormatException", "System.InvalidOperationException");
-        var actualExceptionNames = claim.Evidence.Constraint.AllowedExceptionTypes
-            .Select(value => value[(value.LastIndexOf("::", StringComparison.Ordinal) + 2)..])
+        var actualExceptionNames = claim
+            .Evidence.Constraint.AllowedExceptionTypes.Select(value => value[(value.LastIndexOf("::", StringComparison.Ordinal) + 2)..])
             .ToImmutableArray();
 
         using (Assert.EnterMultipleScope())
         {
             Assert.That(target.EffectClaims, Has.Length.EqualTo(1));
+            Assert.That(claim.Entry.EffectContractKind, Is.EqualTo(WorkerEffectContractKind.AllowedExceptions));
+            Assert.That(actualExceptionNames, Is.EqualTo(expectedExceptions));
             Assert.That(
-                claim.Entry.EffectContractKind,
-                Is.EqualTo(WorkerEffectContractKind.AllowedExceptions));
-            Assert.That(
-                actualExceptionNames,
-                Is.EqualTo(expectedExceptions));
-            Assert.That(
-                result.Manifest.Claims.Count(static entry =>
-                    entry.EffectContractKind == WorkerEffectContractKind.AllowedExceptions),
-                Is.EqualTo(1));
+                result.Manifest.Claims.Count(static entry => entry.EffectContractKind == WorkerEffectContractKind.AllowedExceptions),
+                Is.EqualTo(1)
+            );
         }
     }
 
@@ -81,17 +76,16 @@ public sealed class EffectAnnotatedCallableIdentityRegressionTests
                 }
             }
             """,
-            []);
+            []
+        );
 
-        var result = new ClaimManifestBuilder(
-            compilation,
-            WorkerFeatureSet.All).Build();
+        var result = new ClaimManifestBuilder(compilation, WorkerFeatureSet.All).Build();
         var callables = result.Manifest.Callables;
 
         Assert.That(callables, Has.Length.EqualTo(6));
         Assert.That(
-            callables.Select(static callable => callable.CallableId).Distinct(
-                StringComparer.Ordinal).Count(),
-            Is.EqualTo(callables.Length));
+            callables.Select(static callable => callable.CallableId).Distinct(StringComparer.Ordinal).Count(),
+            Is.EqualTo(callables.Length)
+        );
     }
 }

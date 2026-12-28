@@ -15,19 +15,18 @@ namespace SharpProof.Specs.Test;
 [TestFixture]
 public sealed class ApiSpecTests
 {
-    private static readonly Lazy<CSharpCompilation> s_platformCompilation =
-        new(CreatePlatformCompilation);
+    private static readonly Lazy<CSharpCompilation> s_platformCompilation = new(CreatePlatformCompilation);
 
     [Test]
     public void TablesAssignDeterministicLocalIdsButKeepScopesDistinct()
     {
         var first = ApiSpecTable.Create([
             Declaration("z-row", "M:Missing.Z.Run", "Missing.Z"),
-            Declaration("a-row", "M:Missing.A.Run", "Missing.A")
+            Declaration("a-row", "M:Missing.A.Run", "Missing.A"),
         ]);
         var second = ApiSpecTable.Create([
             Declaration("a-row", "M:Missing.A.Run", "Missing.A"),
-            Declaration("z-row", "M:Missing.Z.Run", "Missing.Z")
+            Declaration("z-row", "M:Missing.Z.Run", "Missing.Z"),
         ]);
         var firstA = first.Templates.Single(static row => row.Target.WitnessIdentifier == "a-row");
         var secondA = second.Templates.Single(static row => row.Target.WitnessIdentifier == "a-row");
@@ -54,12 +53,9 @@ public sealed class ApiSpecTests
         using (Assert.EnterMultipleScope())
         {
             Assert.Throws<ArgumentNullException>(() => ApiSpecTable.Create(null!));
-            Assert.Throws<ArgumentException>(() =>
-                ApiSpecTable.Create(ImmutableArray<ApiSpecDeclaration>.Empty));
-            Assert.Throws<ArgumentException>(() =>
-                ApiSpecTable.Create([declaration, null!]));
-            var duplicateError = Assert.Throws<ArgumentException>(() =>
-                ApiSpecTable.Create([declaration, duplicate]));
+            Assert.Throws<ArgumentException>(() => ApiSpecTable.Create(ImmutableArray<ApiSpecDeclaration>.Empty));
+            Assert.Throws<ArgumentException>(() => ApiSpecTable.Create([declaration, null!]));
+            var duplicateError = Assert.Throws<ArgumentException>(() => ApiSpecTable.Create([declaration, duplicate]));
             Assert.That(duplicateError!.Message, Does.Contain("same-row"));
         }
     }
@@ -74,34 +70,34 @@ public sealed class ApiSpecTests
         using (Assert.EnterMultipleScope())
         {
             Assert.Throws<ArgumentException>(() => first.Get(second.Templates[0].Id));
-            Assert.Throws<ArgumentNullException>(() =>
-                first.TryGetByWitnessIdentifier(null!, out _));
+            Assert.Throws<ArgumentNullException>(() => first.TryGetByWitnessIdentifier(null!, out _));
             Assert.That(first.TryGetByWitnessIdentifier("missing-row", out _), Is.False);
-            Assert.That(first.Get(first.Templates[0].Id).Target.WitnessIdentifier,
-                Is.EqualTo("scoped-row"));
+            Assert.That(first.Get(first.Templates[0].Id).Target.WitnessIdentifier, Is.EqualTo("scoped-row"));
         }
     }
 
     [Test]
     public void SuccessfulWitnessLookupPublishesNonNullOutputMetadata()
     {
-        var method = typeof(ApiSpecTable).GetMethod(
-            nameof(ApiSpecTable.TryGetByWitnessIdentifier));
+        var method = typeof(ApiSpecTable).GetMethod(nameof(ApiSpecTable.TryGetByWitnessIdentifier));
+
         Assert.That(method, Is.Not.Null);
+
         var output = method!.GetParameters()[1];
-        var annotations = output.GetCustomAttributes(inherit: false)
-            .Where(attribute => attribute.GetType().FullName ==
-                "System.Diagnostics.CodeAnalysis.NotNullWhenAttribute")
+        var annotations = output
+            .GetCustomAttributes(inherit: false)
+            .Where(attribute => attribute.GetType().FullName == "System.Diagnostics.CodeAnalysis.NotNullWhenAttribute")
             .ToImmutableArray();
 
         Assert.That(annotations, Has.Length.EqualTo(1));
+
         var annotation = annotations[0];
         var returnValue = annotation.GetType().GetProperty("ReturnValue");
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(output.IsOut, Is.True);
-            Assert.That(annotation.GetType().Assembly,
-                Is.EqualTo(typeof(ApiSpecTable).Assembly));
+            Assert.That(annotation.GetType().Assembly, Is.EqualTo(typeof(ApiSpecTable).Assembly));
             Assert.That(returnValue, Is.Not.Null);
             Assert.That(returnValue!.GetValue(annotation), Is.EqualTo(true));
         }
@@ -114,28 +110,19 @@ public sealed class ApiSpecTests
 
         using (Assert.EnterMultipleScope())
         {
+            Assert.Throws<ArgumentException>(() => ApiSpecTable.Create([source with { Target = null! }]));
             Assert.Throws<ArgumentException>(() =>
-                ApiSpecTable.Create([source with { Target = null! }]));
+                ApiSpecTable.Create([source with { Target = source.Target with { WitnessIdentifier = " " } }])
+            );
             Assert.Throws<ArgumentException>(() =>
-                ApiSpecTable.Create([source with {
-                    Target = source.Target with { WitnessIdentifier = " " }
-                }]));
+                ApiSpecTable.Create([source with { Target = source.Target with { ParameterTypes = default } }])
+            );
             Assert.Throws<ArgumentException>(() =>
-                ApiSpecTable.Create([source with {
-                    Target = source.Target with { ParameterTypes = default }
-                }]));
-            Assert.Throws<ArgumentException>(() =>
-                ApiSpecTable.Create([source with {
-                    Target = source.Target with { ApprovedAssemblies = [] }
-                }]));
-            Assert.Throws<ArgumentException>(() =>
-                ApiSpecTable.Create([source with {
-                    Target = source.Target with { IsStatic = false }
-                }]));
-            Assert.Throws<ArgumentException>(() =>
-                ApiSpecTable.Create([source with { Facets = null! }]));
-            Assert.Throws<ArgumentException>(() =>
-                ApiSpecTable.Create([source with { Postconditions = default }]));
+                ApiSpecTable.Create([source with { Target = source.Target with { ApprovedAssemblies = [] } }])
+            );
+            Assert.Throws<ArgumentException>(() => ApiSpecTable.Create([source with { Target = source.Target with { IsStatic = false } }]));
+            Assert.Throws<ArgumentException>(() => ApiSpecTable.Create([source with { Facets = null! }]));
+            Assert.Throws<ArgumentException>(() => ApiSpecTable.Create([source with { Postconditions = default }]));
             Assert.That(ApiSpecTable.Create([source]).Templates, Has.Length.EqualTo(1));
         }
     }
@@ -144,61 +131,80 @@ public sealed class ApiSpecTests
     public void TableCreationRejectsUntrustedFacetMetadata()
     {
         var source = Declaration("facet-row", "M:Missing.Row.Run", "Missing.Row");
-        var sequence = source with
-        {
-            Target = source.Target with { ResultType = IrTypeKind.Sequence }
-        };
+        var sequence = source with { Target = source.Target with { ResultType = IrTypeKind.Sequence } };
         var emptyEvidence = new SpecEvidence(SpecEvidenceKind.Documented, "");
-        var malformedEvidence = new SpecEvidence(
-            SpecEvidenceKind.Documented, new string((char)0xD800, 1));
+        var malformedEvidence = new SpecEvidence(SpecEvidenceKind.Documented, new string((char)0xD800, 1));
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.Throws<ArgumentException>(() => ApiSpecTable.Create([source with {
-                Facets = source.Facets with {
-                    Effects = source.Facets.Effects with {
-                        Effects = SpecEffect.Unknown | SpecEffect.ReadsReceiverState
-                    }
-                }
-            }]));
-            Assert.Throws<ArgumentException>(() => ApiSpecTable.Create([source with {
-                Facets = source.Facets with {
-                    Throws = source.Facets.Throws with {
-                        Behavior = SpecThrowBehavior.MayThrow,
-                        ExceptionMetadataNames = default
-                    }
-                }
-            }]));
-            Assert.Throws<ArgumentException>(() => ApiSpecTable.Create([source with {
-                Facets = source.Facets with {
-                    Throws = source.Facets.Throws with {
-                        Behavior = SpecThrowBehavior.MayThrow,
-                        ExceptionMetadataNames = [""]
-                    }
-                }
-            }]));
-            Assert.Throws<ArgumentException>(() => ApiSpecTable.Create([sequence with {
-                Facets = sequence.Facets with {
-                    Cardinality = sequence.Facets.Cardinality with {
-                        Result = SpecCardinality.Exact, ExactCount = null
-                    }
-                }
-            }]));
-            Assert.Throws<ArgumentException>(() => ApiSpecTable.Create([source with {
-                Facets = source.Facets with {
-                    Cardinality = source.Facets.Cardinality with { ExactCount = 1 }
-                }
-            }]));
-            Assert.Throws<ArgumentException>(() => ApiSpecTable.Create([source with {
-                Facets = source.Facets with {
-                    Effects = source.Facets.Effects with { Evidence = emptyEvidence }
-                }
-            }]));
-            Assert.Throws<ArgumentException>(() => ApiSpecTable.Create([source with {
-                Facets = source.Facets with {
-                    Effects = source.Facets.Effects with { Evidence = malformedEvidence }
-                }
-            }]));
+            Assert.Throws<ArgumentException>(() =>
+                ApiSpecTable.Create([
+                    source with
+                    {
+                        Facets = source.Facets with
+                        {
+                            Effects = source.Facets.Effects with { Effects = SpecEffect.Unknown | SpecEffect.ReadsReceiverState },
+                        },
+                    },
+                ])
+            );
+            Assert.Throws<ArgumentException>(() =>
+                ApiSpecTable.Create([
+                    source with
+                    {
+                        Facets = source.Facets with
+                        {
+                            Throws = source.Facets.Throws with { Behavior = SpecThrowBehavior.MayThrow, ExceptionMetadataNames = default },
+                        },
+                    },
+                ])
+            );
+            Assert.Throws<ArgumentException>(() =>
+                ApiSpecTable.Create([
+                    source with
+                    {
+                        Facets = source.Facets with
+                        {
+                            Throws = source.Facets.Throws with { Behavior = SpecThrowBehavior.MayThrow, ExceptionMetadataNames = [""] },
+                        },
+                    },
+                ])
+            );
+            Assert.Throws<ArgumentException>(() =>
+                ApiSpecTable.Create([
+                    sequence with
+                    {
+                        Facets = sequence.Facets with
+                        {
+                            Cardinality = sequence.Facets.Cardinality with { Result = SpecCardinality.Exact, ExactCount = null },
+                        },
+                    },
+                ])
+            );
+            Assert.Throws<ArgumentException>(() =>
+                ApiSpecTable.Create([
+                    source with
+                    {
+                        Facets = source.Facets with { Cardinality = source.Facets.Cardinality with { ExactCount = 1 } },
+                    },
+                ])
+            );
+            Assert.Throws<ArgumentException>(() =>
+                ApiSpecTable.Create([
+                    source with
+                    {
+                        Facets = source.Facets with { Effects = source.Facets.Effects with { Evidence = emptyEvidence } },
+                    },
+                ])
+            );
+            Assert.Throws<ArgumentException>(() =>
+                ApiSpecTable.Create([
+                    source with
+                    {
+                        Facets = source.Facets with { Effects = source.Facets.Effects with { Evidence = malformedEvidence } },
+                    },
+                ])
+            );
             Assert.That(ApiSpecTable.Create([source]).Templates, Has.Length.EqualTo(1));
         }
     }
@@ -211,20 +217,26 @@ public sealed class ApiSpecTests
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.Throws<ArgumentException>(() => ApiSpecTable.Create([source with {
-                Postconditions = [null!]
-            }]));
-            Assert.Throws<ArgumentException>(() => ApiSpecTable.Create([source with {
-                Postconditions = [new SpecPostconditionDeclaration(
-                    new SpecIntegerDeclaration(1), evidence)]
-            }]));
-            Assert.Throws<ArgumentException>(() => ApiSpecTable.Create([source with {
-                Facets = source.Facets with {
-                    Throws = source.Facets.Throws with {
-                        NormalCompletion = new SpecBooleanDeclaration(true)
-                    }
-                }
-            }]));
+            Assert.Throws<ArgumentException>(() => ApiSpecTable.Create([source with { Postconditions = [null!] }]));
+            Assert.Throws<ArgumentException>(() =>
+                ApiSpecTable.Create([
+                    source with
+                    {
+                        Postconditions = [new SpecPostconditionDeclaration(new SpecIntegerDeclaration(1), evidence)],
+                    },
+                ])
+            );
+            Assert.Throws<ArgumentException>(() =>
+                ApiSpecTable.Create([
+                    source with
+                    {
+                        Facets = source.Facets with
+                        {
+                            Throws = source.Facets.Throws with { NormalCompletion = new SpecBooleanDeclaration(true) },
+                        },
+                    },
+                ])
+            );
             Assert.That(ApiSpecTable.Create([source]).Templates, Has.Length.EqualTo(1));
         }
     }
@@ -235,79 +247,50 @@ public sealed class ApiSpecTests
         var declaration = Declaration("row", "M:Missing.Row.Run", "Missing.Row");
         var changed = declaration with
         {
-            Target = declaration.Target with
-            {
-                ApprovedAssemblies = [new ApiSpecAssemblyIdentity("Different", string.Empty)]
-            }
+            Target = declaration.Target with { ApprovedAssemblies = [new ApiSpecAssemblyIdentity("Different", string.Empty)] },
         };
 
-        Assert.That(
-            ApiSpecTable.Create([declaration]).ContentSha256,
-            Is.Not.EqualTo(ApiSpecTable.Create([changed]).ContentSha256));
+        Assert.That(ApiSpecTable.Create([declaration]).ContentSha256, Is.Not.EqualTo(ApiSpecTable.Create([changed]).ContentSha256));
 
         changed = declaration with
         {
             Target = declaration.Target with
             {
-                ApprovedAssemblies = [
-                    RuntimeAssemblyIdentity() with {
-                        ReferenceFamily =
-                            ApiSpecReferenceFamily.MicrosoftNetCoreReferencePack
-                    }
-                ]
-            }
+                ApprovedAssemblies =
+                [
+                    RuntimeAssemblyIdentity() with
+                    {
+                        ReferenceFamily = ApiSpecReferenceFamily.MicrosoftNetCoreReferencePack,
+                    },
+                ],
+            },
         };
-        Assert.That(
-            ApiSpecTable.Create([declaration]).ContentSha256,
-            Is.Not.EqualTo(ApiSpecTable.Create([changed]).ContentSha256));
+
+        Assert.That(ApiSpecTable.Create([declaration]).ContentSha256, Is.Not.EqualTo(ApiSpecTable.Create([changed]).ContentSha256));
     }
 
     [Test]
     public void CustomWitnessIdentifiersRejectMalformedUtf16AndKeepValidUnicodeDistinct()
     {
-        var malformedHigh = Declaration(
-            "probe" + (char)0xD800,
-            "M:Missing.Row.Run",
-            "Missing.Row");
-        var malformedLow = Declaration(
-            "probe" + (char)0xDC00,
-            "M:Missing.Row.Run",
-            "Missing.Row");
-        var replacement = ApiSpecTable.Create([
-            Declaration("probe\uFFFD", "M:Missing.Row.Run", "Missing.Row")
-        ]);
+        var malformedHigh = Declaration("probe" + (char)0xD800, "M:Missing.Row.Run", "Missing.Row");
+        var malformedLow = Declaration("probe" + (char)0xDC00, "M:Missing.Row.Run", "Missing.Row");
+        var replacement = ApiSpecTable.Create([Declaration("probe\uFFFD", "M:Missing.Row.Run", "Missing.Row")]);
         var supplementary = ApiSpecTable.Create([
-            Declaration(
-                "probe" + char.ConvertFromUtf32(0x1F642),
-                "M:Missing.Row.Run",
-                "Missing.Row")
+            Declaration("probe" + char.ConvertFromUtf32(0x1F642), "M:Missing.Row.Run", "Missing.Row"),
         ]);
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.Throws<ArgumentException>(
-                () => ApiSpecTable.Create([malformedHigh]));
-            Assert.Throws<ArgumentException>(
-                () => ApiSpecTable.Create([malformedLow]));
+            Assert.Throws<ArgumentException>(() => ApiSpecTable.Create([malformedHigh]));
+            Assert.Throws<ArgumentException>(() => ApiSpecTable.Create([malformedLow]));
+            Assert.That(replacement.TryGetByWitnessIdentifier("probe\uFFFD", out var replacementTemplate), Is.True);
             Assert.That(
-                replacement.TryGetByWitnessIdentifier(
-                    "probe\uFFFD",
-                    out var replacementTemplate),
-                Is.True);
-            Assert.That(
-                supplementary.TryGetByWitnessIdentifier(
-                    "probe" + char.ConvertFromUtf32(0x1F642),
-                    out var supplementaryTemplate),
-                Is.True);
-            Assert.That(
-                replacementTemplate!.Target.WitnessIdentifier,
-                Is.EqualTo("probe\uFFFD"));
-            Assert.That(
-                supplementaryTemplate!.Target.WitnessIdentifier,
-                Is.EqualTo("probe" + char.ConvertFromUtf32(0x1F642)));
-            Assert.That(
-                replacement.ContentSha256,
-                Is.Not.EqualTo(supplementary.ContentSha256));
+                supplementary.TryGetByWitnessIdentifier("probe" + char.ConvertFromUtf32(0x1F642), out var supplementaryTemplate),
+                Is.True
+            );
+            Assert.That(replacementTemplate!.Target.WitnessIdentifier, Is.EqualTo("probe\uFFFD"));
+            Assert.That(supplementaryTemplate!.Target.WitnessIdentifier, Is.EqualTo("probe" + char.ConvertFromUtf32(0x1F642)));
+            Assert.That(replacement.ContentSha256, Is.Not.EqualTo(supplementary.ContentSha256));
         }
     }
 
@@ -319,12 +302,8 @@ public sealed class ApiSpecTests
         {
             Target = declaration.Target with
             {
-                ApprovedAssemblies = [
-                    RuntimeAssemblyIdentity() with {
-                        ReferenceFamily = (ApiSpecReferenceFamily)int.MaxValue
-                    }
-                ]
-            }
+                ApprovedAssemblies = [RuntimeAssemblyIdentity() with { ReferenceFamily = (ApiSpecReferenceFamily)int.MaxValue }],
+            },
         };
 
         Assert.Throws<ArgumentException>(() => ApiSpecTable.Create([declaration]));
@@ -339,11 +318,8 @@ public sealed class ApiSpecTests
         {
             Target = declaration.Target with
             {
-                ApprovedAssemblies = [
-                    identity,
-                    identity with { PublicKeyToken = identity.PublicKeyToken.ToUpperInvariant() }
-                ]
-            }
+                ApprovedAssemblies = [identity, identity with { PublicKeyToken = identity.PublicKeyToken.ToUpperInvariant() }],
+            },
         };
 
         Assert.Throws<ArgumentException>(() => ApiSpecTable.Create([declaration]));
@@ -356,31 +332,28 @@ public sealed class ApiSpecTests
             "invalid-type",
             "M:Missing.InvalidType.Run(System.Int32)",
             "Missing.InvalidType",
-            parameterTypes: [(IrTypeKind)int.MaxValue]);
-        var invalidOperator = Declaration(
-            "invalid-operator",
-            "M:Missing.InvalidOperator.Run(System.Int32)",
-            "Missing.InvalidOperator") with
+            parameterTypes: [(IrTypeKind)int.MaxValue]
+        );
+        var invalidOperator = Declaration("invalid-operator", "M:Missing.InvalidOperator.Run(System.Int32)", "Missing.InvalidOperator") with
         {
-            Postconditions = [
+            Postconditions =
+            [
                 new SpecPostconditionDeclaration(
                     new SpecBinaryDeclaration(
                         (IrBinaryOperator)int.MaxValue,
                         new SpecIntegerDeclaration(1),
                         new SpecIntegerDeclaration(1),
-                        IrTypeKind.Boolean),
-                    new SpecEvidence(
-                        SpecEvidenceKind.Observed,
-                        "invalid-operator"))
-            ]
+                        IrTypeKind.Boolean
+                    ),
+                    new SpecEvidence(SpecEvidenceKind.Observed, "invalid-operator")
+                ),
+            ],
         };
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.Throws<ArgumentOutOfRangeException>(() =>
-                ApiSpecTable.Create([invalidType]));
-            Assert.Throws<ArgumentOutOfRangeException>(() =>
-                ApiSpecTable.Create([invalidOperator]));
+            Assert.Throws<ArgumentOutOfRangeException>(() => ApiSpecTable.Create([invalidType]));
+            Assert.Throws<ArgumentOutOfRangeException>(() => ApiSpecTable.Create([invalidOperator]));
         }
     }
 
@@ -411,27 +384,26 @@ public sealed class ApiSpecTests
             "netstandard|cc7b13ffcd2ddd51|NetStandardReferencePack"
         );
 
-        foreach (var template in ApiSpecTable.Default.Templates.Where(
-                     static value => value.Target.WitnessIdentifier.StartsWith(
-                         "bcl.",
-                         StringComparison.Ordinal)))
+        foreach (
+            var template in ApiSpecTable.Default.Templates.Where(static value =>
+                value.Target.WitnessIdentifier.StartsWith("bcl.", StringComparison.Ordinal)
+            )
+        )
         {
             Assert.That(
-                template.Target.ApprovedAssemblies
-                    .Select(static value =>
-                        value.Name + "|" + value.PublicKeyToken + "|" +
-                        value.ReferenceFamily)
+                template
+                    .Target.ApprovedAssemblies.Select(static value => value.Name + "|" + value.PublicKeyToken + "|" + value.ReferenceFamily)
                     .OrderBy(static value => value, StringComparer.Ordinal),
                 Is.EqualTo(expected),
-                template.Target.WitnessIdentifier);
+                template.Target.WitnessIdentifier
+            );
         }
     }
 
     [Test]
     public void TemplatesInstantiateIntoIndependentIrFactoriesBySpecVariableIdentity()
     {
-        var template = ApiSpecTable.Default.Templates.Single(
-            static row => row.Target.WitnessIdentifier == "bcl.string.length");
+        var template = ApiSpecTable.Default.Templates.Single(static row => row.Target.WitnessIdentifier == "bcl.string.length");
         var firstFactory = new IrFactory();
         var secondFactory = new IrFactory();
         var first = InstantiateStringLength(template, firstFactory);
@@ -442,28 +414,20 @@ public sealed class ApiSpecTests
             Assert.That(first.Status, Is.EqualTo(SpecInstantiationStatus.Succeeded));
             Assert.That(second.Status, Is.EqualTo(SpecInstantiationStatus.Succeeded));
             Assert.That(first.Postconditions.Single().Id, Is.Not.EqualTo(second.Postconditions.Single().Id));
+            Assert.That(new IrPrinter(firstFactory).Print(first.Postconditions.Single()), Is.EqualTo("(v1 == len(v0))"));
+            Assert.That(new IrPrinter(secondFactory).Print(second.Postconditions.Single()), Is.EqualTo("(v1 == len(v0))"));
             Assert.That(
-                new IrPrinter(firstFactory).Print(first.Postconditions.Single()),
-                Is.EqualTo("(v1 == len(v0))"));
-            Assert.That(
-                new IrPrinter(secondFactory).Print(second.Postconditions.Single()),
-                Is.EqualTo("(v1 == len(v0))"));
-            Assert.That(
-                typeof(ApiSpecTemplate).GetProperties()
-                    .Any(static property => property.PropertyType.Assembly == typeof(IrTerm).Assembly),
-                Is.False);
+                typeof(ApiSpecTemplate).GetProperties().Any(static property => property.PropertyType.Assembly == typeof(IrTerm).Assembly),
+                Is.False
+            );
         }
     }
 
     [Test]
     public void InstantiationFailsClosedWhenAReferencedVariableIsMissing()
     {
-        var template = ApiSpecTable.Default.Templates.Single(
-            static row => row.Target.WitnessIdentifier == "bcl.math.abs.int32");
-        var result = ApiSpecInstantiator.InstantiatePostconditions(
-            template,
-            new IrFactory(),
-            ImmutableDictionary<SpecVarId, IrTerm>.Empty);
+        var template = ApiSpecTable.Default.Templates.Single(static row => row.Target.WitnessIdentifier == "bcl.math.abs.int32");
+        var result = ApiSpecInstantiator.InstantiatePostconditions(template, new IrFactory(), ImmutableDictionary<SpecVarId, IrTerm>.Empty);
 
         using (Assert.EnterMultipleScope())
         {
@@ -477,19 +441,19 @@ public sealed class ApiSpecTests
     [Test]
     public void MathAbsCatalogKeepsTheResultFactWithoutAClosedExceptionSet()
     {
-        var template = ApiSpecTable.Default.Templates.Single(
-            static row => row.Target.WitnessIdentifier == "bcl.math.abs.int32");
+        var template = ApiSpecTable.Default.Templates.Single(static row => row.Target.WitnessIdentifier == "bcl.math.abs.int32");
         var factory = new IrFactory();
         var parameter = factory.CreateVariable("input", factory.IntegerType);
         var result = factory.CreateVariable("result", factory.IntegerType);
         var instantiated = ApiSpecInstantiator.InstantiatePostconditions(
             template,
             factory,
-            ImmutableDictionary<SpecVarId, IrTerm>.Empty.SetItem(template.Parameters.Single(), factory.Variable(parameter)).SetItem(template.Result!.Value, factory.Variable(result)));
+            ImmutableDictionary<SpecVarId, IrTerm>
+                .Empty.SetItem(template.Parameters.Single(), factory.Variable(parameter))
+                .SetItem(template.Result!.Value, factory.Variable(result))
+        );
 
-        Assert.That(
-            instantiated.Status,
-            Is.EqualTo(SpecInstantiationStatus.Succeeded));
+        Assert.That(instantiated.Status, Is.EqualTo(SpecInstantiationStatus.Succeeded));
         Assert.That(template.Facets.Throws.Behavior, Is.EqualTo(SpecThrowBehavior.Unknown));
         Assert.That(instantiated.NormalCompletionCondition, Is.Null);
         Assert.That(instantiated.Postconditions, Has.Length.EqualTo(1));
@@ -503,7 +467,8 @@ public sealed class ApiSpecTests
         var resolver = new ApiSpecResolver(ApiSpecTable.Default);
         var first = resolver.Resolve(compilation);
         var second = resolver.Resolve(compilation);
-        var length = compilation.GetSpecialType(SpecialType.System_String)
+        var length = compilation
+            .GetSpecialType(SpecialType.System_String)
             .GetMembers("Length")
             .OfType<IPropertySymbol>()
             .Single()
@@ -512,9 +477,11 @@ public sealed class ApiSpecTests
         using (Assert.EnterMultipleScope())
         {
             Assert.That(second, Is.SameAs(first));
-            Assert.That(first.IsComplete, Is.True, string.Join(
-                Environment.NewLine,
-                first.Failures.Select(static failure => failure.WitnessIdentifier + ": " + failure.Detail)));
+            Assert.That(
+                first.IsComplete,
+                Is.True,
+                string.Join(Environment.NewLine, first.Failures.Select(static failure => failure.WitnessIdentifier + ": " + failure.Detail))
+            );
             Assert.That(first.Specs.Length, Is.EqualTo(ApiSpecTable.Default.Templates.Length));
             Assert.That(first.TryGet(length, out var spec), Is.True);
             Assert.That(spec!.Template.Target.WitnessIdentifier, Is.EqualTo("bcl.string.length"));
@@ -525,52 +492,36 @@ public sealed class ApiSpecTests
     [Test]
     public void ImpossibleConstructorAndPropertyShapesAreRejectedByTheTable()
     {
-        var constructor = ApiSpecTable.Default.Templates.Single(
-            static row => row.Target.WitnessIdentifier == "bcl.exception.ctor");
-        var property = ApiSpecTable.Default.Templates.Single(
-            static row => row.Target.WitnessIdentifier == "bcl.string.length");
-        var staticConstructor = DeclarationWithTarget(
-            constructor,
-            constructor.Target with
-            {
-                IsStatic = true,
-                ReceiverType = null
-            });
-        var genericProperty = DeclarationWithTarget(
-            property,
-            property.Target with { GenericArity = 1 });
-        var constructorResult = DeclarationWithTarget(
-            constructor,
-            constructor.Target with { ResultType = IrTypeKind.Reference });
-        var genericConstructor = DeclarationWithTarget(
-            constructor,
-            constructor.Target with { GenericArity = 1 });
-        var propertyWithoutResult = DeclarationWithTarget(
-            property,
-            property.Target with { ResultType = null });
+        var constructor = ApiSpecTable.Default.Templates.Single(static row => row.Target.WitnessIdentifier == "bcl.exception.ctor");
+        var property = ApiSpecTable.Default.Templates.Single(static row => row.Target.WitnessIdentifier == "bcl.string.length");
+        var staticConstructor = DeclarationWithTarget(constructor, constructor.Target with { IsStatic = true, ReceiverType = null });
+        var genericProperty = DeclarationWithTarget(property, property.Target with { GenericArity = 1 });
+        var constructorResult = DeclarationWithTarget(constructor, constructor.Target with { ResultType = IrTypeKind.Reference });
+        var genericConstructor = DeclarationWithTarget(constructor, constructor.Target with { GenericArity = 1 });
+        var propertyWithoutResult = DeclarationWithTarget(property, property.Target with { ResultType = null });
 
         using (Assert.EnterMultipleScope())
         {
             Assert.That(
                 () => ApiSpecTable.Create([staticConstructor]),
-                Throws.ArgumentException.With.Message.Contains(
-                    "constructors must be instance members"));
+                Throws.ArgumentException.With.Message.Contains("constructors must be instance members")
+            );
             Assert.That(
                 () => ApiSpecTable.Create([genericProperty]),
-                Throws.ArgumentException.With.Message.Contains(
-                    "properties cannot declare generic arity"));
+                Throws.ArgumentException.With.Message.Contains("properties cannot declare generic arity")
+            );
             Assert.That(
                 () => ApiSpecTable.Create([constructorResult]),
-                Throws.ArgumentException.With.Message.Contains(
-                    "constructors cannot declare a result type"));
+                Throws.ArgumentException.With.Message.Contains("constructors cannot declare a result type")
+            );
             Assert.That(
                 () => ApiSpecTable.Create([genericConstructor]),
-                Throws.ArgumentException.With.Message.Contains(
-                    "constructors cannot declare generic arity"));
+                Throws.ArgumentException.With.Message.Contains("constructors cannot declare generic arity")
+            );
             Assert.That(
                 () => ApiSpecTable.Create([propertyWithoutResult]),
-                Throws.ArgumentException.With.Message.Contains(
-                    "properties must declare a result type"));
+                Throws.ArgumentException.With.Message.Contains("properties must declare a result type")
+            );
         }
     }
 
@@ -578,23 +529,23 @@ public sealed class ApiSpecTests
     public void ResolverDoesNotMatchImpossibleConstructorAndPropertyShapes()
     {
         var compilation = s_platformCompilation.Value;
-        var constructor = compilation.GetTypeByMetadataName("System.Exception")!
+        var constructor = compilation
+            .GetTypeByMetadataName("System.Exception")!
             .InstanceConstructors.Single(static method => method.Parameters.Length == 0);
-        var property = compilation.GetSpecialType(SpecialType.System_String)
-            .GetMembers("Length")
-            .OfType<IPropertySymbol>()
-            .Single();
-        var constructorTarget = ApiSpecTable.Default.Templates.Single(
-            static row => row.Target.WitnessIdentifier == "bcl.exception.ctor")
+        var property = compilation.GetSpecialType(SpecialType.System_String).GetMembers("Length").OfType<IPropertySymbol>().Single();
+        var constructorTarget = ApiSpecTable
+            .Default.Templates.Single(static row => row.Target.WitnessIdentifier == "bcl.exception.ctor")
             .Target with
         {
             IsStatic = true,
-            ReceiverType = null
+            ReceiverType = null,
         };
-        var propertyTarget = ApiSpecTable.Default.Templates.Single(
-            static row => row.Target.WitnessIdentifier == "bcl.string.length")
+        var propertyTarget = ApiSpecTable
+            .Default.Templates.Single(static row => row.Target.WitnessIdentifier == "bcl.string.length")
             .Target with
-        { GenericArity = 1 };
+        {
+            GenericArity = 1,
+        };
 
         using (Assert.EnterMultipleScope())
         {
@@ -606,50 +557,50 @@ public sealed class ApiSpecTests
     [Test]
     public void SharpProofPackageSpecsResolveAgainstGenuineAttributes()
     {
-        var reference = MetadataReference.CreateFromFile(
-            typeof(Contract).Assembly.Location);
+        var reference = MetadataReference.CreateFromFile(typeof(Contract).Assembly.Location);
 
         var resolved = ResolveContractRequires(reference, GetPublicKeyToken(reference));
 
         using (Assert.EnterMultipleScope())
         {
             Assert.That(resolved.Failures, Is.Empty);
-            Assert.That(
-                resolved.Specs.Single().Template.Target.WitnessIdentifier,
-                Is.EqualTo("contract.requires.test"));
+            Assert.That(resolved.Specs.Single().Template.Target.WitnessIdentifier, Is.EqualTo("contract.requires.test"));
         }
     }
 
     [Test]
     public void AuthenticatedPackageSpecResolutionChecksConditionalElisionShape()
     {
-        var reference = MetadataReference.CreateFromFile(
-            typeof(Contract).Assembly.Location);
+        var reference = MetadataReference.CreateFromFile(typeof(Contract).Assembly.Location);
         var compilation = CSharpCompilation.Create(
             "AuthenticatedContractSpecConsumer",
             references: TestMetadataReferences.WithoutSharpProof.Append(reference),
-            options: new CSharpCompilationOptions(
-                OutputKind.DynamicallyLinkedLibrary));
-        var resolved = new ApiSpecResolver(ApiSpecTable.Create([
-            ContractRequiresDeclaration(GetPublicKeyToken(reference))
-        ])).Resolve(compilation);
-        var contract = compilation.GetTypeByMetadataName(
-            "SharpProof.Attributes.Contract");
-        var requires = contract!.GetMembers("Requires")
-            .OfType<IMethodSymbol>()
-            .Single();
+            options: new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
+        var resolved = new ApiSpecResolver(ApiSpecTable.Create([ContractRequiresDeclaration(GetPublicKeyToken(reference))])).Resolve(
+            compilation
+        );
+        var contract = compilation.GetTypeByMetadataName("SharpProof.Attributes.Contract");
+        var requires = contract!.GetMembers("Requires").OfType<IMethodSymbol>().Single();
 
         using (Assert.EnterMultipleScope())
         {
             Assert.That(resolved.Failures, Is.Empty);
             Assert.That(resolved.Specs, Has.Length.EqualTo(1));
             Assert.That(
-                requires.GetAttributes()
-                    .Where(attribute => attribute.AttributeClass?.ToDisplayString() ==
-                        "System.Diagnostics.ConditionalAttribute")
+                requires
+                    .GetAttributes()
+                    .Where(attribute => attribute.AttributeClass?.ToDisplayString() == "System.Diagnostics.ConditionalAttribute")
                     .SelectMany(attribute => attribute.ConstructorArguments)
-                    .Select(argument => ((argument.Kind == Microsoft.CodeAnalysis.TypedConstantKind.Array) ? throw new System.ArgumentException("Value must be initialized.", nameof(argument)) : (argument.Value))),
-                Is.EquivalentTo(ImmutableArray.Create<object>(Contract.ConditionalSymbol)));
+                    .Select(argument =>
+                        (
+                            (argument.Kind == Microsoft.CodeAnalysis.TypedConstantKind.Array)
+                                ? throw new System.ArgumentException("Value must be initialized.", nameof(argument))
+                                : (argument.Value)
+                        )
+                    ),
+                Is.EquivalentTo(ImmutableArray.Create<object>(Contract.ConditionalSymbol))
+            );
         }
     }
 
@@ -660,12 +611,12 @@ public sealed class ApiSpecTests
         var reference = CreateReference(
             "SharpProof.Attributes",
             CreateContractSource(new Version(version), conditional),
-            filePath: "SharpProof.Attributes.dll");
+            filePath: "SharpProof.Attributes.dll"
+        );
         var resolved = ResolveContractRequires(reference, string.Empty);
 
         Assert.That(resolved.Specs, Is.Empty);
-        Assert.That(resolved.Failures.Single().Kind,
-            Is.EqualTo(ApiSpecResolutionFailureKind.UnapprovedReferenceFamily));
+        Assert.That(resolved.Failures.Single().Kind, Is.EqualTo(ApiSpecResolutionFailureKind.UnapprovedReferenceFamily));
     }
 
     [TestCase(typeof(Contract))]
@@ -676,15 +627,16 @@ public sealed class ApiSpecTests
             "SharpProof.Attributes",
             CreateContractSource(typeof(Contract).Assembly.GetName().Version!, includeConditionalAttributes: true),
             [.. keySource.Assembly.GetName().GetPublicKey()!],
-            filePath: "SharpProof.Attributes.dll");
+            filePath: "SharpProof.Attributes.dll"
+        );
         var token = GetPublicKeyToken(reference);
+
         Assert.That(token, Is.Not.Empty);
 
         var resolved = ResolveContractRequires(reference, token);
 
         Assert.That(resolved.Failures, Is.Empty);
-        Assert.That(resolved.Specs.Single().Template.Target.WitnessIdentifier,
-            Is.EqualTo("contract.requires.test"));
+        Assert.That(resolved.Specs.Single().Template.Target.WitnessIdentifier, Is.EqualTo("contract.requires.test"));
     }
 
     [TestCase("")]
@@ -692,8 +644,10 @@ public sealed class ApiSpecTests
     public void AuthenticSignedContractSpecsRejectAnUnsignedOrDifferentKeyIdentity(string publicKeyToken)
     {
         ArgumentNullException.ThrowIfNull(publicKeyToken);
+
         var reference = MetadataReference.CreateFromFile(typeof(Contract).Assembly.Location);
         var resolved = ResolveContractRequires(reference, publicKeyToken);
+
         Assert.That(resolved.Specs, Is.Empty);
         Assert.That(resolved.Failures, Is.Not.Empty);
     }
@@ -714,46 +668,46 @@ public sealed class ApiSpecTests
                 }
             }
         }
+
         Assert.That(approvedContractIdentities, Is.EqualTo(5));
     }
 
     [TestCase("netstandard2.0")]
     [TestCase("net8.0")]
     [TestCase("net472")]
-    public void DefaultRowsResolveAgainstEverySupportedReferenceSurface(
-        string targetFramework)
+    public void DefaultRowsResolveAgainstEverySupportedReferenceSurface(string targetFramework)
     {
         System.ArgumentNullException.ThrowIfNull(targetFramework);
-        var resolved = new ApiSpecResolver(ApiSpecTable.Default).Resolve(
-            CreateTargetFrameworkCompilation(targetFramework));
+
+        var resolved = new ApiSpecResolver(ApiSpecTable.Default).Resolve(CreateTargetFrameworkCompilation(targetFramework));
         // DateOnly and TimeOnly first ship in .NET 6; on older surfaces their
         // rows stay unresolved, so those members stay unmodeled there.
-        ImmutableArray<string> absent = targetFramework == "net8.0"
-            ? []
-            : ApiSpecTable.Default.Templates
-                .Where(static template => template.Target.ContainingTypeMetadataName is "System.DateOnly" or "System.TimeOnly")
-                .Select(static template => template.Target.WitnessIdentifier)
-                .ToImmutableArray();
+        ImmutableArray<string> absent =
+            targetFramework == "net8.0"
+                ? []
+                : ApiSpecTable
+                    .Default.Templates.Where(static template =>
+                        template.Target.ContainingTypeMetadataName is "System.DateOnly" or "System.TimeOnly"
+                    )
+                    .Select(static template => template.Target.WitnessIdentifier)
+                    .ToImmutableArray();
 
         using (Assert.EnterMultipleScope())
         {
             Assert.That(
-                resolved.Failures.Where(failure => !absent.Contains(failure.WitnessIdentifier) ||
-                    failure.Kind != ApiSpecResolutionFailureKind.MissingContainingType),
+                resolved.Failures.Where(failure =>
+                    !absent.Contains(failure.WitnessIdentifier) || failure.Kind != ApiSpecResolutionFailureKind.MissingContainingType
+                ),
                 Is.Empty,
-                targetFramework + Environment.NewLine +
-                string.Join(
-                    Environment.NewLine,
-                    resolved.Failures.Select(static failure =>
-                        failure.WitnessIdentifier + ": " + failure.Detail)));
-            Assert.That(
-                resolved.Failures.Select(static failure => failure.WitnessIdentifier),
-                Is.EquivalentTo(absent),
-                targetFramework);
-            Assert.That(
-                resolved.Specs.Length,
-                Is.EqualTo(ApiSpecTable.Default.Templates.Length - absent.Length),
-                targetFramework);
+                targetFramework
+                    + Environment.NewLine
+                    + string.Join(
+                        Environment.NewLine,
+                        resolved.Failures.Select(static failure => failure.WitnessIdentifier + ": " + failure.Detail)
+                    )
+            );
+            Assert.That(resolved.Failures.Select(static failure => failure.WitnessIdentifier), Is.EquivalentTo(absent), targetFramework);
+            Assert.That(resolved.Specs.Length, Is.EqualTo(ApiSpecTable.Default.Templates.Length - absent.Length), targetFramework);
         }
     }
 
@@ -761,21 +715,17 @@ public sealed class ApiSpecTests
     public void MissingTypesAndMembersProduceTypedResolutionFailures()
     {
         var compilation = s_platformCompilation.Value;
-        var missingType = new ApiSpecResolver(ApiSpecTable.Create([
-            Declaration("missing-type", "M:Missing.Widget.Run", "Missing.Widget")
-        ])).Resolve(compilation);
-        var missingMember = new ApiSpecResolver(ApiSpecTable.Create([
-            Declaration("missing-member", "M:System.Object.NotReal", "System.Object")
-        ])).Resolve(compilation);
+        var missingType = new ApiSpecResolver(
+            ApiSpecTable.Create([Declaration("missing-type", "M:Missing.Widget.Run", "Missing.Widget")])
+        ).Resolve(compilation);
+        var missingMember = new ApiSpecResolver(
+            ApiSpecTable.Create([Declaration("missing-member", "M:System.Object.NotReal", "System.Object")])
+        ).Resolve(compilation);
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(
-                missingType.Failures.Single().Kind,
-                Is.EqualTo(ApiSpecResolutionFailureKind.MissingContainingType));
-            Assert.That(
-                missingMember.Failures.Single().Kind,
-                Is.EqualTo(ApiSpecResolutionFailureKind.MissingMember));
+            Assert.That(missingType.Failures.Single().Kind, Is.EqualTo(ApiSpecResolutionFailureKind.MissingContainingType));
+            Assert.That(missingMember.Failures.Single().Kind, Is.EqualTo(ApiSpecResolutionFailureKind.MissingMember));
             Assert.That(missingType.Specs, Is.Empty);
             Assert.That(missingMember.Specs, Is.Empty);
         }
@@ -784,27 +734,23 @@ public sealed class ApiSpecTests
     [Test]
     public void DuplicateMetadataTypesProduceAnAmbiguousFailure()
     {
-        var first = CreateReference(
-            "DuplicateOne",
-            "namespace Duplicate { public static class Widget { public static int Run() => 1; } }");
+        var first = CreateReference("DuplicateOne", "namespace Duplicate { public static class Widget { public static int Run() => 1; } }");
         var second = CreateReference(
             "DuplicateTwo",
-            "namespace Duplicate { public static class Widget { public static int Run() => 2; } }");
+            "namespace Duplicate { public static class Widget { public static int Run() => 2; } }"
+        );
         var compilation = CSharpCompilation.Create(
             "AmbiguousConsumer",
             references: [CoreReference, first, second],
-            options: new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
-        var table = ApiSpecTable.Create([
-            Declaration("ambiguous", "M:Duplicate.Widget.Run", "Duplicate.Widget", parameterTypes: [])
-        ]);
+            options: new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
+        var table = ApiSpecTable.Create([Declaration("ambiguous", "M:Duplicate.Widget.Run", "Duplicate.Widget", parameterTypes: [])]);
         var resolved = new ApiSpecResolver(table).Resolve(compilation);
 
         using (Assert.EnterMultipleScope())
         {
             Assert.That(resolved.Specs, Is.Empty);
-            Assert.That(
-                resolved.Failures.Single().Kind,
-                Is.EqualTo(ApiSpecResolutionFailureKind.AmbiguousContainingType));
+            Assert.That(resolved.Failures.Single().Kind, Is.EqualTo(ApiSpecResolutionFailureKind.AmbiguousContainingType));
         }
     }
 
@@ -813,25 +759,25 @@ public sealed class ApiSpecTests
     {
         var reference = CreateReference(
             "UnapprovedApi",
-            "namespace Trusted { public static class Widget { public static int Run(int value) => value; } }");
+            "namespace Trusted { public static class Widget { public static int Run(int value) => value; } }"
+        );
         var compilation = CSharpCompilation.Create(
             "IdentityConsumer",
             references: [CoreReference, reference],
-            options: new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+            options: new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
         var declaration = Declaration(
             "trusted-row",
             "M:Trusted.Widget.Run(System.Int32)",
             "Trusted.Widget",
-            approvedAssemblies: [new ApiSpecAssemblyIdentity("ApprovedApi", string.Empty)]);
+            approvedAssemblies: [new ApiSpecAssemblyIdentity("ApprovedApi", string.Empty)]
+        );
 
-        var resolved = new ApiSpecResolver(ApiSpecTable.Create([declaration]))
-            .Resolve(compilation);
+        var resolved = new ApiSpecResolver(ApiSpecTable.Create([declaration])).Resolve(compilation);
 
         Assert.That(resolved.Specs, Is.Empty);
         Assert.That(resolved.Failures, Has.One.Items);
-        Assert.That(
-            resolved.Failures[0].Kind,
-            Is.EqualTo(ApiSpecResolutionFailureKind.UnapprovedContainingAssembly));
+        Assert.That(resolved.Failures[0].Kind, Is.EqualTo(ApiSpecResolutionFailureKind.UnapprovedContainingAssembly));
     }
 
     [Test]
@@ -839,31 +785,29 @@ public sealed class ApiSpecTests
     {
         var reference = CreateReference(
             "ApprovedApi",
-            "namespace Trusted { public static class Widget { public static int Run(int value) => value; } }");
+            "namespace Trusted { public static class Widget { public static int Run(int value) => value; } }"
+        );
         var compilation = CSharpCompilation.Create(
             "FamilyConsumer",
             references: [CoreReference, reference],
-            options: new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+            options: new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
         var declaration = Declaration(
             "trusted-row",
             "M:Trusted.Widget.Run(System.Int32)",
             "Trusted.Widget",
-            approvedAssemblies: [
-                new ApiSpecAssemblyIdentity(
-                    "ApprovedApi",
-                    string.Empty,
-                    ApiSpecReferenceFamily.MicrosoftNetCoreReferencePack)
-            ]);
+            approvedAssemblies:
+            [
+                new ApiSpecAssemblyIdentity("ApprovedApi", string.Empty, ApiSpecReferenceFamily.MicrosoftNetCoreReferencePack),
+            ]
+        );
 
-        var resolved = new ApiSpecResolver(ApiSpecTable.Create([declaration]))
-            .Resolve(compilation);
+        var resolved = new ApiSpecResolver(ApiSpecTable.Create([declaration])).Resolve(compilation);
 
         using (Assert.EnterMultipleScope())
         {
             Assert.That(resolved.Specs, Is.Empty);
-            Assert.That(
-                resolved.Failures.Single().Kind,
-                Is.EqualTo(ApiSpecResolutionFailureKind.UnapprovedReferenceFamily));
+            Assert.That(resolved.Failures.Single().Kind, Is.EqualTo(ApiSpecResolutionFailureKind.UnapprovedReferenceFamily));
         }
     }
 
@@ -872,10 +816,8 @@ public sealed class ApiSpecTests
     {
         using var temporary = new TempDirectory(
             "api-spec-runtime-spoof-",
-            Path.Combine(
-                TestContext.CurrentContext.WorkDirectory,
-                "packs",
-                "Microsoft.NETCore.App.Ref"));
+            Path.Combine(TestContext.CurrentContext.WorkDirectory, "packs", "Microsoft.NETCore.App.Ref")
+        );
         var root = temporary.FullName;
         var referenceDirectory = Path.Combine(root, "ref", "net8.0");
         Directory.CreateDirectory(referenceDirectory);
@@ -884,28 +826,22 @@ public sealed class ApiSpecTests
         var compilation = CSharpCompilation.Create(
             "SpoofedReferenceFamily",
             references: [MetadataReference.CreateFromFile(path)],
-            options: new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+            options: new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
         var declaration = Declaration(
             "spoofed-reference-family",
             "M:System.Math.Abs(System.Int32)",
             "System.Math",
             memberName: "Abs",
-            approvedAssemblies: [
-                RuntimeAssemblyIdentity() with {
-                    ReferenceFamily =
-                        ApiSpecReferenceFamily.MicrosoftNetCoreReferencePack
-                }
-            ]);
+            approvedAssemblies: [RuntimeAssemblyIdentity() with { ReferenceFamily = ApiSpecReferenceFamily.MicrosoftNetCoreReferencePack }]
+        );
 
-        var resolved = new ApiSpecResolver(ApiSpecTable.Create([declaration]))
-            .Resolve(compilation);
+        var resolved = new ApiSpecResolver(ApiSpecTable.Create([declaration])).Resolve(compilation);
 
         using (Assert.EnterMultipleScope())
         {
             Assert.That(resolved.Specs, Is.Empty);
-            Assert.That(
-                resolved.Failures.Single().Kind,
-                Is.EqualTo(ApiSpecResolutionFailureKind.UnapprovedReferenceFamily));
+            Assert.That(resolved.Failures.Single().Kind, Is.EqualTo(ApiSpecResolutionFailureKind.UnapprovedReferenceFamily));
         }
     }
 
@@ -913,27 +849,20 @@ public sealed class ApiSpecTests
     public void TrustedPostconditionsMustBeTotalUnderNormalReturnFacts()
     {
         var evidence = new SpecEvidence(SpecEvidenceKind.Documented, "totality-test");
-        var parameter = new SpecVariableDeclaration(
-            SpecVariableRole.Parameter, 0, IrTypeKind.Integer);
-        var result = new SpecVariableDeclaration(
-            SpecVariableRole.Result, -1, IrTypeKind.Integer);
+        var parameter = new SpecVariableDeclaration(SpecVariableRole.Parameter, 0, IrTypeKind.Integer);
+        var result = new SpecVariableDeclaration(SpecVariableRole.Result, -1, IrTypeKind.Integer);
         var partial = new SpecBinaryDeclaration(
             IrBinaryOperator.Equal,
             result,
-            new SpecBinaryDeclaration(
-                IrBinaryOperator.Add,
-                parameter,
-                new SpecIntegerDeclaration(1),
-                IrTypeKind.Integer),
-            IrTypeKind.Boolean);
-        var declaration = Declaration("partial", "M:Missing.Partial.Run(System.Int32)", "Missing.Partial")
-            with
+            new SpecBinaryDeclaration(IrBinaryOperator.Add, parameter, new SpecIntegerDeclaration(1), IrTypeKind.Integer),
+            IrTypeKind.Boolean
+        );
+        var declaration = Declaration("partial", "M:Missing.Partial.Run(System.Int32)", "Missing.Partial") with
         {
-            Postconditions = [new SpecPostconditionDeclaration(partial, evidence)]
+            Postconditions = [new SpecPostconditionDeclaration(partial, evidence)],
         };
 
-        var exception = Assert.Throws<ArgumentException>(() =>
-            ApiSpecTable.Create([declaration]));
+        var exception = Assert.Throws<ArgumentException>(() => ApiSpecTable.Create([declaration]));
 
         Assert.That(exception!.Message, Does.Contain("must be total"));
     }
@@ -948,18 +877,12 @@ public sealed class ApiSpecTests
                 IrBinaryOperator.Divide,
                 new SpecIntegerDeclaration(12),
                 new SpecIntegerDeclaration(divisor),
-                IrTypeKind.Integer);
-            var condition = new SpecBinaryDeclaration(
-                IrBinaryOperator.Equal,
-                quotient,
-                new SpecIntegerDeclaration(3),
-                IrTypeKind.Boolean);
-            return Declaration(
-                "constant-" + divisor,
-                "M:Missing.Constant.Run(System.Int32)",
-                "Missing.Constant") with
+                IrTypeKind.Integer
+            );
+            var condition = new SpecBinaryDeclaration(IrBinaryOperator.Equal, quotient, new SpecIntegerDeclaration(3), IrTypeKind.Boolean);
+            return Declaration("constant-" + divisor, "M:Missing.Constant.Run(System.Int32)", "Missing.Constant") with
             {
-                Postconditions = [new SpecPostconditionDeclaration(condition, evidence)]
+                Postconditions = [new SpecPostconditionDeclaration(condition, evidence)],
             };
         }
 
@@ -971,19 +894,10 @@ public sealed class ApiSpecTests
     public void DuplicateRowsForOneSymbolAreRemovedRatherThanTrusted()
     {
         var table = ApiSpecTable.Create([
-            Declaration(
-                "abs-first",
-                "M:System.Math.Abs(System.Int32)",
-                "System.Math",
-                memberName: "Abs"),
-            Declaration(
-                "abs-second",
-                "M:System.Math.Abs(System.Int32)",
-                "System.Math",
-                memberName: "Abs")
+            Declaration("abs-first", "M:System.Math.Abs(System.Int32)", "System.Math", memberName: "Abs"),
+            Declaration("abs-second", "M:System.Math.Abs(System.Int32)", "System.Math", memberName: "Abs"),
         ]);
-        var resolved = new ApiSpecResolver(table).Resolve(
-            s_platformCompilation.Value);
+        var resolved = new ApiSpecResolver(table).Resolve(s_platformCompilation.Value);
 
         using (Assert.EnterMultipleScope())
         {
@@ -991,8 +905,8 @@ public sealed class ApiSpecTests
             Assert.That(resolved.Failures.Length, Is.EqualTo(2));
             Assert.That(
                 resolved.Failures,
-                Has.All.Property(nameof(ApiSpecResolutionFailure.Kind))
-                    .EqualTo(ApiSpecResolutionFailureKind.DuplicateResolvedSymbol));
+                Has.All.Property(nameof(ApiSpecResolutionFailure.Kind)).EqualTo(ApiSpecResolutionFailureKind.DuplicateResolvedSymbol)
+            );
         }
     }
 
@@ -1001,28 +915,23 @@ public sealed class ApiSpecTests
     {
         var compilation = s_platformCompilation.Value;
         var resolved = new ApiSpecResolver(ApiSpecTable.Default).Resolve(compilation);
-        var toUpper = compilation.GetSpecialType(SpecialType.System_String)
+        var toUpper = compilation
+            .GetSpecialType(SpecialType.System_String)
             .GetMembers("ToUpper")
             .OfType<IMethodSymbol>()
             .Single(static method => method.Parameters.Length == 0);
         var lookup = resolved.Lookup(toUpper);
-        var empty = ApiSpecTable.Default.Templates.Single(
-            static row => row.Target.WitnessIdentifier == "bcl.enumerable.empty");
+        var empty = ApiSpecTable.Default.Templates.Single(static row => row.Target.WitnessIdentifier == "bcl.enumerable.empty");
         var cachedEmptyRows = ApiSpecTable.Default.Templates.Where(static row =>
-            row.Target.WitnessIdentifier is "bcl.array.empty" or
-                "bcl.enumerable.empty");
+            row.Target.WitnessIdentifier is "bcl.array.empty" or "bcl.enumerable.empty"
+        );
 
         using (Assert.EnterMultipleScope())
         {
             Assert.That(lookup.Status, Is.EqualTo(ApiSpecLookupStatus.Unknown));
             Assert.That(lookup.Failure!.Kind, Is.EqualTo(ApiSpecLookupFailureKind.UnspecifiedMember));
-            Assert.That(
-                empty.Facets.Allocation.Behavior,
-                Is.EqualTo(SpecAllocationBehavior.Unknown));
-            Assert.That(
-                cachedEmptyRows.Select(static row =>
-                    row.Facets.Effects.Effects),
-                Is.All.EqualTo(SpecEffect.Unknown));
+            Assert.That(empty.Facets.Allocation.Behavior, Is.EqualTo(SpecAllocationBehavior.Unknown));
+            Assert.That(cachedEmptyRows.Select(static row => row.Facets.Effects.Effects), Is.All.EqualTo(SpecEffect.Unknown));
         }
     }
 
@@ -1030,57 +939,47 @@ public sealed class ApiSpecTests
     public void ExceptionConstructorSpecsRequireAnExactMemberMatch()
     {
         var compilation = s_platformCompilation.Value;
-        var resolved = new ApiSpecResolver(ApiSpecTable.Default)
-            .Resolve(compilation);
+        var resolved = new ApiSpecResolver(ApiSpecTable.Default).Resolve(compilation);
         var exception = compilation.GetTypeByMetadataName("System.Exception")!;
-        var invalidOperation = compilation.GetTypeByMetadataName(
-            "System.InvalidOperationException")!;
-        var aggregate = compilation.GetTypeByMetadataName(
-            "System.AggregateException")!;
-        var supported = exception.InstanceConstructors
-            .Concat(invalidOperation.InstanceConstructors)
+        var invalidOperation = compilation.GetTypeByMetadataName("System.InvalidOperationException")!;
+        var aggregate = compilation.GetTypeByMetadataName("System.AggregateException")!;
+        var supported = exception
+            .InstanceConstructors.Concat(invalidOperation.InstanceConstructors)
             .Where(static constructor =>
-                constructor.Parameters.Length == 0 ||
-                constructor.Parameters.Length == 1 &&
-                constructor.Parameters[0].Type.SpecialType ==
-                    SpecialType.System_String)
+                constructor.Parameters.Length == 0
+                || constructor.Parameters.Length == 1 && constructor.Parameters[0].Type.SpecialType == SpecialType.System_String
+            )
             .ToImmutableArray();
-        var aggregateEnumerable = aggregate.InstanceConstructors.Single(
-            static constructor =>
-                constructor.Parameters.Length == 1 &&
-                constructor.Parameters[0].Type is INamedTypeSymbol type &&
-                type.MetadataName == "IEnumerable`1");
-        var standard = supported
-            .Where(static constructor =>
-                constructor.ContainingType.MetadataName == "Exception")
-            .ToImmutableArray();
-        var invalidOperationParameterless =
-            invalidOperation.InstanceConstructors.Single(
-                static constructor => constructor.Parameters.IsEmpty);
+        var aggregateEnumerable = aggregate.InstanceConstructors.Single(static constructor =>
+            constructor.Parameters.Length == 1
+            && constructor.Parameters[0].Type is INamedTypeSymbol type
+            && type.MetadataName == "IEnumerable`1"
+        );
+        var standard = supported.Where(static constructor => constructor.ContainingType.MetadataName == "Exception").ToImmutableArray();
+        var invalidOperationParameterless = invalidOperation.InstanceConstructors.Single(static constructor =>
+            constructor.Parameters.IsEmpty
+        );
 
         using (Assert.EnterMultipleScope())
         {
             Assert.That(supported, Has.Length.EqualTo(4));
             Assert.That(
-                standard
-                .All(constructor =>
-                    resolved.TryGet(constructor, out var spec) &&
-                    spec.Template.Facets.Throws.Behavior ==
-                    SpecThrowBehavior.DoesNotThrow &&
-                    spec.Template.Facets.Termination?.Behavior ==
-                    SpecTerminationBehavior.Terminates &&
-                    spec.Template.Facets.Effects.Effects ==
-                    SpecEffect.WritesReceiverState),
-                Is.True);
+                standard.All(constructor =>
+                    resolved.TryGet(constructor, out var spec)
+                    && spec.Template.Facets.Throws.Behavior == SpecThrowBehavior.DoesNotThrow
+                    && spec.Template.Facets.Termination?.Behavior == SpecTerminationBehavior.Terminates
+                    && spec.Template.Facets.Effects.Effects == SpecEffect.WritesReceiverState
+                ),
+                Is.True
+            );
             Assert.That(
-                resolved.TryGet(invalidOperationParameterless, out var spec) &&
-                spec.Template.Facets.Effects.Effects ==
-                SpecEffect.Unknown && spec.Template.Facets.Throws.Behavior == SpecThrowBehavior.Unknown &&
-                spec.Template.Facets.Termination!.Behavior == SpecTerminationBehavior.Unknown,
-                Is.True);
-            Assert.That(
-                resolved.Lookup(aggregateEnumerable).Status,
-                Is.EqualTo(ApiSpecLookupStatus.Unknown));
+                resolved.TryGet(invalidOperationParameterless, out var spec)
+                    && spec.Template.Facets.Effects.Effects == SpecEffect.Unknown
+                    && spec.Template.Facets.Throws.Behavior == SpecThrowBehavior.Unknown
+                    && spec.Template.Facets.Termination!.Behavior == SpecTerminationBehavior.Unknown,
+                Is.True
+            );
+            Assert.That(resolved.Lookup(aggregateEnumerable).Status, Is.EqualTo(ApiSpecLookupStatus.Unknown));
         }
     }
 
@@ -1088,37 +987,36 @@ public sealed class ApiSpecTests
     public void PureOpaqueEligibilityComesOnlyFromResolvedSpecFacets()
     {
         var compilation = s_platformCompilation.Value;
-        var resolved = new ApiSpecResolver(ApiSpecTable.Default)
-            .Resolve(compilation);
-        var abs = compilation.GetTypeByMetadataName("System.Math")!
+        var resolved = new ApiSpecResolver(ApiSpecTable.Default).Resolve(compilation);
+        var abs = compilation
+            .GetTypeByMetadataName("System.Math")!
             .GetMembers("Abs")
             .OfType<IMethodSymbol>()
-            .Single(static method =>
-                method.Parameters.Length == 1 &&
-                method.Parameters[0].Type.SpecialType ==
-                    SpecialType.System_Int32);
-        var concat = compilation.GetSpecialType(SpecialType.System_String)
+            .Single(static method => method.Parameters.Length == 1 && method.Parameters[0].Type.SpecialType == SpecialType.System_Int32);
+        var concat = compilation
+            .GetSpecialType(SpecialType.System_String)
             .GetMembers("Concat")
             .OfType<IMethodSymbol>()
             .Single(static method =>
-                method.Parameters.Length == 2 &&
-                method.Parameters.All(parameter =>
-                    parameter is null ? throw new System.ArgumentNullException(nameof(parameter)) : (parameter.Type.SpecialType ==
-                        SpecialType.System_String)));
-        var arrayEmpty = compilation.GetTypeByMetadataName("System.Array")!
+                method.Parameters.Length == 2
+                && method.Parameters.All(parameter =>
+                    parameter is null
+                        ? throw new System.ArgumentNullException(nameof(parameter))
+                        : (parameter.Type.SpecialType == SpecialType.System_String)
+                )
+            );
+        var arrayEmpty = compilation
+            .GetTypeByMetadataName("System.Array")!
             .GetMembers("Empty")
             .OfType<IMethodSymbol>()
-            .Single(static method =>
-                method.IsGenericMethod &&
-                method.Parameters.Length == 0);
+            .Single(static method => method.IsGenericMethod && method.Parameters.Length == 0);
         var enumerableEmpty = compilation
             .GetTypeByMetadataName("System.Linq.Enumerable")!
             .GetMembers("Empty")
             .OfType<IMethodSymbol>()
-            .Single(static method =>
-                method.IsGenericMethod &&
-                method.Parameters.Length == 0);
-        var toUpper = compilation.GetSpecialType(SpecialType.System_String)
+            .Single(static method => method.IsGenericMethod && method.Parameters.Length == 0);
+        var toUpper = compilation
+            .GetSpecialType(SpecialType.System_String)
             .GetMembers("ToUpper")
             .OfType<IMethodSymbol>()
             .Single(static method => method.Parameters.Length == 0);
@@ -1127,12 +1025,8 @@ public sealed class ApiSpecTests
         {
             Assert.That(resolved.IsPureAndAllocationFree(abs), Is.False);
             Assert.That(resolved.IsPureAndAllocationFree(concat), Is.False);
-            Assert.That(
-                resolved.IsPureAndAllocationFree(arrayEmpty),
-                Is.False);
-            Assert.That(
-                resolved.IsPureAndAllocationFree(enumerableEmpty),
-                Is.False);
+            Assert.That(resolved.IsPureAndAllocationFree(arrayEmpty), Is.False);
+            Assert.That(resolved.IsPureAndAllocationFree(enumerableEmpty), Is.False);
             Assert.That(resolved.IsPureAndAllocationFree(toUpper), Is.False);
             Assert.That(resolved.IsSideEffectFree(abs), Is.False);
             Assert.That(resolved.IsSideEffectFree(concat), Is.True);
@@ -1152,12 +1046,8 @@ public sealed class ApiSpecTests
         using (Assert.EnterMultipleScope())
         {
             Assert.That(templates, Is.Not.Empty);
-            Assert.That(
-                templates.Select(static row => row.Target.WitnessIdentifier),
-                Is.Unique.And.All.Not.Empty);
-            Assert.That(
-                templates.Select(static row => row.Target.DocumentationCommentId),
-                Has.All.Not.Empty);
+            Assert.That(templates.Select(static row => row.Target.WitnessIdentifier), Is.Unique.And.All.Not.Empty);
+            Assert.That(templates.Select(static row => row.Target.DocumentationCommentId), Has.All.Not.Empty);
             Assert.That(resolved.Failures, Is.Empty);
         }
     }
@@ -1165,17 +1055,28 @@ public sealed class ApiSpecTests
     [Test]
     public void SeedFacetsRetainDocumentedAndObservedEvidence()
     {
-        var evidence = ApiSpecTable.Default.Templates.SelectMany(static row => ImmutableArray.Create(
-            row.Facets.Effects.Evidence,
-            row.Facets.Allocation.Evidence,
-            row.Facets.Throws.Evidence,
-            row.Facets.Nullness.Evidence,
-            row.Facets.Cardinality.Evidence
-        )).Concat(ApiSpecTable.Default.Templates
-            .Where(static row => row.Facets.Termination != null)
-            .Select(static row => row.Facets.Termination!.Evidence))
-        .Concat(ApiSpecTable.Default.Templates.SelectMany(
-            static row => row.Postconditions.Select(static postcondition => postcondition is null ? throw new System.ArgumentNullException(nameof(postcondition)) : (postcondition.Evidence))));
+        var evidence = ApiSpecTable
+            .Default.Templates.SelectMany(static row =>
+                ImmutableArray.Create(
+                    row.Facets.Effects.Evidence,
+                    row.Facets.Allocation.Evidence,
+                    row.Facets.Throws.Evidence,
+                    row.Facets.Nullness.Evidence,
+                    row.Facets.Cardinality.Evidence
+                )
+            )
+            .Concat(
+                ApiSpecTable
+                    .Default.Templates.Where(static row => row.Facets.Termination != null)
+                    .Select(static row => row.Facets.Termination!.Evidence)
+            )
+            .Concat(
+                ApiSpecTable.Default.Templates.SelectMany(static row =>
+                    row.Postconditions.Select(static postcondition =>
+                        postcondition is null ? throw new System.ArgumentNullException(nameof(postcondition)) : (postcondition.Evidence)
+                    )
+                )
+            );
 
         using (Assert.EnterMultipleScope())
         {
@@ -1185,9 +1086,7 @@ public sealed class ApiSpecTests
         }
     }
 
-    private static SpecInstantiationResult InstantiateStringLength(
-        ApiSpecTemplate template,
-        IrFactory factory)
+    private static SpecInstantiationResult InstantiateStringLength(ApiSpecTemplate template, IrFactory factory)
     {
         System.ArgumentNullException.ThrowIfNull(factory);
         System.ArgumentNullException.ThrowIfNull(template);
@@ -1196,7 +1095,10 @@ public sealed class ApiSpecTests
         return ApiSpecInstantiator.InstantiatePostconditions(
             template,
             factory,
-            ImmutableDictionary<SpecVarId, IrTerm>.Empty.SetItem(template.Receiver!.Value, factory.Variable(receiver)).SetItem(template.Result!.Value, factory.Variable(result)));
+            ImmutableDictionary<SpecVarId, IrTerm>
+                .Empty.SetItem(template.Receiver!.Value, factory.Variable(receiver))
+                .SetItem(template.Result!.Value, factory.Variable(result))
+        );
     }
 
     private static ApiSpecDeclaration Declaration(
@@ -1205,7 +1107,8 @@ public sealed class ApiSpecTests
         string containingType,
         string memberName = "Run",
         ImmutableArray<IrTypeKind>? parameterTypes = null,
-        ImmutableArray<ApiSpecAssemblyIdentity>? approvedAssemblies = null)
+        ImmutableArray<ApiSpecAssemblyIdentity>? approvedAssemblies = null
+    )
     {
         System.ArgumentNullException.ThrowIfNull(containingType);
         System.ArgumentNullException.ThrowIfNull(documentationId);
@@ -1224,38 +1127,40 @@ public sealed class ApiSpecTests
                 null,
                 parameterTypes ?? [IrTypeKind.Integer],
                 IrTypeKind.Integer,
-                approvedAssemblies ?? [RuntimeAssemblyIdentity()]),
+                approvedAssemblies ?? [RuntimeAssemblyIdentity()]
+            ),
             new ApiSpecFacets(
                 new SpecEffectFacet(SpecEffect.Unknown, evidence),
                 new SpecAllocationFacet(SpecAllocationBehavior.Unknown, evidence),
                 new SpecThrowFacet(SpecThrowBehavior.Unknown, [], evidence),
                 new SpecNullnessFacet(SpecNullness.Unknown, evidence),
-                new SpecCardinalityFacet(SpecCardinality.Unknown, null, evidence)),
-            []);
+                new SpecCardinalityFacet(SpecCardinality.Unknown, null, evidence)
+            ),
+            []
+        );
     }
 
-    private static ApiSpecDeclaration DeclarationWithTarget(
-        ApiSpecTemplate template,
-        ApiSpecTarget target)
+    private static ApiSpecDeclaration DeclarationWithTarget(ApiSpecTemplate template, ApiSpecTarget target)
     {
         System.ArgumentNullException.ThrowIfNull(target);
         System.ArgumentNullException.ThrowIfNull(template);
         return new ApiSpecDeclaration(
             target,
             template.Facets,
-            [.. template.Postconditions.Select(static postcondition =>
-                new SpecPostconditionDeclaration(
+            [
+                .. template.Postconditions.Select(static postcondition => new SpecPostconditionDeclaration(
                     postcondition.Condition,
-                    postcondition.Evidence))]);
+                    postcondition.Evidence
+                )),
+            ]
+        );
     }
 
     private static bool ResolverMatchesTarget(ISymbol symbol, ApiSpecTarget target)
     {
         System.ArgumentNullException.ThrowIfNull(symbol);
         System.ArgumentNullException.ThrowIfNull(target);
-        var method = typeof(ApiSpecResolver).GetMethod(
-            "MatchesTarget",
-            BindingFlags.NonPublic | BindingFlags.Static);
+        var method = typeof(ApiSpecResolver).GetMethod("MatchesTarget", BindingFlags.NonPublic | BindingFlags.Static);
         Assert.That(method, Is.Not.Null);
         return (bool)method!.Invoke(null, [symbol, target])!;
     }
@@ -1263,35 +1168,25 @@ public sealed class ApiSpecTests
     private static ApiSpecAssemblyIdentity RuntimeAssemblyIdentity()
     {
         var name = typeof(object).Assembly.GetName();
-        return new ApiSpecAssemblyIdentity(
-            name.Name!,
-            HashEncoding.ToLowerHex(name.GetPublicKeyToken() ?? []));
+        return new ApiSpecAssemblyIdentity(name.Name!, HashEncoding.ToLowerHex(name.GetPublicKeyToken() ?? []));
     }
 
-    private static ResolvedApiSpecTable ResolveContractRequires(
-        MetadataReference attributesReference,
-        string publicKeyToken)
+    private static ResolvedApiSpecTable ResolveContractRequires(MetadataReference attributesReference, string publicKeyToken)
     {
         System.ArgumentNullException.ThrowIfNull(attributesReference);
         System.ArgumentNullException.ThrowIfNull(publicKeyToken);
         var compilation = CSharpCompilation.Create(
             "ContractSpecConsumer",
-            references: TestMetadataReferences.WithoutSharpProof.Append(
-                attributesReference),
-            options: new CSharpCompilationOptions(
-                OutputKind.DynamicallyLinkedLibrary));
-        return new ApiSpecResolver(ApiSpecTable.Create([
-            ContractRequiresDeclaration(publicKeyToken)
-        ])).Resolve(compilation);
+            references: TestMetadataReferences.WithoutSharpProof.Append(attributesReference),
+            options: new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
+        return new ApiSpecResolver(ApiSpecTable.Create([ContractRequiresDeclaration(publicKeyToken)])).Resolve(compilation);
     }
 
-    private static ApiSpecDeclaration ContractRequiresDeclaration(
-        string publicKeyToken)
+    private static ApiSpecDeclaration ContractRequiresDeclaration(string publicKeyToken)
     {
         System.ArgumentNullException.ThrowIfNull(publicKeyToken);
-        var evidence = new SpecEvidence(
-            SpecEvidenceKind.Documented,
-            "test-contract-semantics");
+        var evidence = new SpecEvidence(SpecEvidenceKind.Documented, "test-contract-semantics");
         return new ApiSpecDeclaration(
             new ApiSpecTarget(
                 "contract.requires.test",
@@ -1304,24 +1199,17 @@ public sealed class ApiSpecTests
                 null,
                 [IrTypeKind.Boolean],
                 null,
-                [
-                    new ApiSpecAssemblyIdentity(
-                        "SharpProof.Attributes",
-                        publicKeyToken,
-                        ApiSpecReferenceFamily.SharpProofPackage)
-                ]),
+                [new ApiSpecAssemblyIdentity("SharpProof.Attributes", publicKeyToken, ApiSpecReferenceFamily.SharpProofPackage)]
+            ),
             NeutralFacets(evidence),
-            []);
+            []
+        );
     }
 
-    private static string CreateContractSource(
-        Version assemblyVersion,
-        bool includeConditionalAttributes)
+    private static string CreateContractSource(Version assemblyVersion, bool includeConditionalAttributes)
     {
         System.ArgumentNullException.ThrowIfNull(assemblyVersion);
-        var conditional = includeConditionalAttributes
-            ? "[Conditional(ConditionalSymbol)]"
-            : string.Empty;
+        var conditional = includeConditionalAttributes ? "[Conditional(ConditionalSymbol)]" : string.Empty;
         return $$"""
             using System.Diagnostics;
             using System.Reflection;
@@ -1362,125 +1250,86 @@ public sealed class ApiSpecTests
             """;
     }
 
-    private static string GetPublicKeyToken(
-        MetadataReference reference)
+    private static string GetPublicKeyToken(MetadataReference reference)
     {
         var compilation = CSharpCompilation.Create(
             "AssemblyIdentityProbe",
             references: [CoreReference, reference],
-            options: new CSharpCompilationOptions(
-                OutputKind.DynamicallyLinkedLibrary));
-        var symbol = compilation.GetAssemblyOrModuleSymbol(reference)
-            as IAssemblySymbol ??
-            throw new InvalidOperationException(
-                "The test reference did not resolve to an assembly.");
+            options: new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
+        var symbol =
+            compilation.GetAssemblyOrModuleSymbol(reference) as IAssemblySymbol
+            ?? throw new InvalidOperationException("The test reference did not resolve to an assembly.");
         return HashEncoding.ToLowerHex(symbol.Identity.PublicKeyToken);
     }
 
     private static CSharpCompilation CreatePlatformCompilation()
     {
         var references = TestMetadataReferences.WithoutSharpProof.Append(
-            MetadataReference.CreateFromFile(
-                typeof(Contract).Assembly.Location));
+            MetadataReference.CreateFromFile(typeof(Contract).Assembly.Location)
+        );
         return CSharpCompilation.Create(
             "ApiSpecTests",
             references: references,
-            options: new CSharpCompilationOptions(
-                OutputKind.DynamicallyLinkedLibrary));
+            options: new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
     }
 
-    private static CSharpCompilation CreateTargetFrameworkCompilation(
-        string targetFramework)
+    private static CSharpCompilation CreateTargetFrameworkCompilation(string targetFramework)
     {
         var referenceDirectory = targetFramework switch
         {
-            "netstandard2.0" or "net472" => Path.Combine(
-                TestContext.CurrentContext.TestDirectory,
-                "ReferencePacks",
-                targetFramework),
+            "netstandard2.0" or "net472" => Path.Combine(TestContext.CurrentContext.TestDirectory, "ReferencePacks", targetFramework),
             "net8.0" => FindNet8ReferenceDirectory(),
-            _ => throw new ArgumentOutOfRangeException(
-                nameof(targetFramework),
-                targetFramework,
-                "Unsupported target framework.")
+            _ => throw new ArgumentOutOfRangeException(nameof(targetFramework), targetFramework, "Unsupported target framework."),
         };
         if (!Directory.Exists(referenceDirectory))
         {
-            throw new InvalidOperationException(
-                "Reference directory was not found: " + referenceDirectory);
+            throw new InvalidOperationException("Reference directory was not found: " + referenceDirectory);
         }
 
         var references = Directory
-            .EnumerateFiles(
-                referenceDirectory,
-                "*.dll",
-                SearchOption.AllDirectories)
+            .EnumerateFiles(referenceDirectory, "*.dll", SearchOption.AllDirectories)
             .OrderBy(static path => path, StringComparer.OrdinalIgnoreCase)
             .Select(static path => MetadataReference.CreateFromFile(path))
-            .Append(MetadataReference.CreateFromFile(
-                typeof(Contract).Assembly.Location));
+            .Append(MetadataReference.CreateFromFile(typeof(Contract).Assembly.Location));
         return CSharpCompilation.Create(
             "ApiSpec." + targetFramework,
             references: references,
-            options: new CSharpCompilationOptions(
-                OutputKind.DynamicallyLinkedLibrary));
+            options: new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
     }
 
     private static string FindNet8ReferenceDirectory()
     {
-        var runtimeDirectory = new DirectoryInfo(
-            RuntimeEnvironment.GetRuntimeDirectory());
-        var dotnetRoot = runtimeDirectory.Parent?.Parent?.Parent ??
-            throw new InvalidOperationException(
-                "The dotnet installation root could not be located.");
-        var packRoot = Path.Combine(
-            dotnetRoot.FullName,
-            "packs",
-            "Microsoft.NETCore.App.Ref");
-        var packageRoot = Environment.GetEnvironmentVariable(
-            "NUGET_PACKAGES");
+        var runtimeDirectory = new DirectoryInfo(RuntimeEnvironment.GetRuntimeDirectory());
+        var dotnetRoot = runtimeDirectory.Parent?.Parent?.Parent
+            ?? throw new InvalidOperationException("The dotnet installation root could not be located.");
+        var packRoot = Path.Combine(dotnetRoot.FullName, "packs", "Microsoft.NETCore.App.Ref");
+        var packageRoot = Environment.GetEnvironmentVariable("NUGET_PACKAGES");
         if (string.IsNullOrWhiteSpace(packageRoot))
         {
-            packageRoot = Path.Combine(
-                Environment.GetFolderPath(
-                    Environment.SpecialFolder.UserProfile),
-                ".nuget",
-                "packages");
+            packageRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".nuget", "packages");
         }
-        var candidates = ImmutableArray.Create(
-                packRoot,
-                Path.Combine(packageRoot, "microsoft.netcore.app.ref")
-            )
+        var candidates = ImmutableArray
+            .Create(packRoot, Path.Combine(packageRoot, "microsoft.netcore.app.ref"))
             .Where(Directory.Exists)
             .SelectMany(Directory.EnumerateDirectories)
-            .Select(path => new
-            {
-                Path = path,
-                Version = Version.TryParse(
-                    Path.GetFileName(path),
-                    out var version)
-                    ? version
-                    : null
-            })
-            .Where(static candidate =>
-                candidate.Version?.Major == 8)
+            .Select(path => new { Path = path, Version = Version.TryParse(Path.GetFileName(path), out var version) ? version : null })
+            .Where(static candidate => candidate.Version?.Major == 8)
             .OrderByDescending(static candidate => candidate.Version)
-            .Select(static candidate => Path.Combine(
-                candidate.Path,
-                "ref",
-                "net8.0"))
+            .Select(static candidate => Path.Combine(candidate.Path, "ref", "net8.0"))
             .Where(Directory.Exists)
             .FirstOrDefault();
-        return candidates ??
-            throw new InvalidOperationException(
-                "A .NET 8 reference pack could not be located.");
+        return candidates ?? throw new InvalidOperationException("A .NET 8 reference pack could not be located.");
     }
 
     private static PortableExecutableReference CreateReference(
         string assemblyName,
         string source,
         ImmutableArray<byte> publicKey = default,
-        string? filePath = null)
+        string? filePath = null
+    )
     {
         System.ArgumentNullException.ThrowIfNull(assemblyName);
         System.ArgumentNullException.ThrowIfNull(source);
@@ -1490,28 +1339,21 @@ public sealed class ApiSpecTests
             options = options.WithCryptoPublicKey(publicKey).WithDelaySign(true);
         }
 
-        var compilation = CSharpCompilation.Create(
-            assemblyName,
-            [CSharpSyntaxTree.ParseText(source)],
-            [CoreReference],
-            options);
+        var compilation = CSharpCompilation.Create(assemblyName, [CSharpSyntaxTree.ParseText(source)], [CoreReference], options);
         using var stream = new MemoryStream();
         var emit = compilation.Emit(stream);
         if (!emit.Success)
         {
-            throw new InvalidOperationException(string.Join(
-                Environment.NewLine,
-                emit.Diagnostics.Select(static diagnostic => diagnostic.ToString())));
+            throw new InvalidOperationException(
+                string.Join(Environment.NewLine, emit.Diagnostics.Select(static diagnostic => diagnostic.ToString()))
+            );
         }
 
         return MetadataReference.CreateFromImage(
             ImmutableArray.Create<byte>(stream.GetBuffer().AsSpan(0, checked((int)stream.Length))),
-            filePath: filePath);
+            filePath: filePath
+        );
     }
 
-    private static MetadataReference CoreReference
-    {
-        get;
-    } =
-        MetadataReference.CreateFromFile(typeof(object).Assembly.Location);
+    private static MetadataReference CoreReference { get; } = MetadataReference.CreateFromFile(typeof(object).Assembly.Location);
 }

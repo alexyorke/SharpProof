@@ -13,6 +13,7 @@ public sealed class IrIdentityCallbackTests
         var comparer = new ReentrantComparer(factory);
         var first = factory.InternExternalIdentity(1, comparer);
         var second = factory.InternExternalIdentity(2, comparer);
+
         Assert.That(second, Is.Not.EqualTo(first));
         Assert.That(comparer.InsertedIdentity, Is.EqualTo(factory.InternExternalIdentity(3, comparer)));
         Assert.That(factory.InternExternalIdentity(2, comparer), Is.EqualTo(second));
@@ -23,8 +24,9 @@ public sealed class IrIdentityCallbackTests
     {
         private bool _inserted;
         internal IrIdentityId InsertedIdentity { get; private set; }
-        private readonly ImmutableList<(int, int)>.Builder _comparisons =
-            factory is null ? throw new System.ArgumentNullException(nameof(factory)) : ImmutableList.CreateBuilder<(int, int)>();
+        private readonly ImmutableList<(int, int)>.Builder _comparisons = factory is null
+            ? throw new System.ArgumentNullException(nameof(factory))
+            : ImmutableList.CreateBuilder<(int, int)>();
         internal ImmutableList<(int, int)> Comparisons => _comparisons.ToImmutable();
 
         public bool Equals(int left, int right)

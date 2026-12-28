@@ -12,33 +12,40 @@ namespace SharpProof.Worker.Test;
 [TestFixture]
 public sealed class FloatingPredicateSoundnessAuditTests
 {
-    private const string SourceTemplate = """
-        #undef SHARPPROOF_CONTRACTS
-        using SharpProof.Attributes;
-        public static class Subject {
-            public static bool Target(__VALUE_TYPE__ value) {
-                Contract.Ensures(Contract.Result<bool>());
-                var copy = value;
-                return value == copy;
+    private const string SourceTemplate =
+        """
+            #undef SHARPPROOF_CONTRACTS
+            using SharpProof.Attributes;
+            public static class Subject {
+                public static bool Target(__VALUE_TYPE__ value) {
+                    Contract.Ensures(Contract.Result<bool>());
+                    var copy = value;
+                    return value == copy;
+                }
             }
-        }
-        """ + "\n";
+            """ + "\n";
 
     [TestCase("double")]
     [TestCase("float")]
     public async Task NaNEqualityCannotProveFalsePostcondition(string valueType)
     {
         System.ArgumentNullException.ThrowIfNull(valueType);
+
         object witness = valueType == "double" ? (object)double.NaN : float.NaN;
         var claim = await ObserveAndVerifyAsync(valueType, witness, expectedRuntime: false);
-        Assert.That(claim.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven),
-            "The emitted CLR returns false for NaN, so the true-result contract cannot be Proven.");
+
+        Assert.That(
+            claim.Outcome,
+            Is.Not.EqualTo(WorkerClaimOutcome.Proven),
+            "The emitted CLR returns false for NaN, so the true-result contract cannot be Proven."
+        );
     }
 
     [Test]
     public async Task SupportedReferenceCopyEqualityRemainsProven()
     {
         var claim = await ObserveAndVerifyAsync("object", new object(), expectedRuntime: true);
+
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven));
     }
 
@@ -47,8 +54,8 @@ public sealed class FloatingPredicateSoundnessAuditTests
         System.ArgumentNullException.ThrowIfNull(valueType);
         System.ArgumentNullException.ThrowIfNull(witness);
         var source = SourceTemplate.Replace("__VALUE_TYPE__", valueType, StringComparison.Ordinal);
-        var repository = Environment.GetEnvironmentVariable("SHARPPROOF_REPO_ROOT") ??
-            throw new AssertionException("Canonical container repository root is missing.");
+        var repository = Environment.GetEnvironmentVariable("SHARPPROOF_REPO_ROOT")
+            ?? throw new AssertionException("Canonical container repository root is missing.");
         var evidence = Path.Combine(repository, "artifacts", "correctness", "floating-predicates-audit");
         Directory.CreateDirectory(evidence);
         await File.WriteAllTextAsync(Path.Combine(evidence, valueType + ".observed.cs"), source);
@@ -67,30 +74,48 @@ public sealed class FloatingPredicateSoundnessAuditTests
             var method = runtime.LoadFromStream(image).GetType("Subject")!.GetMethod("Target")!;
             var actual = (bool)method.Invoke(null, [witness])!;
             var argument = valueType == "object" ? "same non-null object reference" : "NaN";
-            runtimeObservation = $"type={valueType}; argument={argument}; CLR={actual}; " +
-                $"IL={Convert.ToHexString(method.GetMethodBody()!.GetILAsByteArray()!)}; " +
-                $"sourceSHA256={WorkerProtocolJson.ComputeSha256((Encoding.UTF8.GetBytes(source)).ToImmutableArray())}; " +
-                $"PE_SHA256={WorkerProtocolJson.ComputeSha256(imageBytes)}";
+            runtimeObservation =
+                $"type={valueType}; argument={argument}; CLR={actual}; "
+                + $"IL={Convert.ToHexString(method.GetMethodBody()!.GetILAsByteArray()!)}; "
+                + $"sourceSHA256={WorkerProtocolJson.ComputeSha256((Encoding.UTF8.GetBytes(source)).ToImmutableArray())}; "
+                + $"PE_SHA256={WorkerProtocolJson.ComputeSha256(imageBytes)}";
             TestContext.WriteLine(runtimeObservation);
             await File.WriteAllTextAsync(Path.Combine(evidence, valueType + ".clr.txt"), runtimeObservation + "\n");
             Assert.That(actual, Is.EqualTo(expectedRuntime), runtimeObservation);
         }
-        finally { runtime.Unload(); }
+        finally
+        {
+            runtime.Unload();
+        }
 
         // The proof artifact and emitted CLR oracle use this same compilation.
         var discovery = new ClaimManifestBuilder(compilation).Build();
-        var artifact = CompilerManifestArtifactProducer.Create(compilation, "/project", "net9.0", WorkerFeatureSet.All,
-            discovery, WorkerBudgets.DefaultMaximumExpressionDepth, TestContext.CurrentContext.CancellationToken);
+        var artifact = CompilerManifestArtifactProducer.Create(
+            compilation,
+            "/project",
+            "net9.0",
+            WorkerFeatureSet.All,
+            discovery,
+            WorkerBudgets.DefaultMaximumExpressionDepth,
+            TestContext.CurrentContext.CancellationToken
+        );
         Assert.That(artifact.Manifest.Claims, Has.Length.EqualTo(1));
         Assert.That(artifact.Callables.Single().Total, Is.Not.Null, "Expected admitted compiler-captured total body.");
         using var project = await ShadowTestProject.CreateAsync(artifact, cacheEnabled: false);
         artifact = project.Artifact;
-        await File.WriteAllTextAsync(Path.Combine(evidence, valueType + ".compiler-artifact.json"),
-            CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken));
+        await File.WriteAllTextAsync(
+            Path.Combine(evidence, valueType + ".compiler-artifact.json"),
+            CompilerManifestArtifactJson.SerializeProducerValidated(
+                artifact,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            )
+        );
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
-        await File.WriteAllTextAsync(Path.Combine(evidence, valueType + ".worker-response.json"),
-            WorkerProtocolJson.SerializeResponse(response));
+        await File.WriteAllTextAsync(
+            Path.Combine(evidence, valueType + ".worker-response.json"),
+            WorkerProtocolJson.SerializeResponse(response)
+        );
         Assert.That(response.Errors, Is.Empty);
         Assert.That(WorkerProtocolJson.Validate(response, project.Bind().InputHash, response.Manifest).IsValid, Is.True);
         var claim = response.ClaimResults.Single();

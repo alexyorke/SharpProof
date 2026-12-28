@@ -9,9 +9,16 @@ namespace SharpProof.DeveloperExperience.Tests;
 [TestFixture]
 internal sealed class WorkspaceCoverageRegressionTests
 {
-    private static readonly ImmutableArray<string> CompleteDoctorCommands = ["dotnet msbuild", "docker info", "docker compose", "docker image"];
+    private static readonly ImmutableArray<string> CompleteDoctorCommands =
+    [
+        "dotnet msbuild",
+        "docker info",
+        "docker compose",
+        "docker image",
+    ];
     private static readonly ImmutableArray<string> SetupInspectionCommands = ["dotnet msbuild", "docker info"];
     private static readonly ImmutableArray<string> MissingComposeCommands = ["dotnet msbuild", "docker info", "docker compose"];
+
     [Test]
     public async Task ProjectLocalComposeTakesPrecedenceOverAmbiguousAncestorConfiguration()
     {
@@ -28,7 +35,10 @@ internal sealed class WorkspaceCoverageRegressionTests
             Assert.That(exitCode, Is.Zero, fixture.Output.ToString());
             Assert.That(fixture.ComposeDirectories, Is.EqualTo(new[] { fixture.ProjectDirectory }));
             Assert.That(fixture.Commands, Is.EqualTo(CompleteDoctorCommands));
-            Assert.That(fixture.Output.ToString(), Does.Contain("PASS Pinned canonical image").And.Contain("PASS Image/package compatibility"));
+            Assert.That(
+                fixture.Output.ToString(),
+                Does.Contain("PASS Pinned canonical image").And.Contain("PASS Image/package compatibility")
+            );
         }
     }
 
@@ -55,15 +65,20 @@ internal sealed class WorkspaceCoverageRegressionTests
             Assert.That(Directory.GetDirectories(fixture.Root, "bin", SearchOption.AllDirectories), Is.Empty);
         }
 
-        Assert.That(await File.ReadAllTextAsync(fixture.ProjectPath, TestContext.CurrentContext.CancellationToken), Is.EqualTo(originalProject));
+        Assert.That(
+            await File.ReadAllTextAsync(fixture.ProjectPath, TestContext.CurrentContext.CancellationToken),
+            Is.EqualTo(originalProject)
+        );
     }
 
     [Test]
     public async Task HomeDirectoryBoundaryDoesNotAdoptAnUnmarkedAncestorCompose()
     {
         var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+
         Assert.That(home, Is.Not.Empty);
         Assert.That(Directory.Exists(home), Is.True);
+
         using var fixture = new DoctorWorkspace(home);
         await fixture.WriteProjectAsync();
         await fixture.WriteAsync("compose.yaml", DoctorWorkspace.Compose, TestContext.CurrentContext.CancellationToken);
@@ -75,7 +90,10 @@ internal sealed class WorkspaceCoverageRegressionTests
             Assert.That(exitCode, Is.EqualTo(1));
             Assert.That(fixture.ComposeDirectories, Is.EqualTo(new[] { fixture.ProjectDirectory }));
             Assert.That(fixture.Commands, Is.EqualTo(MissingComposeCommands));
-            Assert.That(fixture.Output.ToString(), Does.Contain("FAIL Consumer container configuration").And.Not.Contain("PASS Local consumer image"));
+            Assert.That(
+                fixture.Output.ToString(),
+                Does.Contain("FAIL Consumer container configuration").And.Not.Contain("PASS Local consumer image")
+            );
             Assert.That(File.Exists(Path.Combine(fixture.Root, "compose.yaml")), Is.True);
         }
     }
@@ -84,10 +102,20 @@ internal sealed class WorkspaceCoverageRegressionTests
     {
         private const string PackageVersion = "1.2.3";
 
-        internal static string Compose => JsonSerializer.Serialize(new
-        {
-            services = new { verify = new { image = "ghcr.io/alexyorke/sharpproof-preview@sha256:" + new string('a', 64), platform = "linux/amd64" } }
-        });
+        internal static string Compose =>
+            JsonSerializer.Serialize(
+                new
+                {
+                    services = new
+                    {
+                        verify = new
+                        {
+                            image = "ghcr.io/alexyorke/sharpproof-preview@sha256:" + new string('a', 64),
+                            platform = "linux/amd64",
+                        },
+                    },
+                }
+            );
 
         internal string Root { get; }
         internal string ProjectDirectory { get; }
@@ -109,15 +137,21 @@ internal sealed class WorkspaceCoverageRegressionTests
         {
             var token = TestContext.CurrentContext.CancellationToken;
             await File.WriteAllTextAsync(ProjectPath, "<Project />", token);
-            await File.WriteAllTextAsync(Path.Combine(ProjectDirectory, "project.assets.json"), JsonSerializer.Serialize(new
-            {
-                libraries = new Dictionary<string, object>(StringComparer.Ordinal)
-                {
-                    ["SharpProof/" + PackageVersion] = new { type = "package" },
-                    ["SharpProof.Attributes/" + PackageVersion] = new { type = "package" },
-                    ["SharpProof.Verifier/" + PackageVersion] = new { type = "package" }
-                }
-            }), token);
+            await File.WriteAllTextAsync(
+                Path.Combine(ProjectDirectory, "project.assets.json"),
+                JsonSerializer.Serialize(
+                    new
+                    {
+                        libraries = new Dictionary<string, object>(StringComparer.Ordinal)
+                        {
+                            ["SharpProof/" + PackageVersion] = new { type = "package" },
+                            ["SharpProof.Attributes/" + PackageVersion] = new { type = "package" },
+                            ["SharpProof.Verifier/" + PackageVersion] = new { type = "package" },
+                        },
+                    }
+                ),
+                token
+            );
         }
 
         internal async Task WriteAsync(string relativePath, string contents, CancellationToken cancellationToken)
@@ -132,8 +166,12 @@ internal sealed class WorkspaceCoverageRegressionTests
             return SetupDoctor.RunAsync(ProjectPath, "container", Output, RunProcessAsync, false, cancellationToken);
         }
 
-        private async Task<(int ExitCode, string Output)> RunProcessAsync(string command, string directory,
-            CancellationToken cancellationToken, params string[] arguments)
+        private async Task<(int ExitCode, string Output)> RunProcessAsync(
+            string command,
+            string directory,
+            CancellationToken cancellationToken,
+            params string[] arguments
+        )
         {
             ArgumentNullException.ThrowIfNull(command);
             ArgumentNullException.ThrowIfNull(directory);
@@ -156,13 +194,14 @@ internal sealed class WorkspaceCoverageRegressionTests
                     ["DefineConstants"] = "DEBUG;TRACE",
                     ["ProjectAssetsFile"] = Path.Combine(ProjectDirectory, "project.assets.json"),
                     ["TargetFramework"] = "net10.0",
-                    ["TargetFrameworks"] = string.Empty
+                    ["TargetFrameworks"] = string.Empty,
                 };
-                return (0, JsonSerializer.Serialize(new
-                {
-                    Properties = properties,
-                    Items = new { PackageReference = new[] { new { Identity = "SharpProof" } } }
-                }));
+                return (
+                    0,
+                    JsonSerializer.Serialize(
+                        new { Properties = properties, Items = new { PackageReference = new[] { new { Identity = "SharpProof" } } } }
+                    )
+                );
             }
 
             Assert.That(command, Is.EqualTo("docker"));
@@ -177,15 +216,23 @@ internal sealed class WorkspaceCoverageRegressionTests
                         ? (0, await File.ReadAllTextAsync(path, cancellationToken))
                         : (1, "No project-local Compose configuration exists.");
                 case "image":
-                    return (0, JsonSerializer.Serialize(new[]
-                    {
-                        new
-                        {
-                            Os = "linux",
-                            Architecture = "amd64",
-                            Config = new { Labels = new Dictionary<string, string> { ["io.sharpproof.consumer.version"] = PackageVersion } }
-                        }
-                    }));
+                    return (
+                        0,
+                        JsonSerializer.Serialize(
+                            new[]
+                            {
+                                new
+                                {
+                                    Os = "linux",
+                                    Architecture = "amd64",
+                                    Config = new
+                                    {
+                                        Labels = new Dictionary<string, string> { ["io.sharpproof.consumer.version"] = PackageVersion },
+                                    },
+                                },
+                            }
+                        )
+                    );
                 default:
                     throw new AssertionException("Unexpected setup inspection command.");
             }

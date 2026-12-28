@@ -19,8 +19,10 @@ public sealed class TargetTypedNewWorkflowTests
     {
         System.ArgumentNullException.ThrowIfNull(explicitly);
         System.ArgumentNullException.ThrowIfNull(targetTyped);
+
         var actual = await Verify(targetTyped, result);
         var expected = await Verify(explicitly, result);
+
         Assert.That(actual, Is.EqualTo(expected));
         Assert.That(actual.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven));
         if (result < 0)
@@ -35,11 +37,17 @@ public sealed class TargetTypedNewWorkflowTests
     private static async Task<(WorkerClaimOutcome Outcome, string Reason)> Verify(string body, int result)
     {
         System.ArgumentNullException.ThrowIfNull(body);
-        using var project = await ShadowTestProject.CreateAsync("using SharpProof.Attributes; public static class Subject { " +
-            "public sealed class Box { public int Value; public Box(int value) { Contract.Requires(value > 0); Value = value; } } " +
-            "private static int Read(Box box) => box.Value; " +
-            "public static int Target() { Contract.Ensures(Contract.Result<int>() == " + result + "); " + body + " } }",
-            cacheEnabled: false);
+        using var project = await ShadowTestProject.CreateAsync(
+            "using SharpProof.Attributes; public static class Subject { "
+                + "public sealed class Box { public int Value; public Box(int value) { Contract.Requires(value > 0); Value = value; } } "
+                + "private static int Read(Box box) => box.Value; "
+                + "public static int Target() { Contract.Ensures(Contract.Result<int>() == "
+                + result
+                + "); "
+                + body
+                + " } }",
+            cacheEnabled: false
+        );
         using var worker = SharpProofWorker.Create(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.Errors, Is.Empty);

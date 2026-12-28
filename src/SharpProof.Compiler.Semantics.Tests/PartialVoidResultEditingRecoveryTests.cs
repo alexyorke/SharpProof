@@ -10,6 +10,4 @@ using SharpProof.Ir;
 namespace SharpProof.Compiler.Semantics.Test;
 
 [TestFixture]
-public sealed class PartialVoidResultEditingRecoveryTests
-{
-}
+public sealed class PartialVoidResultEditingRecoveryTests { }

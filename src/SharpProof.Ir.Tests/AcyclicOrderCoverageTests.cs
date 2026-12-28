@@ -15,11 +15,15 @@ public sealed class AcyclicOrderCoverageTests
         builder.Return(entry, factory.CreateOperation("return"));
         var charges = ImmutableArray.CreateBuilder<int>();
 
-        var order = IrBlockOrder.TryCreateAcyclicOrder(builder.Build(), cost =>
-        {
-            charges.Add(cost);
-            return false;
-        }, out var failure);
+        var order = IrBlockOrder.TryCreateAcyclicOrder(
+            builder.Build(),
+            cost =>
+            {
+                charges.Add(cost);
+                return false;
+            },
+            out var failure
+        );
 
         Assert.That(order.IsDefault, Is.True);
         Assert.That(failure, Is.EqualTo(IrAcyclicOrderFailure.ResourceLimit));
@@ -74,11 +78,15 @@ public sealed class AcyclicOrderCoverageTests
         var entry = builder.CreateBlock("entry");
         builder.Return(entry, factory.CreateOperation("return"));
 
-        Assert.That(Assert.Throws<ArgumentNullException>((Action)(() =>
-            IrBlockOrder.TryCreateAcyclicOrder(null!, _ => true, out _)))!.ParamName,
-            Is.EqualTo("program"));
-        Assert.That(Assert.Throws<ArgumentNullException>((Action)(() =>
-            IrBlockOrder.TryCreateAcyclicOrder(builder.Build(), null!, out _)))!.ParamName,
-            Is.EqualTo("spend"));
+        Assert.That(
+            Assert.Throws<ArgumentNullException>((Action)(() => IrBlockOrder.TryCreateAcyclicOrder(null!, _ => true, out _)))!.ParamName,
+            Is.EqualTo("program")
+        );
+        Assert.That(
+            Assert
+                .Throws<ArgumentNullException>((Action)(() => IrBlockOrder.TryCreateAcyclicOrder(builder.Build(), null!, out _)))!
+                .ParamName,
+            Is.EqualTo("spend")
+        );
     }
 }

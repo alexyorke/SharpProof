@@ -7,6 +7,7 @@ using SharpProof.Analyzer;
 
 namespace SharpProof.Worker.Test;
 
+[TestFixture]
 public sealed class AdvisoryClauseDisplayTests
 {
     private const string Source = """
@@ -40,9 +41,12 @@ public sealed class AdvisoryClauseDisplayTests
     public async Task ActualParameterAttributeAndListNameTheParameter(bool useList)
     {
         var root = await EmittedRootAsync();
-        var parameter = root.DescendantNodes().OfType<ParameterSyntax>().Single(static node => node.Identifier.ValueText == "value" && node.AttributeLists.Count == 1);
+        var parameter = root.DescendantNodes()
+            .OfType<ParameterSyntax>()
+            .Single(static node => node.Identifier.ValueText == "value" && node.AttributeLists.Count == 1);
         var list = parameter.AttributeLists.Single();
         var location = useList ? list.GetLocation() : list.Attributes.Single().GetLocation();
+
         Assert.That(AdvisoryClauseDisplay.Text(location), Is.EqualTo("[NotNull()] value"));
     }
 
@@ -51,8 +55,11 @@ public sealed class AdvisoryClauseDisplayTests
     public async Task ActualInvocationAndNamedArgumentDisplayTheSameCondition(bool useArgument)
     {
         var root = await EmittedRootAsync();
-        var invocation = root.DescendantNodes().OfType<InvocationExpressionSyntax>().Single(static node => node.Expression is IdentifierNameSyntax { Identifier.ValueText: "Need" });
+        var invocation = root.DescendantNodes()
+            .OfType<InvocationExpressionSyntax>()
+            .Single(static node => node.Expression is IdentifierNameSyntax { Identifier.ValueText: "Need" });
         var location = useArgument ? invocation.ArgumentList.Arguments.Single().GetLocation() : invocation.GetLocation();
+
         Assert.That(AdvisoryClauseDisplay.Text(location), Is.EqualTo("value > 0"));
     }
 
@@ -61,6 +68,7 @@ public sealed class AdvisoryClauseDisplayTests
     {
         var root = await EmittedRootAsync();
         var expression = root.DescendantNodes().OfType<ReturnStatementSyntax>().Single().Expression!;
+
         Assert.That(AdvisoryClauseDisplay.Text(expression.GetLocation()), Is.EqualTo("value"));
     }
 

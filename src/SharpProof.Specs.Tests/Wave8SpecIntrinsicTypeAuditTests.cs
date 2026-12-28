@@ -20,7 +20,9 @@ public sealed class Wave8SpecIntrinsicTypeAuditTests
     public void RelabeledIntrinsicTypesAreRejectedDuringTableCreation(string shape, bool normalCompletion)
     {
         System.ArgumentNullException.ThrowIfNull(shape);
+
         var declaration = Declaration(Condition(shape, relabeled: true), normalCompletion);
+
         // The rejection must come from table creation itself, not from later instantiation.
         Assert.Throws<ArgumentException>(() => ApiSpecTable.Create([declaration]));
     }
@@ -36,11 +38,15 @@ public sealed class Wave8SpecIntrinsicTypeAuditTests
     public void CorrectIntrinsicTypesProduceBooleanConditions(string shape, bool normalCompletion)
     {
         System.ArgumentNullException.ThrowIfNull(shape);
+
         var template = ApiSpecTable.Create([Declaration(Condition(shape, relabeled: false), normalCompletion)]).Templates.Single();
         var factory = new IrFactory();
         var result = ApiSpecInstantiator.InstantiatePostconditions(template, factory, ImmutableDictionary<SpecVarId, IrTerm>.Empty);
+
         Assert.That(result.Status, Is.EqualTo(SpecInstantiationStatus.Succeeded));
+
         var condition = normalCompletion ? result.NormalCompletionCondition : result.Postconditions.Single();
+
         Assert.That(condition, Is.Not.Null);
         Assert.That(factory.GetTypeInfo(condition!.Type).Kind, Is.EqualTo(IrTypeKind.Boolean));
     }
@@ -61,7 +67,7 @@ public sealed class Wave8SpecIntrinsicTypeAuditTests
             "length" => relabeled
                 ? new SpecLengthDeclaration(new SpecStringDeclaration("x")) { Type = IrTypeKind.Boolean }
                 : Equal(new SpecLengthDeclaration(new SpecStringDeclaration("x")), new SpecIntegerDeclaration(1)),
-            _ => throw new ArgumentOutOfRangeException(nameof(shape))
+            _ => throw new ArgumentOutOfRangeException(nameof(shape)),
         };
     }
 
@@ -76,15 +82,32 @@ public sealed class Wave8SpecIntrinsicTypeAuditTests
     {
         System.ArgumentNullException.ThrowIfNull(condition);
         return new(
-            new ApiSpecTarget("wave8.term-type", "M:Wave8.Term.Target", "Wave8.Term", SpecTargetMemberKind.Method,
-                "Target", true, 0, null, [], null, [new ApiSpecAssemblyIdentity("Wave8", string.Empty)]),
+            new ApiSpecTarget(
+                "wave8.term-type",
+                "M:Wave8.Term.Target",
+                "Wave8.Term",
+                SpecTargetMemberKind.Method,
+                "Target",
+                true,
+                0,
+                null,
+                [],
+                null,
+                [new ApiSpecAssemblyIdentity("Wave8", string.Empty)]
+            ),
             new ApiSpecFacets(
                 new SpecEffectFacet(SpecEffect.Unknown, Evidence),
                 new SpecAllocationFacet(SpecAllocationBehavior.Unknown, Evidence),
-                new SpecThrowFacet(normalCompletion ? SpecThrowBehavior.MayThrow : SpecThrowBehavior.Unknown,
-                    normalCompletion ? ["System.Exception"] : [], Evidence, normalCompletion ? condition : null),
+                new SpecThrowFacet(
+                    normalCompletion ? SpecThrowBehavior.MayThrow : SpecThrowBehavior.Unknown,
+                    normalCompletion ? ["System.Exception"] : [],
+                    Evidence,
+                    normalCompletion ? condition : null
+                ),
                 new SpecNullnessFacet(SpecNullness.NotApplicable, Evidence),
-                new SpecCardinalityFacet(SpecCardinality.NotApplicable, null, Evidence)),
-            normalCompletion ? [] : [new SpecPostconditionDeclaration(condition, Evidence)]);
+                new SpecCardinalityFacet(SpecCardinality.NotApplicable, null, Evidence)
+            ),
+            normalCompletion ? [] : [new SpecPostconditionDeclaration(condition, Evidence)]
+        );
     }
 }

@@ -13,12 +13,12 @@ namespace SharpProof.Worker.Test;
 public sealed class CapturedStorageTests
 {
     private const string Helpers =
-        "using SharpProof.Attributes;\n" +
-        "public static class C { static System.Func<int> s_kept; " +
-        "static void Invoke(System.Func<int> f) { f(); } " +
-        "static void Keep(System.Func<int> f) { s_kept = f; } " +
-        "static void Retarget(System.Func<int> f) { var target = f.Target; target.GetType().GetFields()[0].SetValue(target, 100); } " +
-        "static void ThrowThenRun(System.Func<int> f) { try { throw new System.InvalidOperationException(); } finally { f(); } } ";
+        "using SharpProof.Attributes;\n"
+        + "public static class C { static System.Func<int> s_kept; "
+        + "static void Invoke(System.Func<int> f) { f(); } "
+        + "static void Keep(System.Func<int> f) { s_kept = f; } "
+        + "static void Retarget(System.Func<int> f) { var target = f.Target; target.GetType().GetFields()[0].SetValue(target, 100); } "
+        + "static void ThrowThenRun(System.Func<int> f) { try { throw new System.InvalidOperationException(); } finally { f(); } } ";
 
     private const string Claim = "public static int M(int n) { Contract.Ensures(Contract.Result<int>() == n); ";
 
@@ -29,7 +29,9 @@ public sealed class CapturedStorageTests
     public async Task CapturedValuesAreKnownWithoutAnUnknownCall(string body)
     {
         System.ArgumentNullException.ThrowIfNull(body);
+
         var result = await ResultAsync(Claim + body + " }");
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
@@ -47,7 +49,9 @@ public sealed class CapturedStorageTests
     public async Task UnknownCallsForgetCapturedValues(string body)
     {
         System.ArgumentNullException.ThrowIfNull(body);
+
         var result = await ResultAsync(Claim + body + " }");
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.Reason.ToString());
         Assert.That(result.Reason, Is.EqualTo(WorkerClaimReason.CounterexampleNotReplayable));
     }
@@ -55,12 +59,18 @@ public sealed class CapturedStorageTests
     // A filter runs before the finally blocks below its frame, and those can
     // run the delegate before the handler does, so what the filter learned
     // about a captured variable does not hold in the handler.
-    [TestCase("int x = n; System.Func<int> f = () => x; try { ThrowThenRun(f); } catch (System.InvalidOperationException) when (x == n) { return x; } return n;")]
-    [TestCase("int x = n; System.Func<int> f = () => x; try { ThrowThenRun(f); } catch (System.InvalidOperationException) { return x; } return n;")]
+    [TestCase(
+        "int x = n; System.Func<int> f = () => x; try { ThrowThenRun(f); } catch (System.InvalidOperationException) when (x == n) { return x; } return n;"
+    )]
+    [TestCase(
+        "int x = n; System.Func<int> f = () => x; try { ThrowThenRun(f); } catch (System.InvalidOperationException) { return x; } return n;"
+    )]
     public async Task FilteredHandlersDoNotKeepCapturedValues(string body)
     {
         System.ArgumentNullException.ThrowIfNull(body);
+
         var result = await ResultAsync(Claim + body + " }");
+
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
@@ -70,7 +80,9 @@ public sealed class CapturedStorageTests
     public async Task PurityFailsWhereADelegateReachesUnknownCode(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
+
         var result = await ResultAsync(member);
+
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
@@ -80,7 +92,9 @@ public sealed class CapturedStorageTests
     public async Task AnUninvokedWritingLambdaKeepsTheValue(string body)
     {
         System.ArgumentNullException.ThrowIfNull(body);
+
         var result = await ResultAsync(Claim + body + " }");
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
@@ -95,18 +109,26 @@ public sealed class CapturedStorageTests
     public async Task InvokingAWritingLambdaForgetsTheValue(string body)
     {
         System.ArgumentNullException.ThrowIfNull(body);
+
         var result = await ResultAsync("static void Set(out int value) { value = 0; } " + Claim + body + " }");
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.Reason.ToString());
         Assert.That(result.Reason, Is.EqualTo(WorkerClaimReason.CounterexampleNotReplayable));
     }
 
     // The finally below the filter runs the writing lambda before the handler.
-    [TestCase("int x = n; System.Func<int> a = () => x++; try { ThrowThenRun(a); } catch (System.InvalidOperationException) when (x == n) { return x; } return n;")]
-    [TestCase("int x = n; System.Func<int> a = () => x++; try { ThrowThenRun(a); } catch (System.InvalidOperationException) { return x; } return n;")]
+    [TestCase(
+        "int x = n; System.Func<int> a = () => x++; try { ThrowThenRun(a); } catch (System.InvalidOperationException) when (x == n) { return x; } return n;"
+    )]
+    [TestCase(
+        "int x = n; System.Func<int> a = () => x++; try { ThrowThenRun(a); } catch (System.InvalidOperationException) { return x; } return n;"
+    )]
     public async Task FilteredHandlersDoNotKeepValuesALambdaWrites(string body)
     {
         System.ArgumentNullException.ThrowIfNull(body);
+
         var result = await ResultAsync(Claim + body + " }");
+
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
@@ -115,8 +137,10 @@ public sealed class CapturedStorageTests
     [TestCase("a(); ", false)]
     public async Task ACalleesCapturedCellIsItsOwnSharedStorage(string call, bool proven)
     {
-        var result = await ResultAsync("static int Count(int n) { int x = n; System.Func<int> a = () => x++; " + call + "return x; } " +
-            Claim + "return Count(n); }");
+        var result = await ResultAsync(
+            "static int Count(int n) { int x = n; System.Func<int> a = () => x++; " + call + "return x; } " + Claim + "return Count(n); }"
+        );
+
         Assert.That(result.Outcome == WorkerClaimOutcome.Proven, Is.EqualTo(proven), result.Reason.ToString());
     }
 
@@ -126,8 +150,10 @@ public sealed class CapturedStorageTests
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
-        var claim = response.Manifest.Claims.Single(static claim => claim.CallableId.Contains("C.M", StringComparison.Ordinal) &&
-            claim.Kind is WorkerClaimKind.Postcondition or WorkerClaimKind.Effect);
+        var claim = response.Manifest.Claims.Single(static claim =>
+            claim.CallableId.Contains("C.M", StringComparison.Ordinal)
+            && claim.Kind is WorkerClaimKind.Postcondition or WorkerClaimKind.Effect
+        );
         return response.ClaimResults.Single(result => result.ClaimId == claim.ClaimId);
     }
 }

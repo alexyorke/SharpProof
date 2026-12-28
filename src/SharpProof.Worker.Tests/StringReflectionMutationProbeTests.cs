@@ -18,8 +18,10 @@ public sealed class StringReflectionMutationProbeTests
     {
         var text = new string(['a', 'b']);
         var field = typeof(string).GetField("_firstChar", BindingFlags.NonPublic | BindingFlags.Instance);
+
         Assert.That(field, Is.Not.Null);
         field!.SetValue(text, 'x');
+
         Assert.That(text, Is.EqualTo("xb"));
     }
 
@@ -33,17 +35,25 @@ public sealed class StringReflectionMutationProbeTests
     {
         var mutation = attack switch
         {
-            "character" => "typeof(string).GetField(\"_firstChar\",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic)!.SetValue(value,'X');",
-            "length" => "typeof(string).GetField(\"_stringLength\",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic)!.SetValue(value,1);",
-            _ => "ref char first=ref System.Runtime.InteropServices.MemoryMarshal.GetReference(value.AsSpan()); first='X';"
+            "character" =>
+                "typeof(string).GetField(\"_firstChar\",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic)!.SetValue(value,'X');",
+            "length" =>
+                "typeof(string).GetField(\"_stringLength\",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic)!.SetValue(value,1);",
+            _ => "ref char first=ref System.Runtime.InteropServices.MemoryMarshal.GetReference(value.AsSpan()); first='X';",
         };
-        var source = "using System; public static class Subject { public static string Run() { string x=new string('a',4); string copy=x; " +
-            "Action callback=()=>GC.KeepAlive(x); Mutate(callback); return copy; } static void Mutate(Action callback) { " +
-            "var target=callback.Target!; var field=target.GetType().GetField(\"x\",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.Public|System.Reflection.BindingFlags.NonPublic)!; " +
-            "string value=(string)field.GetValue(target)!; " + mutation + " } }";
+        var source =
+            "using System; public static class Subject { public static string Run() { string x=new string('a',4); string copy=x; "
+            + "Action callback=()=>GC.KeepAlive(x); Mutate(callback); return copy; } static void Mutate(Action callback) { "
+            + "var target=callback.Target!; var field=target.GetType().GetField(\"x\",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.Public|System.Reflection.BindingFlags.NonPublic)!; "
+            + "string value=(string)field.GetValue(target)!; "
+            + mutation
+            + " } }";
         var compilation = TestCompilation.CreateExact("StringMutationOracle", [("Subject.cs", source)]);
-        compilation = compilation.WithOptions(compilation.Options.WithOptimizationLevel(release ? OptimizationLevel.Release : OptimizationLevel.Debug));
+        compilation = compilation.WithOptions(
+            compilation.Options.WithOptimizationLevel(release ? OptimizationLevel.Release : OptimizationLevel.Debug)
+        );
         using var image = new MemoryStream();
+
         Assert.That(compilation.Emit(image).Success, Is.True);
         image.Position = 0;
         var runtime = new AssemblyLoadContext("StringMutationOracle", isCollectible: true);
@@ -64,13 +74,20 @@ public sealed class StringReflectionMutationProbeTests
             finally
             {
                 if (attack == "length" && returned is not null)
-                { SetStringLength(returned, 4); }
+                {
+                    SetStringLength(returned, 4);
+                }
                 if (lengthWindow && GCSettings.LatencyMode == GCLatencyMode.NoGCRegion)
-                { GC.EndNoGCRegion(); }
+                {
+                    GC.EndNoGCRegion();
+                }
             }
             Assert.That(observed, Is.EqualTo(expected));
         }
-        finally { runtime.Unload(); }
+        finally
+        {
+            runtime.Unload();
+        }
     }
 
     // A literal is one string object for the whole assembly. Mutating it through a callback and then rewriting the
@@ -79,13 +96,17 @@ public sealed class StringReflectionMutationProbeTests
     [TestCase(true)]
     public void ReassigningALiteralDoesNotRestoreMutatedContents(bool release)
     {
-        const string source = "using System; public static class Subject { public static string Run() { string x=\"qzjk\"; " +
-            "Action callback=()=>GC.KeepAlive(x); Mutate(callback); x=\"qzjk\"; return x; } static void Mutate(Action callback) { " +
-            "var target=callback.Target!; var field=target.GetType().GetField(\"x\",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.Public|System.Reflection.BindingFlags.NonPublic)!; " +
-            "string value=(string)field.GetValue(target)!; typeof(string).GetField(\"_firstChar\",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic)!.SetValue(value,'X'); } }";
+        const string source =
+            "using System; public static class Subject { public static string Run() { string x=\"qzjk\"; "
+            + "Action callback=()=>GC.KeepAlive(x); Mutate(callback); x=\"qzjk\"; return x; } static void Mutate(Action callback) { "
+            + "var target=callback.Target!; var field=target.GetType().GetField(\"x\",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.Public|System.Reflection.BindingFlags.NonPublic)!; "
+            + "string value=(string)field.GetValue(target)!; typeof(string).GetField(\"_firstChar\",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic)!.SetValue(value,'X'); } }";
         var compilation = TestCompilation.CreateExact("LiteralMutationOracle", [("Subject.cs", source)]);
-        compilation = compilation.WithOptions(compilation.Options.WithOptimizationLevel(release ? OptimizationLevel.Release : OptimizationLevel.Debug));
+        compilation = compilation.WithOptions(
+            compilation.Options.WithOptimizationLevel(release ? OptimizationLevel.Release : OptimizationLevel.Debug)
+        );
         using var image = new MemoryStream();
+
         Assert.That(compilation.Emit(image).Success, Is.True);
         image.Position = 0;
         var runtime = new AssemblyLoadContext("LiteralMutationOracle", isCollectible: true);
@@ -100,7 +121,9 @@ public sealed class StringReflectionMutationProbeTests
         {
             // The literal is shared by every caller of this assembly, so restore its first character before unloading.
             if (returned is not null)
-            { typeof(string).GetField("_firstChar", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(returned, 'q'); }
+            {
+                typeof(string).GetField("_firstChar", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(returned, 'q');
+            }
             runtime.Unload();
         }
     }

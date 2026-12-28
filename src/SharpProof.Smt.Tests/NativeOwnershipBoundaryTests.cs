@@ -14,13 +14,22 @@ public sealed class NativeOwnershipBoundaryTests
         owner.Dispose();
         var expression = context.MkInt(11);
 
-        Assert.Throws<ObjectDisposedException>((Action)(() => { _ = owner.Own(expression); }));
+        Assert.Throws<ObjectDisposedException>(
+            (Action)(
+                () =>
+                {
+                    _ = owner.Own(expression);
+                }
+            )
+        );
         Assert.That(owner.OwnedCount, Is.Zero);
-        var nativeObject = typeof(Z3Object).GetProperty("NativeObject",
-            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic |
-            System.Reflection.BindingFlags.Public);
+
+        var nativeObject = typeof(Z3Object).GetProperty(
+            "NativeObject",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public
+        );
+
         Assert.That(nativeObject, Is.Not.Null);
         Assert.That(nativeObject!.GetValue(expression), Is.EqualTo(IntPtr.Zero));
     }
-
 }

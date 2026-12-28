@@ -6,7 +6,4 @@ using SharpProof.Ir;
 namespace SharpProof.Compiler.Semantics.Test;
 
 [TestFixture]
-public sealed class ContractDiagnosticTextTests
-{
-
-}
+public sealed class ContractDiagnosticTextTests { }

@@ -32,7 +32,11 @@ public sealed class CompilerNestedGenericPredicateIdentityTests
     }
 
     private static async Task<(string Fingerprint, string ClaimId)> CaptureAsync(
-        string firstType, string secondType, int selectedOrdinal, int expectedValue)
+        string firstType,
+        string secondType,
+        int selectedOrdinal,
+        int expectedValue
+    )
     {
         System.ArgumentNullException.ThrowIfNull(secondType);
         System.ArgumentNullException.ThrowIfNull(firstType);
@@ -53,23 +57,29 @@ public sealed class CompilerNestedGenericPredicateIdentityTests
                     return Observed;
                 }
             }
-            """, [], filePath: "nested-generic-predicate.cs");
-        Assert.That(compilation.GetDiagnostics().Where(static diagnostic =>
-            diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+            """,
+            [],
+            filePath: "nested-generic-predicate.cs"
+        );
+        Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
 
         var tree = compilation.SyntaxTrees.Single();
         var model = compilation.GetSemanticModel(tree);
-        var rootSyntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var rootSyntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+            .DescendantNodes()
+            .OfType<MethodDeclarationSyntax>()
+            .Single();
         var owner = (IMethodSymbol)model.GetDeclaredSymbol(rootSyntax)!;
         var localSyntax = rootSyntax.DescendantNodes().OfType<LocalFunctionStatementSyntax>().Single();
         var local = (IMethodSymbol)model.GetDeclaredSymbol(localSyntax)!;
         var lambdaSyntax = rootSyntax.DescendantNodes().OfType<ParenthesizedLambdaExpressionSyntax>().Single();
         var lambda = (IAnonymousFunctionOperation)model.GetOperation(lambdaSyntax)!;
-        var clauseSyntax = rootSyntax.DescendantNodes().OfType<InvocationExpressionSyntax>()
+        var clauseSyntax = rootSyntax
+            .DescendantNodes()
+            .OfType<InvocationExpressionSyntax>()
             .Single(static syntax => syntax.Expression.ToString() == "Contract.Ensures");
         var clause = (IInvocationOperation)model.GetOperation(clauseSyntax)!;
-        var references = clause.Arguments.Single().Value.DescendantsAndSelf()
-            .OfType<IParameterReferenceOperation>().ToImmutableArray();
+        var references = clause.Arguments.Single().Value.DescendantsAndSelf().OfType<IParameterReferenceOperation>().ToImmutableArray();
         Assert.That(references, Has.Length.EqualTo(1));
         var reference = references.Single();
         Assert.That(reference.Type, Is.InstanceOf<ITypeParameterSymbol>());
@@ -118,10 +128,11 @@ public sealed class CompilerNestedGenericPredicateIdentityTests
             Assert.That(claim.Entry.Kind, Is.EqualTo(WorkerClaimKind.Postcondition));
             Assert.That(claim.Entry.Evidence, Is.EqualTo(WorkerClaimEvidence.DirectClause));
             Assert.That(claim.Entry.Ordinal, Is.Zero);
-            Assert.That(claim.Entry.ClaimId, Is.EqualTo(SemanticClaimIdentity.Create(
-                compilation.AssemblyName!, target.Entry.CallableId, fingerprint, duplicateRank: 0)));
-            Assert.That(discovery.Manifest.Claims.Select(static entry => entry.ClaimId),
-                Does.Contain(claim.Entry.ClaimId));
+            Assert.That(
+                claim.Entry.ClaimId,
+                Is.EqualTo(SemanticClaimIdentity.Create(compilation.AssemblyName!, target.Entry.CallableId, fingerprint, duplicateRank: 0))
+            );
+            Assert.That(discovery.Manifest.Claims.Select(static entry => entry.ClaimId), Does.Contain(claim.Entry.ClaimId));
         }
         return (fingerprint, claim.Entry.ClaimId);
     }

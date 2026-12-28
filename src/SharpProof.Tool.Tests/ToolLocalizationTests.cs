@@ -10,9 +10,7 @@ public sealed class ToolLocalizationTests
     [Test]
     public void ToolResourcesAreLocalizedForAllVisualStudioLocales()
     {
-        LocalizationAssertions.AssertResourceTableLocalized(
-            ToolResources.ResourceManager,
-            typeof(ToolResources));
+        LocalizationAssertions.AssertResourceTableLocalized(ToolResources.ResourceManager, typeof(ToolResources));
     }
 
     [Test]
@@ -35,8 +33,13 @@ public sealed class ToolLocalizationTests
             CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo("fr");
             using var output = new StringWriter(CultureInfo.InvariantCulture);
             using var error = new StringWriter(CultureInfo.InvariantCulture);
-            var exitCode = await ToolApplication.RunAsync(["--help"], output, error,
-                static _ => Task.FromResult("10.0.405"), TestContext.CurrentContext.CancellationToken);
+            var exitCode = await ToolApplication.RunAsync(
+                ["--help"],
+                output,
+                error,
+                static _ => Task.FromResult("10.0.405"),
+                TestContext.CurrentContext.CancellationToken
+            );
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(exitCode, Is.Zero);

@@ -23,14 +23,29 @@ public sealed class SarifAndBaselineTests
                 sourcePath,
                 [
                     ("claim-proven", WorkerClaimOutcome.Proven, WorkerClaimReason.None, []),
-                    ("claim-refuted", WorkerClaimOutcome.Refuted, WorkerClaimReason.None,
-                    [
-                        new WorkerModelValue { Variable = "parameter:0", Kind = "String", Value = "\"\\u000a\\u0009\\u0000\"" },
-                        new WorkerModelValue { Variable = "parameter:1", Kind = "Double", Value = "NaN" }
-                    ]),
-                    ("claim-unknown", WorkerClaimOutcome.Unknown, WorkerClaimReason.SolverIncomplete, [])
+                    (
+                        "claim-refuted",
+                        WorkerClaimOutcome.Refuted,
+                        WorkerClaimReason.None,
+                        [
+                            new WorkerModelValue
+                            {
+                                Variable = "parameter:0",
+                                Kind = "String",
+                                Value = "\"\\u000a\\u0009\\u0000\"",
+                            },
+                            new WorkerModelValue
+                            {
+                                Variable = "parameter:1",
+                                Kind = "Double",
+                                Value = "NaN",
+                            },
+                        ]
+                    ),
+                    ("claim-unknown", WorkerClaimOutcome.Unknown, WorkerClaimReason.SolverIncomplete, []),
                 ],
-                workerVersion: "");
+                workerVersion: ""
+            );
 
             var sarifPath = Path.Combine(root, "out", "sharpproof.sarif");
             await SarifExporter.WriteAsync(response, sarifPath, root, ct);
@@ -51,8 +66,10 @@ public sealed class SarifAndBaselineTests
                 Assert.That(driver.GetProperty("name").GetString(), Is.EqualTo("SharpProof"));
                 Assert.That(driver.GetProperty("version").GetString(), Is.EqualTo("1.0.0"));
                 var rules = driver.GetProperty("rules").EnumerateArray().ToArray();
-                Assert.That(rules.Select(static r => r.GetProperty("id").GetString()),
-                    Is.EqualTo(ImmutableArray.Create("SP0051", "SP0047", "SP0053")));
+                Assert.That(
+                    rules.Select(static r => r.GetProperty("id").GetString()),
+                    Is.EqualTo(ImmutableArray.Create("SP0051", "SP0047", "SP0053"))
+                );
                 Assert.That(rules.All(static r => !string.IsNullOrWhiteSpace(r.GetProperty("helpUri").GetString())), Is.True);
 
                 var results = run.GetProperty("results").EnumerateArray().ToArray();
@@ -63,8 +80,10 @@ public sealed class SarifAndBaselineTests
 
                 var refuted = results.Single(static r => r.GetProperty("ruleId").GetString() == "SP0051");
                 Assert.That(refuted.GetProperty("level").GetString(), Is.EqualTo("error"));
-                Assert.That(refuted.GetProperty("message").GetProperty("text").GetString(),
-                    Does.Contain("Counterexample: text = \"\\n\\t\\0\", amount = double.NaN."));
+                Assert.That(
+                    refuted.GetProperty("message").GetProperty("text").GetString(),
+                    Does.Contain("Counterexample: text = \"\\n\\t\\0\", amount = double.NaN.")
+                );
                 var physical = refuted.GetProperty("locations")[0].GetProperty("physicalLocation");
                 Assert.That(physical.GetProperty("artifactLocation").GetProperty("uri").GetString(), Is.EqualTo("src/Counter.cs"));
                 Assert.That(physical.GetProperty("region").GetProperty("startLine").GetInt32(), Is.EqualTo(10));
@@ -77,14 +96,18 @@ public sealed class SarifAndBaselineTests
             // Relative path outside baseDirectory and blank location path
             var outsideUri = SarifExporter.NormalizeArtifactUri("/other/location/File.cs", root);
             Assert.That(outsideUri, Is.EqualTo("/other/location/File.cs"));
-            Assert.That(SarifExporter.NormalizeArtifactUri(Path.Combine(root, "src", "C# Demo%2F.cs"), root),
-                Is.EqualTo("src/C%23%20Demo%252F.cs"));
-            Assert.That(SarifExporter.NormalizeArtifactUri(@"C:\Work\Source #1.cs", null),
-                Is.EqualTo("file:///C:/Work/Source%20%231.cs"));
+            Assert.That(
+                SarifExporter.NormalizeArtifactUri(Path.Combine(root, "src", "C# Demo%2F.cs"), root),
+                Is.EqualTo("src/C%23%20Demo%252F.cs")
+            );
+            Assert.That(SarifExporter.NormalizeArtifactUri(@"C:\Work\Source #1.cs", null), Is.EqualTo("file:///C:/Work/Source%20%231.cs"));
             var blankLocationResponse = CreateResponse("", [("claim-1", WorkerClaimOutcome.Proven, WorkerClaimReason.None, [])]);
             var blankSarif = SarifExporter.Serialize(blankLocationResponse);
             using var blankDoc = JsonDocument.Parse(blankSarif);
-            Assert.That(blankDoc.RootElement.GetProperty("runs")[0].GetProperty("results")[0].GetProperty("locations").GetArrayLength(), Is.Zero);
+            Assert.That(
+                blankDoc.RootElement.GetProperty("runs")[0].GetProperty("results")[0].GetProperty("locations").GetArrayLength(),
+                Is.Zero
+            );
         }
         finally
         {
@@ -106,12 +129,14 @@ public sealed class SarifAndBaselineTests
             var refutedResponse = CreateResponse("C.cs", [("c-ref", WorkerClaimOutcome.Refuted, WorkerClaimReason.None, [])]);
             Assert.Throws<InvalidOperationException>((Action)(() => BaselineRatchet.Create(refutedResponse)));
 
-            var initial = CreateResponse("C.cs",
-            [
-                ("c-proven", WorkerClaimOutcome.Proven, WorkerClaimReason.None, []),
-                ("c-legacy-1", WorkerClaimOutcome.Unknown, WorkerClaimReason.SolverIncomplete, []),
-                ("c-legacy-2", WorkerClaimOutcome.Unknown, WorkerClaimReason.ResourceLimit, [])
-            ]);
+            var initial = CreateResponse(
+                "C.cs",
+                [
+                    ("c-proven", WorkerClaimOutcome.Proven, WorkerClaimReason.None, []),
+                    ("c-legacy-1", WorkerClaimOutcome.Unknown, WorkerClaimReason.SolverIncomplete, []),
+                    ("c-legacy-2", WorkerClaimOutcome.Unknown, WorkerClaimReason.ResourceLimit, []),
+                ]
+            );
             var baseline = BaselineRatchet.Create(initial, "MyLib", "net8.0");
             var baselinePath = Path.Combine(root, "nested", "sharpproof-baseline.json");
             await BaselineRatchet.WriteAsync(baseline, baselinePath, ct);
@@ -121,12 +146,14 @@ public sealed class SarifAndBaselineTests
             Assert.That(loaded.ProvenClaimIds, Is.EqualTo(ImmutableArray.Create("c-proven")));
 
             // Same unknowns pass with 0 regressions; resolving one reports stale/resolved entry and still passes
-            var improved = CreateResponse("C.cs",
-            [
-                ("c-proven", WorkerClaimOutcome.Proven, WorkerClaimReason.None, []),
-                ("c-legacy-1", WorkerClaimOutcome.Unknown, WorkerClaimReason.SolverIncomplete, []),
-                ("c-legacy-2", WorkerClaimOutcome.Proven, WorkerClaimReason.None, [])
-            ]);
+            var improved = CreateResponse(
+                "C.cs",
+                [
+                    ("c-proven", WorkerClaimOutcome.Proven, WorkerClaimReason.None, []),
+                    ("c-legacy-1", WorkerClaimOutcome.Unknown, WorkerClaimReason.SolverIncomplete, []),
+                    ("c-legacy-2", WorkerClaimOutcome.Proven, WorkerClaimReason.None, []),
+                ]
+            );
             var passEval = BaselineRatchet.Evaluate(loaded, improved);
             using (Assert.EnterMultipleScope())
             {
@@ -140,13 +167,15 @@ public sealed class SarifAndBaselineTests
             var refutedEvaluation = BaselineRatchet.Evaluate(loaded, refutedLegacy);
             Assert.That(refutedEvaluation.RefutedClaims, Does.Contain("c-legacy-1"));
             Assert.That(refutedEvaluation.ResolvedBaselineEntries, Does.Not.Contain("c-legacy-1"));
-            var regressed = CreateResponse("C.cs",
-            [
-                ("c-proven", WorkerClaimOutcome.Unknown, WorkerClaimReason.SolverIncomplete, []),
-                ("c-legacy-1", WorkerClaimOutcome.Unknown, WorkerClaimReason.SolverIncomplete, []),
-                ("c-new-unk", WorkerClaimOutcome.Unknown, WorkerClaimReason.UnsupportedBody, []),
-                ("c-refuted", WorkerClaimOutcome.Refuted, WorkerClaimReason.None, [])
-            ]);
+            var regressed = CreateResponse(
+                "C.cs",
+                [
+                    ("c-proven", WorkerClaimOutcome.Unknown, WorkerClaimReason.SolverIncomplete, []),
+                    ("c-legacy-1", WorkerClaimOutcome.Unknown, WorkerClaimReason.SolverIncomplete, []),
+                    ("c-new-unk", WorkerClaimOutcome.Unknown, WorkerClaimReason.UnsupportedBody, []),
+                    ("c-refuted", WorkerClaimOutcome.Refuted, WorkerClaimReason.None, []),
+                ]
+            );
             var failEval = BaselineRatchet.Evaluate(loaded, regressed);
             using var summaryWriter = new StringWriter(CultureInfo.InvariantCulture);
             BaselineRatchet.WriteSummary(summaryWriter, failEval);
@@ -158,18 +187,25 @@ public sealed class SarifAndBaselineTests
                 Assert.That(failEval.NewUnknownClaims, Is.EqualTo(ImmutableArray.Create("c-new-unk")));
                 Assert.That(failEval.RegressedFromProvenClaims, Is.EqualTo(ImmutableArray.Create("c-proven")));
                 Assert.That(failEval.ResolvedBaselineEntries, Is.EqualTo(ImmutableArray.Create("c-legacy-2")));
-                Assert.That(summary, Does.Contain("REFUTED c-refuted")
-                    .And.Contain("REGRESSED PROVEN->UNKNOWN c-proven")
-                    .And.Contain("NEW UNKNOWN c-new-unk")
-                    .And.Contain("RESOLVED BASELINE c-legacy-2"));
+                Assert.That(
+                    summary,
+                    Does.Contain("REFUTED c-refuted")
+                        .And.Contain("REGRESSED PROVEN->UNKNOWN c-proven")
+                        .And.Contain("NEW UNKNOWN c-new-unk")
+                        .And.Contain("RESOLVED BASELINE c-legacy-2")
+                );
             }
 
             // Invalid baseline JSON & missing files
             Assert.Throws<InvalidDataException>((Action)(() => BaselineRatchet.Deserialize("null")));
-            Assert.Throws<InvalidDataException>((Action)(() => BaselineRatchet.Deserialize("{\"schemaVersion\": 99, \"unknownClaims\": [], \"provenClaimIds\": []}")));
+            Assert.Throws<InvalidDataException>(
+                (Action)(() => BaselineRatchet.Deserialize("{\"schemaVersion\": 99, \"unknownClaims\": [], \"provenClaimIds\": []}"))
+            );
             Assert.Throws<InvalidDataException>((Action)(() => BaselineRatchet.Deserialize("{\"schemaVersion\": 1}")));
-            await Assert.ThatAsync(async () => await BaselineRatchet.ReadAsync(Path.Combine(root, "missing.json"), ct),
-                Throws.TypeOf<FileNotFoundException>());
+            await Assert.ThatAsync(
+                async () => await BaselineRatchet.ReadAsync(Path.Combine(root, "missing.json"), ct),
+                Throws.TypeOf<FileNotFoundException>()
+            );
         }
         finally
         {
@@ -198,7 +234,10 @@ public sealed class SarifAndBaselineTests
                 ArgumentNullException.ThrowIfNull(args);
                 if (args[0] == "msbuild")
                 {
-                    return (0, """{"Properties":{"TargetFrameworks":"net8.0;net10.0"},"Items":{"PackageReference":[{"Identity":"SharpProof"}]}}""");
+                    return (
+                        0,
+                        """{"Properties":{"TargetFrameworks":"net8.0;net10.0"},"Items":{"PackageReference":[{"Identity":"SharpProof"}]}}"""
+                    );
                 }
                 if (produceResult)
                 {
@@ -207,18 +246,44 @@ public sealed class SarifAndBaselineTests
                     var target = Directory.CreateDirectory(Path.Combine(Path.GetDirectoryName(path)!, "net10.0"));
                     var reason = outcome == WorkerClaimOutcome.Unknown ? WorkerClaimReason.SolverIncomplete : WorkerClaimReason.None;
                     var response = CreateResponse("C.cs", [("claim", outcome, reason, [])]);
-                    await File.WriteAllTextAsync(Path.Combine(target.FullName, Path.GetFileName(path)), WorkerProtocolJson.SerializeResponse(response), token);
+                    await File.WriteAllTextAsync(
+                        Path.Combine(target.FullName, Path.GetFileName(path)),
+                        WorkerProtocolJson.SerializeResponse(response),
+                        token
+                    );
                 }
                 return buildFailed ? (1, "Compilation failed") : (0, "ok");
             }
 
-            var write = await VerifyCommand.RunAsync(project, null, "net10.0", null, null, false, null, Run, ct, writeBaselinePath: baseline);
+            var write = await VerifyCommand.RunAsync(
+                project,
+                null,
+                "net10.0",
+                null,
+                null,
+                false,
+                null,
+                Run,
+                ct,
+                writeBaselinePath: baseline
+            );
             Assert.That(write.ExitCode, Is.Zero, write.Message);
             Assert.That(File.Exists(baseline), Is.True);
             var original = await File.ReadAllTextAsync(baseline, ct);
             buildFailed = true;
             outcome = WorkerClaimOutcome.Unknown;
-            var failed = await VerifyCommand.RunAsync(project, null, "net10.0", null, null, false, null, Run, ct, writeBaselinePath: baseline);
+            var failed = await VerifyCommand.RunAsync(
+                project,
+                null,
+                "net10.0",
+                null,
+                null,
+                false,
+                null,
+                Run,
+                ct,
+                writeBaselinePath: baseline
+            );
             Assert.That(failed.ExitCode, Is.EqualTo(1), failed.Message);
             Assert.That(await File.ReadAllTextAsync(baseline, ct), Is.EqualTo(original));
             buildFailed = false;
@@ -231,7 +296,10 @@ public sealed class SarifAndBaselineTests
             var ambiguous = await VerifyCommand.RunAsync(project, null, null, null, null, false, null, Run, ct, baselinePath: baseline);
             Assert.That(ambiguous.Message, Does.Contain("--framework"));
         }
-        finally { root.Delete(recursive: true); }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
     }
 
     [Test]
@@ -245,11 +313,13 @@ public sealed class SarifAndBaselineTests
             var resultPath = Path.Combine(root, "result.json");
             var sarifPath = Path.Combine(root, "out.sarif");
             var baselinePath = Path.Combine(root, "baseline.json");
-            var initial = CreateResponse(Path.Combine(root, "C.cs"),
-            [
-                ("c-proven", WorkerClaimOutcome.Proven, WorkerClaimReason.None, []),
-                ("c-unk", WorkerClaimOutcome.Unknown, WorkerClaimReason.SolverIncomplete, [])
-            ]);
+            var initial = CreateResponse(
+                Path.Combine(root, "C.cs"),
+                [
+                    ("c-proven", WorkerClaimOutcome.Proven, WorkerClaimReason.None, []),
+                    ("c-unk", WorkerClaimOutcome.Unknown, WorkerClaimReason.SolverIncomplete, []),
+                ]
+            );
             await File.WriteAllTextAsync(resultPath, WorkerProtocolJson.SerializeResponse(initial), ct);
 
             // baseline --write + --sarif via DeveloperCommands
@@ -257,7 +327,10 @@ public sealed class SarifAndBaselineTests
             using var stderr = new StringWriter();
             var writeExit = await DeveloperCommands.RunAsync(
                 ["baseline", "--result", resultPath, "--write", baselinePath, "--sarif", sarifPath],
-                stdout, stderr, ct);
+                stdout,
+                stderr,
+                ct
+            );
             Assert.That(writeExit, Is.Zero, stderr.ToString());
             Assert.That(File.Exists(baselinePath), Is.True);
             Assert.That(File.Exists(sarifPath), Is.True);
@@ -271,46 +344,69 @@ public sealed class SarifAndBaselineTests
                 ClaimResults = [],
                 RunStatus = WorkerRunStatus.Failed,
                 FailureReason = WorkerRunFailureReason.InputUnavailable,
-                Errors = [new() { Code = "input.unavailable", Message = "fixture failure" }]
+                Errors = [new() { Code = "input.unavailable", Message = "fixture failure" }],
             };
             WorkerProtocolJson.SealManifest(failed.Manifest);
             await File.WriteAllTextAsync(failedPath, WorkerProtocolJson.SerializeResponse(failed), ct);
-            Assert.That(await DeveloperCommands.RunAsync(
-                ["baseline", "--result", failedPath, "--write", baselinePath], stdout, stderr, ct), Is.Not.Zero);
+            Assert.That(
+                await DeveloperCommands.RunAsync(["baseline", "--result", failedPath, "--write", baselinePath], stdout, stderr, ct),
+                Is.Not.Zero
+            );
             Assert.That(await File.ReadAllTextAsync(baselinePath, ct), Is.EqualTo(originalBaseline));
-            Assert.That(await DeveloperCommands.RunAsync(
-                ["baseline", "--result", failedPath, "--check", baselinePath], stdout, stderr, ct), Is.Not.Zero);
+            Assert.That(
+                await DeveloperCommands.RunAsync(["baseline", "--result", failedPath, "--check", baselinePath], stdout, stderr, ct),
+                Is.Not.Zero
+            );
             Assert.That(stdout.ToString(), Does.Not.Contain("RESOLVED BASELINE"));
 
             // baseline --check passes on identical result
             var checkPass = await DeveloperCommands.RunAsync(
                 ["baseline", "--result", resultPath, "--check", baselinePath],
-                stdout, stderr, ct);
+                stdout,
+                stderr,
+                ct
+            );
             Assert.That(checkPass, Is.Zero);
 
             // baseline --check fails on newly introduced unknown
-            var regressed = CreateResponse(Path.Combine(root, "C.cs"),
-            [
-                ("c-proven", WorkerClaimOutcome.Proven, WorkerClaimReason.None, []),
-                ("c-unk", WorkerClaimOutcome.Unknown, WorkerClaimReason.SolverIncomplete, []),
-                ("c-new", WorkerClaimOutcome.Unknown, WorkerClaimReason.ResourceLimit, [])
-            ]);
+            var regressed = CreateResponse(
+                Path.Combine(root, "C.cs"),
+                [
+                    ("c-proven", WorkerClaimOutcome.Proven, WorkerClaimReason.None, []),
+                    ("c-unk", WorkerClaimOutcome.Unknown, WorkerClaimReason.SolverIncomplete, []),
+                    ("c-new", WorkerClaimOutcome.Unknown, WorkerClaimReason.ResourceLimit, []),
+                ]
+            );
             var regressedResultPath = Path.Combine(root, "regressed.json");
             await File.WriteAllTextAsync(regressedResultPath, WorkerProtocolJson.SerializeResponse(regressed), ct);
             var checkFail = await DeveloperCommands.RunAsync(
                 ["baseline", "--result", regressedResultPath, "--check", baselinePath],
-                stdout, stderr, ct);
+                stdout,
+                stderr,
+                ct
+            );
             Assert.That(checkFail, Is.EqualTo(1));
 
             // baseline validation errors (neither or both --write/--check)
             Assert.That(await DeveloperCommands.RunAsync(["baseline", "--result", resultPath], stdout, stderr, ct), Is.EqualTo(2));
-            Assert.That(await DeveloperCommands.RunAsync(["baseline", "--result", resultPath, "--write", baselinePath, "--check", baselinePath], stdout, stderr, ct), Is.EqualTo(2));
+            Assert.That(
+                await DeveloperCommands.RunAsync(
+                    ["baseline", "--result", resultPath, "--write", baselinePath, "--check", baselinePath],
+                    stdout,
+                    stderr,
+                    ct
+                ),
+                Is.EqualTo(2)
+            );
 
             // explain --sarif exports SARIF 2.1.0
             var explainSarif = Path.Combine(root, "explain.sarif");
             var explainExit = await DeveloperCommands.RunAsync(
                 ["explain", "--result", resultPath, "--only-failures", "--sarif", explainSarif],
-                stdout, stderr, ct);
+                stdout,
+                stderr,
+                ct
+            );
             Assert.That(explainExit, Is.Zero);
             Assert.That(File.Exists(explainSarif), Is.True);
             using var filtered = JsonDocument.Parse(await File.ReadAllTextAsync(explainSarif, ct));
@@ -320,18 +416,41 @@ public sealed class SarifAndBaselineTests
 
             // verify command with --sarif, --write-baseline, --baseline
             var projectPath = Path.Combine(root, "App.csproj");
-            await File.WriteAllTextAsync(projectPath, "<Project Sdk=\"Microsoft.NET.Sdk\"><ItemGroup><PackageReference Include=\"SharpProof\" Version=\"1.0.0\" /></ItemGroup></Project>", ct);
+            await File.WriteAllTextAsync(
+                projectPath,
+                "<Project Sdk=\"Microsoft.NET.Sdk\"><ItemGroup><PackageReference Include=\"SharpProof\" Version=\"1.0.0\" /></ItemGroup></Project>",
+                ct
+            );
 
-            await Assert.ThatAsync(async () =>
-                await VerifyCommand.RunAsync(projectPath, null, null, null, null, false, null, (_, _, _, _, _) => Task.FromResult((0, "")), ct,
-                    baselinePath: baselinePath, writeBaselinePath: baselinePath),
-                Throws.TypeOf<ArgumentException>());
+            await Assert.ThatAsync(
+                async () =>
+                    await VerifyCommand.RunAsync(
+                        projectPath,
+                        null,
+                        null,
+                        null,
+                        null,
+                        false,
+                        null,
+                        (_, _, _, _, _) => Task.FromResult((0, "")),
+                        ct,
+                        baselinePath: baselinePath,
+                        writeBaselinePath: baselinePath
+                    ),
+                Throws.TypeOf<ArgumentException>()
+            );
 
             var verifyWriteBaseline = Path.Combine(root, "verify-baseline.json");
             var verifySarif = Path.Combine(root, "verify.sarif");
             string[]? capturedArgs = null;
             var writeRun = await VerifyCommand.RunAsync(
-                projectPath, null, null, null, null, false, null,
+                projectPath,
+                null,
+                null,
+                null,
+                null,
+                false,
+                null,
                 async (_, _, _, token, args) =>
                 {
                     if (args[0] == "msbuild")
@@ -346,14 +465,21 @@ public sealed class SarifAndBaselineTests
                 },
                 ct,
                 sarifPath: verifySarif,
-                writeBaselinePath: verifyWriteBaseline);
+                writeBaselinePath: verifyWriteBaseline
+            );
             Assert.That(writeRun.ExitCode, Is.Zero);
             Assert.That(capturedArgs, Does.Contain("-p:SharpProofVerifyPolicy=warn-on-unknown"));
             Assert.That(capturedArgs, Does.Contain("-p:SharpProofVerifySarifFile=" + Path.GetFullPath(verifySarif)));
             Assert.That(File.Exists(verifyWriteBaseline), Is.True);
 
             var checkPassRun = await VerifyCommand.RunAsync(
-                projectPath, null, null, null, null, false, null,
+                projectPath,
+                null,
+                null,
+                null,
+                null,
+                false,
+                null,
                 async (_, _, _, token, args) =>
                 {
                     if (args[0] == "msbuild")
@@ -361,15 +487,26 @@ public sealed class SarifAndBaselineTests
                         return (0, """{"Items":{"PackageReference":[{"Identity":"SharpProof"}]}}""");
                     }
                     var resultArg = args.Single(static a => a.StartsWith("-p:SharpProofVerifyResultFile=", StringComparison.Ordinal));
-                    await File.WriteAllTextAsync(resultArg["-p:SharpProofVerifyResultFile=".Length..], WorkerProtocolJson.SerializeResponse(initial), token);
+                    await File.WriteAllTextAsync(
+                        resultArg["-p:SharpProofVerifyResultFile=".Length..],
+                        WorkerProtocolJson.SerializeResponse(initial),
+                        token
+                    );
                     return (0, "ok");
                 },
                 ct,
-                baselinePath: verifyWriteBaseline);
+                baselinePath: verifyWriteBaseline
+            );
             Assert.That(checkPassRun.ExitCode, Is.Zero);
 
             var checkFailRun = await VerifyCommand.RunAsync(
-                projectPath, null, null, null, null, false, null,
+                projectPath,
+                null,
+                null,
+                null,
+                null,
+                false,
+                null,
                 async (_, _, _, token, args) =>
                 {
                     if (args[0] == "msbuild")
@@ -377,11 +514,16 @@ public sealed class SarifAndBaselineTests
                         return (0, """{"Items":{"PackageReference":[{"Identity":"SharpProof"}]}}""");
                     }
                     var resultArg = args.Single(static a => a.StartsWith("-p:SharpProofVerifyResultFile=", StringComparison.Ordinal));
-                    await File.WriteAllTextAsync(resultArg["-p:SharpProofVerifyResultFile=".Length..], WorkerProtocolJson.SerializeResponse(regressed), token);
+                    await File.WriteAllTextAsync(
+                        resultArg["-p:SharpProofVerifyResultFile=".Length..],
+                        WorkerProtocolJson.SerializeResponse(regressed),
+                        token
+                    );
                     return (0, "ok");
                 },
                 ct,
-                baselinePath: verifyWriteBaseline);
+                baselinePath: verifyWriteBaseline
+            );
             Assert.That(checkFailRun.ExitCode, Is.EqualTo(1));
 
             // Help texts include verify and baseline
@@ -397,7 +539,11 @@ public sealed class SarifAndBaselineTests
         }
     }
 
-    [TestCase("String", "\"\\u000a\\u000d\\u0009\\u0000\\u0007\\u0008\\u000c\\u000b\\\"\\\\\\u001b\\ud83d\\ude00a\"", "\"\\n\\r\\t\\0\\a\\b\\f\\v\\\"\\\\\\u001b\\ud83d\\ude00a\"")]
+    [TestCase(
+        "String",
+        "\"\\u000a\\u000d\\u0009\\u0000\\u0007\\u0008\\u000c\\u000b\\\"\\\\\\u001b\\ud83d\\ude00a\"",
+        "\"\\n\\r\\t\\0\\a\\b\\f\\v\\\"\\\\\\u001b\\ud83d\\ude00a\""
+    )]
     [TestCase("String", "\"bad", "\"bad")]
     [TestCase("String", "\"\\invalid\"", "\"\\invalid\"")]
     [TestCase("Char", "10", "'\\n'")]
@@ -418,14 +564,24 @@ public sealed class SarifAndBaselineTests
         ArgumentNullException.ThrowIfNull(kind);
         ArgumentNullException.ThrowIfNull(raw);
         ArgumentNullException.ThrowIfNull(expected);
-        var formatted = VerificationReport.FormatModelValue(new WorkerModelValue { Variable = "x", Kind = kind, Value = raw });
+
+        var formatted = VerificationReport.FormatModelValue(
+            new WorkerModelValue
+            {
+                Variable = "x",
+                Kind = kind,
+                Value = raw,
+            }
+        );
+
         Assert.That(formatted, Is.EqualTo(expected));
     }
 
     private static WorkerVerifyResponse CreateResponse(
         string path,
         (string ClaimId, WorkerClaimOutcome Outcome, WorkerClaimReason Reason, ImmutableArray<WorkerModelValue> Model)[] entries,
-        string workerVersion = "1.0.0-test")
+        string workerVersion = "1.0.0-test"
+    )
     {
         var manifest = new WorkerClaimManifest
         {
@@ -436,22 +592,35 @@ public sealed class SarifAndBaselineTests
                     CallableId = "M:Counter.Check(System.String,System.Double)",
                     SelectedFeatures = [WorkerSelectedFeature.Contracts],
                     SelectionReasons = [WorkerSelectionReason.DiscoveredPostcondition],
-                    Location = new WorkerSourceLocation { Path = path, Line = 5, Column = 5 },
-                    ClaimIds = [.. entries.Select(static e => e.ClaimId)]
-                }
+                    Location = new WorkerSourceLocation
+                    {
+                        Path = path,
+                        Line = 5,
+                        Column = 5,
+                    },
+                    ClaimIds = [.. entries.Select(static e => e.ClaimId)],
+                },
             ],
             Claims =
             [
-                .. entries.Select((e, index) => new WorkerClaimManifestEntry
-                {
-                    ClaimId = e.ClaimId,
-                    CallableId = "M:Counter.Check(System.String,System.Double)",
-                    Ordinal = index,
-                    Kind = WorkerClaimKind.Postcondition,
-                    Evidence = WorkerClaimEvidence.DirectClause,
-                    Location = new WorkerSourceLocation { Path = path, Line = 10, Column = 9 }
-                })
-            ]
+                .. entries.Select(
+                    (e, index) =>
+                        new WorkerClaimManifestEntry
+                        {
+                            ClaimId = e.ClaimId,
+                            CallableId = "M:Counter.Check(System.String,System.Double)",
+                            Ordinal = index,
+                            Kind = WorkerClaimKind.Postcondition,
+                            Evidence = WorkerClaimEvidence.DirectClause,
+                            Location = new WorkerSourceLocation
+                            {
+                                Path = path,
+                                Line = 10,
+                                Column = 9,
+                            },
+                        }
+                ),
+            ],
         };
         WorkerProtocolJson.SealManifest(manifest);
         return new WorkerVerifyResponse
@@ -471,8 +640,8 @@ public sealed class SarifAndBaselineTests
                         : WorkerCallableCoverage.Complete,
                     Reason = entries.Any(static e => e.Outcome == WorkerClaimOutcome.Unknown)
                         ? WorkerCallableCoverageReason.SemanticUnknown
-                        : WorkerCallableCoverageReason.None
-                }
+                        : WorkerCallableCoverageReason.None,
+                },
             ],
             ClaimResults =
             [
@@ -482,23 +651,15 @@ public sealed class SarifAndBaselineTests
                     Outcome = e.Outcome,
                     Reason = e.Reason,
                     Model = e.Model,
-                    Presentation = new WorkerCallablePresentation
-                    {
-                        Name = "Counter.Check",
-                        ParameterNames = ["text", "amount"]
-                    }
-                })
+                    Presentation = new WorkerCallablePresentation { Name = "Counter.Check", ParameterNames = ["text", "amount"] },
+                }),
             ],
             Summary = new WorkerVerificationSummary
             {
                 CacheStatus = WorkerCacheStatus.Disabled,
-                Versions = new WorkerVersionSummary
-                {
-                    WorkerVersion = workerVersion,
-                    ApiSpecVersion = "1.0.0-test"
-                },
-                Budgets = new WorkerBudgets()
-            }
+                Versions = new WorkerVersionSummary { WorkerVersion = workerVersion, ApiSpecVersion = "1.0.0-test" },
+                Budgets = new WorkerBudgets(),
+            },
         };
     }
 }

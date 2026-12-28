@@ -28,6 +28,7 @@ public sealed class CalendarValueSpecificationTests
     public async Task DocumentedPureCalendarMembersProvePurity(string member)
     {
         var result = await VerifyPurityAsync(member);
+
         Assert.That(result.Outcome, Is.TypeOf<ProvenOutcome>(), result.Reason.ToString());
     }
 
@@ -40,6 +41,7 @@ public sealed class CalendarValueSpecificationTests
     public async Task AStaticWriteBesideACatalogedComparisonIsAViolation(string member, bool replayable)
     {
         var result = await VerifyPurityAsync(member);
+
         Assert.That(result.Outcome, replayable ? Is.TypeOf<RefutedOutcome>() : Is.Null, result.Reason.ToString());
     }
 
@@ -48,7 +50,9 @@ public sealed class CalendarValueSpecificationTests
     // formatting, a lifted uncataloged operator, and a generic-math
     // operator. None may prove, and none has a definite violation.
     [TestCase("[EnforcePure] public static bool Target(DateTimeOffset a, DateTimeOffset b) => a > b;")]
-    [TestCase("[EnforcePure] public static bool Target(DateTimeOffset a, DateTimeOffset b) { var later = a > b; s_mark = 1; return later; }")]
+    [TestCase(
+        "[EnforcePure] public static bool Target(DateTimeOffset a, DateTimeOffset b) { var later = a > b; s_mark = 1; return later; }"
+    )]
     [TestCase("[EnforcePure] public static DateTime Target(int year) => new DateTime(year, 1, 1);")]
     [TestCase("[EnforcePure] public static TimeSpan Target(DateTime a, DateTime b) => a - b;")]
     [TestCase("[EnforcePure] public static int Target() => DateTime.UtcNow.Day;")]
@@ -58,6 +62,7 @@ public sealed class CalendarValueSpecificationTests
     public async Task UnmodeledCalendarAndOperatorFormsStayUnknown(string member)
     {
         var result = await VerifyPurityAsync(member);
+
         Assert.That(result.Outcome, Is.Not.TypeOf<ProvenOutcome>().And.Not.TypeOf<RefutedOutcome>(), result.Reason.ToString());
     }
 
@@ -65,18 +70,29 @@ public sealed class CalendarValueSpecificationTests
     [Test]
     public async Task SourceReadonlyStructOperatorIsInlined()
     {
-        var result = await VerifyPurityAsync("[EnforcePure] public static bool Target(Money a, Money b) => a > b; } public readonly struct Money { public readonly int Cents; " +
-            "public static bool operator >(Money a, Money b) => a.Cents > b.Cents; public static bool operator <(Money a, Money b) => a.Cents < b.Cents;");
+        var result = await VerifyPurityAsync(
+            "[EnforcePure] public static bool Target(Money a, Money b) => a > b; } public readonly struct Money { public readonly int Cents; "
+                + "public static bool operator >(Money a, Money b) => a.Cents > b.Cents; public static bool operator <(Money a, Money b) => a.Cents < b.Cents;"
+        );
+
         Assert.That(result.Outcome, Is.TypeOf<ProvenOutcome>(), result.Reason.ToString());
     }
 
     private static async Task<PassiveCallableCheckResult> VerifyPurityAsync(string member)
     {
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(Prefix + member + " }");
-        CompilerManifestArtifactJson.DeserializePrepared(CompilerManifestArtifactJson.SerializeProducerValidated(artifact,
-            cancellationToken: TestContext.CurrentContext.CancellationToken), out var preparations,
-            cancellationToken: TestContext.CurrentContext.CancellationToken);
-        return await NativeEffectSiteVerifier.VerifyPurityAsync(preparations.Single(), new WorkerBudgets(),
-            cancellationToken: TestContext.CurrentContext.CancellationToken);
+        CompilerManifestArtifactJson.DeserializePrepared(
+            CompilerManifestArtifactJson.SerializeProducerValidated(
+                artifact,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            ),
+            out var preparations,
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+        return await NativeEffectSiteVerifier.VerifyPurityAsync(
+            preparations.Single(),
+            new WorkerBudgets(),
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
     }
 }

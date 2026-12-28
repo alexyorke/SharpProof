@@ -7,8 +7,7 @@ namespace SharpProof.Analyzer.Test;
 [TestFixture]
 public sealed class ContractForMismatchAnalyzerTests
 {
-    private static readonly ImmutableArray<string> DiagnosticIds =
-        ["SPCF0001", "SPCF0004", "SPCF0005", "SPCF0006", "SPCF0008"];
+    private static readonly ImmutableArray<string> DiagnosticIds = ["SPCF0001", "SPCF0004", "SPCF0005", "SPCF0006", "SPCF0008"];
 
     // The static member and the instance member take the same companion form.
     [Test]
@@ -17,7 +16,8 @@ public sealed class ContractForMismatchAnalyzerTests
         await AssertReports(
             "public sealed class Target { public static int Map(Target receiver, int value) => value; public int Map(int value) => value; }",
             "public static int Map(Target receiver, int value) => value;",
-            "SPCF0006");
+            "SPCF0006"
+        );
     }
 
     [Test]
@@ -26,7 +26,8 @@ public sealed class ContractForMismatchAnalyzerTests
         await AssertReports(
             "public static class Target { public static int Map(int value) => value; }",
             "public static int Map(int value) => value; public static int Extra(int value) => value;",
-            "SPCF0005");
+            "SPCF0005"
+        );
     }
 
     [Test]
@@ -35,7 +36,8 @@ public sealed class ContractForMismatchAnalyzerTests
         await AssertReports(
             "public static class Target { public static int Map(int value) => value; }",
             "public static int Map(int value) { var copy = value; Contract.Requires(copy > 0); return copy; }",
-            "SPCF0008");
+            "SPCF0008"
+        );
     }
 
     [TestCase("typeof(int[])")]
@@ -44,7 +46,9 @@ public sealed class ContractForMismatchAnalyzerTests
     {
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
             "using SharpProof.Attributes; [ContractFor(" + target + ")] public static class Contracts { }",
-            mode: "CONTRACTS", enabledIds: DiagnosticIds);
+            mode: "CONTRACTS",
+            enabledIds: DiagnosticIds
+        );
 
         AnalyzerTestHost.AssertIds(diagnostics, ["SPCF0001"]);
     }
@@ -54,7 +58,9 @@ public sealed class ContractForMismatchAnalyzerTests
         System.ArgumentNullException.ThrowIfNull(target);
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
             "using SharpProof.Attributes; " + target + " [ContractFor(typeof(Target))] public static class Contracts { " + members + " }",
-            mode: "CONTRACTS", enabledIds: DiagnosticIds);
+            mode: "CONTRACTS",
+            enabledIds: DiagnosticIds
+        );
 
         Assert.That(diagnostics.Select(static diagnostic => diagnostic.Id), Does.Contain(id));
     }

@@ -6,30 +6,29 @@ internal static class ContractIntrinsicValidationFixtures
     {
         System.ArgumentNullException.ThrowIfNull(typeName);
         return $$"""
-        namespace SharpProof.Attributes {
-            public static class Contract {
-                public static void Requires(bool condition) {
-                    System.Console.WriteLine(condition);
-                }
-                public static void Ensures(bool condition) {
-                    System.Console.WriteLine(condition);
-                }
-                public static void Assume(bool condition) {
-                    System.Console.WriteLine(condition);
+            namespace SharpProof.Attributes {
+                public static class Contract {
+                    public static void Requires(bool condition) {
+                        System.Console.WriteLine(condition);
+                    }
+                    public static void Ensures(bool condition) {
+                        System.Console.WriteLine(condition);
+                    }
+                    public static void Assume(bool condition) {
+                        System.Console.WriteLine(condition);
+                    }
                 }
             }
-        }
-        public static class {{typeName}} {
-            public static int Read(int value) {
-                SharpProof.Attributes.Contract.Ensures(value > 0);
-                return value;
+            public static class {{typeName}} {
+                public static int Read(int value) {
+                    SharpProof.Attributes.Contract.Ensures(value > 0);
+                    return value;
+                }
             }
-        }
-        """;
+            """;
     }
 
-    internal const string DirectContract =
-        """
+    internal const string DirectContract = """
         using SharpProof.Attributes;
 
         public static class Target {
@@ -41,8 +40,7 @@ internal static class ContractIntrinsicValidationFixtures
         }
         """;
 
-    internal const string CompanionContract =
-        """
+    internal const string CompanionContract = """
         using SharpProof.Attributes;
 
         public interface Target {
@@ -59,8 +57,7 @@ internal static class ContractIntrinsicValidationFixtures
         }
         """;
 
-    internal const string IndirectIntrinsicCalls =
-        """
+    internal const string IndirectIntrinsicCalls = """
         using System;
         using SharpProof.Attributes;
 

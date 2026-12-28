@@ -10,9 +10,7 @@ public sealed class BuildTaskLocalizationTests
     [Test]
     public void BuildTaskResourcesAreLocalizedForAllVisualStudioLocales()
     {
-        LocalizationAssertions.AssertResourceTableLocalized(
-            BuildTaskResources.ResourceManager,
-            typeof(BuildTaskResources));
+        LocalizationAssertions.AssertResourceTableLocalized(BuildTaskResources.ResourceManager, typeof(BuildTaskResources));
     }
 
     [Test]

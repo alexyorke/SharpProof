@@ -49,18 +49,24 @@ public sealed class OrdinaryCompilerClrTypeMatcherTests
     [TestCase("Nominal", false, true)]
     [TestCase("Enumeration", false, true)]
     [TestCase("Dynamic", false, false, TestName = "ActualDynamicClrProjectionRemainsConservative")]
-    public void ActualSameEmissionParameterTypesKeepTheExistingMatchingRules(
-        string methodName, bool stringChoice, bool expectedMatch)
+    public void ActualSameEmissionParameterTypesKeepTheExistingMatchingRules(string methodName, bool stringChoice, bool expectedMatch)
     {
         System.ArgumentNullException.ThrowIfNull(methodName);
+
         var compilation = AnalyzerGateHost.CreateCompilation(Source, "OrdinaryCompilerClrTypes");
+
         Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+
         var owner = compilation.GetTypeByMetadataName("OrdinaryTypes.Shapes")!;
         var symbol = owner.GetMembers(methodName).OfType<IMethodSymbol>().Single();
         var sourceType = symbol.Parameters[0].Type;
         var choice = stringChoice ? typeof(string) : typeof(int);
 
-        using var image = NativeSourceEmission.EmitImage(compilation, "Compiler CLR type source did not compile: ", TestContext.CurrentContext.CancellationToken);
+        using var image = NativeSourceEmission.EmitImage(
+            compilation,
+            "Compiler CLR type source did not compile: ",
+            TestContext.CurrentContext.CancellationToken
+        );
         var context = new AssemblyLoadContext("ordinary-compiler-clr-types-" + Guid.NewGuid().ToString("N"), isCollectible: true);
         try
         {
@@ -81,12 +87,25 @@ public sealed class OrdinaryCompilerClrTypeMatcherTests
             {
                 Assert.That(sourceType.TypeKind, Is.EqualTo(TypeKind.Dynamic));
                 Assert.That(runtimeType, Is.EqualTo(typeof(object)));
-                Assert.That(method.GetParameters()[0].GetCustomAttributesData().Select(static attribute => attribute.AttributeType.FullName),
-                    Does.Contain("System.Runtime.CompilerServices.DynamicAttribute"));
+                Assert.That(
+                    method.GetParameters()[0].GetCustomAttributesData().Select(static attribute => attribute.AttributeType.FullName),
+                    Does.Contain("System.Runtime.CompilerServices.DynamicAttribute")
+                );
             }
-            TestContext.Out.WriteLine("actual-compiler-clr: " + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Source))) +
-                " " + symbol.GetDocumentationCommentId() + " source=" + sourceType.ToDisplayString() +
-                " runtime=" + runtimeType + " choice=" + choice + " matches=" + expectedMatch);
+            TestContext.Out.WriteLine(
+                "actual-compiler-clr: "
+                    + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Source)))
+                    + " "
+                    + symbol.GetDocumentationCommentId()
+                    + " source="
+                    + sourceType.ToDisplayString()
+                    + " runtime="
+                    + runtimeType
+                    + " choice="
+                    + choice
+                    + " matches="
+                    + expectedMatch
+            );
         }
         finally
         {

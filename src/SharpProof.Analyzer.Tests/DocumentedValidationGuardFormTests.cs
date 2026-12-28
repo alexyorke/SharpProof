@@ -82,7 +82,10 @@ public sealed class DocumentedValidationGuardFormTests
     [TestCase("System.ArgumentOutOfRangeException.ThrowIfNegative(Field);", null)]
     [TestCase("System.ArgumentOutOfRangeException.ThrowIfNegative(Prop);", null)]
     [TestCase("System.ArgumentOutOfRangeException.ThrowIfLessThan(value, Limit);", null)]
-    [TestCase("System.Func<int> f = () => { if (value < 1) throw new System.ArgumentOutOfRangeException(nameof(value)); return 1; };", null)]
+    [TestCase(
+        "System.Func<int> f = () => { if (value < 1) throw new System.ArgumentOutOfRangeException(nameof(value)); return 1; };",
+        null
+    )]
     [TestCase("if (Prop < 1) throw new System.ArgumentOutOfRangeException(nameof(value));", null)]
     [TestCase("if (value % 2 == 1) throw new System.ArgumentOutOfRangeException(nameof(value));", null)]
     [TestCase("if (value is < 1 or > 5) throw new System.ArgumentOutOfRangeException(nameof(value));", null)]
@@ -99,10 +102,13 @@ public sealed class DocumentedValidationGuardFormTests
     [TestCase("System.ArgumentOutOfRangeException.ThrowIfGreaterThan<long>(value, 100);", "at most 100")]
     public async Task IntegralGuardAdmitsExactlyTheValuesItLetsThrough(string guard, string? admitted)
     {
-        var source = IntBody.Replace("GUARD", guard, StringComparison.Ordinal).Replace(
-            "public static class Fixture {",
-            "public static class Fixture {\n    private static readonly int Limit = 1;\n    private static int Field = 1;\n    private static int Prop { get; set; }\n    private static int Other() => 1;\n    private static System.Exception Make() => new System.ArgumentException();\n    private static bool Check(int v) => v > 0;",
-            StringComparison.Ordinal);
+        var source = IntBody
+            .Replace("GUARD", guard, StringComparison.Ordinal)
+            .Replace(
+                "public static class Fixture {",
+                "public static class Fixture {\n    private static readonly int Limit = 1;\n    private static int Field = 1;\n    private static int Prop { get; set; }\n    private static int Other() => 1;\n    private static System.Exception Make() => new System.ArgumentException();\n    private static bool Check(int v) => v > 0;",
+                StringComparison.Ordinal
+            );
         var diagnostics = await Analyze(source);
         if (admitted is null)
         {
@@ -111,15 +117,19 @@ public sealed class DocumentedValidationGuardFormTests
         }
 
         AnalyzerTestHost.AssertIds(diagnostics, [UndocumentedRule]);
-        AnalyzerTestHost.AssertMessageContains(diagnostics[0],
-            "Parameter 'value' is checked at runtime and admits " + admitted + ", but its XML documentation does not state it");
+        AnalyzerTestHost.AssertMessageContains(
+            diagnostics[0],
+            "Parameter 'value' is checked at runtime and admits " + admitted + ", but its XML documentation does not state it"
+        );
     }
 
     [TestCase("if (value > 5UL) throw new System.ArgumentOutOfRangeException(nameof(value));", "at most 5")]
     [TestCase("if (value > 10000000000000000000UL) throw new System.ArgumentOutOfRangeException(nameof(value));", null)]
     public async Task AnUnsignedGuardIsReadThroughItsConstant(string guard, string? admitted)
     {
-        var source = IntBody.Replace("int value", "uint value", StringComparison.Ordinal).Replace("return value;", "return 0;", StringComparison.Ordinal)
+        var source = IntBody
+            .Replace("int value", "uint value", StringComparison.Ordinal)
+            .Replace("return value;", "return 0;", StringComparison.Ordinal)
             .Replace("GUARD", guard, StringComparison.Ordinal);
         var diagnostics = await Analyze(source);
         if (admitted is null)
@@ -129,15 +139,19 @@ public sealed class DocumentedValidationGuardFormTests
         }
 
         AnalyzerTestHost.AssertIds(diagnostics, [UndocumentedRule]);
-        AnalyzerTestHost.AssertMessageContains(diagnostics[0],
-            "Parameter 'value' is checked at runtime and admits " + admitted + ", but its XML documentation does not state it");
+        AnalyzerTestHost.AssertMessageContains(
+            diagnostics[0],
+            "Parameter 'value' is checked at runtime and admits " + admitted + ", but its XML documentation does not state it"
+        );
     }
 
     [Test]
     public async Task SourceDefinedThrowHelperDoesNotImplyRuntimeValidation()
     {
-        var source = NameBody.Replace("GUARD", "System.ArgumentNullException.ThrowIfNull(name);", StringComparison.Ordinal) +
-            " namespace System { public static class ArgumentNullException { public static void ThrowIfNull(string value) { } } }";
+        var source =
+            NameBody.Replace("GUARD", "System.ArgumentNullException.ThrowIfNull(name);", StringComparison.Ordinal)
+            + " namespace System { public static class ArgumentNullException { public static void ThrowIfNull(string value) { } } }";
+
         AnalyzerTestHost.AssertIds(await Analyze(source), []);
     }
 
@@ -150,9 +164,12 @@ public sealed class DocumentedValidationGuardFormTests
     public async Task NullRejectionAdmitsNonNullValues(string guard)
     {
         var diagnostics = await Analyze(NameBody.Replace("GUARD", guard, StringComparison.Ordinal));
+
         AnalyzerTestHost.AssertIds(diagnostics, [UndocumentedRule]);
-        AnalyzerTestHost.AssertMessageContains(diagnostics[0],
-            "Parameter 'name' is checked at runtime and admits non-null values, but its XML documentation does not state it");
+        AnalyzerTestHost.AssertMessageContains(
+            diagnostics[0],
+            "Parameter 'name' is checked at runtime and admits non-null values, but its XML documentation does not state it"
+        );
     }
 
     [TestCase("if (name is not null) throw new System.ArgumentNullException(nameof(name));")]
@@ -162,6 +179,7 @@ public sealed class DocumentedValidationGuardFormTests
     public async Task NullRejectionsThatAdmitNothingReadablyAreSilent(string guard)
     {
         var diagnostics = await Analyze(NameBody.Replace("GUARD", guard, StringComparison.Ordinal));
+
         AnalyzerTestHost.AssertIds(diagnostics, []);
     }
 
@@ -198,14 +216,17 @@ public sealed class DocumentedValidationGuardFormTests
         }
 
         AnalyzerTestHost.AssertIds(diagnostics, [UndocumentedRule]);
-        AnalyzerTestHost.AssertMessageContains(diagnostics[0],
-            "Parameter 'name' is checked at runtime and admits non-null values, but its XML documentation does not state it");
+        AnalyzerTestHost.AssertMessageContains(
+            diagnostics[0],
+            "Parameter 'name' is checked at runtime and admits non-null values, but its XML documentation does not state it"
+        );
     }
 
     [Test]
     public async Task AnOverloadedEqualityOperatorDoesNotEstablishNonNull()
     {
-        var diagnostics = await Analyze("""
+        var diagnostics = await Analyze(
+            """
             public sealed class Value {
                 public static bool operator ==(Value a, Value b) => false;
                 public static bool operator !=(Value a, Value b) => true;
@@ -217,14 +238,17 @@ public sealed class DocumentedValidationGuardFormTests
                     return 0;
                 }
             }
-            """);
+            """
+        );
+
         AnalyzerTestHost.AssertIds(diagnostics, []);
     }
 
     [Test]
     public async Task AnUnrelatedInRangeAttributeCannotSupplyBounds()
     {
-        var diagnostics = await Analyze("""
+        var diagnostics = await Analyze(
+            """
             namespace SharpProof.Attributes {
                 public sealed class InRangeAttribute : System.Attribute {
                     public InRangeAttribute(long[] values, long maximum) { }
@@ -234,14 +258,17 @@ public sealed class DocumentedValidationGuardFormTests
                 /// <summary>Gets a value.</summary>
                 public static int Get([SharpProof.Attributes.InRange(new long[] { 1 }, 9)] int value) => value;
             }
-            """);
+            """
+        );
+
         AnalyzerTestHost.AssertIds(diagnostics, []);
     }
 
     [Test]
     public async Task EachParameterOfADisjunctionIsReadSeparately()
     {
-        var diagnostics = await Analyze("""
+        var diagnostics = await Analyze(
+            """
             public static class Fixture {
                 /// <summary>Gets a value.</summary>
                 public static int Get(int value, string name) {
@@ -249,7 +276,9 @@ public sealed class DocumentedValidationGuardFormTests
                     return value;
                 }
             }
-            """);
+            """
+        );
+
         AnalyzerTestHost.AssertIds(diagnostics, [UndocumentedRule, UndocumentedRule]);
     }
 

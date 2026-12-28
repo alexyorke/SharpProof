@@ -23,7 +23,9 @@ public sealed class DefaultLiteralTests
     {
         System.ArgumentNullException.ThrowIfNull(parameters);
         System.ArgumentNullException.ThrowIfNull(body);
+
         var claim = await VerifyAsync(parameters, body);
+
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), claim.Reason.ToString());
         Assert.That(claim.Reason, Is.Not.EqualTo(WorkerClaimReason.UnsupportedBody));
     }
@@ -36,7 +38,9 @@ public sealed class DefaultLiteralTests
     {
         System.ArgumentNullException.ThrowIfNull(parameters);
         System.ArgumentNullException.ThrowIfNull(body);
+
         var claim = await VerifyAsync(parameters, body);
+
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());
     }
 
@@ -48,19 +52,32 @@ public sealed class DefaultLiteralTests
     public async Task AnOmittedArgumentIsTheDefault(string body, bool proven)
     {
         System.ArgumentNullException.ThrowIfNull(body);
-        var claim = await VerifyAsync("", body,
-            "static void Take(int x, System.Guid g = default) { } " +
-            "static System.Guid Echo(System.Guid g = default) => g; " +
-            "static int Read(Pair p = default) => p.X; ");
+
+        var claim = await VerifyAsync(
+            "",
+            body,
+            "static void Take(int x, System.Guid g = default) { } "
+                + "static System.Guid Echo(System.Guid g = default) => g; "
+                + "static int Read(Pair p = default) => p.X; "
+        );
+
         Assert.That(claim.Outcome, Is.EqualTo(proven ? WorkerClaimOutcome.Proven : WorkerClaimOutcome.Unknown), claim.Reason.ToString());
         Assert.That(claim.Reason, Is.Not.EqualTo(WorkerClaimReason.UnsupportedBody));
     }
 
     private static async Task<WorkerClaimResult> VerifyAsync(string parameters, string body, string members = "")
     {
-        using var project = await ShadowTestProject.CreateAsync("using SharpProof.Attributes; " + Types +
-            "public static class Subject { " + members + "public static bool Target(" + parameters +
-            ") { Contract.Ensures(Contract.Result<bool>()); " + body + " } }");
+        using var project = await ShadowTestProject.CreateAsync(
+            "using SharpProof.Attributes; "
+                + Types
+                + "public static class Subject { "
+                + members
+                + "public static bool Target("
+                + parameters
+                + ") { Contract.Ensures(Contract.Result<bool>()); "
+                + body
+                + " } }"
+        );
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.Errors, Is.Empty);

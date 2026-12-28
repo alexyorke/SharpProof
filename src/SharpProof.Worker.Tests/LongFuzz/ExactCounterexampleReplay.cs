@@ -11,10 +11,11 @@ internal enum ExactReplayStatus
     Mismatch,
     Unsupported,
     InvalidModel,
-    HarnessError
+    HarnessError,
 }
 
 internal sealed record ExactReplayInput(int X, int Y, string? Text);
+
 internal sealed record ExactReplayResult(ExactReplayStatus Status, string Detail)
 {
     public string Detail { get; init; } = Detail ?? throw new ArgumentNullException(nameof(Detail));
@@ -30,7 +31,9 @@ internal static class ExactCounterexampleReplay
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(mode);
         if (model.IsDefault)
-        { throw new ArgumentException("Array must be initialized.", nameof(model)); }
+        {
+            throw new ArgumentException("Array must be initialized.", nameof(model));
+        }
         if (mode != ContractClaimProgramGenerator.Ensures || model.Length == 0)
         {
             return new(ExactReplayStatus.Unsupported, "No executable postcondition entry model was reported.");
@@ -39,8 +42,7 @@ internal static class ExactCounterexampleReplay
         var displays = ImmutableArray.CreateBuilder<string>();
         foreach (var value in model)
         {
-            displays.Add(value is null ? "<null binding>"
-                : value.Variable + "=" + value.Value + " (" + value.Kind + ")");
+            displays.Add(value is null ? "<null binding>" : value.Variable + "=" + value.Value + " (" + value.Kind + ")");
         }
         var display = string.Join("; ", displays.ToImmutable());
         var bindingBuilder = ImmutableDictionary.CreateBuilder<string, WorkerModelValue>(StringComparer.Ordinal);
@@ -66,9 +68,12 @@ internal static class ExactCounterexampleReplay
 
         var x = bindings["parameter:0"];
         var y = bindings["parameter:1"];
-        if (x.Kind != "Integer" || y.Kind != "Integer" ||
-            !int.TryParse(x.Value, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var xValue) ||
-            !int.TryParse(y.Value, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var yValue))
+        if (
+            x.Kind != "Integer"
+            || y.Kind != "Integer"
+            || !int.TryParse(x.Value, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var xValue)
+            || !int.TryParse(y.Value, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var yValue)
+        )
         {
             return new(ExactReplayStatus.InvalidModel, "Invalid Int32 entry binding; " + display);
         }
@@ -97,8 +102,11 @@ internal static class ExactCounterexampleReplay
             return new(ExactReplayStatus.InvalidModel, "Invalid string entry binding; " + display);
         }
 
-        var observation = AnalyzerPipelineLongFuzzTests.RuntimeOracle.RunExact(source, mode,
-            new ExactReplayInput(xValue, yValue, textValue));
+        var observation = AnalyzerPipelineLongFuzzTests.RuntimeOracle.RunExact(
+            source,
+            mode,
+            new ExactReplayInput(xValue, yValue, textValue)
+        );
         if (observation.Error is { } error)
         {
             return new(ExactReplayStatus.HarnessError, error + "; reported model: " + display);
@@ -133,9 +141,15 @@ internal static class ExactCounterexampleReplay
                 character = encoded[index];
                 if (character == 'u')
                 {
-                    if (index + 4 >= encoded.Length - 1 ||
-                        !ushort.TryParse(encoded.AsSpan(index + 1, 4), NumberStyles.AllowHexSpecifier,
-                            CultureInfo.InvariantCulture, out var codeUnit))
+                    if (
+                        index + 4 >= encoded.Length - 1
+                        || !ushort.TryParse(
+                            encoded.AsSpan(index + 1, 4),
+                            NumberStyles.AllowHexSpecifier,
+                            CultureInfo.InvariantCulture,
+                            out var codeUnit
+                        )
+                    )
                     {
                         return false;
                     }

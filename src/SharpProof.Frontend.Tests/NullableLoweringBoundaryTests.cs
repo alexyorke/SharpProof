@@ -9,7 +9,8 @@ namespace SharpProof.Frontend.Test;
 public sealed class NullableLoweringBoundaryTests
 {
     private const string Parameters = "(int? a, int? b, long? l, double? d, E? e, long x) => ";
-    private const string Types = "public enum E { None, One } public enum B : byte { None, One } public static class S { public static int? Field; public static int? Get() => 1; }";
+    private const string Types =
+        "public enum E { None, One } public enum B : byte { None, One } public static class S { public static int? Field; public static int? Get() => 1; }";
 
     [TestCase("a == x", false)]
     [TestCase("a == (int)x", true)]
@@ -49,8 +50,10 @@ public sealed class NullableLoweringBoundaryTests
     public void ClausesOverNullables(string expression, bool exact)
     {
         using var subject = TypedProgramSubject.Create("bool Target" + Parameters + expression + ";", Types);
-        var method = subject.Compilation.SyntaxTrees.SelectMany(static tree => tree.GetRoot().DescendantNodes())
-            .OfType<MethodDeclarationSyntax>().Single(static declaration => declaration.Identifier.ValueText == "Target");
+        var method = subject
+            .Compilation.SyntaxTrees.SelectMany(static tree => tree.GetRoot().DescendantNodes())
+            .OfType<MethodDeclarationSyntax>()
+            .Single(static declaration => declaration.Identifier.ValueText == "Target");
         var operation = subject.Compilation.GetSemanticModel(method.SyntaxTree).GetOperation(method.ExpressionBody!.Expression)!;
 
         var lowered = new RoslynTotalExpressionLowerer(subject.Context).LowerClause(operation);
@@ -100,7 +103,10 @@ public sealed class NullableLoweringBoundaryTests
     [TestCase("return a.Equals((object)(int?)e) ? 1 : 0;", false)]
     public void BodiesOverNullables(string body, bool exact)
     {
-        using var subject = TypedProgramSubject.Create("int Target(int? a, int? b, long? l, double? d, E? e, long x) { " + body + " }", Types);
+        using var subject = TypedProgramSubject.Create(
+            "int Target(int? a, int? b, long? l, double? d, E? e, long x) { " + body + " }",
+            Types
+        );
 
         var lowered = subject.LowerSourceCalls();
 

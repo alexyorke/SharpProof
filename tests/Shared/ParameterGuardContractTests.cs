@@ -11,6 +11,7 @@ public sealed class ParameterGuardContractTests
     public void LinkedGuardsPreserveValuesAndNamedExceptionContracts()
     {
         var types = GuardTypes().ToImmutableArray();
+
         Assert.That(types, Is.Not.Empty, "The test's production dependency closure must include shared guards.");
         foreach (var type in types)
         {
@@ -28,8 +29,14 @@ public sealed class ParameterGuardContractTests
             Assert.That(Invoke(type, "ValidateInitialized", [null, false, "input", null]), Is.Null);
             AssertFailure(type, "ValidateInitialized", [value, true, "input", "detail"], typeof(ArgumentException), "input", "detail");
             Assert.That(Invoke(type, "RequireUniqueKey", [false, "entry"]), Is.Null);
-            AssertFailure(type, "RequireUniqueKey", [true, "entry"], typeof(ArgumentException), null,
-                "An item with the same key has already been added. Key: entry");
+            AssertFailure(
+                type,
+                "RequireUniqueKey",
+                [true, "entry"],
+                typeof(ArgumentException),
+                null,
+                "An item with the same key has already been added. Key: entry"
+            );
             foreach (var invalidName in ImmutableArray.Create<string?>(null, ""))
             {
                 AssertFailure(type, "ValidateInitialized", [value, false, invalidName, null], typeof(ArgumentException), "parameterName");
@@ -50,14 +57,19 @@ public sealed class ParameterGuardContractTests
         {
             var name = pending[cursor];
             if (name.Name?.StartsWith("SharpProof.", StringComparison.Ordinal) != true || !visited.Add(name.FullName))
-            { continue; }
+            {
+                continue;
+            }
             var assembly = Assembly.Load(name);
-            var guardNamespace = name.Name is "SharpProof.Worker.Protocol" or "SharpProof.Dataflow"
-                ? name.Name : "SharpProof";
+            var guardNamespace = name.Name is "SharpProof.Worker.Protocol" or "SharpProof.Dataflow" ? name.Name : "SharpProof";
             if (assembly.GetType(guardNamespace + ".RepositoryParameterGuard") is { } guard)
-            { yield return guard; }
+            {
+                yield return guard;
+            }
             foreach (var reference in assembly.GetReferencedAssemblies())
-            { pending.Add(reference); }
+            {
+                pending.Add(reference);
+            }
         }
     }
 
@@ -66,26 +78,40 @@ public sealed class ParameterGuardContractTests
         ArgumentNullException.ThrowIfNull(type);
         ArgumentNullException.ThrowIfNull(name);
         if (arguments.IsDefault)
-        { throw new ArgumentNullException(nameof(arguments)); }
+        {
+            throw new ArgumentNullException(nameof(arguments));
+        }
         var method = type.GetMethod(name, BindingFlags.NonPublic | BindingFlags.Static)!;
         if (method.IsGenericMethodDefinition)
-        { method = method.MakeGenericMethod(typeof(object)); }
+        {
+            method = method.MakeGenericMethod(typeof(object));
+        }
         return method.Invoke(null, arguments.ToArray());
     }
 
-    private static void AssertFailure(Type type, string name, ImmutableArray<object?> arguments,
-        Type expectedType, string? parameterName, string? detail = null)
+    private static void AssertFailure(
+        Type type,
+        string name,
+        ImmutableArray<object?> arguments,
+        Type expectedType,
+        string? parameterName,
+        string? detail = null
+    )
     {
         ArgumentNullException.ThrowIfNull(type);
         ArgumentNullException.ThrowIfNull(name);
         if (arguments.IsDefault)
-        { throw new ArgumentNullException(nameof(arguments)); }
+        {
+            throw new ArgumentNullException(nameof(arguments));
+        }
         ArgumentNullException.ThrowIfNull(expectedType);
         var wrapper = Assert.Throws<TargetInvocationException>((Action)(() => Invoke(type, name, arguments)));
         Assert.That(wrapper!.InnerException, Is.TypeOf(expectedType));
         var exception = (ArgumentException)wrapper.InnerException!;
         Assert.That(exception.ParamName, Is.EqualTo(parameterName));
         if (detail != null)
-        { Assert.That(exception.Message, Does.StartWith(detail)); }
+        {
+            Assert.That(exception.Message, Does.StartWith(detail));
+        }
     }
 }

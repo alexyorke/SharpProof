@@ -26,6 +26,7 @@ public sealed class CompilerStructuralIdentityWorkflowTests
         var first = await ContainerIdAsync("file", "first.cs");
         var repeated = await ContainerIdAsync("file", "first.cs");
         var second = await ContainerIdAsync("file", "second.cs");
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(first, Does.StartWith("sps1:"));
@@ -41,6 +42,7 @@ public sealed class CompilerStructuralIdentityWorkflowTests
         var first = await PointerFingerprintAsync("Cdecl, SuppressGCTransition", "pointer");
         var renamed = await PointerFingerprintAsync("Cdecl, SuppressGCTransition", "renamed");
         var different = await PointerFingerprintAsync("Stdcall, SuppressGCTransition", "pointer");
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(first, Has.Length.EqualTo(64));
@@ -56,7 +58,10 @@ public sealed class CompilerStructuralIdentityWorkflowTests
         var compilation = AnalyzerTestHost.CreateCompilation($"{modifier} class Subject {{ }}", [], filePath: path);
         Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         var tree = compilation.SyntaxTrees.Single();
-        var declaration = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<ClassDeclarationSyntax>().Single();
+        var declaration = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+            .DescendantNodes()
+            .OfType<ClassDeclarationSyntax>()
+            .Single();
         var type = compilation.GetSemanticModel(tree).GetDeclaredSymbol(declaration)!;
         return SemanticClaimIdentity.CreateContainerId(type);
     }
@@ -73,12 +78,17 @@ public sealed class CompilerStructuralIdentityWorkflowTests
                     Contract.Ensures({{parameter}} != null);
                 }
             }
-            """, []);
+            """,
+            []
+        );
         compilation = compilation.WithOptions(compilation.Options.WithAllowUnsafe(true));
         Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         var tree = compilation.SyntaxTrees.Single();
         var model = compilation.GetSemanticModel(tree);
-        var declaration = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var declaration = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+            .DescendantNodes()
+            .OfType<MethodDeclarationSyntax>()
+            .Single();
         var method = (IMethodSymbol)model.GetDeclaredSymbol(declaration)!;
         var syntax = declaration.DescendantNodes().OfType<InvocationExpressionSyntax>().Single();
         var invocation = (IInvocationOperation)model.GetOperation(syntax)!;

@@ -10,17 +10,20 @@ namespace SharpProof.Gates.Test;
 [TestFixture]
 public sealed class OrdinaryAllocationInputWorkflowTests
 {
-    [TestCase("""
+    [TestCase(
+        """
         public static class C {
             public static string Target(string value) {
                 SharpProof.Attributes.Contract.Requires(value == "ordinary");
                 return value;
             }
         }
-        """)]
+        """
+    )]
     public async Task ActualSourcePreconditionSelectsAConcreteStringInput(string source)
     {
         System.ArgumentNullException.ThrowIfNull(source);
+
         var report = await ObserveSourceAsync(source);
 
         using (Assert.EnterMultipleScope())
@@ -35,7 +38,8 @@ public sealed class OrdinaryAllocationInputWorkflowTests
         }
     }
 
-    [TestCase("""
+    [TestCase(
+        """
         public sealed class Node { }
         public static class C {
             public static bool Target(Node value) {
@@ -43,8 +47,10 @@ public sealed class OrdinaryAllocationInputWorkflowTests
                 return true;
             }
         }
-        """)]
-    [TestCase("""
+        """
+    )]
+    [TestCase(
+        """
         public sealed class Node { }
         public static class C {
             public static bool Target(Node first, Node alias) {
@@ -53,10 +59,12 @@ public sealed class OrdinaryAllocationInputWorkflowTests
                 return first == alias;
             }
         }
-        """)]
+        """
+    )]
     public async Task ActualSameTypeSourcePreconditionsSelectConcreteNominalAndSharedInputs(string source)
     {
         System.ArgumentNullException.ThrowIfNull(source);
+
         var report = await ObserveSourceAsync(source);
 
         using (Assert.EnterMultipleScope())
@@ -76,6 +84,7 @@ public sealed class OrdinaryAllocationInputWorkflowTests
     public async Task ActualGenericConstraintsSelectOnlyTheAdmissibleReferenceInstantiation(string source)
     {
         System.ArgumentNullException.ThrowIfNull(source);
+
         var report = await ObserveSourceAsync(source);
 
         using (Assert.EnterMultipleScope())
@@ -93,12 +102,14 @@ public sealed class OrdinaryAllocationInputWorkflowTests
     [Test]
     public async Task TwoActualScalarProofsReuseTheOriginalReleaseAssembly()
     {
-        var report = await ObserveSourceAsync("""
+        var report = await ObserveSourceAsync(
+            """
             public static class C {
                 public static int First(int value) => value;
                 public static int Second(int value) => value + 1;
             }
-            """);
+            """
+        );
 
         using (Assert.EnterMultipleScope())
         {
@@ -117,20 +128,46 @@ public sealed class OrdinaryAllocationInputWorkflowTests
     {
         System.ArgumentNullException.ThrowIfNull(source);
         var root = CSharpSyntaxTree.ParseText(source).GetCompilationUnitRoot();
-        var file = new OpenSourceCorpusFile("fixture", "ordinary-allocation-inputs.cs",
-            OpenSourceCorpusCatalog.ComputeNormalizedSha256(source), source);
-        var methods = root.DescendantNodes().OfType<MethodDeclarationSyntax>().Select(declaration =>
-        {
-            System.ArgumentNullException.ThrowIfNull(declaration);
-            var span = declaration.GetLocation().GetLineSpan();
-            return new OpenSourceCorpusMethod("ordinary-" + declaration.Identifier.ValueText, "fixture", file.Path,
-                span.StartLinePosition.Line + 1, span.EndLinePosition.Line + 1,
-                OpenSourceCorpusCatalog.ComputeNormalizedSha256(OpenSourceCorpusCatalog.GetDeclaration(declaration)),
-                declaration.Identifier.ValueText, "effects", CorpusVerdict.Proven, CorpusSupport.Supported);
-        }).ToImmutableArray();
+        var file = new OpenSourceCorpusFile(
+            "fixture",
+            "ordinary-allocation-inputs.cs",
+            OpenSourceCorpusCatalog.ComputeNormalizedSha256(source),
+            source
+        );
+        var methods = root.DescendantNodes()
+            .OfType<MethodDeclarationSyntax>()
+            .Select(declaration =>
+            {
+                System.ArgumentNullException.ThrowIfNull(declaration);
+                var span = declaration.GetLocation().GetLineSpan();
+                return new OpenSourceCorpusMethod(
+                    "ordinary-" + declaration.Identifier.ValueText,
+                    "fixture",
+                    file.Path,
+                    span.StartLinePosition.Line + 1,
+                    span.EndLinePosition.Line + 1,
+                    OpenSourceCorpusCatalog.ComputeNormalizedSha256(OpenSourceCorpusCatalog.GetDeclaration(declaration)),
+                    declaration.Identifier.ValueText,
+                    "effects",
+                    CorpusVerdict.Proven,
+                    CorpusSupport.Supported
+                );
+            })
+            .ToImmutableArray();
         var document = new OpenSourceCorpusDocument(2, [], [file], methods);
-        var compilation = OpenSourceCorpusRunner.PrepareExceptionProbe(document, TestContext.CurrentContext.CancellationToken, allocations: true);
-        return NativeEffectOracleGate.ObserveAsync(compilation, methods.Select(static method => method.Id).ToImmutableArray(),
-            RepositoryLayout.FindRoot(), "ordinary-allocation-inputs", methods.Length, allocations: true, cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var compilation = OpenSourceCorpusRunner.PrepareExceptionProbe(
+            document,
+            TestContext.CurrentContext.CancellationToken,
+            allocations: true
+        );
+        return NativeEffectOracleGate.ObserveAsync(
+            compilation,
+            methods.Select(static method => method.Id).ToImmutableArray(),
+            RepositoryLayout.FindRoot(),
+            "ordinary-allocation-inputs",
+            methods.Length,
+            allocations: true,
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
     }
 }

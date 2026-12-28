@@ -11,8 +11,7 @@ public sealed class CorpusSnapshotWorkflowTests
     [Test]
     public void DefaultDataLinesRejectAtTheRenderingBoundary()
     {
-        var exception = Assert.Throws<ArgumentException>((Action)(() =>
-            CorpusSnapshotFormat.Render(default(ImmutableArray<string>))));
+        var exception = Assert.Throws<ArgumentException>((Action)(() => CorpusSnapshotFormat.Render(default(ImmutableArray<string>))));
         Assert.That(exception!.ParamName, Is.EqualTo("lines"));
     }
 
@@ -23,11 +22,13 @@ public sealed class CorpusSnapshotWorkflowTests
         var corpusDirectory = CopyCorpus(temporary.FullName);
         var manifestPath = Path.Combine(corpusDirectory, "oss-methods.json");
         var manifest = JsonNode.Parse(await File.ReadAllTextAsync(manifestPath))!;
-        var method = manifest["methods"]!.AsArray().Single(static item =>
-            item!["id"]!.GetValue<string>() == "OSS0307")!;
-        var file = manifest["files"]!.AsArray().Single(item =>
-            item!["sourceId"]!.GetValue<string>() == method["sourceId"]!.GetValue<string>() &&
-            item["path"]!.GetValue<string>() == method["path"]!.GetValue<string>())!;
+        var method = manifest["methods"]!.AsArray().Single(static item => item!["id"]!.GetValue<string>() == "OSS0307")!;
+        var file = manifest["files"]!
+            .AsArray()
+            .Single(item =>
+                item!["sourceId"]!.GetValue<string>() == method["sourceId"]!.GetValue<string>()
+                && item["path"]!.GetValue<string>() == method["path"]!.GetValue<string>()
+            )!;
         var source = file["content"]!.GetValue<string>();
         // In this private fixture, a pragma replaces the blank line before
         // the namespace and suppresses GJEraCalculator.ValidateEra's
@@ -36,14 +37,20 @@ public sealed class CorpusSnapshotWorkflowTests
         // The reviewed corpus itself remains untouched and has no silent
         // Unknown.
         const string blankBeforeNamespace = "using NodaTime.Utility;\n\nnamespace NodaTime.Calendars;";
+
         Assert.That(source, Does.Contain(blankBeforeNamespace));
-        var changed = source.Replace(blankBeforeNamespace,
-            "using NodaTime.Utility;\n#pragma warning disable SP0002\nnamespace NodaTime.Calendars;", StringComparison.Ordinal);
+
+        var changed = source.Replace(
+            blankBeforeNamespace,
+            "using NodaTime.Utility;\n#pragma warning disable SP0002\nnamespace NodaTime.Calendars;",
+            StringComparison.Ordinal
+        );
         file["content"] = changed;
         file["contentSha256"] = OpenSourceCorpusCatalog.ComputeNormalizedSha256(changed);
         await File.WriteAllTextAsync(manifestPath, manifest.ToJsonString());
 
         var result = await CorpusGate.RunAsync(temporary.FullName, TestContext.CurrentContext.CancellationToken);
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(result.Passed, Is.False);
@@ -73,6 +80,7 @@ public sealed class CorpusSnapshotWorkflowTests
         {
             Environment.SetEnvironmentVariable(OpenSourceCorpusImporter.SourceEnvironmentVariable, previousSource);
         }
+
         Assert.That(await File.ReadAllBytesAsync(snapshotPath), Is.EqualTo(before));
         Assert.That(CorpusSnapshotFormat.ReadDataLines(snapshotPath), Has.Length.EqualTo(762));
         Assert.That(File.Exists(Path.Combine(corpusDirectory, OpenSourceReasonTable.FileName)), Is.False);
@@ -90,12 +98,14 @@ public sealed class CorpusSnapshotWorkflowTests
         var changedRow = rows.Single(static row => row.StartsWith("E01.baseline|", StringComparison.Ordinal));
         var fields = ImmutableArray.CreateBuilder<string>();
         fields.AddRange(changedRow.Split('|'));
+
         Assert.That(fields[1], Is.EqualTo("Proven"));
         fields[1] = "Unknown";
         rows[rows.IndexOf(changedRow)] = string.Join('|', fields.ToImmutable());
         var allowedRow = rows.Single(static row => row.StartsWith("OSS0003.baseline|", StringComparison.Ordinal));
         var allowedFields = ImmutableArray.CreateBuilder<string>();
         allowedFields.AddRange(allowedRow.Split('|'));
+
         Assert.That(allowedFields[1], Is.EqualTo("Unknown"));
         allowedFields[1] = "Proven";
         rows[rows.IndexOf(allowedRow)] = string.Join('|', allowedFields.ToImmutable());
@@ -113,8 +123,8 @@ public sealed class CorpusSnapshotWorkflowTests
 
         var manifestPath = Path.Combine(corpusDirectory, "oss-methods.json");
         var manifest = JsonNode.Parse(await File.ReadAllTextAsync(manifestPath))!;
-        var misclassified = manifest["methods"]!.AsArray()
-            .Single(static method => method!["id"]!.GetValue<string>() == "OSS0003")!;
+        var misclassified = manifest["methods"]!.AsArray().Single(static method => method!["id"]!.GetValue<string>() == "OSS0003")!;
+
         Assert.That(misclassified["support"]!.GetValue<string>(), Is.EqualTo("IntentionallyUnsupported"));
         Assert.That(misclassified["expectedVerdict"]!.GetValue<string>(), Is.EqualTo("Unknown"));
         misclassified["support"] = "Supported";
@@ -144,14 +154,18 @@ public sealed class CorpusSnapshotWorkflowTests
             Assert.That(result.Failures, Does.Contain("Stale or unnecessary Proven->Unknown allowance: obsolete-allowance."));
             Assert.That(await File.ReadAllTextAsync(snapshotPath), Is.EqualTo(changedSnapshot));
             Assert.That(await File.ReadAllTextAsync(allowancePath), Is.EqualTo(allowance));
-            Assert.That(result.AllowedDegradations, Does.Contain(
-                "OSS0003.baseline: temporary policy fixture for actual unsupported Bellman-Ford source"));
-            Assert.That(result.Failures, Does.Not.Contain(
-                "Stale or unnecessary Proven->Unknown allowance: OSS0003.baseline."));
+            Assert.That(
+                result.AllowedDegradations,
+                Does.Contain("OSS0003.baseline: temporary policy fixture for actual unsupported Bellman-Ford source")
+            );
+            Assert.That(result.Failures, Does.Not.Contain("Stale or unnecessary Proven->Unknown allowance: OSS0003.baseline."));
             Assert.That(result.SupportedUnknownCount, Is.EqualTo(1));
-            Assert.That(result.Failures, Does.Contain(
-                "1 supported corpus cases produced Unknown; supported cases " +
-                "must have an accountable Proven or Refuted result."));
+            Assert.That(
+                result.Failures,
+                Does.Contain(
+                    "1 supported corpus cases produced Unknown; supported cases " + "must have an accountable Proven or Refuted result."
+                )
+            );
             Assert.That(await File.ReadAllTextAsync(manifestPath), Is.EqualTo(changedManifest));
         }
     }

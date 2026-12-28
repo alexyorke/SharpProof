@@ -68,15 +68,23 @@ public sealed class SourceConstructionFallbackTests
     [TestCase("int Target(int x) { var d = new DerivedImplicitFloatOverImplicit(); return x; }", true)]
     [TestCase("int Target(int x) { var d = new LeafImplicitOverMidOverDeclaredFloat(); return x; }", true)]
     [TestCase("int Target(int x) { var f = new FloatInitializerWithIn(in x); return x; }", true)]
-    [TestCase("int Target(int x) { try { var f = new FloatInitializerWithIn(in x); return x; } catch (System.Exception) { return 0; } }", false)]
+    [TestCase(
+        "int Target(int x) { try { var f = new FloatInitializerWithIn(in x); return x; } catch (System.Exception) { return 0; } }",
+        false
+    )]
     [TestCase("int Target(int x) { var l = new Loud(x); return x; }", false)]
     [TestCase("int Target(int x) { var l = new LoudPrimary(x); return x; }", false)]
     public void UnexpandedConstructorsRunAsUnknownCalls(string target, bool exact)
     {
         System.ArgumentNullException.ThrowIfNull(target);
-        using var subject = TypedProgramSubject.Create(target, Types,
-            languageVersion: Microsoft.CodeAnalysis.CSharp.LanguageVersion.CSharp13);
+
+        using var subject = TypedProgramSubject.Create(
+            target,
+            Types,
+            languageVersion: Microsoft.CodeAnalysis.CSharp.LanguageVersion.CSharp13
+        );
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+
         Assert.That(lowering.IsExact, Is.EqualTo(exact), lowering.Classification.Abstention.ToString());
         Assert.That(subject.LowerSourceCalls(false).IsExact, Is.False);
     }
