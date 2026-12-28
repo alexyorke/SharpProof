@@ -31,6 +31,7 @@ param(
     # Projects group, and WorkerA4 and WorkerB partition Worker.
     # Legacy groups and All preserve the existing local task selections.
     [ValidateSet('All', 'GatesCorpus', 'GatesCorpusA', 'GatesCorpusB', 'GatesShards', 'GatesShardsWithFuzz',
+        'GatesRepositoryCI', 'GatesShardsCI',
         'Worker', 'WorkerA', 'WorkerA4', 'WorkerB', 'Projects', 'ProjectsA', 'ProjectsB', 'ProjectsWithoutFuzz')]
     [string]$TaskGroup = 'All'
 )
@@ -269,7 +270,7 @@ $gatesCorpusFilterBuilder.Add('TestCategory=Corpus')
 $gatesRemainderFilterBuilder.Add('TestCategory!=Corpus')
 $gatesCorpusFilter = $gatesCorpusFilterBuilder.ToImmutable() -join '|'
 $unpartitionedCorpusFilter = "($gatesCorpusFilter)&($semanticFilter)"
-if ($TaskGroup -eq 'GatesCorpusA') {
+if ($TaskGroup -in @('GatesCorpusA', 'GatesRepositoryCI')) {
     $gatesCorpusFilter = "($gatesCorpusFilter)&(FullyQualifiedName~SharpProof.Gates.Test.CorpusSnapshotWorkflowTests.)"
 }
 elseif ($TaskGroup -eq 'GatesCorpusB') {
@@ -524,12 +525,14 @@ if ($TaskGroup -ne 'All') {
     $projectsATaskNames = [Collections.Immutable.ImmutableArray]::Create[string](
         'semantic-sharpproof.analyzer.tests', 'semantic-sharpproof.fuzz.tests',
         'semantic-sharpproof.developerexperience.tests', 'semantic-sharpproof.tool.tests')
-    # Run Fuzz on the shorter GatesShards lane so DeveloperExperience can
-    # start with the other long project suites. Keep standalone groups intact.
+    # Fuzz and the two named Gates shards fill all four runner slots. Run
+    # the catch-all shard with the snapshot workflows on the repository
+    # runner, which already builds Gates. Keep standalone groups intact.
+    $repositoryShard = $gatesRemainderTaskNames[$gatesRemainderTaskNames.Length - 1]
     $fuzzTaskName = 'semantic-sharpproof.fuzz.tests'
     # Capture the name first: inside switch, $_ is the switch value.
     $taskSnapshot = $taskBuilder.ToImmutable()
-    if ($TaskGroup -in @('ProjectsWithoutFuzz', 'GatesShardsWithFuzz') -and
+    if ($TaskGroup -in @('ProjectsWithoutFuzz', 'GatesShardsWithFuzz', 'GatesShardsCI') -and
         @($taskSnapshot | Where-Object { $_.Name -ceq $fuzzTaskName }).Count -ne 1) {
         throw 'CI coverage requires exactly one Fuzz test task.'
     }
@@ -542,6 +545,8 @@ if ($TaskGroup -ne 'All') {
                     'GatesCorpusB' { $taskName -ceq 'gates-corpus' }
                     'GatesShards' { $taskName -cin $gatesRemainderTaskNames }
                     'GatesShardsWithFuzz' { $taskName -cin $gatesRemainderTaskNames -or $taskName -ceq $fuzzTaskName }
+                    'GatesRepositoryCI' { $taskName -ceq 'gates-corpus' -or $taskName -ceq $repositoryShard }
+                    'GatesShardsCI' { $taskName -ceq $fuzzTaskName -or ($taskName -cin $gatesRemainderTaskNames -and $taskName -cne $repositoryShard) }
                     'Worker' { $taskName -cin $workerTaskNames }
                     'WorkerA' { $taskName -cin $workerA4TaskNames }
                     'WorkerB' { $taskName -cin $workerTaskNames -and $taskName -cnotin $workerA4TaskNames }
@@ -644,7 +649,7 @@ else {
         'sharpproof-semantic-tests-' + [Guid]::NewGuid().ToString('N'))
 }
 [IO.Directory]::CreateDirectory($resultsRoot) | Out-Null
-$retainCorpusDiscovery = $coverageEnabled -and $TaskGroup -in @('GatesCorpusA', 'GatesCorpusB')
+$retainCorpusDiscovery = $coverageEnabled -and $TaskGroup -in @('GatesCorpusA', 'GatesCorpusB', 'GatesRepositoryCI')
 $discoverySettings = ''
 if ($retainCanonicalResults -or $retainCorpusDiscovery) {
     $discoverySettings = Join-Path $resultsRoot 'discovery.runsettings'
@@ -668,7 +673,7 @@ try {
                 SHARPPROOF_TEST_PROJECT_PARALLELISM = $processSlots.ToString(
                     [Globalization.CultureInfo]::InvariantCulture)
             }).AsReadOnly()
-        if ($retainCanonicalResults -or $retainCorpusDiscovery) {
+        if ($retainCanonicalResults -or ($retainCorpusDiscovery -and $task.Name -ceq 'gates-corpus')) {
             $taskRoot = Join-Path $resultsRoot $task.Name
             [IO.Directory]::CreateDirectory($taskRoot) | Out-Null
             $discoveryProjectBuilder = [Collections.Immutable.ImmutableArray]::CreateBuilder[string]()
