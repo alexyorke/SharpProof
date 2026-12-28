@@ -135,13 +135,13 @@ internal sealed partial class RoslynTotalProgramLowerer
             {
                 MethodKind: MethodKind.Ordinary, ReturnsByRef: false, ReturnsByRefReadonly: false
             } ||
-            method.ReturnType.IsRefLikeType || !IsTextConverter(method) &&
-            !readerCall && !jsonReader && !sequenceRead && !IsBinaryPrimitiveRead(method) && !IsUtf8NumberParser(method) &&
+            method.ReturnType.IsRefLikeType || !readerCall && !jsonReader && !sequenceRead && !IsBinaryPrimitiveRead(method) && !IsUtf8NumberParser(method) &&
             !IsUtf8Formatter(method) &&
             !IsSpanNumberParser(method) && !IsDateOnlyParser(method) && !IsDateTimeParser(method) &&
             !IsDateTimeOffsetParser(method) && !IsEnumSpanParser(method) && !memoryWrite &&
             method.Parameters.Any(static parameter =>
-                parameter.Type.IsRefLikeType || parameter.Type is ITypeParameterSymbol { AllowsRefLikeType: true }) ||
+                parameter.Type.IsRefLikeType || parameter.Type is ITypeParameterSymbol { AllowsRefLikeType: true }) &&
+            !IsTextConverter(method) ||
             invocation.Instance is { } receiver && receiver.Type is not { IsReferenceType: true } &&
                 !(method.IsReadOnly && SymbolEqualityComparer.Default.Equals(receiver.Type, method.ContainingType) &&
                   (CSharpOperationSemantics.IsBoundFrameworkType(receiver.Type, "System.Text.Json.JsonElement", _context.Compilation) ||
