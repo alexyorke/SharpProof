@@ -3,10 +3,7 @@
     <TargetFramework>netstandard2.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
-    <IsRoslynComponent>true</IsRoslynComponent>
-    <IsRoslynAnalyzer>true</IsRoslynAnalyzer>
-    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
-    <NoWarn>$(NoWarn);RS1035;RS2008</NoWarn>
+    <DefineConstants>$(DefineConstants);SHARPPROOF_PARAMETER_GUARD_SHARPPROOF_COMPILERPROBE_TESTASSET</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="..\..\src\Shared\CompilerAdditionalTextStability.cs"
@@ -24,5 +21,9 @@
     <Using Include="System.Threading.Tasks" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
     <PackageReference Include="System.Collections.Immutable" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../../src/Shared/ParameterGuard.cs" Link="ParameterGuard.cs" />
+    <Using Include="SharpProof.Internal.SharpProofCompilerProbeTestAsset.ParameterGuard" Alias="RepositoryParameterGuard" />
   </ItemGroup>
 </Project>

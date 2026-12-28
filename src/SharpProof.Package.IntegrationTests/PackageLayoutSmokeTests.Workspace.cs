@@ -113,13 +113,6 @@ public sealed partial class PackageLayoutSmokeTests
         {
             get;
         }
-        internal string MappedAnalyzerItemsPath => Path.Combine(
-            ConsumerDirectory,
-            "mapped-analyzers.txt");
-        internal string MappedProjectConfigurationsPath => Path.Combine(
-            ConsumerDirectory,
-            "mapped-project-configurations.txt");
-
         internal static PackageWorkspace Create()
         {
             var temporary = TempDirectory.CreateOwned(
@@ -390,7 +383,7 @@ public sealed partial class PackageLayoutSmokeTests
                     "</" + property.Name + ">"));
             var consumerProps = SecurityElement.Escape(Path.Combine(
                 TestRepository.FindRoot(),
-                "eng/AnalyzerConsumer.props"));
+                "src/SharpProof.Package/build/SharpProof.ConsumerContract.props"));
             WriteUtf8(
                 ConsumerProject,
                 $"""
@@ -402,99 +395,6 @@ public sealed partial class PackageLayoutSmokeTests
                   <Import Project="{consumerProps}" />
                 </Project>
                 """);
-        }
-
-        internal string WriteMappedSourceConsumerSolution()
-        {
-            var repository = TestRepository.FindRoot();
-            var consumerProps = SecurityElement.Escape(Path.Combine(
-                repository,
-                "eng/AnalyzerConsumer.props"));
-            var analyzerItemsPath = SecurityElement.Escape(
-                MappedAnalyzerItemsPath);
-            var configurationsPath = SecurityElement.Escape(
-                MappedProjectConfigurationsPath);
-            WriteUtf8(
-                ConsumerProject,
-                $"""
-                <Project Sdk="Microsoft.NET.Sdk">
-                  <PropertyGroup>
-                    <TargetFramework>net8.0</TargetFramework>
-                  </PropertyGroup>
-                  <Import Project="{consumerProps}" />
-                  <Target Name="CaptureMappedAnalyzerItems"
-                          DependsOnTargets="AssignProjectConfiguration">
-                    <WriteLinesToFile File="{analyzerItemsPath}"
-                                      Lines="@(Analyzer)"
-                                      Overwrite="true" />
-                    <WriteLinesToFile File="{configurationsPath}"
-                                      Lines="@(ProjectReferenceWithConfiguration->'%(Filename)|%(Configuration)')"
-                                      Overwrite="true" />
-                  </Target>
-                </Project>
-                """);
-
-            const string consumerGuid =
-                "{2D442BC0-F301-4913-B82B-178DB3AE1012}";
-            const string attributesGuid =
-                "{7B5B2351-815A-4416-A221-7D14948A120B}";
-            const string analyzerGuid =
-                "{07A87750-C6BB-401D-B53D-1D9890F6FF3C}";
-            const string projectTypeGuid =
-                "{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}";
-            var attributesProject = GetSolutionPath(
-                repository,
-                "src/SharpProof.Attributes",
-                "SharpProof.Attributes.csproj");
-            var analyzerProject = GetSolutionPath(
-                repository,
-                "src/SharpProof.Analyzer",
-                "SharpProof.Analyzer.csproj");
-            var solution = Path.Combine(
-                ConsumerDirectory,
-                "MappedConsumer.sln");
-            WriteUtf8(
-                solution,
-                $"""
-                Microsoft Visual Studio Solution File, Format Version 12.00
-                # Visual Studio Version 17
-                VisualStudioVersion = 17.0.31903.59
-                MinimumVisualStudioVersion = 10.0.40219.1
-                Project("{projectTypeGuid}") = "Consumer", "Consumer.csproj", "{consumerGuid}"
-                EndProject
-                Project("{projectTypeGuid}") = "SharpProof.Attributes", "{attributesProject}", "{attributesGuid}"
-                EndProject
-                Project("{projectTypeGuid}") = "SharpProof.Analyzer", "{analyzerProject}", "{analyzerGuid}"
-                EndProject
-                Global
-                    GlobalSection(SolutionConfigurationPlatforms) = preSolution
-                        Debug|Any CPU = Debug|Any CPU
-                    EndGlobalSection
-                    GlobalSection(ProjectConfigurationPlatforms) = postSolution
-                        {consumerGuid}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
-                        {consumerGuid}.Debug|Any CPU.Build.0 = Debug|Any CPU
-                        {attributesGuid}.Debug|Any CPU.ActiveCfg = Release|Any CPU
-                        {attributesGuid}.Debug|Any CPU.Build.0 = Release|Any CPU
-                        {analyzerGuid}.Debug|Any CPU.ActiveCfg = Release|Any CPU
-                        {analyzerGuid}.Debug|Any CPU.Build.0 = Release|Any CPU
-                    EndGlobalSection
-                EndGlobal
-                """);
-            return solution;
-
-            string GetSolutionPath(
-                string root,
-                string projectDirectory,
-                string projectFile)
-            {
-                System.ArgumentNullException.ThrowIfNull(projectDirectory);
-                System.ArgumentNullException.ThrowIfNull(projectFile);
-                System.ArgumentNullException.ThrowIfNull(root);
-                return Path.GetRelativePath(
-                        ConsumerDirectory,
-                        Path.Combine(root, projectDirectory, projectFile))
-                    .Replace('/', '\\');
-            }
         }
 
         internal void WriteLinkedMappedVerifierConsumer(string version)
@@ -685,14 +585,6 @@ public sealed partial class PackageLayoutSmokeTests
     {
         public string FileName { get; init; } = FileName ?? throw new System.ArgumentNullException(nameof(FileName));
         public string Role { get; init; } = Role ?? throw new System.ArgumentNullException(nameof(Role));
-    }
-
-    private readonly record struct SourceConsumerAnalyzerItems(
-        ImmutableArray<string> EntryFileNames,
-        ImmutableArray<string> DependencyFileNames)
-    {
-        public ImmutableArray<string> EntryFileNames { get; init; } = EntryFileNames.IsDefault ? throw new ArgumentException("Array must be initialized.", nameof(EntryFileNames)) : EntryFileNames;
-        public ImmutableArray<string> DependencyFileNames { get; init; } = DependencyFileNames.IsDefault ? throw new ArgumentException("Array must be initialized.", nameof(DependencyFileNames)) : DependencyFileNames;
     }
 
     private sealed class PackageAnalyzerAssemblyLoader :

@@ -56,7 +56,7 @@ public sealed class GoldenHarnessTests
         var fixture = GoldenTest.Load("worker", "sample", copy.FullName);
         using var environment = new GoldenEnvironment("1", null);
         var exception = Assert.Throws<InvalidOperationException>((Action)(() => GoldenTest.Compare(fixture, "changed")));
-        Assert.That(exception!.Message, Does.Contain("canonical test entrypoint"));
+        Assert.That(exception!.Message, Does.Contain("SHARPPROOF_GOLDEN_SOURCE_ROOT"));
     }
 
     [TestCase(false)]
@@ -111,8 +111,7 @@ public sealed class GoldenHarnessTests
     {
         var directory = new TempDirectory("sharpproof-golden-helper-");
         File.WriteAllText(Path.Combine(directory.FullName, "SharpProof.slnx"), "");
-        Directory.CreateDirectory(Path.Combine(directory.FullName, "eng"));
-        File.WriteAllText(Path.Combine(directory.FullName, "eng/Versions.props"), "");
+        File.WriteAllText(Path.Combine(directory.FullName, "global.json"), "");
         Directory.CreateDirectory(Path.GetDirectoryName(Source(directory))!);
         File.WriteAllText(Source(directory), "class Subject { }\n");
         File.WriteAllText(Expected(directory), "old\n");

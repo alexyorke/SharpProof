@@ -1,2 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <SharpProofProfile>advisory</SharpProofProfile>
+    <SharpProofFeatures>all</SharpProofFeatures>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="SharpProof" />
+  </ItemGroup>
 </Project>

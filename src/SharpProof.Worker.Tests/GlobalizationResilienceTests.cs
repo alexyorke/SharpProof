@@ -243,9 +243,9 @@ public sealed class GlobalizationResilienceTests
             .GetCustomAttribute<AssemblyConfigurationAttribute>()?.Configuration ?? "Release";
         return Path.Combine(
             TestRepository.FindRoot(),
-            "artifacts",
-            "bin",
+            "src",
             "SharpProof.Worker",
+            "bin",
             configuration,
             "net10.0",
             "SharpProof.Worker.dll");

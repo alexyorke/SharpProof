@@ -2,6 +2,7 @@
   <PropertyGroup>
     <RootNamespace>SharpProof.Package.Test</RootNamespace>
     <TargetFramework>net10.0</TargetFramework>
+    <IsTestProject>true</IsTestProject>
   </PropertyGroup>
   <ItemGroup>
     <PackageDownload Include="Microsoft.NETFramework.ReferenceAssemblies"
@@ -23,17 +24,9 @@
                       ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\SharpProof.Attributes\SharpProof.Attributes.csproj" />
     <ProjectReference Include="..\..\tests\SharpProof.CompilerProbe.TestAsset\SharpProof.CompilerProbe.TestAsset.csproj" />
-    <ProjectReference Include="..\SharpProof.Package\SharpProof.Package.csproj"
-                      ReferenceOutputAssembly="false" />
-    <ProjectReference Include="..\SharpProof.Verifier\SharpProof.Verifier.csproj"
-                      ReferenceOutputAssembly="false"
-                      SkipGetTargetFrameworkProperties="true"
-                      PrivateAssets="all"
-                      TreatAsPackageReference="false" />
     <ProjectReference Include="..\SharpProof.Worker\SharpProof.Worker.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <!-- Shared test helpers from eng/testing. -->
     <Compile Include="../../eng/testing/AllocationWitnessKinds.cs" Link="AllocationWitnessKinds.cs" />
     <Compile Include="../../eng/testing/DictionaryAnalyzerConfigOptions.cs" Link="DictionaryAnalyzerConfigOptions.cs" />
     <Compile Include="../../eng/testing/GoldenTest.cs" Link="GoldenTest.cs" />
@@ -44,5 +37,11 @@
     <Compile Include="../../eng/testing/TempDirectory.cs" Link="TempDirectory.cs" />
     <Compile Include="../../eng/testing/TestMetadataReferences.cs" Link="TestMetadataReferences.cs" />
     <Compile Include="../../eng/testing/TestRepository.cs" Link="TestRepository.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="NUnit" />
+    <PackageReference Include="NUnit3TestAdapter" />
+    <Compile Include="../../eng/testing/ParameterGuardContractTests.cs" Link="ParameterGuardContractTests.cs" />
   </ItemGroup>
 </Project>

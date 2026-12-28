@@ -7,15 +7,13 @@ Each fixture pairs a C# input with a stable `.expected` output in `lowering`, `w
 From the repository root:
 
 ```text
-docker compose run --rm tooling test -Target src/SharpProof.Frontend.Tests/SharpProof.Frontend.Tests.csproj -TestFilter FullyQualifiedName~GoldenLoweringTests
-docker compose run --rm tooling test -Target src/SharpProof.Worker.Tests/SharpProof.Worker.Tests.csproj -TestFilter FullyQualifiedName~GoldenWorkerTests
+dotnet test src/SharpProof.Frontend.Tests/SharpProof.Frontend.Tests.csproj --filter FullyQualifiedName~GoldenLoweringTests
+dotnet test src/SharpProof.Worker.Tests/SharpProof.Worker.Tests.csproj --filter FullyQualifiedName~GoldenWorkerTests
 
-docker compose run --rm tooling test -Target src/SharpProof.Worker.Tests/SharpProof.Worker.Tests.csproj -TestFilter FullyQualifiedName~GoldenVcRegressionTests
-docker compose run --rm tooling test -Target src/SharpProof.Analyzer.Tests/SharpProof.Analyzer.Tests.csproj -TestFilter FullyQualifiedName~GoldenAnalyzerTests
-docker compose run --rm tooling test -Target src/SharpProof.Package.IntegrationTests/SharpProof.Package.IntegrationTests.csproj -TestFilter FullyQualifiedName~BuildTaskTests
+dotnet test src/SharpProof.Worker.Tests/SharpProof.Worker.Tests.csproj --filter FullyQualifiedName~GoldenVcRegressionTests
+dotnet test src/SharpProof.Analyzer.Tests/SharpProof.Analyzer.Tests.csproj --filter FullyQualifiedName~GoldenAnalyzerTests
+dotnet test src/SharpProof.Package.IntegrationTests/SharpProof.Package.IntegrationTests.csproj --filter FullyQualifiedName~BuildTaskTests
 ```
-
-Use a unique Compose project name when independent worktrees share a directory basename.
 
 ## Stage outputs
 
@@ -39,12 +37,10 @@ The `vc` fixtures preserve historical verification regressions through the curre
 
 Only an intentional reviewed behavior change justifies a refresh. Do not change a frozen expectation merely because a new implementation fails it.
 
-Pass `-e SHARPPROOF_UPDATE_GOLDEN=1` before `tooling` in a stage command:
+Set `SHARPPROOF_UPDATE_GOLDEN=1` and `SHARPPROOF_GOLDEN_SOURCE_ROOT` to the absolute path of your checkout in the test environment. Run only the fixture you want to update. For example, in a POSIX shell from the repository root, run
 
-```text
-docker compose run --rm -e SHARPPROOF_UPDATE_GOLDEN=1 tooling test -Target src/SharpProof.Frontend.Tests/SharpProof.Frontend.Tests.csproj -TestFilter FullyQualifiedName~GoldenLoweringTests
+```sh
+SHARPPROOF_UPDATE_GOLDEN=1 SHARPPROOF_GOLDEN_SOURCE_ROOT="$PWD" dotnet test src/SharpProof.Frontend.Tests --filter FullyQualifiedName~GoldenLoweringTests
 ```
 
-Only the exact value 1 enables updates. The entrypoint captures the original source root before creating its private task copy. Update code checks the input and old expectation against that root and atomically writes only the paired original expectation. Changed inputs, symlinks, and out-of-root targets fail.
-
-The loop service's original source is read-only, so writes there fail. Rebuild tooling after entrypoint changes. Review every expectation diff and rerun normally afterward.
+Review the expectation diff and rerun the test without these variables.

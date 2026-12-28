@@ -2,6 +2,7 @@
   <PropertyGroup>
     <RootNamespace>SharpProof.Smt.Test</RootNamespace>
     <TargetFramework>net10.0</TargetFramework>
+    <IsTestProject>true</IsTestProject>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="..\..\eng\testing\ContainerNativeLibrarySetup.cs"
@@ -14,5 +15,11 @@
     <ProjectReference Include="..\SharpProof.Smt\SharpProof.Smt.csproj" />
     <ProjectReference Include="..\SharpProof.Frontend\SharpProof.Frontend.csproj" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="NUnit" />
+    <PackageReference Include="NUnit3TestAdapter" />
+    <Compile Include="../../eng/testing/ParameterGuardContractTests.cs" Link="ParameterGuardContractTests.cs" />
   </ItemGroup>
 </Project>

@@ -1,8 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>netstandard2.0</TargetFramework>
-    <!-- Integer and String are intentional names in the typed IR vocabulary. -->
-    <NoWarn>$(NoWarn);CA1720</NoWarn>
+    <DefineConstants>$(DefineConstants);SHARPPROOF_PARAMETER_GUARD_SHARPPROOF_IR</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="SharpProof.Compiler.Semantics" />
@@ -36,12 +35,15 @@
     <InternalsVisibleTo Include="SharpProof.Fuzz.Tests" />
     <InternalsVisibleTo Include="SharpProof.Smt.Tests" />
     <InternalsVisibleTo Include="SharpProof.Testing.Tests" />
-    <!-- Child process compiled at test time against this assembly. -->
     <InternalsVisibleTo Include="SharpProof.Smt.DispatchChild" />
   </ItemGroup>
   <ItemGroup>
     <Compile Include="..\Shared\ArgumentNullGuard.cs" Link="ArgumentNullGuard.cs" />
     <Compile Include="..\Shared\HashEncoding.cs" Link="HashEncoding.cs" />
     <Compile Include="..\Shared\Utf16WellFormedness.cs" Link="Utf16WellFormedness.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../Shared/ParameterGuard.cs" Link="ParameterGuard.cs" />
+    <Using Include="SharpProof.Internal.SharpProofIr.ParameterGuard" Alias="RepositoryParameterGuard" />
   </ItemGroup>
 </Project>

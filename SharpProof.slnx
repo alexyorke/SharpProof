@@ -1,11 +1,7 @@
 <Solution>
   <Folder Name="/src/">
-    <Project Path="src/ConsoleLoggingAnalyzer.Tests/ConsoleLoggingAnalyzer.Tests.csproj" />
-    <Project Path="src/ConsoleLoggingAnalyzer/ConsoleLoggingAnalyzer.csproj" />
-    <Project Path="src/DefensiveCodingAnalyzer/DefensiveCodingAnalyzer.csproj" />
     <Project Path="src/SharpProof.Analyzer.Tests/SharpProof.Analyzer.Tests.csproj" />
     <Project Path="src/SharpProof.Analyzer/SharpProof.Analyzer.csproj" />
-    <Project Path="src/SharpProof.Architecture.Tests/SharpProof.Architecture.Tests.csproj" />
     <Project Path="src/SharpProof.Attributes.Tests/SharpProof.Attributes.Tests.csproj" />
     <Project Path="src/SharpProof.Attributes/SharpProof.Attributes.csproj" />
     <Project Path="src/SharpProof.BuildTasks/SharpProof.BuildTasks.csproj" />

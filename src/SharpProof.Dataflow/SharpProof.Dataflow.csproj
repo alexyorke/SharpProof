@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>netstandard2.0</TargetFramework>
-    <DefineConstants>$(DefineConstants);SHARPPROOF_DATAFLOW_ARGUMENT_GUARD</DefineConstants>
+    <DefineConstants>$(DefineConstants);SHARPPROOF_DATAFLOW_ARGUMENT_GUARD;SHARPPROOF_PARAMETER_GUARD_SHARPPROOF_DATAFLOW</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="System.Collections.Immutable" />
@@ -21,5 +21,9 @@
     <InternalsVisibleTo Include="SharpProof.Analyzer.Tests" />
     <InternalsVisibleTo Include="SharpProof.Compiler.Semantics.Tests" />
     <InternalsVisibleTo Include="SharpProof.Worker.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../Shared/ParameterGuard.cs" Link="ParameterGuard.cs" />
+    <Using Include="SharpProof.Internal.SharpProofDataflow.ParameterGuard" Alias="RepositoryParameterGuard" />
   </ItemGroup>
 </Project>

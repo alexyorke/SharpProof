@@ -1,7 +1,5 @@
 # SharpProof
 
-[![CI](https://github.com/alexyorke/SharpProof/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/alexyorke/SharpProof/actions/workflows/ci.yml)
-
 SharpProof checks C# contracts at build time. An SMT solver proves them, or shows you inputs that break them.
 
 This method looks fine:
@@ -30,7 +28,7 @@ Change the body to `low + (high - low) / 2` and the build succeeds, with the cla
 
 **[See the showcase](docs/showcase.md):** 23 claims about loops, purity, allocations, call preconditions and a checkout total that can go negative.
 
-**Status:** early preview. Version `1.0.0-preview.2` is not on nuget.org yet, so [pack this checkout](#try-it-today) to try it. `Unknown` is a normal answer outside the supported C# subset; see [coverage and limits](docs/coverage-and-limits.md).
+**Status:** early preview. See [building from source](#building-from-source) to try the code. `Unknown` is a normal answer outside the supported C# subset; see [coverage and limits](docs/coverage-and-limits.md).
 
 SharpProof is developed against a [pinned corpus of 500 Linux-buildable C# repositories](tests/oss-corpus/README.md); see the latest [audit status](docs/audit-status.md).
 
@@ -48,22 +46,16 @@ It does not:
 - prove that a method terminates;
 - check contracts at run time, so keep your normal input validation.
 
-## Try it today
+## Building from source
 
-You need Git and Docker with Linux containers (plus Windows PowerShell 5.1+/PowerShell 7 on Windows, or Bash on Linux/macOS). From a clean checkout on Windows:
+Use the .NET 10 SDK from the repository root.
 
-```text
-.\ci.ps1 pack -Configuration Release
+```sh
+dotnet build SharpProof.slnx
+dotnet test src/SharpProof.Attributes.Tests
 ```
 
-Or on Linux/macOS (and Git Bash):
-
-```text
-./ci.sh image
-./ci.sh tooling pack -Configuration Release
-```
-
-You can also run the container directly with `docker compose build tooling` followed by `pwsh -File eng/scripts/Invoke-SharpProof.ps1 pack -Configuration Release`. Add `artifacts/container-packages` to your project's NuGet sources, then follow the [quick start](#quick-start). [Getting started](docs/getting-started.md) has the details.
+See [development workflows](docs/development-workflows.md) for additional test prerequisites. The package examples below require a feed containing the preview packages. Packaging and publication are currently disabled.
 
 ## What it checks
 
@@ -92,7 +84,7 @@ Each claim ends as `Proven`, `Refuted` (with a replayable violation and C#-liter
 - **Operating system (11 packaged RIDs):** Windows (x64, ARM64, x86), macOS (ARM64, x64), Linux (`glibc` 2.17+ and Alpine/`musl`, x64 and ARM64), and FreeBSD 14+ (x64, ARM64).
 - **Windows paths and enterprise hosts:** the project must be on a fixed local NTFS or `ReFS` (Windows Dev Drive) volume. Under `AppLocker`, `WDAC`, or `noexec` `/tmp`, point `SHARPPROOF_NATIVE_CACHE_DIR` or `<SharpProofNativeCacheDir>` at an allowlisted local directory.
 
-The [support matrix](docs/preview-support.md) has the details. To try the repository with zero local setup, open [.devcontainer/devcontainer.json](.devcontainer/devcontainer.json) in VS Code Dev Containers or GitHub Codespaces.
+The [support matrix](docs/preview-support.md) has the details.
 
 ## Quick start
 

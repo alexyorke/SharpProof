@@ -65,12 +65,4 @@ cancellation, and process-tree termination. Native runs do not have Docker's
 CPU/memory isolation or an OS memory quota. The caller must provision sufficient
 resources or supply an external execution boundary for untrusted workloads.
 
-[The release workflow](../.github/workflows/release.yml) runs
-[the native smoke script](../eng/scripts/Test-SharpProofNativeSmoke.ps1) on
-`windows-latest` against the exact packed packages. It requires one Proven
-postcondition and a Refuted broken counterpart under Core MSBuild. It does not
-provide a separate ARM64, full-framework MSBuild.exe, payload-corruption or
-downstream CLR 4 execution matrix. Qualify those scenarios separately before
-claiming their exact-artifact results.
-Native Windows repository build/test/pack remains unsupported outside the canonical
-Linux container.
+For each deployment architecture, check a known Proven postcondition and its Refuted counterpart against the same packages.

@@ -6,6 +6,7 @@
     <SuppressTfmSupportBuildWarnings>true</SuppressTfmSupportBuildWarnings>
     <RollForward>Major</RollForward>
     <StartupHookSupport>false</StartupHookSupport>
+    <DefineConstants>$(DefineConstants);SHARPPROOF_PARAMETER_GUARD_SHARPPROOF_WORKER</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\SharpProof.CompilerArtifact\SharpProof.CompilerArtifact.csproj" />
@@ -19,5 +20,10 @@
     <InternalsVisibleTo Include="SharpProof.Package.IntegrationTests" />
     <InternalsVisibleTo Include="SharpProof.Gates" />
     <InternalsVisibleTo Include="SharpProof.Gates.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../SharpProof.Ir/IrIdentifierAliases.cs" Link="IrIdentifierAliases.cs" />
+    <Compile Include="../Shared/ParameterGuard.cs" Link="ParameterGuard.cs" />
+    <Using Include="SharpProof.Internal.SharpProofWorker.ParameterGuard" Alias="RepositoryParameterGuard" />
   </ItemGroup>
 </Project>

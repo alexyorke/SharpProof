@@ -32,10 +32,7 @@ Consumer overrides remain documented in [consumer configuration](../configuratio
 versions, image pins, native payload identities and platform. Dockerfile and
 SDK-policy copies are intentional format-specific representations.
 
-[The acceptance contract](../../eng/acceptance/contract.json) owns automation CPU/wall
-budgets, fuzz campaign limits, and independently frozen worker/cache expectations. [ContainerExecution](../../eng/scripts/SharpProof.ContainerExecution.psm1)
-interprets automation settings. Its named missing-contract timeout fallback is
-retained for minimal changed-test fixtures.
+[The acceptance contract](../../eng/acceptance/contract.json) records expected worker and cache settings for tests.
 
 [Verifier defaults](../../src/SharpProof.Verifier/build/SharpProof.Verifier.defaults.props)
 are the conditional MSBuild representation of worker defaults. The

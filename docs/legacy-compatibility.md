@@ -24,13 +24,7 @@ Framework 4.6.1/4.7.2/4.8.1, Standard 2.0, Core 2.0, and .NET 10. This checks th
 older target does not accidentally skip verification. The legacy Verifier entrypoint
 retains its existing controls.
 
-The current [release workflow](../.github/workflows/release.yml) runs one native
-smoke consumer on `windows-latest` and one on `macos-latest`. Each targets net10.0
-and checks a Proven postcondition and its Refuted broken counterpart against the
-exact packed packages. It does not execute a net48 downstream application or run
-MSBuild.exe. The older-target tests above run under Core MSBuild in the canonical
-Linux container and establish compilation and verifier behavior, not deployment
-on an original Framework runtime or old Windows OS.
+Compiling older targets under Core MSBuild does not establish deployment compatibility with the original Framework runtime or Windows version.
 
 These are integration tests using a small supported contract. They do not expand
 [language/API coverage](coverage-and-limits.md) or establish that arbitrary project
@@ -119,7 +113,7 @@ not been manually qualified by this matrix.
 - **VS Code (C# Dev Kit / OmniSharp)**: With C# Dev Kit (.NET SDK 8.0.400+), live diagnostics and code fixes work out of the box. Under legacy OmniSharp, live analyzers load if OmniSharp's Roslyn version is 4.11+; full proofs always run on `dotnet build`.
 - **Zero-invasion legacy CLI verification**: Run `dotnet sharpproof verify --project Legacy.csproj` to verify a project without modifying its `.csproj` or `Directory.Build.props` (temporary props injection is cleaned up automatically).
 - **Pre-VS 2019, .NET 6/7 SDK, Mono `mcs`, and locked-down build servers**: Set `-p:SharpProofOutOfProcessCollector=true` (or invoke `dotnet sharpproof collect @collect.rsp`) to run the out-of-process modern Roslyn 4.14 collector while keeping full Z3 4.12.2 proofs.
-- **Zero-dependency bundled worker fallback**: Build a compressed single-file self-contained worker with `eng/scripts/Publish-BundledWorker.ps1 -RuntimeIdentifier <rid>` and place it under `tools/standalone/<rid>/` (or set `SHARPPROOF_BUNDLED_WORKER_PATH`). Classic Full/Mono MSBuild automatically falls back to it when no host `dotnet` runtime is installed.
+- **Zero-dependency bundled worker fallback**: Place a compatible self-contained worker under `tools/standalone/<rid>/` (or set `SHARPPROOF_BUNDLED_WORKER_PATH`). Classic Full/Mono MSBuild automatically falls back to it when no host `dotnet` runtime is installed.
 
 ## VB.NET and mixed-language solutions
 

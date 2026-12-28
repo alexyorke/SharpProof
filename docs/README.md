@@ -51,20 +51,19 @@ For a first consumer, start with [getting started](getting-started.md) and the [
 | [Native macOS verifier](macos-native-verifier.md) | Run macOS ARM64/x64 proofs, packaged Z3 payloads, and qualification |
 | [Task runtime premises](resource-task-runtime-premises.md) | Declared runtime assumptions behind conditional task allocation bounds |
 
-## Develop and qualify
+## Development
 
-- [Development workflows](development-workflows.md): choose targeted, PR, coverage, corpus, packaging, and qualification workflows.
-- [Container development](container-development.md): all commands and workspace modes.
-- [Repository layout](repository-layout.md): directory roles, Arcade conventions, and output paths.
+- [Build and test SharpProof](development-workflows.md)
+- [Repository layout](repository-layout.md)
+
 - [Design notes](design/configuration-ownership.md): configuration ownership and the historical [emitted fault sites design](design/resource-emitted-fault-sites.md).
 - [Contributing](../CONTRIBUTING.md) and [agent notes](../AGENTS.md): development rules.
 - [Corpus gate](../tests/SharpProof.Gates/README.md) and [source provenance](../tests/SharpProof.Gates/Corpus/README.md): canonical snapshots and support ratchets.
 - [Golden tests](../tests/golden/README.md): stage fixtures and explicit expectation updates.
-- [Release process](../eng/release/README.md): tag checks, consumer matrix, and publication.
 - [Security policy](../SECURITY.md): private reporting and scope.
 
 The analyzer's [unshipped](../src/SharpProof.Analyzer/AnalyzerReleases.Unshipped.md) and [shipped](../src/SharpProof.Analyzer/AnalyzerReleases.Shipped.md) rule tables are tooling metadata. They are not publication evidence.
 
 ## Documentation validation
 
-`src/SharpProof.Analyzer.Tests/DocumentationSnippetTests.cs` compiles every C# fence in the root README, this directory recursively, and the samples README. `src/SharpProof.Attributes.Tests/PublicApiDocumentationTests.cs` validates the packaged XML documentation member set. `tooling docs` checks tracked local Markdown targets and heading anchors; `pr-gates` includes this check. External links and authored behavioral claims still need review against their supporting sources.
+`src/SharpProof.Analyzer.Tests/DocumentationSnippetTests.cs` compiles every C# fence in the root README, this directory recursively, and the samples README. `src/SharpProof.Attributes.Tests/PublicApiDocumentationTests.cs` validates the packaged XML documentation member set.

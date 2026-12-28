@@ -1,20 +1,7 @@
-# SharpProof Agent Notes
+# SharpProof
 
-- Run repository .NET, PowerShell, packaging, and acceptance commands in the canonical Linux amd64 container.
-- Preferred entrypoint: `.\ci.ps1` / `pwsh -File eng/scripts/Invoke-SharpProof.ps1` (or `./ci.sh` on POSIX, or `docker compose run --rm tooling <command>` for direct ephemeral runs).
-- For local iterative commands (`build`, `test`, `test-changed`, `quick`, `worker-tests`, `portable-tests`, `restore`), `.\ci.ps1` / `Invoke-SharpProof.ps1` default (opt-out) to the fast RAM-backed (`tmpfs`) persistent `loop` container with host-side Git manifest sync, shared NuGet cache (`sharpproof-shared-nuget`), incremental restore stamping, and `-m:4` MSBuild concurrency (`hybrid` when `SHARPPROOF_UPDATE_GOLDEN=1` or `corpus-update`). Qualifying/CI commands (`ci`, `pr`, `coverage`, `coverage-merge`, `coverage-changed`, `pack`, `security`, `layout`, `docs`, `lint`, `scan-image`, `preflight`, `doctor`, `--ci-parity`, and `GITHUB_ACTIONS=true`) always stay on canonical ephemeral `tooling`.
-- Opt-out flags for `.\ci.ps1` / `Invoke-SharpProof.ps1`: `-Mode tooling` (or `SHARPPROOF_DEV_MODE=tooling`), `-Storage ext4` (or `SHARPPROOF_DEV_STORAGE=ext4`), `-NoSharedNuGetCache` (or `SHARPPROOF_SHARED_NUGET_CACHE=0` / `--clean-cache`), `-MsbuildMaxCpuCount 0` (uncapped), and `-Stop` to stop persistent containers and reclaim `tmpfs` RAM.
-- While iterating on a filtered run, add `-Fast` to skip build analyzers; they still run without it and in CI.
-- One single unified Linux amd64 Docker image (`eng/container/Dockerfile`, `toolchain` target) runs 100% of local and CI checks, including lint (`tooling lint`), Grype image scanning (`tooling scan-image`), and coverage merging (`tooling coverage-merge`).
-- Run `./ci.sh ci` or `.\ci.ps1 ci` for a 100%-parity local mirror of all 11 CI lanes in parallel (with `--jobs N` / `-ParallelLanes N`, exact `4 vCPU` / `12g RAM` / `4g tmpfs` / `GITHUB_ACTIONS=true` / clean isolated volumes per lane, single-lane targets such as `.\ci.ps1 ci build` or `.\ci.ps1 ci repository`, `--merge-master` / `-MergeMaster` for a detached synthetic merge of `HEAD` + `origin/master`, and the merged 100.00% line coverage floor).
-- Run `./ci.sh preflight` (or `.\ci.ps1 preflight` on Windows PowerShell 5.1+/7+) before pushing: it checks tooling image freshness, stale-base/corpus drift vs `origin/master`, full analyzer builds, `coverage-changed`, and impacted cross-project gates (`--full` mirrors all CI lanes; `--ci-parity` / `--clean-cache` mirror CI's 4 CPU / 12g RAM / 4g tmpfs limits, `GITHUB_ACTIONS=true`, and throwaway NuGet/`.dotnet` volumes). Run `./ci.sh doctor` / `.\ci.ps1 doctor` to verify local image parity against `eng/container/toolchain.json`, `Dockerfile`, and `eng/lint/package*.json`.
-- Run `docker compose run --rm tooling coverage-changed` before pushing a change under `src/`: it runs the test project named after each changed project and fails on a changed line they did not run. Name other tests with `-Target <project> -TestFilter <filter>`. CI's merged 100% line coverage remains the gate.
-- Compose normally isolates worktrees by directory name. Set a distinct `COMPOSE_PROJECT_NAME` when directory basenames collide. Never run concurrent builds against one worktree's bind-mounted `bin`, `obj`, or `artifacts` directories.
-- Docker owns CPU and memory isolation. Do not add host Job Objects, cgroup readers, RSS monitors, or process-memory command-line budgets.
-
-- Follow the pinned Arcade SDK in `global.json`; keep `eng/common` byte-for-byte identical to `eng/arcade-source.json`.
-- Put shipping C# projects and their tests under `src/`; non-shipping test infrastructure (corpus gates, fuzzers, smoke projects) lives under `tests/`. The repository-only build analyzers (`ConsoleLoggingAnalyzer`, `DefensiveCodingAnalyzer`) stay in `src/`. Test project filenames end in `.Tests`, `.UnitTests`, `.IntegrationTests`, or `.PerformanceTests` and are named after the production project they test.
-- Shared test helper sources live in `eng/testing/`; each test project links the helpers it uses with an explicit `<Compile Include="../../eng/testing/X.cs" Link="X.cs" />`.
-- Keep dependency versions in `eng/Versions.props` and compiler output under `artifacts/bin` and `artifacts/obj`.
-- Run `docker compose run --rm tooling layout` after structural changes. Finite task build outputs stay private to the container; evidence and packages are exported on completion.
-- Invoke host CLI tools (`gh`, `git`, `docker`, `pwsh`) as plain, direct single commands with literal arguments rather than chained commands, shell loops, variable expansions, or command substitutions, so prefix-matching approval rules match reliably.
+- Build the solution with the .NET 10 SDK using `dotnet build SharpProof.slnx`.
+- Run the relevant NUnit project with `dotnet test src/SharpProof.Attributes.Tests` or the corresponding project path. See [development workflows](docs/development-workflows.md) for prerequisites.
+- Keep shipping code and its tests in `src/`. The corpus, fuzz tools and test assets live under `tests/`. Shared test sources live in `eng/testing/`.
+- Declare dependencies in the projects that use them. Keep NuGet versions in `Directory.Packages.props`.
+- Preserve unrelated changes and avoid simultaneous builds in the same checkout.

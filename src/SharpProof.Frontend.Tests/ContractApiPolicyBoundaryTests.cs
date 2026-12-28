@@ -124,9 +124,9 @@ public sealed class ContractApiPolicyBoundaryTests
             .GetCustomAttribute<AssemblyConfigurationAttribute>()?.Configuration ?? "Release";
         var netStandardAttributesPath = Path.Combine(
             TestRepository.FindRoot(),
-            "artifacts",
-            "bin",
+            "src",
             "SharpProof.Attributes",
+            "bin",
             configuration,
             "netstandard2.0",
             "SharpProof.Attributes.dll");

@@ -67,7 +67,7 @@ internal static class GoldenTest
         var sourceRoot = Environment.GetEnvironmentVariable("SHARPPROOF_GOLDEN_SOURCE_ROOT");
         if (string.IsNullOrWhiteSpace(sourceRoot) || !Path.IsPathFullyQualified(sourceRoot))
         {
-            throw new InvalidOperationException("Golden updates require the original source root captured by the canonical test entrypoint.");
+            throw new InvalidOperationException("Golden updates require SHARPPROOF_GOLDEN_SOURCE_ROOT to point to the original checkout.");
         }
         sourceRoot = Path.GetFullPath(sourceRoot);
         RequireRepository(sourceRoot);
@@ -117,7 +117,7 @@ internal static class GoldenTest
 
     private static void RequireRepository(string root)
     {
-        if (!File.Exists(Path.Combine(root, "SharpProof.slnx")) || !File.Exists(Path.Combine(root, "eng/Versions.props")))
+        if (!File.Exists(Path.Combine(root, "SharpProof.slnx")) || !File.Exists(Path.Combine(root, "global.json")))
         {
             throw new DirectoryNotFoundException("The original golden source is not a SharpProof repository.");
         }

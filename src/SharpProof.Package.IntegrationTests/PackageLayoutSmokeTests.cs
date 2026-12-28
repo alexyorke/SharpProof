@@ -73,12 +73,6 @@ public sealed partial class PackageLayoutSmokeTests
         "SharpProof.CompilerCollector.dll"
     ];
 
-    private static readonly ImmutableArray<string> ExpectedSourceAnalyzerProjectFileNames = [
-        "SharpProof.Attributes.csproj",
-        "SharpProof.Analyzer.csproj",
-        "SharpProof.CompilerCollector.csproj"
-    ];
-
     private static readonly ImmutableArray<string> ExpectedCollectorDependencyFileNames = [
         "Microsoft.Bcl.AsyncInterfaces.dll",
         "SharpProof.CompilerArtifact.dll",
@@ -217,37 +211,5 @@ public sealed partial class PackageLayoutSmokeTests
                 role));
         }
         return result.ToImmutable();
-    }
-
-    private static SourceConsumerAnalyzerItems
-        GetSourceConsumerAnalyzerItems(string output)
-    {
-        System.ArgumentNullException.ThrowIfNull(output);
-        using var document = JsonDocument.Parse(output);
-        var items = document.RootElement.GetProperty("Items");
-        var dependencyNames = items.GetProperty("Analyzer")
-            .EnumerateArray()
-            .Select(static item =>
-                ((item.ValueKind == System.Text.Json.JsonValueKind.Undefined) ? throw new System.ArgumentException("Value must be initialized.", nameof(item)) : (Path.GetFileName(
-                    item.GetProperty("Identity").GetString()) ??
-                string.Empty)))
-            .Where(static fileName =>
-                ExpectedAnalyzerDependencyFileNames.Contains(
-                    fileName,
-                    StringComparer.Ordinal) ||
-                ExpectedCollectorDependencyFileNames.Contains(
-                    fileName,
-                    StringComparer.Ordinal))
-            .ToImmutableArray();
-        var entryNames = items.GetProperty("ProjectReference")
-            .EnumerateArray()
-            .Where(static item =>
-                item.TryGetProperty("OutputItemType", out var outputType) &&
-                outputType.GetString() == "Analyzer")
-            .Select(static item =>
-                ((item.ValueKind == System.Text.Json.JsonValueKind.Undefined) ? throw new System.ArgumentException("Value must be initialized.", nameof(item)) : (Path.GetFileNameWithoutExtension(
-                    item.GetProperty("Identity").GetString()) + ".dll")))
-            .ToImmutableArray();
-        return new(entryNames, dependencyNames);
     }
 }

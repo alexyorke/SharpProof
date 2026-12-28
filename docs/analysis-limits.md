@@ -24,28 +24,7 @@ See [configuration](configuration.md) for activation, policy, cache-directory an
 
 Resource units are solver accounting, not elapsed milliseconds. Container CPU/memory quotas are separate outer limits.
 
-The worker reports the resource units and time each callable actually used in
-`summary.costs`. `tooling perf-baseline`, part of the nightly profile, verifies the
-pinned corpus on a single solver lane and compares total solver work with the
-reviewed reference in [perf-baseline.json](../eng/acceptance/perf-baseline.json).
-For a fixed solver build and input that total is deterministic, so it is the
-comparable figure; wall time depends on the runner and is reported only for context.
-The comparison is advisory until the reference sets `enforced`; then an increase above
-`maximumIncreasePercent` fails nightly. Update the reference deliberately, like the
-corpus ratchets, when a change is expected to alter solver work.
-
-`tooling perf-self`, also nightly, measures the same costs on SharpProof's own `src/`
-projects with the default budgets above and the cache off. It writes per-project
-totals and the ten costliest callables to `artifacts/perf/self-summary.md`, which CI
-adds to the step summary. It has no reference and never fails on outcomes, timeouts or
-cost: the input changes with every commit, so read it as a trend and as a pointer to
-the callables worth simplifying.
-
-The nightly fuzz runner rebuild uses the 600-second solution-build allowance in
-[contract.json](../eng/acceptance/contract.json), rather than the worker's
-300000-millisecond (300-second) per-project default above. Retained runner invocations
-still use 300 seconds and rotating runs keep their separate 1200-second allowance;
-the rebuild fix does not change worker proof budgets, seeds, or case counts.
+The worker reports resource units and elapsed time for each callable in `summary.costs`.
 
 `SharpProofSpecificationPacks` defaults to unset. A nonempty value selects embedded reviewed packs by semicolon-delimited ID. The current catalog contains `dotnet.scalar`; unknown, duplicate, or empty list entries are rejected. This is a semantic artifact input, not a solver budget.
 
@@ -95,9 +74,7 @@ See [preview support](preview-support.md) for local filesystem requirements and 
 
 ## Acceptance-only thresholds
 
-The [corpus ratchet](../tests/SharpProof.Gates/Corpus/unknown-reason-ratchet.json) owns supported-case floors and Unknown caps. [eng/acceptance/contract.json](../eng/acceptance/contract.json) owns automation CPU and wall-time budgets. These are qualification criteria, not user-configurable worker limits.
-
-Use the [container commands](container-development.md) to run the corresponding gates. PR testing does not implicitly run every nightly, corpus, coverage, or security gate.
+The [corpus ratchet](../tests/SharpProof.Gates/Corpus/unknown-reason-ratchet.json) owns supported-case floors and Unknown caps.
 
 ## Outcome behavior at a limit
 

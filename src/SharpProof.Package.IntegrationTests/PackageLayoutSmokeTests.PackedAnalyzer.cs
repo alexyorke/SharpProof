@@ -275,53 +275,6 @@ public sealed partial class PackageLayoutSmokeTests
             arguments.ToImmutable());
     }
 
-    private static async Task AssertSourceConsumerAnalyzerItemsAsync(
-        PackageWorkspace workspace,
-        bool includePortable,
-        bool includeCollector,
-        ImmutableArray<(string Name, string Value)> properties)
-    {
-        if (properties.IsDefault)
-        { throw new ArgumentNullException(nameof(properties)); }
-        System.ArgumentNullException.ThrowIfNull(workspace);
-        workspace.WriteSourceConsumerEvaluationProject(properties);
-        var evaluation = await RunDotNetAsync(
-            workspace.ConsumerDirectory,
-[
-            "msbuild",
-            workspace.ConsumerProject,
-            "-getItem:Analyzer;ProjectReference",
-            "--nologo"
-]);
-        Assert.That(evaluation.ExitCode, Is.Zero, evaluation.Output);
-        var items = GetSourceConsumerAnalyzerItems(evaluation.Output);
-
-        Assert.That(
-            items.EntryFileNames,
-            Is.EquivalentTo(
-                (includePortable
-                    ? ExpectedAnalyzerEntryFileNames.Concat(
-                        ExpectedGeneratorEntryFileNames)
-                    : [])
-                .Concat(
-                    includeCollector
-                        ? ExpectedCollectorEntryFileNames
-                        : [])));
-        Assert.That(
-            items.DependencyFileNames,
-            Is.EquivalentTo(
-                (includePortable
-                    ? ExpectedAnalyzerDependencyFileNames
-                    : [])
-                .Concat(
-                    includeCollector
-                        ? ExpectedCollectorDependencyFileNames
-                        : [])));
-        Assert.That(
-            items.EntryFileNames.Concat(items.DependencyFileNames),
-            Is.Unique);
-    }
-
     private static Task<ProcessResult> RebuildCompilerProbeConsumerAsync(
         PackageWorkspace workspace,
         ImmutableArray<(string Name, string Value)> properties)

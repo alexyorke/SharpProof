@@ -384,9 +384,6 @@ public sealed partial class WorkerMsBuildIntegrationTests
             "src/SharpProof.Package",
             "build",
             "SharpProof.targets"));
-        var analyzerConsumerProps = XDocument.Load(Path.Combine(
-            repository,
-            "eng/AnalyzerConsumer.props"));
         var targets = XDocument.Load(Path.Combine(
             repository,
             "src/SharpProof.Verifier",
@@ -461,9 +458,6 @@ public sealed partial class WorkerMsBuildIntegrationTests
         {
             Assert.That(
                 CompilerVisibleProperties(packageProps),
-                Is.SupersetOf(s_compilerManifestProperties));
-            Assert.That(
-                CompilerVisibleProperties(analyzerConsumerProps),
                 Is.SupersetOf(s_compilerManifestProperties));
             Assert.That(
                 portableTargets.Descendants("Target")

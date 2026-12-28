@@ -21,19 +21,9 @@ The diagnostic suggestion also declines cross-file partial types; the existing
 explicit refactoring can handle compatible cross-file partials. Missing a suggestion
 on an ineligible shape is different from an eligible action failing to load.
 
-## Repository tasks
-
-Open the repository in a compatible Dev Container client using [.devcontainer/devcontainer.json](../.devcontainer/devcontainer.json). Its container-owned persistent workspace is separate from the host checkout; choose and inspect the correct branch before editing. Use **SharpProof: targeted tests (Dev Container)** for focused tests inside that workspace. The host **targeted tests (Docker)** and **pack (Docker)** tasks run finite canonical tasks through the [host wrapper](../eng/scripts/Invoke-SharpProof.ps1), which supplies read-only metadata mounts for Git worktrees as needed.
-
-Do not run concurrent builds against the same bind-mounted outputs. A targeted test is feedback for that selected case, not full qualification. See [contributing](../CONTRIBUTING.md) for the broader gates.
-
-Supply a repository-relative `.csproj` path at the targeted-test prompt, for
-example `src/SharpProof.CodeFixes.Tests/SharpProof.CodeFixes.Tests.csproj`;
-an assembly name alone is not a valid `-Target` path.
-
 ## Attach to managed processes
 
-Inside the Dev Container, **SharpProof: attach to managed process (Dev Container)** uses the managed debugger's process picker. Choose the relevant worker, host or compiler process for the reproduction. Source matching is exact and Just My Code is disabled so package/tool frames can be inspected. Build and reproduce in the persistent workspace; finite task copies may use different source paths and disappear after execution.
+[Build the solution](development-workflows.md) and attach your managed debugger to the relevant worker, host or compiler process.
 
 Worker processes can be short-lived. Start with a reproducible focused test and a breakpoint in the owning managed stage. Analyzer code runs in the compiler/analysis host, collector code during final compilation, build tasks in Core MSBuild, and native verification in the out-of-process host/worker. Do not attach to an unrelated build or change proof budgets simply to hide a failure.
 

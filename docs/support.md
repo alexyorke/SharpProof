@@ -6,9 +6,9 @@ For a suspected vulnerability or an incorrect definite proof/refutation with sec
 
 Confirm the [host/compiler/filesystem support matrix](preview-support.md), matching package versions, selected profile/features, and whether the worker actually ran. Design-time editor feedback does not run native verification. Read the diagnostic's help link or the [Unknown reason](unknown-reasons.md) before changing budgets.
 
-From a trusted source checkout run `pwsh -File eng/scripts/Invoke-SharpProof.ps1 doctor -Target path/to/Consumer.csproj -Format Json`. It evaluates the original mounted project's imports and existing restore assets without running targets, restoring or building. It reports SDK/configuration, direct package references and evidence locations, and explicitly identifies missing assets. It cannot certify a native payload loads or a claim is proven; finish with the [first-proof workflow](getting-started.md#your-first-proof). Project evaluation is for trusted projects, not arbitrary untrusted MSBuild inputs.
+If you have the SharpProof tool installed, run `dotnet sharpproof doctor --project path/to/Consumer.csproj` on a trusted project. Confirm the result with the [first-proof workflow](getting-started.md#your-first-proof).
 
-If the problem is specific to a repository command, give the exact container entrypoint and source revision. If it is a consumer issue, reproduce it in a small external project with explicit package references and the same compiler SDK. Keep the smallest source that still reproduces the problem.
+If the problem is specific to a repository command, give the exact command and source revision. If it is a consumer issue, reproduce it in a small external project with explicit package references and the same compiler SDK. Keep the smallest source that still reproduces the problem.
 
 ## Prepare a local support bundle
 

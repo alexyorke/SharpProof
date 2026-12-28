@@ -2,6 +2,7 @@
   <PropertyGroup>
     <RootNamespace>SharpProof.Compiler.Semantics.Test</RootNamespace>
     <TargetFramework>net10.0</TargetFramework>
+    <IsTestProject>true</IsTestProject>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
@@ -18,12 +19,18 @@
     <ProjectReference Include="..\SharpProof.Smt\SharpProof.Smt.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <!-- Shared test helpers from eng/testing. -->
     <Compile Include="../../eng/testing/ApiSpecTestFacets.cs" Link="ApiSpecTestFacets.cs" />
     <Compile Include="../../eng/testing/RepositoryRoot.cs" Link="RepositoryRoot.cs" />
     <Compile Include="../../eng/testing/RuntimeAssemblyTestHost.cs" Link="RuntimeAssemblyTestHost.cs" />
     <Compile Include="../../eng/testing/TestCompilation.cs" Link="TestCompilation.cs" />
     <Compile Include="../../eng/testing/TestMetadataReferences.cs" Link="TestMetadataReferences.cs" />
     <Compile Include="../../eng/testing/TestRepository.cs" Link="TestRepository.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="NUnit" />
+    <PackageReference Include="NUnit3TestAdapter" />
+    <Compile Include="../../eng/testing/ParameterGuardContractTests.cs" Link="ParameterGuardContractTests.cs" />
+    <Compile Include="../SharpProof.Ir/IrIdentifierAliases.cs" Link="IrIdentifierAliases.cs" />
   </ItemGroup>
 </Project>

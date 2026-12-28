@@ -2,22 +2,14 @@
   <PropertyGroup>
     <RootNamespace>SharpProof.Attributes.Test</RootNamespace>
     <TargetFramework>net10.0</TargetFramework>
+    <IsTestProject>true</IsTestProject>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\SharpProof.Attributes\SharpProof.Attributes.csproj" />
-
   </ItemGroup>
-  <!-- Preserve the signed ProjectReference bytes before a coverage collector rewrites
-       the runnable assembly. ResolveReferences honors isolated coverage output paths. -->
-  <Target Name="EmbedOriginalSignedAttributes" BeforeTargets="AssignTargetPaths" DependsOnTargets="ResolveReferences">
-    <ItemGroup>
-      <_OriginalAttributesReference Include="@(ReferenceCopyLocalPaths)"
-                                    Condition="'%(ReferenceCopyLocalPaths.Filename)' == 'SharpProof.Attributes' and '%(ReferenceCopyLocalPaths.Extension)' == '.dll'" />
-      <EmbeddedResource Include="@(_OriginalAttributesReference)"
-                        LogicalName="SharpProof.Attributes.Test.OriginalSignedAttributes" />
-      <None Include="@(_OriginalAttributesReference->'%(RootDir)%(Directory)%(Filename).xml')"
-            Link="SharpProof.Attributes.xml"
-            CopyToOutputDirectory="PreserveNewest" />
-    </ItemGroup>
-  </Target>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="NUnit" />
+    <PackageReference Include="NUnit3TestAdapter" />
+  </ItemGroup>
 </Project>

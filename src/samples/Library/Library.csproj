@@ -1,6 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup Condition="'$(ContinuousIntegrationBuild)' == 'true'">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
     <SharpProofProfile>strict</SharpProofProfile>
     <SharpProofFeatures>contracts</SharpProofFeatures>
   </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="SharpProof" />
+  </ItemGroup>
 </Project>

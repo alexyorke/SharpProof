@@ -39,7 +39,7 @@ with `PrivateAssets="all"` by default; `--editor false` omits it. The core appli
 reference remains the `SharpProof` facade.
 
 Choose `--verification container` when creating the project to generate strict
-verification in the pinned container, retained evidence, and a comparison workflow.
+verification in the pinned container with retained evidence.
 Run `docker compose pull verify`,
 `docker compose run --rm verify restore MyLibrary.csproj`, then
 `docker compose run --rm verify build MyLibrary.csproj --no-restore`. The consumer image is pinned
@@ -63,9 +63,7 @@ locales (`cs`, `de`, `es`, `fr`, `it`, `ja`, `ko`, `pl`, `pt-BR`, `ru`, `tr`,
 The container does not inherit the host's user-level NuGet configuration or package
 cache. Put source URLs in a project `NuGet.config`, use container-visible paths for
 local feeds, and supply private-feed credentials through your usual secret mechanism.
-A local feed outside the project needs an explicit read-only bind mount. The generated
-CI workflow likewise needs registry/feed access configured before its restore/build
-steps. Keep credentials out of the committed configuration.
+A local feed outside the project needs an explicit read-only bind mount. Keep credentials out of the committed configuration.
 Generated configuration restores SharpProof from nuget.org without credentials. Compose
 still forwards `NuGetPackageSourceCredentials_SharpProofPreview`, unset by default, for
 projects that add a private feed themselves.
@@ -241,42 +239,7 @@ establish one explicitly from the reviewed base branch; do not silently use the 
 Contract changes appear as removals and additions. Replacing a baseline is an explicit
 reviewed change. Existing Refuted build failures remain failures regardless of comparison.
 
-The generated `.github/workflows/sharpproof.yml` caller uses the
-[reusable consumer workflow](../.github/workflows/sharpproof-consumer.yml). Its `uses`
-pin and `workflow-revision` are the same qualified public source SHA; do not substitute
-a moving branch.
-
-| Caller input | Meaning |
-| --- | --- |
-| `project` | Workspace-relative consumer project, such as `src/app/MyLibrary.csproj` |
-| `image` | Exact SHA-256 image reference published with the release |
-| `workflow-revision` | Qualified public source SHA, identical to the reusable workflow pin |
-| `caller-workflow` | Exact caller path, generated as `.github/workflows/sharpproof.yml` |
-| `registry-username` | Account name used when a registry or feed credential is supplied |
-| `compose-file`, `service`, `evidence-directory` | Defaults: `compose.yaml`, `verify`, `artifacts/sharpproof` |
-| `package-feed-url` | nuget.org by default; the private GitHub NuGet feed is also accepted |
-| `mode` | `report` by default; `enforce` adds the comparison regression gate |
-| `initialize-baseline` | Default false; explicit reviewed default-branch manual initialization only |
-
-The `container-read-token` secret is optional: supply a read-only credential only when
-the image is not public. The generated caller passes none and starts with only a manual
-trigger; run it once on the default branch with `initialize-baseline`, then enable its
-`push` and `pull_request` triggers. `package-read-token`
-is needed only with the GitHub feed. Keep publisher/signing credentials out of consumer CI. Fork PRs and
-`pull_request_target` are rejected before credential-bearing work. Reports go to
-the Markdown job summary and retained evidence artifact, not PR comments.
-
-For a PR, baseline lookup requires the exact PR base SHA, same repository/caller,
-and a successful trusted base/default-branch run. It validates the numeric artifact
-identity, API archive digest, complete file receipt, and actual evidence. A missing,
-tampered, incompatible, or stale baseline fails; there is no fallback to the current
-run. Establish the first baseline only through a reviewed `workflow_dispatch` on the
-repository default branch with `initialize-baseline=true`.
-
-`report` records comparison regressions without failing solely for those regressions.
-`enforce` enables `--fail-on-regression`. Both still fail invalid evidence and the
-consumer's actual build/proof policy, including strict Refuted failures. Retain the
-workflow's numeric `evidence-artifact-id` with the comparison and source identities.
+The repository no longer hosts a reusable GitHub Actions workflow. Run the comparison command directly in your build environment.
 
 ## Editor assistance
 
@@ -423,8 +386,6 @@ The consumer's ordinary build policy remains unchanged. The assertion represents
 original postcondition: the generated test should fail on the defective implementation
 and pass once it is fixed. It does not enable runtime contract checks.
 
-## Pack developer packages
+## Developer packages
 
-`docker compose run --rm tooling pack-tool -Configuration Release` packs
-`SharpProof.Tool`, `SharpProof.CodeFixes`, and `SharpProof.Templates` into
-`artifacts/tool-packages`. The original `tooling pack` keeps its three-package graph.
+The current source build has no packaging or release step. These examples require an existing feed.

@@ -23,27 +23,6 @@
     "archiveUrl": "https://github.com/PowerShell/PowerShell/releases/download/v7.5.12/powershell-7.5.12-linux-x64.tar.gz",
     "archiveSha256": "db85ae1f45005ffd20e456890585167257151fa99406ccd7ab344f7cf3a766fd"
   },
-  "scriptTools": {
-    "psscriptAnalyzer": {
-      "version": "1.25.0",
-      "url": "https://cdn.powershellgallery.com/packages/psscriptanalyzer.1.25.0.nupkg",
-      "sha256": "14e634c828eb98efb9f40b2918ba90f139ed5eccdf663a2a747736d996995d60"
-    },
-    "shellcheck": {
-      "version": "0.11.0",
-      "url": "https://github.com/koalaman/shellcheck/releases/download/v0.11.0/shellcheck-v0.11.0.linux.x86_64.tar.xz",
-      "sha256": "8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198"
-    },
-    "goCompiler": {
-      "version": "1.27.5",
-      "url": "https://dl.google.com/go/go1.27.5.linux-amd64.tar.gz",
-      "sha256": "174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91"
-    },
-    "shfmt": {
-      "version": "3.14.1",
-      "moduleSha256": "744b518b28db4b256f88954b7f5461fe2d2822f6f5818b137887bf9713175e25"
-    }
-  },
   "z3": {
     "version": "4.12.2",
     "archiveUrl": "https://github.com/Z3Prover/z3/releases/download/z3-4.12.2/z3-4.12.2-x64-glibc-2.31.zip",

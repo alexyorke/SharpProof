@@ -1,18 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <Import Project="..\..\eng\Packaging.props" />
   <PropertyGroup>
     <TargetFrameworks>net35;net40;net45;netstandard2.0;net8.0</TargetFrameworks>
     <SignAssembly>true</SignAssembly>
-    <PublicSign>false</PublicSign>
     <AssemblyOriginatorKeyFile>..\..\eng\signing\SharpProof.Attributes.snk</AssemblyOriginatorKeyFile>
-    <IsPackable>true</IsPackable> 
-    <EnablePackageValidation>true</EnablePackageValidation>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
-    <PackageId>SharpProof.Attributes</PackageId>
-    <Description>Contains SharpProof contracts for compiler-bound Requires, Ensures, Assume, Result, and Old expressions; closed contract attributes; suppressions and trust declarations; and composable method effects.</Description>
-    <PackageTags>SharpProof;Attributes;Contracts;Purity;StaticAnalysis;MethodEffects;Capabilities;ZeroAllocations;Exceptions;Preconditions;Postconditions</PackageTags>
-    <Title>SharpProof Attributes</Title>
-    <PackageReleaseNotes>First public preview: compiler-bound Contract APIs, closed contract attributes, explicit suppression and trust declarations, and composable effect contracts.</PackageReleaseNotes>
   </PropertyGroup>
   <PropertyGroup Condition="'$(TargetFramework)' == 'net8.0'">
     <IsTrimmable>true</IsTrimmable>
@@ -27,15 +18,6 @@
              Condition="'$(TargetFramework)' != 'net8.0'" />
     <Compile Include="..\Shared\Polyfills\EmbeddedAttribute.cs"
              Link="Polyfills\EmbeddedAttribute.cs" />
-    <None Remove="README.md" />
-    <None Include="README.md">
-      <Pack>True</Pack>
-      <PackagePath>/</PackagePath>
-    </None>
-    <None Include="..\..\LICENSE">
-      <Pack>True</Pack>
-      <PackagePath>/</PackagePath>
-    </None>
   </ItemGroup>
   <ItemGroup Condition="'$(TargetFramework)' == 'net35'">
     <Using Remove="System.Threading.Tasks" />
@@ -47,4 +29,4 @@
   <ItemGroup Condition="'$(TargetFramework)' == 'net45'">
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies.net45" PrivateAssets="all" />
   </ItemGroup>
-</Project> 
+</Project>

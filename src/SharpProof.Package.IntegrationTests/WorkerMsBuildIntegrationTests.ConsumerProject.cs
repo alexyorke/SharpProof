@@ -942,14 +942,14 @@ public sealed partial class WorkerMsBuildIntegrationTests
                 .Parent?.Name ??
                 throw new InvalidOperationException(
                     "The test build configuration was not found.");
-            var analyzerDirectory = EscapePath([repository, "artifacts", "bin", "SharpProof.Analyzer", testConfiguration, "netstandard2.0"]);
-            var collectorDirectory = EscapePath([repository, "artifacts", "bin", "SharpProof.CompilerCollector", testConfiguration, "netstandard2.0"]);
+            var analyzerDirectory = EscapePath([repository, "src", "SharpProof.Analyzer", "bin", testConfiguration, "netstandard2.0"]);
+            var collectorDirectory = EscapePath([repository, "src", "SharpProof.CompilerCollector", "bin", testConfiguration, "netstandard2.0"]);
             var targets = EscapePath([repository, "src/SharpProof.Package", "build", "SharpProof.targets"]);
             var verifierTargets = EscapePath([repository, "src/SharpProof.Verifier", "build", "SharpProof.Verifier.targets"]);
-            var worker = EscapePath([repository, "artifacts", "bin", "SharpProof.Worker", testConfiguration, "net10.0", "SharpProof.Worker.dll"]);
+            var worker = EscapePath([repository, "src", "SharpProof.Worker", "bin", testConfiguration, "net10.0", "SharpProof.Worker.dll"]);
             var launcher = worker;
-            var protocol = EscapePath([repository, "artifacts", "bin", "SharpProof.Worker.Protocol", testConfiguration, "netstandard2.0", "SharpProof.Worker.Protocol.dll"]);
-            var buildTasks = EscapePath([repository, "artifacts", "bin", "SharpProof.BuildTasks", testConfiguration, "net10.0", "SharpProof.BuildTasks.dll"]);
+            var protocol = EscapePath([repository, "src", "SharpProof.Worker.Protocol", "bin", testConfiguration, "netstandard2.0", "SharpProof.Worker.Protocol.dll"]);
+            var buildTasks = EscapePath([repository, "src", "SharpProof.BuildTasks", "bin", testConfiguration, "net10.0", "SharpProof.BuildTasks.dll"]);
             var sharedDirectory = CreateSharedCompilerPayload(repository, testConfiguration);
             return new ProjectTemplate(
                 repository,

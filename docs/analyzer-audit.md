@@ -6,35 +6,14 @@ The current completion and the ranked list of what remains are on the [audit sta
 
 The [latest timing comparison](#where-the-time-goes) covers all 100 repositories on 2026-12-15. The detailed sections describe the seventh-pass baseline, rerun on 2026-11-30, after the Phase 1 and Phase 2 fixes. The gate classified all 50 repositories in one run, covering 2,572 project entries and 468,975 methods, of which 216,649 (46.2%) lower exactly. Compile errors fell to 729 from 969 in the sixth pass and 16,805 in the third. Analyzer exceptions were 0. This baseline included the pre-existing uncommitted conditional-attribute experiment and preceded the follow-up fixes described below. Counts explicitly marked as third-pass figures remain historical.
 
-## Run it
+## Audit inputs
 
-```powershell
-# 1. Compile each repository and capture its compile inputs (one service per repository).
-docker compose -f tests/oss-corpus/builds/<id>/compose.yaml run --rm audit
-
-# 2. Audit the captured inputs. Omit -OssSource to audit every repository.
-pwsh -File eng/scripts/Invoke-SharpProof.ps1 oss-audit -OssSource <id>[,<id>...]
-```
-
-For a rough check while working, add `-OssOneFramework`. It audits only the newest target framework of each project, and compares only those projects with a baseline. Other frameworks compile different code, so it can miss a change, and its totals are not the corpus figures; `Update-OssAuditStatus.ps1` refuses its report. Run the full audit before relying on a result.
-
-The audit runs a Release build unless `-Configuration` says otherwise, and classifies the files of a project side by side.
-
-Run step 1 for one repository at a time. Two extractions that write the same `artifacts/oss-audit/<id>` directory at once fail in the audit's `find -delete` and leave partial output. In an earlier gate run, 27 of the 50 repositories had no dumps for this reason.
-
-The gate writes `artifacts/oss-audit-report/`, which Git ignores:
-
-- `methods.jsonl`: one line per classified method, with its labels, its classification time, and the exception detail if the analyzer threw.
-- `non-methods.jsonl`: the same for every other entry, with its kind.
-- `summary.json` and `summary.md`: totals, reason families, sole blockers, compile-error codes and by repository, non-method entry kinds, and timings.
-
-A label is either `(lowers exactly)` or the reason the lowering abstained. The labels are the census's vocabulary (`BlockerCensus`), so they match the existing `oss-census` output.
+These results describe previously captured compilation inputs. The repository no longer includes the build scripts that collected them.
 
 ### Compare with an earlier run
 
 Copy the `methods.jsonl` and `non-methods.jsonl` of an earlier report into `artifacts/oss-audit-baseline/`, then run the audit again. It writes `comparison.md` with the entries that became exact, stopped being exact, appeared or disappeared, and exits with a failure if any entry stopped being exact. Only the repositories of the current run are compared.
 
-The GitHub "OSS audit" workflow assigns repositories to stable groups by ID. Leave `repositories` empty to audit all 500 or supply a comma-separated selection. Each job builds and audits its group on one runner and uploads its report as `oss-audit-report-<run>-<attempt>-shard-<id>`. Each summary covers only the repositories in that artifact. For a comparison, set `baseline_run` to an earlier run's ID. The workflow uses the latest available report for each group or the older single-report format. It notes groups with no baseline in the job summary.
 
 Remove `artifacts/oss-audit-baseline/` to audit without a comparison.
 
@@ -48,7 +27,7 @@ Remove `artifacts/oss-audit-baseline/` to audit without a comparison.
 - Analyzer config files (`.editorconfig` and global configs) are captured and applied: their diagnostic severities decide what counts as a compile error, and `generated_code` decides whether a file is classified. Dumps taken before this was added carry none.
 - The census also lowers a destructor's source body when the implicit base call resolves to the framework's `System.Object.Finalize`. A source base with its own destructor or a parameterless instance method named `Finalize` keeps the `UnsupportedCallable: base finalizer` label. The same label applies to a source-defined `System.Object` or a non-object base from metadata.
 - All 50 repositories are in every total. Elsa-core, which earlier passes left out, now completes and is included.
-- The "Projects not audited" section of `summary.md` lists targets with unsupported languages or language versions. A custom SDK can use a `.csproj` file for another language. If the compile list contains GSharp, F# or Visual Basic sources, the report names the first such input and skips the target to preserve the project's binding semantics. The gate loads Roslyn 5.12.0 (`MicrosoftCodeAnalysisAuditVersion` in `eng/Versions.props`), the release the corpus SDK ships, which parses C# 15, the default for net11.0 projects. Before the fifth pass the gate loaded the Roslyn of the pinned SDK 10.0.404, which parses only C# 14, so 53 project entries were unaudited.
+- The "Projects not audited" section of `summary.md` lists targets with unsupported languages or language versions. A custom SDK can use a `.csproj` file for another language. If the compile list contains GSharp, F# or Visual Basic sources, the report names the first such input and skips the target to preserve the project's binding semantics. The gate loads Roslyn 5.12.0 (see `SharpProof.Gates.csproj`), the release the corpus SDK ships, which parses C# 15, the default for net11.0 projects. Before the fifth pass the gate loaded the Roslyn of the pinned SDK 10.0.404, which parses only C# 14, so 53 project entries were unaudited.
 - The projects-audited count is per target framework, so it is not directly comparable with the 1,094 in earlier passes.
 
 ## Results
@@ -1188,7 +1167,7 @@ Done:
 - **A7 Compile each project with its output kind.** The dump records `OUTPUT` and `STARTUP`, and an executable compiles as a console application. CS8805 fell from 63 to 8.
 - **A8 Capture compiler features.** The dump records `FEATURES` and the interceptor namespace lists. CS9137 fell from 185 to 0.
 - **A9 Match the strong-name key for friend assemblies.** Done and verified across the corpus. The dump records the assembly name and key file, and the gate compiles with the project's public key. CS0281 no longer appears, and CS0122 appears once.
-- **A10 Audit projects that use C# 15.** Done. The gate loads Roslyn 5.12.0 (`MicrosoftCodeAnalysisAuditVersion` in `eng/Versions.props`), the release the corpus SDK ships. The product analyzers keep 4.14.0.
+- **A10 Audit projects that use C# 15.** Done. The gate loads Roslyn 5.12.0 (see `SharpProof.Gates.csproj`), the release the corpus SDK ships. The product analyzers keep 4.14.0.
 - **A11 Count missing compile inputs.** A compile input the copy step did not capture is counted in `MissingInputs` and reported, not dropped silently. The reader also rejects a dump line that has no key and is not part of a list, so a future dump problem fails the audit instead of disappearing.
 - **Report encoding.** The report is written without a byte-order mark.
 - **Sequential extraction.** Run one repository at a time. See [Run it](#run-it).

@@ -4,8 +4,8 @@ Use the owning files below when changing compatibility or packaging. Do not copy
 
 | Value | Current value | Owner |
 | --- | --- | --- |
-| Package version | `1.0.0-preview.2` | [eng/Versions.props](../eng/Versions.props) |
-| Assembly version | `1.0.0.0` | [eng/Versions.props](../eng/Versions.props) |
+| Package version | `1.0.0-preview.2` | [Directory.Packages.props](../Directory.Packages.props) |
+| Assembly version | `1.0.0.0` | .NET SDK default |
 | Worker protocol | `49` | [ProtocolModel.cs](../src/SharpProof.Worker.Protocol/ProtocolModel.cs) |
 | Worker manifest schema | `9` | Same protocol model |
 | Response cache schema | `72` | Same protocol model |
@@ -17,7 +17,7 @@ Use the owning files below when changing compatibility or packaging. Do not copy
 | Resource program model | `8` | [ResourceProgram.cs](../src/SharpProof.Ir/ResourceProgram.cs) |
 | Resource expression model | `1` | [ResourceExpression.cs](../src/SharpProof.Ir/ResourceExpression.cs) |
 | Default API table version | `13` | [DefaultApiSpecCatalog.cs](../src/SharpProof.Specs/DefaultApiSpecCatalog.cs) |
-| Canonical container platform | `linux/amd64` | [toolchain.json](../eng/container/toolchain.json) and [compose.yaml](../compose.yaml) |
+| Canonical container platform | `linux/amd64` | [toolchain.json](../eng/container/toolchain.json) |
 
 ## Coordinated changes
 
@@ -31,4 +31,4 @@ The acceptance contract also mirrors protocol, artifact, summary, pack, cache, a
 
 ## Qualification and publication
 
-Corpus support is independently ratcheted. Updating a snapshot or schema cannot silently relax those criteria. Public CI uses distinct `0.0.0-ci.<run>.<attempt>` validation versions; [release.yml](../.github/workflows/release.yml) publishes tagged versions as described in the [release process](../eng/release/README.md).
+Corpus support is independently ratcheted. Updating a snapshot or schema cannot silently relax those criteria.

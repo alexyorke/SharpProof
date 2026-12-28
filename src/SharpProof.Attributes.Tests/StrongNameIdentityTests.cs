@@ -66,14 +66,7 @@ internal sealed class StrongNameIdentityTests
 
     private static ImmutableArray<byte> ReadOriginalSignedAssembly()
     {
-        // Coverage instrumentation changes the loaded DLL's signed payload. The
-        // resource contains the actual build output captured before instrumentation.
-        using var stream = typeof(StrongNameIdentityTests).Assembly.GetManifestResourceStream(
-            "SharpProof.Attributes.Test.OriginalSignedAttributes") ??
-            throw new InvalidDataException("The original signed Attributes build output was not embedded.");
-        using var copy = new MemoryStream();
-        stream.CopyTo(copy);
-        return ImmutableArray.Create<byte>(copy.GetBuffer().AsSpan(0, checked((int)copy.Length)));
+        return ImmutableArray.CreateRange(File.ReadAllBytes(typeof(Contract).Assembly.Location));
     }
 
     private static bool VerifySignature(ImmutableArray<byte> image)

@@ -179,57 +179,8 @@ public sealed partial class PackageLayoutSmokeTests
     }
 
     [Test]
-    public async Task SourceConsumerAnalyzerItemsFollowVerificationPolicy()
-    {
-        using var workspace = PackageWorkspace.Create();
-
-        await AssertSourceConsumerAnalyzerItemsAsync(
-            workspace,
-            includePortable: true,
-            includeCollector: false, []);
-        await AssertSourceConsumerAnalyzerItemsAsync(
-            workspace,
-            includePortable: true,
-            includeCollector: true,
-[
-            ("SharpProofVerify", "true")
-]);
-        await AssertSourceConsumerAnalyzerItemsAsync(
-            workspace,
-            includePortable: true,
-            includeCollector: true,
-[
-            ("SharpProofProfile", "strict")
-]);
-        await AssertSourceConsumerAnalyzerItemsAsync(
-            workspace,
-            includePortable: false,
-            includeCollector: false,
-[
-            ("SharpProofProfile", "off"),
-            ("SharpProofVerify", "true")
-]);
-        await AssertSourceConsumerAnalyzerItemsAsync(
-            workspace,
-            includePortable: true,
-            includeCollector: false,
-[
-            ("SharpProofVerify", "true"),
-            ("DesignTimeBuild", "true")
-]);
-        await AssertSourceConsumerAnalyzerItemsAsync(
-            workspace,
-            includePortable: true,
-            includeCollector: true,
-[
-            ("SharpProofVerify", "true"),
-            ("_SharpProofVerifierHostSupported", "false")
-]);
-    }
-
-    [Test]
     [Platform("Linux")]
-    public async Task AnalyzerAndProjectIncludesPreserveSemicolonsInPaths()
+    public async Task AnalyzerIncludesPreserveSemicolonsInPaths()
     {
         using var temporary = new TempDirectory("SharpProof.Package.Semicolon.Test-");
         var root = temporary.FullName;
@@ -285,67 +236,6 @@ public sealed partial class PackageLayoutSmokeTests
             "Analyzer",
             "SharpProofAnalyzerRole");
 
-        var sourceRoot = Directory.CreateDirectory(
-            Path.Combine(root, "source;tree"));
-        var sourceProps = Path.Combine(
-            sourceRoot.FullName,
-            "eng/AnalyzerConsumer.props");
-        Directory.CreateDirectory(Path.GetDirectoryName(sourceProps)!);
-        File.Copy(
-            Path.Combine(repository, "eng/AnalyzerConsumer.props"),
-            sourceProps);
-        var sourcePackageBuild = Directory.CreateDirectory(Path.Combine(
-            sourceRoot.FullName,
-            "src/SharpProof.Package",
-            "build"));
-        File.Copy(
-            Path.Combine(
-                repository,
-                "src/SharpProof.Package",
-                "build",
-                "SharpProof.ConsumerContract.props"),
-            Path.Combine(
-                sourcePackageBuild.FullName,
-                "SharpProof.ConsumerContract.props"));
-        var sourceProject = Path.Combine(root, "SourceConsumer.csproj");
-        await WriteUtf8Async(
-            sourceProject,
-            $"""
-            <Project Sdk="Microsoft.NET.Sdk">
-              <PropertyGroup>
-                <TargetFramework>net8.0</TargetFramework>
-                <SharpProofVerify>true</SharpProofVerify>
-              </PropertyGroup>
-              <Import Project="{EscapeMsBuildImportPath(sourceProps)}" />
-            </Project>
-            """);
-        var sourceEvaluation = await RunDotNetAsync(
-            root,
-[
-            "msbuild",
-            sourceProject,
-            "-getItem:Analyzer;ProjectReference",
-            "--nologo"
-]);
-        Assert.That(
-            sourceEvaluation.ExitCode,
-            Is.Zero,
-            sourceEvaluation.Output);
-        var sourceAnalyzers = GetEvaluatedItemIdentities(
-            sourceEvaluation.Output,
-            "Analyzer")
-            .Where(path =>
-                ExpectedAnalyzerDependencyFileNames.Contains(
-                    Path.GetFileName(path),
-                    StringComparer.Ordinal) ||
-                ExpectedCollectorDependencyFileNames.Contains(
-                    Path.GetFileName(path),
-                    StringComparer.Ordinal))
-            .ToImmutableArray();
-        var sourceProjects = GetEvaluatedItemIdentities(
-            sourceEvaluation.Output,
-            "ProjectReference");
-
         using (Assert.EnterMultipleScope())
         {
             Assert.That(
@@ -359,61 +249,7 @@ public sealed partial class PackageLayoutSmokeTests
             Assert.That(
                 packageAnalyzers,
                 Has.All.Contains("configured;package"));
-            Assert.That(
-                sourceAnalyzers.Select(Path.GetFileName),
-                Is.EquivalentTo(
-                    ExpectedAnalyzerDependencyFileNames.Concat(
-                        ExpectedCollectorDependencyFileNames)));
-            Assert.That(
-                sourceProjects.Select(Path.GetFileName),
-                Is.EquivalentTo(ExpectedSourceAnalyzerProjectFileNames));
-            Assert.That(
-                sourceAnalyzers.Concat(sourceProjects),
-                Has.All.Contains("source;tree"));
         }
-    }
-
-    [Test]
-    public async Task SourceConsumerAnalyzerDependenciesUseMappedConfiguration()
-    {
-        using var workspace = PackageWorkspace.Create();
-        var solution = workspace.WriteMappedSourceConsumerSolution();
-
-        var evaluation = await BuildOkAsync(RunDotNetAsync(
-            workspace.ConsumerDirectory,
-[
-            "msbuild",
-            solution,
-            "-target:Consumer:CaptureMappedAnalyzerItems",
-            "-property:Configuration=Debug",
-            "-property:Platform=Any CPU",
-            "-property:DesignTimeBuild=true",
-            "--nologo"
-]));
-        Assert.That(
-            await File.ReadAllLinesAsync(
-                workspace.MappedProjectConfigurationsPath),
-            Does.Contain("SharpProof.Analyzer|Release"));
-
-        var dependencyPaths = (await File.ReadAllLinesAsync(
-                workspace.MappedAnalyzerItemsPath))
-            .Where(path => ExpectedAnalyzerDependencyFileNames.Contains(
-                Path.GetFileName(path),
-                StringComparer.Ordinal))
-            .ToImmutableArray();
-        Assert.That(
-            dependencyPaths.Select(Path.GetFileName),
-            Is.EquivalentTo(ExpectedAnalyzerDependencyFileNames));
-        Assert.That(
-            dependencyPaths,
-            Has.All.Matches<string>(path => path.Contains(
-                Path.Combine("Release", "netstandard2.0"),
-                StringComparison.Ordinal)));
-        Assert.That(
-            dependencyPaths,
-            Has.None.Matches<string>(path => path.Contains(
-                Path.Combine("Debug", "netstandard2.0"),
-                StringComparison.Ordinal)));
     }
 
     [TestCase(

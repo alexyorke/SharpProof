@@ -47,7 +47,7 @@ For example, `SharpProofSpecificationPacks=dotnet.scalar` selects the embedded r
 
 Start with portable feedback, add worker verification in the canonical container, then choose require-proven and an explicit assumption policy for the claims you intend to gate. Keep Unknown, vacuity, and reviewed boundaries visible in the result records.
 
-Run the complete tutorial suite after changing specifications. Its saved logs and JSON let you compare actual behavior. For repository changes, use the separate [qualification commands](../container-development.md); tutorial success does not replace PR, coverage, corpus, security, or release checks.
+After changing a specification, review the proof result and reported assumptions. See [development workflows](../development-workflows.md) for repository tests.
 
 ## Captured output
 

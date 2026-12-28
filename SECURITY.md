@@ -16,10 +16,4 @@ Reports about analyzer isolation, native payload loading, verifier containment, 
 
 Unsupported constructs that correctly produce visible Unknown/incomplete evidence are normally correctness reports. Report a claimed violation with its actual artifact, budgets, structured result, and reproduction when possible.
 
-Supported hosts, SDK and MSBuild requirements, and what the release workflow does and does not qualify are listed once, in the [support matrix](docs/preview-support.md) and [legacy host qualification](docs/legacy-compatibility.md). The support matrix's trusted host/workspace assumptions define the preview threat model; native execution does not inherit Docker resource isolation, and repository build/test/pack workflows remain container-only.
-
-## Repository security checks
-
-`docker compose run --rm tooling security` runs the dependency audit and full Release build with banned-API enforcement. These checks are separate from ordinary PR tests; passing them is not a blanket security guarantee.
-
-See the [repository security runbook](eng/security/README.md) for enforced GitHub controls, merge protection, image servicing, release qualification, and package provenance verification.
+The [support matrix](docs/preview-support.md) describes supported hosts and the trusted workspace assumptions.

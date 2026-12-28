@@ -116,9 +116,9 @@
         "dependencies": {
           "Microsoft.CodeAnalysis.CSharp": "[4.11.0, )",
           "Microsoft.CodeAnalysis.Common": "[4.11.0, )",
-          "SharpProof.Dataflow": "[1.0.0-preview.2, )",
-          "SharpProof.Frontend": "[1.0.0-preview.2, )",
-          "SharpProof.Specs": "[1.0.0-preview.2, )"
+          "SharpProof.Dataflow": "[1.0.0, )",
+          "SharpProof.Frontend": "[1.0.0, )",
+          "SharpProof.Specs": "[1.0.0, )"
         }
       },
       "sharpproof.dataflow": {
@@ -129,7 +129,7 @@
         "dependencies": {
           "Microsoft.CodeAnalysis.CSharp": "[4.11.0, )",
           "Microsoft.CodeAnalysis.Common": "[4.11.0, )",
-          "SharpProof.Ir": "[1.0.0-preview.2, )"
+          "SharpProof.Ir": "[1.0.0, )"
         }
       },
       "sharpproof.ir": {
@@ -139,13 +139,13 @@
         "type": "Project",
         "dependencies": {
           "Microsoft.Z3": "[4.12.2, )",
-          "SharpProof.Ir": "[1.0.0-preview.2, )"
+          "SharpProof.Ir": "[1.0.0, )"
         }
       },
       "sharpproof.specs": {
         "type": "Project",
         "dependencies": {
-          "SharpProof.Ir": "[1.0.0-preview.2, )"
+          "SharpProof.Ir": "[1.0.0, )"
         }
       },
       "Microsoft.CodeAnalysis.Analyzers": {

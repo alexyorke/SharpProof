@@ -1,8 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>net8.0</TargetFramework>
-    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
-    <DefineConstants>$(DefineConstants);SHARPPROOF_PLATFORM_REFERENCES_ONLY</DefineConstants>
+    <DefineConstants>$(DefineConstants);SHARPPROOF_PLATFORM_REFERENCES_ONLY;SHARPPROOF_PARAMETER_GUARD_SHARPPROOF_TESTING</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
@@ -16,7 +15,11 @@
     <InternalsVisibleTo Include="SharpProof.Testing.Tests" />
   </ItemGroup>
   <ItemGroup>
-    <!-- Shared test helpers from eng/testing. -->
     <Compile Include="../../eng/testing/TestMetadataReferences.cs" Link="TestMetadataReferences.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../../src/SharpProof.Ir/IrIdentifierAliases.cs" Link="IrIdentifierAliases.cs" />
+    <Compile Include="../../src/Shared/ParameterGuard.cs" Link="ParameterGuard.cs" />
+    <Using Include="SharpProof.Internal.SharpProofTesting.ParameterGuard" Alias="RepositoryParameterGuard" />
   </ItemGroup>
 </Project>

@@ -28,7 +28,6 @@ public sealed class AnalyzerArchitectureTests
         "SharpProof.CompilerArtifact",
         "SharpProof.CompilerCollector",
         "SharpProof.Dataflow",
-        "SharpProof.DefensiveCodingAnalyzer",
         "SharpProof.Frontend",
         "SharpProof.Ir",
         "SharpProof.Specs",
@@ -144,10 +143,7 @@ public sealed class AnalyzerArchitectureTests
             {
                 ArgumentNullException.ThrowIfNull(name);
                 return name.StartsWith("SharpProof.", StringComparison.Ordinal) &&
-                    !string.Equals(name, testAssembly, StringComparison.Ordinal) &&
-                    !string.Equals(name,
-                        typeof(SharpProof.DefensiveCodingAnalyzer.ParameterGuardAnalyzer).Assembly.GetName().Name,
-                        StringComparison.Ordinal);
+                    !string.Equals(name, testAssembly, StringComparison.Ordinal);
             })
             .ToImmutableArray();
 

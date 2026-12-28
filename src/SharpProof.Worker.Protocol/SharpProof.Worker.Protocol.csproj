@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>netstandard2.0</TargetFramework>
-    <DefineConstants>$(DefineConstants);SHARPPROOF_WORKER_PROTOCOL</DefineConstants>
+    <DefineConstants>$(DefineConstants);SHARPPROOF_WORKER_PROTOCOL;SHARPPROOF_PARAMETER_GUARD_SHARPPROOF_WORKER_PROTOCOL</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="System.Collections.Immutable" />
@@ -38,5 +38,9 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="SharpProof.DeveloperExperience.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../Shared/ParameterGuard.cs" Link="ParameterGuard.cs" />
+    <Using Include="SharpProof.Internal.SharpProofWorkerProtocol.ParameterGuard" Alias="RepositoryParameterGuard" />
   </ItemGroup>
 </Project>

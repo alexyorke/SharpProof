@@ -1,4 +1,4 @@
-# Build output (Arcade writes everything under artifacts/)
+# Build output
 artifacts/
 [Bb]in/
 [Oo]bj/
@@ -19,7 +19,7 @@ coverage*.info
 /coverage/
 /coverage-report/
 
-# Arcade bootstrap and tool caches
+# Local tool caches
 .dotnet/
 .tools/
 .packages/

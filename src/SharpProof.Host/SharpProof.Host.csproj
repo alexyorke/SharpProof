@@ -3,6 +3,7 @@
     <TargetFrameworks>net6.0;net8.0;net10.0</TargetFrameworks>
     <CheckEolTargetFramework>false</CheckEolTargetFramework>
     <SuppressTfmSupportBuildWarnings>true</SuppressTfmSupportBuildWarnings>
+    <DefineConstants>$(DefineConstants);SHARPPROOF_PARAMETER_GUARD_SHARPPROOF_HOST</DefineConstants>
   </PropertyGroup>
   <ItemGroup Condition="'$(TargetFramework)' == 'net6.0'">
     <PackageReference Include="System.Collections.Immutable" />
@@ -20,7 +21,10 @@
     <InternalsVisibleTo Include="SharpProof.Gates" />
     <InternalsVisibleTo Include="SharpProof.Gates.Tests" />
     <InternalsVisibleTo Include="SharpProof.Smt.Tests" />
-    <!-- Child process compiled at test time against this assembly. -->
     <InternalsVisibleTo Include="SharpProof.Smt.DispatchChild" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../Shared/ParameterGuard.cs" Link="ParameterGuard.cs" />
+    <Using Include="SharpProof.Internal.SharpProofHost.ParameterGuard" Alias="RepositoryParameterGuard" />
   </ItemGroup>
 </Project>

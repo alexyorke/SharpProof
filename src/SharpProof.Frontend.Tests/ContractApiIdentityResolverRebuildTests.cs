@@ -30,8 +30,8 @@ public sealed class ContractApiIdentityResolverRebuildTests
         Assert.That(configuration, Is.EqualTo("Debug").Or.EqualTo("Release"));
         var rebuiltConfiguration = configuration == "Release" ? "Debug" : "Release";
         using var temporary = new TempDirectory("SharpProofAuthenticRebuild-");
-        var artifacts = PrivatePath(temporary.FullName, ["artifacts"]);
-        var output = PrivatePath(temporary.FullName, ["artifacts", "bin", "SharpProof.Attributes",
+        var intermediate = PrivatePath(temporary.FullName, ["obj"]) + Path.DirectorySeparatorChar;
+        var output = PrivatePath(temporary.FullName, ["src", "SharpProof.Attributes", "bin",
             rebuiltConfiguration, "netstandard2.0", "SharpProof.Attributes.dll"]);
         Directory.CreateDirectory(Path.GetDirectoryName(output)!);
         await File.WriteAllBytesAsync(output, original.ToArray());
@@ -47,7 +47,9 @@ public sealed class ContractApiIdentityResolverRebuildTests
         // keep RunCapturedAsync waiting for EOF until that node idles out.
         var start = ProcessRunner.CreateStartInfo(root, "dotnet",
             ["build", project, "--configuration", rebuiltConfiguration, "/nodeReuse:false",
-                "-p:ArtifactsDir=" + artifacts + Path.DirectorySeparatorChar, "--nologo", "-p:RunAnalyzersDuringBuild=false"]);
+                "-f", "netstandard2.0", "-o", Path.GetDirectoryName(output)!,
+                "-p:IntermediateOutputPath=" + intermediate, "-p:MSBuildProjectExtensionsPath=" + intermediate,
+                "--nologo", "-p:RunAnalyzersDuringBuild=false"]);
         start.Environment["NUGET_PACKAGES"] = packages;
         start.Environment["NUGET_HTTP_CACHE_PATH"] = PrivatePath(temporary.FullName, ["http-cache"]);
         start.Environment["NUGET_SCRATCH"] = PrivatePath(temporary.FullName, ["nuget-scratch"]);

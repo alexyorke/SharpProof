@@ -2,7 +2,7 @@ Describe the concrete problem and resulting user-visible behavior. Link a saniti
 
 ## Validation
 
-List the focused regression and relevant canonical-container gate, with its result. Distinguish checks run from checks pending. For performance changes include a comparable baseline and proof-quality evidence.
+List the tests you ran and their results. Distinguish checks run from checks pending. For performance changes include a comparable baseline and proof-quality evidence.
 
 ## Compatibility and evidence
 

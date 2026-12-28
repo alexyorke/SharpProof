@@ -246,29 +246,20 @@ A change that turns one of them into Proven or Refuted updates its entry and thi
 
 ## Reproduce, update, or add a source
 
-Use a persistent canonical container workspace so edits survive (`docker compose run --rm tooling dev`, or the Dev Container). Inside its shell, clone the upstream repository, check out the commit pinned in `sources.json`, and import it:
-
-```text
-git clone https://github.com/morelinq/MoreLINQ /tmp/upstream/morelinq
-git -C /tmp/upstream/morelinq checkout d217ab1e8eac68247650c27e977b767dd66bcab0
-pwsh -NoLogo -NoProfile -File tests/SharpProof.Gates/Corpus/Import-OssCorpus.ps1 -UpstreamRoot /tmp/upstream/morelinq
-```
-
-The importer finds the source by the checkout's `origin`, requires a clean checkout whose HEAD is the pinned commit, checks that the commit exists on the approved repository, and re-reads the license and notices against their reviewed hashes. It reads only committed blobs. It then merges that one source into the manifest: other sources are untouched, methods still present keep their IDs, support labels, and order, and the snapshot is regenerated. Re-importing at the same pins is byte-identical.
+Check the pinned commit in `sources.json` and review the upstream license and notice hashes. Preserve existing method IDs and support labels when updating the manifest.
 
 To add a source:
 
 1. Check the license is MIT or Apache-2.0 for every file under the roots, including vendored components, and that the code builds without NuGet packages (polyfill and analyzer packages are fine when the BCL already provides the types).
 2. Append an entry to `sources.json`: a lowercase `id`, the repository URL, the full commit, the SPDX license, `license`/`notices` with the SHA-256 of each file's LF-normalized text (ending in one newline), `roots`, `excludes` (a file path, or a directory ending in `/`), `methodQuota`, and the upstream build's compile settings. Keep the quota total at 500 or less.
-3. Run the import with `-Draft`. New methods are appended from the next free `OSSnnnn` ID with `"support": "Unspecified"` and their observed verdicts, and the catalog rejects the manifest until each is labeled.
-4. Review every new method: mark it `Supported` only after checking its Proven or Refuted verdict against the body, and `IntentionallyUnsupported` otherwise. Then import again without `-Draft` and confirm nothing else changes.
-5. Update the ratchet with the measured gate numbers, the table above, the [gate guide](../README.md), and `THIRD-PARTY-NOTICES.txt`.
+3. Review every new method: mark it `Supported` only after checking its Proven or Refuted verdict against the body, and `IntentionallyUnsupported` otherwise.
+4. Update the ratchet with the measured gate numbers, the table above, the [gate guide](../README.md), and `THIRD-PARTY-NOTICES.txt`.
 
-Changing a pinned commit is a reviewed change too: methods that disappear are dropped (later IDs shift down), and replacements are appended. For observation-only updates, run `sp corpus-update -Configuration Release` without the importer; it does not replace the source lock. See the [gate guide](../README.md) for classifications and invariance checks.
+Changing a pinned commit is a reviewed change too: methods that disappear are dropped (later IDs shift down), and replacements are appended. For observation-only updates, use the corpus-update command in the gate guide; it does not replace the source lock. See the [gate guide](../README.md) for classifications and invariance checks.
 
 ## Census-only sources
 
-Entries marked `censusOnly` have a zero `methodQuota`. The nightly census reads committed C# files at the configured revisions and verifies the pinned license and notice text. Its artifacts contain aggregate reports. The upstream source files stay out of the checked-in corpus and the reports.
+Entries marked `censusOnly` have a zero `methodQuota`. The census reads committed C# files at the configured revisions and verifies the pinned license and notice text. Its artifacts contain aggregate reports. The upstream source files stay out of the checked-in corpus and the reports.
 
 | Census source ID | Reviewed license |
 | --- | --- |

@@ -28,9 +28,6 @@ dotnet sharpproof doctor --project SharpProofStarter.csproj
 dotnet sharpproof explain --result obj/Debug/net10.0/SharpProof/result.json
 ```
 
-`.github/workflows/build.yml` runs the same build on every push and pull
-request.
-
 ## container
 
 Verification runs in a Linux amd64 container image pinned by digest in
@@ -45,20 +42,6 @@ docker compose run --rm verify build SharpProofStarter.csproj
 docker compose run --rm verify tool run dotnet-sharpproof -- doctor --project SharpProofStarter.csproj --verification container
 docker compose run --rm verify tool run dotnet-sharpproof -- explain --result artifacts/sharpproof/result.json
 ```
-
-`.github/workflows/sharpproof.yml` compares each run with the run for its base
-commit. It calls the SharpProof reusable workflow at source revision
-`__SHARPPROOF_SOURCE_REVISION__`. It starts with only a manual trigger, because
-the first comparison needs a baseline:
-
-1. On the default branch, run the workflow by hand with `initialize-baseline`
-   ticked.
-2. When that run succeeds, uncomment the `push` and `pull_request` triggers in
-   the workflow file.
-
-Comparison starts in `report` mode, which records regressions without failing.
-Set `mode: enforce` in the workflow to fail on them. A refuted contract fails
-the build in either mode.
 
 The container mounts this project only. To keep exported regression tests
 beside the application, generate `sharpproof-workspace` instead.

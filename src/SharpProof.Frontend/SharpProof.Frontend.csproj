@@ -1,137 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>netstandard2.0</TargetFramework>
-    <SharpProofModuleVersionIdMode Condition="'$(SharpProofModuleVersionIdMode)' == ''">InProcess</SharpProofModuleVersionIdMode>
-    <SharpProofModuleVersionIdTimeoutMilliseconds Condition="'$(SharpProofModuleVersionIdTimeoutMilliseconds)' == ''">30000</SharpProofModuleVersionIdTimeoutMilliseconds>
-    <SharpProofModuleVersionIdExecutable Condition="'$(SharpProofModuleVersionIdExecutable)' == ''">pwsh</SharpProofModuleVersionIdExecutable>
-    <SharpProofModuleVersionIdScript Condition="'$(SharpProofModuleVersionIdScript)' == ''">$(MSBuildProjectDirectory)/../../eng/scripts/Get-SharpProofModuleVersionId.ps1</SharpProofModuleVersionIdScript>
-    <SharpProofModuleVersionIdDiagnosticsPath Condition="'$(SharpProofModuleVersionIdDiagnosticsPath)' == ''"></SharpProofModuleVersionIdDiagnosticsPath>
+    <DefineConstants>$(DefineConstants);SHARPPROOF_PARAMETER_GUARD_SHARPPROOF_FRONTEND</DefineConstants>
   </PropertyGroup>
-  <UsingTask TaskName="SharpProofReadAssemblyPayloadIdentity"
-             TaskFactory="RoslynCodeTaskFactory"
-             AssemblyFile="$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll">
-    <ParameterGroup>
-      <AssemblyPaths ParameterType="Microsoft.Build.Framework.ITaskItem[]" Required="true" />
-      <IncludeSha256 ParameterType="System.Boolean" />
-      <IgnoreMissingFiles ParameterType="System.Boolean" />
-      <PayloadIdentities ParameterType="Microsoft.Build.Framework.ITaskItem[]" Output="true" />
-    </ParameterGroup>
-    <Task>
-      <Using Namespace="System" />
-      <Using Namespace="System.Collections.Generic" />
-      <Using Namespace="System.IO" />
-      <Using Namespace="System.Reflection" />
-      <Using Namespace="System.Security.Cryptography" />
-      <Using Namespace="Microsoft.Build.Framework" />
-      <Using Namespace="Microsoft.Build.Utilities" />
-      <Code Type="Fragment" Language="cs">
-        <![CDATA[
-        var srmAssembly = Assembly.Load("System.Reflection.Metadata");
-        var peReaderType = srmAssembly.GetType("System.Reflection.PortableExecutable.PEReader", throwOnError: true);
-        var peStreamOptionsType = srmAssembly.GetType("System.Reflection.PortableExecutable.PEStreamOptions", throwOnError: true);
-        var peReaderExtensionsType = srmAssembly.GetType("System.Reflection.Metadata.PEReaderExtensions", throwOnError: true);
-        var leaveOpen = Enum.Parse(peStreamOptionsType, "LeaveOpen");
-        var hasMetadataProperty = peReaderType.GetProperty("HasMetadata");
-        var getMetadataReaderMethod = peReaderExtensionsType.GetMethod("GetMetadataReader", new[] { peReaderType });
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        var results = new List<ITaskItem>();
-        foreach (var input in AssemblyPaths ?? Array.Empty<ITaskItem>())
-        {
-            var rawPath = input.ItemSpec;
-            if (string.IsNullOrWhiteSpace(rawPath))
-            {
-                continue;
-            }
-            string resolvedPath;
-            try
-            {
-                resolvedPath = Path.GetFullPath(rawPath);
-            }
-            catch (Exception ex) when (ex is ArgumentException || ex is NotSupportedException || ex is PathTooLongException)
-            {
-                Log.LogError("Invalid assembly path '{0}': {1}", rawPath, ex.Message);
-                return false;
-            }
-            if (!seen.Add(resolvedPath))
-            {
-                continue;
-            }
-            if (!File.Exists(resolvedPath))
-            {
-                if (IgnoreMissingFiles)
-                {
-                    continue;
-                }
-                Log.LogError("SharpProof.Attributes assembly does not exist: '{0}'.", resolvedPath);
-                return false;
-            }
-            try
-            {
-                using (var stream = new FileStream(
-                    resolvedPath,
-                    FileMode.Open,
-                    FileAccess.Read,
-                    FileShare.ReadWrite))
-                {
-                    string mvid;
-                    using (var peReader = (IDisposable)Activator.CreateInstance(peReaderType, new object[] { stream, leaveOpen }))
-                    {
-                        if (!(bool)hasMetadataProperty.GetValue(peReader))
-                        {
-                            Log.LogError("The portable executable has no metadata: '{0}'.", resolvedPath);
-                            return false;
-                        }
-                        var metadataReader = getMetadataReaderMethod.Invoke(null, new object[] { peReader });
-                        var readerType = metadataReader.GetType();
-                        var moduleDef = readerType.GetMethod("GetModuleDefinition").Invoke(metadataReader, null);
-                        var mvidHandle = moduleDef.GetType().GetProperty("Mvid").GetValue(moduleDef);
-                        var mvidGuid = (Guid)readerType.GetMethod("GetGuid", new[] { mvidHandle.GetType() }).Invoke(metadataReader, new object[] { mvidHandle });
-                        if (mvidGuid == Guid.Empty)
-                        {
-                            Log.LogError("The portable executable has an empty module version ID: '{0}'.", resolvedPath);
-                            return false;
-                        }
-                        mvid = mvidGuid.ToString("D");
-                    }
-                    stream.Position = 0;
-                    string sha256;
-                    using (var algorithm = SHA256.Create())
-                    {
-                        sha256 = BitConverter.ToString(algorithm.ComputeHash(stream)).Replace("-", string.Empty);
-                    }
-                    var outputSpec = IncludeSha256 ? sha256 + ":" + mvid : mvid;
-                    var outputItem = new TaskItem(outputSpec);
-                    outputItem.SetMetadata("Sha256", sha256);
-                    outputItem.SetMetadata("ModuleVersionId", mvid);
-                    outputItem.SetMetadata("SourcePath", resolvedPath);
-                    results.Add(outputItem);
-                }
-            }
-            catch (Exception ex)
-            {
-                var inner = ex is TargetInvocationException && ex.InnerException != null ? ex.InnerException : ex;
-                if (inner is BadImageFormatException ||
-                    inner is IOException ||
-                    inner is UnauthorizedAccessException ||
-                    inner is InvalidOperationException ||
-                    inner is NotSupportedException ||
-                    inner is CryptographicException)
-                {
-                    Log.LogError("Failed to read assembly payload identity from '{0}': {1}", resolvedPath, inner.Message);
-                    return false;
-                }
-                throw;
-            }
-        }
-        PayloadIdentities = results.ToArray();
-        ]]>
-      </Code>
-    </Task>
-  </UsingTask>
   <ItemGroup>
     <InternalsVisibleTo Include="SharpProof.Compiler.Semantics" />
-    <PackageReference Include="Microsoft.CodeAnalysis.Common" VersionOverride="$(MicrosoftCodeAnalysisShippingVersion)" />
-    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" VersionOverride="$(MicrosoftCodeAnalysisShippingVersion)" />
+    <PackageReference Include="Microsoft.CodeAnalysis.Common" VersionOverride="4.11.0" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" VersionOverride="4.11.0" />
     <PackageReference Include="System.Collections.Immutable" />
   </ItemGroup>
   <ItemGroup>
@@ -154,182 +29,61 @@
     <InternalsVisibleTo Include="SharpProof.Fuzz.Tests" />
     <InternalsVisibleTo Include="SharpProof.Gates" />
     <InternalsVisibleTo Include="SharpProof.Smt.Tests" />
+    <InternalsVisibleTo Include="SharpProof.Tool" />
   </ItemGroup>
-  <Target Name="GenerateSharpProofAttributesPayloadIdentity"
-          BeforeTargets="CoreCompile"
-          DependsOnTargets="ResolveProjectReferences">
-    <Error Condition="'$(SharpProofModuleVersionIdMode)' != 'InProcess' and '$(SharpProofModuleVersionIdMode)' != 'External'"
-           Text="Unsupported SharpProofModuleVersionIdMode '$(SharpProofModuleVersionIdMode)'. Expected 'InProcess' or 'External'." />
-    <PropertyGroup>
-      <_SharpProofAttributesPayloadIdentitySource>$(IntermediateOutputPath)SharpProof.Attributes.PayloadIdentity.g.cs</_SharpProofAttributesPayloadIdentitySource>
-      <_SharpProofAttributesPayloadIdentityTemporary>$(IntermediateOutputPath)SharpProof.Attributes.PayloadIdentity.tmp.cs</_SharpProofAttributesPayloadIdentityTemporary>
-      <_SharpProofModuleVersionIdRunner>$(MSBuildProjectDirectory)/../../eng/scripts/Invoke-SharpProofModuleVersionId.sh</_SharpProofModuleVersionIdRunner>
-      <_SharpProofModuleVersionIdExecTimeoutMilliseconds Condition="'$(SharpProofModuleVersionIdMode)' == 'External'">$([MSBuild]::Add($(SharpProofModuleVersionIdTimeoutMilliseconds), 5000))</_SharpProofModuleVersionIdExecTimeoutMilliseconds>
-      <_SharpProofModuleVersionIdDiagnosticsArg Condition="'$(SharpProofModuleVersionIdDiagnosticsPath)' != ''">--diagnostics-file &quot;$(SharpProofModuleVersionIdDiagnosticsPath)&quot;</_SharpProofModuleVersionIdDiagnosticsArg>
-    </PropertyGroup>
-    <MSBuild Projects="..\SharpProof.Attributes\SharpProof.Attributes.csproj"
-             Targets="GetTargetPath"
-             BuildInParallel="$(BuildInParallel)"
-             Properties="Configuration=$(Configuration);Platform=$(Platform);TargetFramework=netstandard2.0">
-      <Output TaskParameter="TargetOutputs"
-              ItemName="_SharpProofAttributesTargetPath" />
-    </MSBuild>
-    <Error Condition="'@(_SharpProofAttributesTargetPath)' == ''"
-           Text="SharpProof.Attributes target path was not resolved." />
-    <SharpProofReadAssemblyPayloadIdentity
-        Condition="'$(SharpProofModuleVersionIdMode)' == 'InProcess'"
-        AssemblyPaths="@(_SharpProofAttributesTargetPath)"
-        IncludeSha256="false"
-        IgnoreMissingFiles="false">
-      <Output TaskParameter="PayloadIdentities"
-              ItemName="_SharpProofAttributesInProcessIdentity" />
-    </SharpProofReadAssemblyPayloadIdentity>
-    <ItemGroup Condition="'$(SharpProofModuleVersionIdMode)' == 'InProcess'">
-      <_SharpProofAttributesHashed Include="@(_SharpProofAttributesInProcessIdentity)">
-        <FileHash>%(_SharpProofAttributesInProcessIdentity.Sha256)</FileHash>
-      </_SharpProofAttributesHashed>
-      <_SharpProofAttributesModuleVersionId Include="@(_SharpProofAttributesInProcessIdentity)" />
-    </ItemGroup>
-    <GetFileHash Condition="'$(SharpProofModuleVersionIdMode)' == 'External'"
-                 Files="@(_SharpProofAttributesTargetPath)"
-                 Algorithm="SHA256">
-      <Output TaskParameter="Items"
-              ItemName="_SharpProofAttributesHashed" />
-    </GetFileHash>
-    <Exec Condition="'$(SharpProofModuleVersionIdMode)' == 'External'"
-          Command="bash &quot;$(_SharpProofModuleVersionIdRunner)&quot; --timeout-ms $(SharpProofModuleVersionIdTimeoutMilliseconds) --executable &quot;$(SharpProofModuleVersionIdExecutable)&quot; --script &quot;$(SharpProofModuleVersionIdScript)&quot; --path &quot;%(_SharpProofAttributesTargetPath.FullPath)&quot; $(_SharpProofModuleVersionIdDiagnosticsArg)"
-          Timeout="$(_SharpProofModuleVersionIdExecTimeoutMilliseconds)"
-          ConsoleToMSBuild="true"
-          StandardOutputImportance="Low">
-      <Output TaskParameter="ConsoleOutput"
-              ItemName="_SharpProofAttributesModuleVersionId" />
-    </Exec>
-    <Error Condition="'@(_SharpProofAttributesModuleVersionId)' == ''"
-           Text="SharpProof.Attributes module version ID was not resolved." />
-    <MSBuild Projects="..\SharpProof.Attributes\SharpProof.Attributes.csproj"
-             Targets="Build;GetTargetPath"
-             BuildInParallel="$(BuildInParallel)"
-             Condition="'$(BuildProjectReferences)' != 'false'"
-             Properties="Configuration=$(Configuration);Platform=$(Platform);TargetFramework=net35">
-      <Output TaskParameter="TargetOutputs"
-              ItemName="_SharpProofLegacyAttributesTargetPath" />
-    </MSBuild>
-    <MSBuild Projects="..\SharpProof.Attributes\SharpProof.Attributes.csproj"
-             Targets="Build;GetTargetPath"
-             BuildInParallel="$(BuildInParallel)"
-             Condition="'$(BuildProjectReferences)' != 'false'"
-             Properties="Configuration=$(Configuration);Platform=$(Platform);TargetFramework=net40">
-      <Output TaskParameter="TargetOutputs"
-              ItemName="_SharpProofLegacyAttributesTargetPath" />
-    </MSBuild>
-    <MSBuild Projects="..\SharpProof.Attributes\SharpProof.Attributes.csproj"
-             Targets="Build;GetTargetPath"
-             BuildInParallel="$(BuildInParallel)"
-             Condition="'$(BuildProjectReferences)' != 'false'"
-             Properties="Configuration=$(Configuration);Platform=$(Platform);TargetFramework=net45">
-      <Output TaskParameter="TargetOutputs"
-              ItemName="_SharpProofLegacyAttributesTargetPath" />
-    </MSBuild>
-    <MSBuild Projects="..\SharpProof.Attributes\SharpProof.Attributes.csproj"
-             Targets="Build;GetTargetPath"
-             BuildInParallel="$(BuildInParallel)"
-             Condition="'$(BuildProjectReferences)' != 'false'"
-             Properties="Configuration=$(Configuration);Platform=$(Platform);TargetFramework=net8.0">
-      <Output TaskParameter="TargetOutputs"
-              ItemName="_SharpProofLegacyAttributesTargetPath" />
-    </MSBuild>
-    <MSBuild Projects="..\SharpProof.Attributes\SharpProof.Attributes.csproj"
-             Targets="GetTargetPath"
-             BuildInParallel="$(BuildInParallel)"
-             Condition="'$(BuildProjectReferences)' == 'false'"
-             Properties="Configuration=$(Configuration);Platform=$(Platform);TargetFramework=net35">
-      <Output TaskParameter="TargetOutputs"
-              ItemName="_SharpProofLegacyAttributesTargetPath" />
-    </MSBuild>
-    <MSBuild Projects="..\SharpProof.Attributes\SharpProof.Attributes.csproj"
-             Targets="GetTargetPath"
-             BuildInParallel="$(BuildInParallel)"
-             Condition="'$(BuildProjectReferences)' == 'false'"
-             Properties="Configuration=$(Configuration);Platform=$(Platform);TargetFramework=net40">
-      <Output TaskParameter="TargetOutputs"
-              ItemName="_SharpProofLegacyAttributesTargetPath" />
-    </MSBuild>
-    <MSBuild Projects="..\SharpProof.Attributes\SharpProof.Attributes.csproj"
-             Targets="GetTargetPath"
-             BuildInParallel="$(BuildInParallel)"
-             Condition="'$(BuildProjectReferences)' == 'false'"
-             Properties="Configuration=$(Configuration);Platform=$(Platform);TargetFramework=net45">
-      <Output TaskParameter="TargetOutputs"
-              ItemName="_SharpProofLegacyAttributesTargetPath" />
-    </MSBuild>
-    <MSBuild Projects="..\SharpProof.Attributes\SharpProof.Attributes.csproj"
-             Targets="GetTargetPath"
-             BuildInParallel="$(BuildInParallel)"
-             Condition="'$(BuildProjectReferences)' == 'false'"
-             Properties="Configuration=$(Configuration);Platform=$(Platform);TargetFramework=net8.0">
-      <Output TaskParameter="TargetOutputs"
-              ItemName="_SharpProofLegacyAttributesTargetPath" />
-    </MSBuild>
-    <SharpProofReadAssemblyPayloadIdentity
-        Condition="'$(SharpProofModuleVersionIdMode)' == 'InProcess'"
-        AssemblyPaths="@(_SharpProofLegacyAttributesTargetPath)"
-        IncludeSha256="true"
-        IgnoreMissingFiles="true">
-      <Output TaskParameter="PayloadIdentities"
-              ItemName="_SharpProofLegacyAttributesPayloads" />
-    </SharpProofReadAssemblyPayloadIdentity>
-    <Exec Condition="'$(SharpProofModuleVersionIdMode)' == 'External' and Exists('%(_SharpProofLegacyAttributesTargetPath.FullPath)')"
-          Command="bash &quot;$(_SharpProofModuleVersionIdRunner)&quot; --timeout-ms $(SharpProofModuleVersionIdTimeoutMilliseconds) --executable &quot;$(SharpProofModuleVersionIdExecutable)&quot; --script &quot;$(SharpProofModuleVersionIdScript)&quot; --path &quot;%(_SharpProofLegacyAttributesTargetPath.FullPath)&quot; --include-sha256 $(_SharpProofModuleVersionIdDiagnosticsArg)"
-          Timeout="$(_SharpProofModuleVersionIdExecTimeoutMilliseconds)"
-          ConsoleToMSBuild="true"
-          StandardOutputImportance="Low">
-      <Output TaskParameter="ConsoleOutput"
-              ItemName="_SharpProofLegacyAttributesPayloads" />
-    </Exec>
+
+  <!-- The analyzer accepts only these exact signed assemblies, including in-memory references. -->
+  <UsingTask TaskName="ReadContractIdentity" TaskFactory="RoslynCodeTaskFactory"
+             AssemblyFile="$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <Assemblies ParameterType="Microsoft.Build.Framework.ITaskItem[]" Required="true" />
+      <Metadata ParameterType="Microsoft.Build.Framework.ITaskItem[]" Output="true" />
+    </ParameterGroup>
+    <Task>
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        var attributes = new List<Microsoft.Build.Framework.ITaskItem>();
+        TaskItem Attribute(string key, string value)
+        {
+            var item = new TaskItem("SharpProof.Attributes." + key);
+            item.SetMetadata("Value", value);
+            return item;
+        }
+        foreach (var file in Assemblies)
+        {
+            var bytes = System.IO.File.ReadAllBytes(file.ItemSpec);
+            var mvid = System.Reflection.Assembly.Load(bytes).ManifestModule.ModuleVersionId.ToString("D");
+            string hash;
+            using (var sha = System.Security.Cryptography.SHA256.Create())
+                hash = BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-", "");
+            if (System.IO.Path.GetFileName(System.IO.Path.GetDirectoryName(file.ItemSpec)) == "netstandard2.0")
+            {
+                attributes.Add(Attribute("SHA256", hash));
+                attributes.Add(Attribute("MVID", mvid));
+            }
+            else
+            {
+                attributes.Add(Attribute("AdditionalPayload", hash + ":" + mvid));
+            }
+        }
+        Metadata = attributes.ToArray();
+      ]]></Code>
+    </Task>
+  </UsingTask>
+  <Target Name="RecordContractIdentities" BeforeTargets="GetAssemblyAttributes" DependsOnTargets="ResolveProjectReferences">
     <ItemGroup>
-      <_SharpProofAttributesPayloadIdentity
-          Include="System.Reflection.AssemblyMetadataAttribute">
-        <_Parameter1>SharpProof.Attributes.SHA256</_Parameter1>
-        <_Parameter2>%(_SharpProofAttributesHashed.FileHash)</_Parameter2>
-      </_SharpProofAttributesPayloadIdentity>
-      <_SharpProofAttributesPayloadIdentity
-          Include="System.Reflection.AssemblyMetadataAttribute">
-        <_Parameter1>SharpProof.Attributes.MVID</_Parameter1>
-        <_Parameter2>@(_SharpProofAttributesModuleVersionId)</_Parameter2>
-      </_SharpProofAttributesPayloadIdentity>
-      <_SharpProofAttributesPayloadIdentity
-          Include="System.Reflection.AssemblyMetadataAttribute"
-          Condition="'%(_SharpProofLegacyAttributesPayloads.Identity)' != ''">
-        <_Parameter1>SharpProof.Attributes.AdditionalPayload</_Parameter1>
-        <_Parameter2>%(_SharpProofLegacyAttributesPayloads.Identity)</_Parameter2>
-      </_SharpProofAttributesPayloadIdentity>
+      <ContractFramework Include="net35;net40;net45;netstandard2.0;net8.0" />
     </ItemGroup>
-    <WriteCodeFragment Language="C#"
-                       OutputFile="$(_SharpProofAttributesPayloadIdentityTemporary)"
-                       AssemblyAttributes="@(_SharpProofAttributesPayloadIdentity)" />
-    <GetFileHash Files="$(_SharpProofAttributesPayloadIdentityTemporary)"
-                 Algorithm="SHA256">
-      <Output TaskParameter="Items"
-              ItemName="_SharpProofAttributesPayloadIdentityTemporaryHash" />
-    </GetFileHash>
-    <GetFileHash Files="$(_SharpProofAttributesPayloadIdentitySource)"
-                 Algorithm="SHA256"
-                 Condition="Exists('$(_SharpProofAttributesPayloadIdentitySource)')">
-      <Output TaskParameter="Items"
-              ItemName="_SharpProofAttributesPayloadIdentitySourceHash" />
-    </GetFileHash>
-    <PropertyGroup>
-      <_SharpProofAttributesPayloadIdentityTemporaryHashValue>@(_SharpProofAttributesPayloadIdentityTemporaryHash->'%(FileHash)')</_SharpProofAttributesPayloadIdentityTemporaryHashValue>
-      <_SharpProofAttributesPayloadIdentitySourceHashValue>@(_SharpProofAttributesPayloadIdentitySourceHash->'%(FileHash)')</_SharpProofAttributesPayloadIdentitySourceHashValue>
-    </PropertyGroup>
-    <Copy SourceFiles="$(_SharpProofAttributesPayloadIdentityTemporary)"
-          DestinationFiles="$(_SharpProofAttributesPayloadIdentitySource)"
-          Condition="'$(_SharpProofAttributesPayloadIdentityTemporaryHashValue)' != '$(_SharpProofAttributesPayloadIdentitySourceHashValue)'" />
-    <ItemGroup>
-      <Compile Include="$(_SharpProofAttributesPayloadIdentitySource)" />
-    </ItemGroup>
+    <MSBuild Projects="../SharpProof.Attributes/SharpProof.Attributes.csproj" Targets="Build;GetTargetPath"
+             Properties="Configuration=$(Configuration);TargetFramework=%(ContractFramework.Identity)">
+      <Output TaskParameter="TargetOutputs" ItemName="ContractAssembly" />
+    </MSBuild>
+    <ReadContractIdentity Assemblies="@(ContractAssembly->Distinct())">
+      <Output TaskParameter="Metadata" ItemName="AssemblyMetadata" />
+    </ReadContractIdentity>
   </Target>
   <ItemGroup>
-    <InternalsVisibleTo Include="SharpProof.Tool" />
+    <Compile Include="../SharpProof.Ir/IrIdentifierAliases.cs" Link="IrIdentifierAliases.cs" />
+    <Compile Include="../Shared/ParameterGuard.cs" Link="ParameterGuard.cs" />
+    <Using Include="SharpProof.Internal.SharpProofFrontend.ParameterGuard" Alias="RepositoryParameterGuard" />
   </ItemGroup>
 </Project>

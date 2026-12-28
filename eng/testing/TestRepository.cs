@@ -15,7 +15,7 @@ internal static class TestRepository
         return RepositoryRoot.Find(
             start,
             "SharpProof.slnx",
-            "eng/Versions.props") ??
+            "global.json") ??
             throw new DirectoryNotFoundException(
                 "Could not locate the SharpProof repository root.");
     }

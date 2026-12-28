@@ -276,7 +276,7 @@ public sealed class GlobalizationResilienceTests
         var directory = new DirectoryInfo(AppContext.BaseDirectory);
         while (directory is not null &&
                (!File.Exists(Path.Combine(directory.FullName, "SharpProof.slnx")) ||
-                !File.Exists(Path.Combine(directory.FullName, "eng", "Versions.props"))))
+                !File.Exists(Path.Combine(directory.FullName, "global.json"))))
         {
             directory = directory.Parent;
         }
@@ -288,9 +288,9 @@ public sealed class GlobalizationResilienceTests
 
         return Path.Combine(
             directory.FullName,
-            "artifacts",
-            "bin",
+            "src",
             "SharpProof.Tool",
+            "bin",
             configuration,
             "net8.0",
             "SharpProof.Tool.dll");

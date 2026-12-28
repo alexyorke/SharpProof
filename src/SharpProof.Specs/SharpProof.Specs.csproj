@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>netstandard2.0</TargetFramework>
+    <DefineConstants>$(DefineConstants);SHARPPROOF_PARAMETER_GUARD_SHARPPROOF_SPECS</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\SharpProof.Ir\SharpProof.Ir.csproj" />
@@ -26,5 +27,10 @@
   <ItemGroup>
     <InternalsVisibleTo Include="SharpProof.Tool" />
     <InternalsVisibleTo Include="SharpProof.DeveloperExperience.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../SharpProof.Ir/IrIdentifierAliases.cs" Link="IrIdentifierAliases.cs" />
+    <Compile Include="../Shared/ParameterGuard.cs" Link="ParameterGuard.cs" />
+    <Using Include="SharpProof.Internal.SharpProofSpecs.ParameterGuard" Alias="RepositoryParameterGuard" />
   </ItemGroup>
 </Project>

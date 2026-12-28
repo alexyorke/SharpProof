@@ -2,37 +2,22 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net10.0</TargetFramework>
-    <!-- The 100-repository audit runs up to 16 workers in this process, and each
-         allocates heavily. Workstation collection stops every worker for one
-         thread's collection, which left 16 workers using about 4 cores and doubled
-         every project's time; one heap and collector thread per core keeps them busy. -->
-    <ServerGarbageCollection>true</ServerGarbageCollection>
+    <DefineConstants>$(DefineConstants);SHARPPROOF_PARAMETER_GUARD_SHARPPROOF_GATES</DefineConstants>
   </PropertyGroup>
-  <ItemGroup>
-    <!-- One heap per core woke every collector thread of a 28-core machine for six
-         lowering threads. Eight heaps, not tied to cores, cut the processor time of a
-         sample of the audit by 26 percent and its wall time by 13 percent; six was worse
-         and twelve about the same. A machine with fewer cores gets as many heaps as it has. -->
-    <RuntimeHostConfigurationOption Include="System.GC.HeapCount" Value="8" />
-    <RuntimeHostConfigurationOption Include="System.GC.NoAffinitize" Value="true" />
-  </ItemGroup>
   <ItemGroup>
     <Compile Include="..\..\eng\testing\RepositoryRoot.cs"
              Link="RepositoryRoot.cs" />
-    <Compile Include="..\..\eng\scripts\SharpProof.JsonDefaults.cs"
+    <Compile Include="..\..\eng\testing\SharpProof.JsonDefaults.cs"
              Link="SharpProof.JsonDefaults.cs" />
-    <PackageReference Include="Microsoft.CodeAnalysis.Common" VersionOverride="$(MicrosoftCodeAnalysisAuditVersion)" />
-    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" VersionOverride="$(MicrosoftCodeAnalysisAuditVersion)" />
-    <!-- Microsoft.CodeAnalysis.Common 5.12 requires this analyzer package at 5.9 or later. -->
-    <PackageReference Include="Microsoft.CodeAnalysis.Analyzers" VersionOverride="$(MicrosoftCodeAnalysisAuditVersion)" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.CodeAnalysis.Common" VersionOverride="5.12.0" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" VersionOverride="5.12.0" />
+    <PackageReference Include="Microsoft.CodeAnalysis.Analyzers" VersionOverride="5.12.0" PrivateAssets="all" />
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies.net472" PrivateAssets="all" GeneratePathProperty="true" />
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="$(PkgMicrosoft_NETFramework_ReferenceAssemblies_net472)/build/.NETFramework/v4.7.2/Facades/netstandard.dll"
                       LogicalName="SharpProof.Gates.Audit.NetStandardFacade" />
   </ItemGroup>
-  <!-- Reuse this project's SDK targeting-pack facade. It forwards netstandard
-       types to System.Runtime and does not add another package dependency. -->
   <Target Name="EmbedAuditRuntimeFacade" AfterTargets="ResolveReferences">
     <ItemGroup>
       <_SharpProofRuntimeFacade Include="@(ReferencePath)" Condition="'%(ReferencePath.Filename)' == 'netstandard' and '%(ReferencePath.Extension)' == '.dll' and '%(ReferencePath.FrameworkReferenceName)' == 'Microsoft.NETCore.App' and '%(ReferencePath.NuGetPackageId)' == 'Microsoft.NETCore.App.Ref'" />
@@ -40,9 +25,6 @@
     </ItemGroup>
     <Error Condition="'@(_SharpProofRuntimeFacade->Count())' != '1'" Text="Exactly one SDK netstandard reference facade must be resolved." />
   </Target>
-  <!-- Embed the netstandard2.0 contract attributes assembly so OSS audit
-       compilations across net472, netstandard1.x, and modern .NET resolve
-       against the embedded netstandard facades. -->
   <Target Name="EmbedNetStandardContractAttributes" BeforeTargets="AssignTargetPaths" DependsOnTargets="ResolveProjectReferences">
     <MSBuild Projects="..\..\src\SharpProof.Attributes\SharpProof.Attributes.csproj"
              Targets="GetTargetPath"
@@ -66,7 +48,10 @@
     <InternalsVisibleTo Include="SharpProof.Gates.Tests" />
   </ItemGroup>
   <ItemGroup>
-    <!-- Shared test helpers from eng/testing. -->
     <Compile Include="../../eng/testing/DictionaryAnalyzerConfigOptions.cs" Link="DictionaryAnalyzerConfigOptions.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../../src/Shared/ParameterGuard.cs" Link="ParameterGuard.cs" />
+    <Using Include="SharpProof.Internal.SharpProofGates.ParameterGuard" Alias="RepositoryParameterGuard" />
   </ItemGroup>
 </Project>

@@ -43,9 +43,9 @@ internal static class ProductBuildOutputs
                 "The test build configuration was not found.");
         var path = Path.Combine(
             TestRepository.FindRoot(),
-            "artifacts",
-            "bin",
+            project == "SharpProof.CompilerProbe.TestAsset" ? "tests" : "src",
             project,
+            "bin",
             configuration,
             targetFramework,
             assembly);

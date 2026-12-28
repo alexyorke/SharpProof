@@ -42,19 +42,4 @@ Native worker integrity checks remain independent of symbol validation.
 
 ## Verify packed artifacts
 
-Run repository commands in the canonical Linux amd64 container. The host wrapper
-also supports Git worktrees by mounting their Git metadata. Packing requires a
-clean committed checkout so the source receipt describes the shipped code.
-
-```powershell
-pwsh -File eng/scripts/Invoke-SharpProof.ps1 pack -Configuration Release
-```
-
-## Reproduce managed bytes across paths
-
-The repository uses deterministic compilation, CI source-path normalization,
-locked restore, a pinned SDK/container toolchain, and exact-commit package
-provenance. The
-[DotNet.ReproducibleBuilds project](https://github.com/dotnet/reproducible-builds)
-documents the same kinds of compiler, source-path, and build-isolation concerns.
-Reproducibility is not continuously measured in CI.
+Use an existing feed of matching packages and symbols for [package integration tests](development-workflows.md).

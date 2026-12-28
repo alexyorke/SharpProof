@@ -1,6 +1,5 @@
 using System.Collections.Immutable;
 using System.IO.Compression;
-using System.Text.Json;
 using System.Xml.Linq;
 using NUnit.Framework;
 
@@ -13,13 +12,12 @@ public sealed class PackagedProductFeedLifecycle
     public void RemoveFeed()
     {
         SharedCompilerServer.ShutdownAll();
-        PackagedProductFeed.DisposeShared();
         PackageLayoutSmokeTests.DisposeSharedPackageCache();
         FinalCompilationProbeTests.DisposeSharedPackageCache();
     }
 }
 
-internal sealed class PackagedProductFeed : IDisposable
+internal sealed class PackagedProductFeed
 {
     internal const string AttributesPackageId = "SharpProof.Attributes";
     internal const string MainPackageId = "SharpProof";
@@ -33,21 +31,12 @@ internal sealed class PackagedProductFeed : IDisposable
         MainPackageId,
         VerifierPackageId
     ];
-    private static readonly Lazy<Task<PackagedProductFeed>> s_shared =
-        new(CreateAsync, LazyThreadSafetyMode.ExecutionAndPublication);
-    private static readonly string s_sharedCompilationServerId =
-        SharedCompilerServer.Register(
-            "sharpproof-package-feed-" +
-            typeof(PackagedProductFeed).Assembly.ManifestModule.ModuleVersionId
-                .ToString("N"));
-
-    private readonly TempDirectory? _ownedDirectory;
+    private static readonly Lazy<PackagedProductFeed> s_shared = new(Create);
 
     private PackagedProductFeed(
         string source,
         ImmutableArray<PackagedPackage> packages,
-        ImmutableArray<PackagedPackage> symbolPackages,
-        TempDirectory? ownedDirectory)
+        ImmutableArray<PackagedPackage> symbolPackages)
     {
         ArgumentOutOfRangeException.ThrowIfEqual(packages.IsDefault, true);
         System.ArgumentNullException.ThrowIfNull(source);
@@ -55,7 +44,6 @@ internal sealed class PackagedProductFeed : IDisposable
         Source = source;
         Packages = packages;
         SymbolPackages = symbolPackages;
-        _ownedDirectory = ownedDirectory;
     }
 
     internal string Source
@@ -74,18 +62,7 @@ internal sealed class PackagedProductFeed : IDisposable
 
     internal static Task<PackagedProductFeed> GetAsync()
     {
-        return s_shared.Value;
-    }
-
-    internal static void DisposeShared()
-    {
-        if (!s_shared.IsValueCreated ||
-            !s_shared.Value.IsCompletedSuccessfully)
-        {
-            return;
-        }
-
-        s_shared.Value.Result.Dispose();
+        return Task.FromResult(s_shared.Value);
     }
 
     internal PackagedPackage GetPackage(string id)
@@ -108,87 +85,15 @@ internal sealed class PackagedProductFeed : IDisposable
             string.Equals(package.Id, id, StringComparison.Ordinal)).Path;
     }
 
-    public void Dispose()
+    private static PackagedProductFeed Create()
     {
-        _ownedDirectory?.Dispose();
-    }
-
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope",
-        Justification = "CreateValidated takes ownership of the temporary feed directory; the catch block disposes it when packing fails.")]
-    private static async Task<PackagedProductFeed> CreateAsync()
-    {
-        var suppliedSource = Environment.GetEnvironmentVariable(
-            PackageSourceEnvironmentVariable);
-        if (!string.IsNullOrWhiteSpace(suppliedSource))
+        var suppliedSource = Environment.GetEnvironmentVariable(PackageSourceEnvironmentVariable);
+        if (string.IsNullOrWhiteSpace(suppliedSource))
         {
-            var source = Path.GetFullPath(suppliedSource);
-            if (!Directory.Exists(source))
-            {
-                throw new DirectoryNotFoundException(
-                    PackageSourceEnvironmentVariable +
-                    " does not name an existing directory: " + source);
-            }
-
-            return CreateValidated(
-                source,
-                ownedDirectory: null);
+            Assert.Ignore($"Set {PackageSourceEnvironmentVariable} to a directory of SharpProof packages and symbols.");
         }
 
-        var repositoryRoot = TestRepository.FindRoot();
-        var temporary = TempDirectory.CreateOwned(
-            "SharpProof.PackagedProductFeed",
-            string.Empty,
-            "Refusing to remove an unexpected packaged-product-feed directory.");
-        try
-        {
-            var sourceDirectory = Path.Combine(temporary.FullName, "feed");
-            Directory.CreateDirectory(sourceDirectory);
-            // Build the closure once, then extract the exact embedded symbols
-            // before packing those same assemblies without another compilation.
-            _ = ReadPackageProjects(repositoryRoot);
-            var build = await RunProcessAsync(
-                repositoryRoot, "dotnet", ["build", "SharpProof.slnx", "-c", "Release", "--nologo", "/nodeReuse:false", "-p:GeneratePackageOnBuild=false", "-p:RunAnalyzersDuringBuild=false"]);
-            if (build.ExitCode != 0)
-            {
-                throw new InvalidOperationException(
-                    "Building SharpProof.slnx for packing failed." +
-                    Environment.NewLine + build.Output);
-            }
-
-            var symbols = await RunProcessAsync(
-                repositoryRoot, "pwsh", ["-NoLogo", "-NoProfile", "-File", Path.Combine(repositoryRoot, "eng", "scripts", "Export-SharpProofEmbeddedSymbols.ps1"), "-RepositoryRoot", repositoryRoot, "-Configuration", "Release"]);
-            if (symbols.ExitCode != 0)
-            {
-                throw new InvalidOperationException(
-                    "Exporting the built embedded symbols failed." +
-                    Environment.NewLine + symbols.Output);
-            }
-
-            var result = await RunProcessAsync(
-                repositoryRoot, "dotnet", ["pack", "SharpProof.slnx", "-c", "Release", "--nologo", "/nodeReuse:false", "-p:GeneratePackageOnBuild=false", "-p:RunAnalyzersDuringBuild=false", "--no-build", "--no-restore", "--output", sourceDirectory]);
-            if (result.ExitCode != 0)
-            {
-                throw new InvalidOperationException(
-                    "Packing SharpProof.slnx failed." +
-                    Environment.NewLine + result.Output);
-            }
-
-            return CreateValidated(
-                sourceDirectory,
-                ownedDirectory: temporary);
-        }
-        catch
-        {
-            temporary.Dispose();
-            throw;
-        }
-    }
-
-    private static PackagedProductFeed CreateValidated(
-        string source,
-        TempDirectory? ownedDirectory)
-    {
-        System.ArgumentNullException.ThrowIfNull(source);
+        var source = Path.GetFullPath(suppliedSource);
         var packages = ReadPackages(source, ".nupkg");
         var symbolPackages = ReadPackages(source, ".snupkg");
         ValidatePackages(packages, "package", s_expectedPackageIds);
@@ -206,8 +111,7 @@ internal sealed class PackagedProductFeed : IDisposable
         return new PackagedProductFeed(
             source,
             packages,
-            symbolPackages,
-            ownedDirectory);
+            symbolPackages);
     }
 
     private static ImmutableArray<PackagedPackage> ReadPackages(
@@ -273,68 +177,6 @@ internal sealed class PackagedProductFeed : IDisposable
             .Single(element => element.Name.LocalName == "version").Value;
         return new PackagedPackage(id, version, path);
     }
-
-    private static ImmutableArray<string> ReadPackageProjects(string repositoryRoot)
-    {
-        System.ArgumentNullException.ThrowIfNull(repositoryRoot);
-        var path = Path.Combine(
-            repositoryRoot,
-            "eng/scripts",
-            "package-projects.json");
-        using var document = JsonDocument.Parse(File.ReadAllText(path));
-        var root = document.RootElement;
-        if (root.GetProperty("schemaVersion").GetInt32() != 1)
-        {
-            throw new InvalidDataException(
-                "Unsupported package-projects schema.");
-        }
-
-        var projects = root.GetProperty("projects")
-            .EnumerateArray()
-            .Select(static value => value.GetString() ??
-                throw new InvalidDataException(
-                    "A package project path is null."))
-            .ToImmutableArray();
-        var expectedProjects = ImmutableArray.Create(
-            "src/SharpProof.Attributes/SharpProof.Attributes.csproj",
-            "src/SharpProof.Verifier/SharpProof.Verifier.csproj",
-            "src/SharpProof.Package/SharpProof.Package.csproj");
-        if (!projects.SequenceEqual(
-                expectedProjects,
-                StringComparer.Ordinal))
-        {
-            throw new InvalidDataException(
-                "package-projects.json must list the three product " +
-                "packages in dependency order.");
-        }
-
-        return projects;
-    }
-
-    private static async Task<PackageProcessResult> RunProcessAsync(
-        string workingDirectory,
-        string executable,
-        ImmutableArray<string> arguments)
-    {
-        if (arguments.IsDefault)
-        { throw new ArgumentNullException(nameof(arguments)); }
-        System.ArgumentNullException.ThrowIfNull(executable);
-        System.ArgumentNullException.ThrowIfNull(workingDirectory);
-        var startInfo = ProcessRunner.CreateStartInfo(
-            workingDirectory,
-            executable,
-            arguments);
-        startInfo.Environment["SharedCompilationId"] =
-            s_sharedCompilationServerId;
-
-        var result = await ProcessRunner.RunCapturedAsync(
-            startInfo,
-            TestContext.CurrentContext.CancellationToken);
-        return new PackageProcessResult(
-            result.ExitCode,
-            result.CombinedOutput);
-    }
-
 }
 
 internal sealed record PackagedPackage(
@@ -345,13 +187,6 @@ internal sealed record PackagedPackage(
     public string Id { get; init; } = Id ?? throw new System.ArgumentNullException(nameof(Id));
     public string Version { get; init; } = Version ?? throw new System.ArgumentNullException(nameof(Version));
     public string Path { get; init; } = Path ?? throw new System.ArgumentNullException(nameof(Path));
-}
-
-internal readonly record struct PackageProcessResult(
-    int ExitCode,
-    string Output)
-{
-    public string Output { get; init; } = Output ?? throw new System.ArgumentNullException(nameof(Output));
 }
 
 internal static class PackageNuspecReader

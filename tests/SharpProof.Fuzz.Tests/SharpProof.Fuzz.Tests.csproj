@@ -2,15 +2,21 @@
   <PropertyGroup>
     <RootNamespace>SharpProof.Fuzz.Test</RootNamespace>
     <TargetFramework>net10.0</TargetFramework>
+    <IsTestProject>true</IsTestProject>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\SharpProof.Fuzz\SharpProof.Fuzz.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <!-- Shared test helpers from eng/testing. -->
     <Compile Include="../../eng/testing/ProcessRunner.cs" Link="ProcessRunner.cs" />
     <Compile Include="../../eng/testing/RepositoryRoot.cs" Link="RepositoryRoot.cs" />
     <Compile Include="../../eng/testing/TempDirectory.cs" Link="TempDirectory.cs" />
     <Compile Include="../../eng/testing/TestRepository.cs" Link="TestRepository.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="NUnit" />
+    <PackageReference Include="NUnit3TestAdapter" />
+    <Compile Include="../../eng/testing/ParameterGuardContractTests.cs" Link="ParameterGuardContractTests.cs" />
   </ItemGroup>
 </Project>

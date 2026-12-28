@@ -352,7 +352,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
             typeof(WorkerMsBuildIntegrationTests).Assembly.Location)!)
             .Parent?.Name ?? throw new InvalidOperationException(
                 "The test build configuration was not found.");
-        return Path.Combine(TestRepository.FindRoot(), "artifacts", "bin", "SharpProof.Worker", configuration, "net10.0", "SharpProof.Worker.dll");
+        return Path.Combine(TestRepository.FindRoot(), "src", "SharpProof.Worker", "bin", configuration, "net10.0", "SharpProof.Worker.dll");
     }
 
     private static void RequireContainerWorker()

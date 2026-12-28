@@ -2,6 +2,7 @@
   <PropertyGroup>
     <RootNamespace>SharpProof.Frontend.Test</RootNamespace>
     <TargetFramework>net8.0</TargetFramework>
+    <IsTestProject>true</IsTestProject>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="..\..\eng\testing\TestCompilation.cs" Link="TestCompilation.cs" />
@@ -26,7 +27,6 @@
     <Compile Include="..\..\tests\SharpProof.Fuzz\FrontendTotalLowering.cs" Link="Shared\FrontendTotalLowering.cs" />
   </ItemGroup>
   <ItemGroup>
-    <!-- Shared test helpers from eng/testing. -->
     <Compile Include="../../eng/testing/GoldenTest.cs" Link="GoldenTest.cs" />
     <Compile Include="../../eng/testing/ExtensionsValueTaskStub.cs" Link="ExtensionsValueTaskStub.cs" />
     <Compile Include="../../eng/testing/ProcessRunner.cs" Link="ProcessRunner.cs" />
@@ -34,5 +34,12 @@
     <Compile Include="../../eng/testing/TempDirectory.cs" Link="TempDirectory.cs" />
     <Compile Include="../../eng/testing/TestMetadataReferences.cs" Link="TestMetadataReferences.cs" />
     <Compile Include="../../eng/testing/TestRepository.cs" Link="TestRepository.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="NUnit" />
+    <PackageReference Include="NUnit3TestAdapter" />
+    <Compile Include="../../eng/testing/ParameterGuardContractTests.cs" Link="ParameterGuardContractTests.cs" />
+    <Compile Include="../SharpProof.Ir/IrIdentifierAliases.cs" Link="IrIdentifierAliases.cs" />
   </ItemGroup>
 </Project>
