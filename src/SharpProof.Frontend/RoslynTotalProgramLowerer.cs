@@ -98,12 +98,17 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
     // Whether the first abstention came before any limit was reached.
     internal bool FirstAbstentionWithinBudget { get; private set; }
 
+    // A retry changes which calls expand and how much room their copies get.
+    // If neither decision preceded the first failure, the retry will repeat it.
+    internal bool AbstainedBeforeExpansion { get; private set; }
+
     private void Abstain(FrontendProgramAbstention abstention)
     {
         if (_abstentions.Count == 0)
         {
             FirstAbstentionWithinBudget = !_constructionLimitExceeded && !_regionWork.ConstructionLimitExceeded &&
                 _calls?.ConstructionLimitExceeded != true;
+            AbstainedBeforeExpansion = FirstAbstentionWithinBudget && _calls?.BoundExpansion == false && _inlinedInstructions == 0;
         }
         _abstentions.Add(abstention);
     }
