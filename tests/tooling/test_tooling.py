@@ -82,6 +82,59 @@ class ReleaseTrustTests(unittest.TestCase):
             release_trust.check(self.sha, "refs/tags/v1.0.0", release_trust.REPOSITORY, "push", diverged)
 
 
+class CiAdmissionTests(unittest.TestCase):
+    def setUp(self):
+        spec = importlib.util.spec_from_file_location("admission", REPOSITORY / "eng/ci/admit.py")
+        self.admission = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.admission)
+        self.now = 0
+
+    def wait(self, seconds):
+        self.now += seconds
+
+    def test_only_plans_queue_and_every_lane_still_runs_after_the_plan(self):
+        workflow = (REPOSITORY / ".github/workflows/ci.yml").read_text()
+        plan, lanes = workflow.split("\n  lanes:\n")
+        self.assertIn("cancel-in-progress: ${{ github.event_name == 'pull_request' }}", plan)
+        self.assertIn("github.event_name == 'pull_request' && 'ci-pr-admission'", plan)
+        self.assertIn("      queue: max\n", plan)
+        self.assertIn("run: python3 eng/ci/admit.py", plan)
+        self.assertTrue(lanes.startswith("    needs: plan\n"))
+        self.assertNotIn("max-parallel:", lanes)
+
+    def test_waits_for_older_jobs_to_start_but_never_for_their_completion(self):
+        calls = []
+
+        def fetch(path):
+            calls.append(path)
+            if path == "workflows/ci.yml/runs?event=pull_request&per_page=100":
+                return {"workflow_runs": [
+                    dict(run_number=n, id=n + 100, status=status) for n, status in
+                    [(5, "queued"), (4, "in_progress"), (3, "queued"), (2, "in_progress"), (1, "completed")]]}
+            if path == "runs/102/jobs?per_page=100":
+                return {"jobs": [dict(name="worker-b", status="queued" if self.now == 0 else "in_progress")]}
+            self.assertEqual("runs/103/jobs?per_page=100", path)
+            return {"jobs": [dict(name="plan", status="queued"), dict(name="build", status="completed")]}
+
+        self.admission.admit(4, fetch, lambda: self.now, self.wait)
+        self.assertEqual(10, self.now)
+        self.assertEqual(4, len(calls))
+
+    def test_unavailable_or_stuck_queue_releases_the_matrix(self):
+        def offline(path):
+            raise subprocess.TimeoutExpired("gh", 10)
+
+        def stuck(path):
+            if path.startswith("workflows/"):
+                return {"workflow_runs": [dict(run_number=1, id=101, status="queued")]}
+            return {"jobs": [dict(name="projects", status="queued")]}
+
+        self.admission.admit(2, offline, lambda: self.now, self.wait)
+        self.assertEqual(0, self.now)
+        self.admission.admit(2, stuck, lambda: self.now, self.wait)
+        self.assertEqual(180, self.now)
+
+
 class CiTimingTests(unittest.TestCase):
     def report(self, pages):
         return subprocess.run(
