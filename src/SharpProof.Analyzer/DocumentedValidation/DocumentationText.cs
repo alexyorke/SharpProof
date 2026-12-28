@@ -13,20 +13,17 @@ internal static class DocumentationText
     internal const string ReturnKey = "<return>";
 
     // The normalized text of one parameter, or null when there is none.
-    internal static string? ParameterText(string documentationXml, string name)
+    internal static string? ParameterText(XElement? member, string name)
     {
-        documentationXml = RepositoryParameterGuard.NotNull(documentationXml, nameof(documentationXml));
         name = RepositoryParameterGuard.NotNull(name, nameof(name));
-        var member = Parse(documentationXml);
         var parameter = member?.Elements("param").FirstOrDefault(element => (string?)element.Attribute("name") == name);
         return parameter is null ? null : Nonempty(Normalize(parameter.Value));
     }
 
     // The normalized text of the <returns> element, or null when there is none.
-    internal static string? ReturnText(string documentationXml)
+    internal static string? ReturnText(XElement? member)
     {
-        documentationXml = RepositoryParameterGuard.NotNull(documentationXml, nameof(documentationXml));
-        var returns = Parse(documentationXml)?.Elements("returns").FirstOrDefault();
+        var returns = member?.Elements("returns").FirstOrDefault();
         return returns is null ? null : Nonempty(Normalize(returns.Value));
     }
 
@@ -34,7 +31,6 @@ internal static class DocumentationText
     // order, or null when it has none of them.
     internal static string? DescriptionText(string documentationXml)
     {
-        documentationXml = RepositoryParameterGuard.NotNull(documentationXml, nameof(documentationXml));
         var member = Parse(documentationXml);
         if (member is null)
         {
@@ -59,8 +55,9 @@ internal static class DocumentationText
     }
 
     // Malformed or empty XML has no text.
-    private static XElement? Parse(string documentationXml)
+    internal static XElement? Parse(string documentationXml)
     {
+        documentationXml = RepositoryParameterGuard.NotNull(documentationXml, nameof(documentationXml));
         if (string.IsNullOrWhiteSpace(documentationXml))
         {
             return null;

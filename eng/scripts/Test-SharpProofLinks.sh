@@ -4,7 +4,7 @@ set -eu
 report_path="${1:-/reports/report.md}"
 repository_root=$(pwd)
 # lychee 0.24.2 does not retry HTTP 503 responses via max_retries.
-# Retry only when every reported error is transient HTTP (408/429/5xx),
+# Retry only transient HTTP responses (408/429/5xx) or connection failures,
 # re-checking only the failed URLs with exponential backoff instead of
 # re-fetching the entire repository's links and re-triggering CDN 503s.
 # Require matching summary/detail counts so unrecognized failures fail closed.
@@ -15,7 +15,8 @@ extract_transient_urls() {
       split($0, fields, "|"); other += fields[3] + 0
     }
     /\* \[/ { details++ }
-    /^\* \[(408|429|5[0-9][0-9])\] <[^>]+>/ {
+    /^\* \[(408|429|5[0-9][0-9])\] <[^>]+>/ ||
+    /^\* \[ERROR\] <https?:\/\/[^>]+> (\(at [0-9]+:[0-9]+\) )?\| Connection failed\. Check network connectivity and firewall settings$/ {
       transient++
       url = $0
       sub(/^[^<]*</, "", url)
