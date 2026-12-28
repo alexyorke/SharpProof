@@ -68,7 +68,7 @@ public sealed class UnknownCollectionLoweringTests
         ArgumentNullException.ThrowIfNull(body);
         using var subject = TypedProgramSubject.Create("int Target(int a) { " + body + " }",
             Types + " public sealed class Ctx : System.Collections.Generic.List<int> { public Ctx() { } } " +
-            "public sealed class Stateful : System.Collections.Generic.List<int> { static int s_count; static Stateful() { s_count = 1; } public Stateful() { } }");
+            "public sealed class Stateful : System.Collections.Generic.List<int> { static Stateful() { System.Console.WriteLine(); } public Stateful() { } }");
         Assert.That(subject.LowerSourceCalls(true, opaqueCalls: true).IsExact, Is.False);
     }
 
