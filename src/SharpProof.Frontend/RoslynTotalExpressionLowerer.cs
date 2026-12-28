@@ -3795,6 +3795,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         var slice = false;
         var testsCharacters = false;
+        List<(IOperation Item, ILocalSymbol Local)>? bindings = null;
         foreach (var item in list.Patterns)
         {
             Spend?.Invoke();
@@ -3804,6 +3805,12 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                     break;
                 case ISlicePatternOperation part when !slice && (part.Pattern == null || part == boundSlice):
                     slice = true;
+                    break;
+                case IDeclarationPatternOperation { DeclaredSymbol: ILocalSymbol { Type.SpecialType: SpecialType.System_Char } local }
+                    when boundSlice == null && list.Parent is IIsPatternOperation &&
+                    list.IndexerSymbol is IPropertySymbol chars && CSharpOperationSemantics.IsStringCharsIndexer(chars):
+                    bindings ??= [];
+                    bindings.Add((item, local));
                     break;
                 case var character when IsCharacterListTest(character, depth + 1) &&
                     list.IndexerSymbol is IPropertySymbol indexer && CSharpOperationSemantics.IsStringCharsIndexer(indexer):
@@ -3818,9 +3825,18 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         var length = _factory.Binary(slice ? IrBinaryOperator.GreaterThanOrEqual : IrBinaryOperator.Equal,
             _factory.Length(value), _factory.Integer(count));
         var matches = And(nonNull, length);
-        if (!testsCharacters || boundSlice != null)
-        { return matches; }
-        return And(matches, Unknown(list, block, _factory.BooleanType));
+        if (testsCharacters && boundSlice == null)
+        { matches = And(matches, Unknown(list, block, _factory.BooleanType)); }
+        if (bindings != null)
+        {
+            // Like a string index read, the bound code unit has unknown content.
+            foreach (var (item, local) in bindings)
+            {
+                var character = Unknown(item, block, _context.Type(local.Type));
+                BindPatternLocal(item, local, _factory.Conditional(matches, character, Default(local.Type)), block);
+            }
+        }
+        return matches;
     }
 
     private bool IsCharacterListTest(IPatternOperation pattern, int depth)
