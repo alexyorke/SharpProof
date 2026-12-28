@@ -2,8 +2,10 @@ using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.FlowAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 using NUnit.Framework;
+using SharpProof.Ir;
 
 namespace SharpProof.Frontend.Test;
 
@@ -50,6 +52,43 @@ public sealed class FrameworkTypeIdentityTests
             .GetNamespaceMembers().Single(static ns => ns.Name == "Threading")
             .GetNamespaceMembers().Single(static ns => ns.Name == "Tasks").GetTypeMembers("Task").Single();
         Assert.That(TotalLoweringContext.IsTaskType(type), Is.EqualTo(admitted));
+    }
+
+    [TestCase("return RuntimeHelpers.Box(ref MemoryMarshal.GetArrayDataReference(bytes), type.TypeHandle);", true)]
+    [TestCase("return RuntimeHelpers.Box(ref MemoryMarshal.GetArrayDataReference((byte[])((dynamic)type).Value), type.TypeHandle);", false)]
+    [TestCase("return RuntimeHelpers.Box(type: type.TypeHandle, target: ref MemoryMarshal.GetArrayDataReference(bytes));", false)]
+    [TestCase("return RuntimeHelpers.Box(ref bytes[0], type.TypeHandle);", false)]
+    [TestCase("return RuntimeHelpers.Box(ref MemoryMarshal.GetArrayDataReference(bytes), ((System.Type)((dynamic)type).Value).TypeHandle);", false)]
+    public void RuntimeBoxRequiresAFrameworkArrayDataReference(string body, bool admitted)
+    {
+        System.ArgumentNullException.ThrowIfNull(body);
+        var source = "using System.Runtime.CompilerServices; using System.Runtime.InteropServices; " +
+            "public static class C { public static object Target(System.Type type) { " +
+            "if (System.Nullable.GetUnderlyingType(type) is not null) return null; " +
+            "byte[] bytes = new byte[RuntimeHelpers.SizeOf(type.TypeHandle)]; " + body + " } }";
+        var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.Preview), "runtime-box.cs");
+        var directory = Directory.GetDirectories("/usr/share/dotnet/packs/Microsoft.NETCore.App.Ref", "10.*").Order(StringComparer.Ordinal).Last();
+        var references = Directory.GetFiles(Path.Combine(directory, "ref", "net10.0"), "*.dll")
+            .Select(static path => MetadataReference.CreateFromFile(path));
+        var compilation = CSharpCompilation.Create("RuntimeBoxSubject", [tree], references,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        var method = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var model = compilation.GetSemanticModel(tree);
+        var factory = new IrFactory();
+        var context = new TotalLoweringContext(factory, (IMethodSymbol)model.GetDeclaredSymbol(method)!);
+        var graph = ControlFlowGraph.Create(method, model)!;
+        var lowered = RoslynProgramLowering.LowerCandidate(graph, context, static _ => true, null,
+            TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+        if (admitted)
+        {
+            var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>()
+                .Single(item => item.Arguments.Length == 2);
+            Assert.That(IrOpaqueCallSite.Effects(factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+            Assert.That(lowered.Program.Blocks.Select(static block => block.Terminator).OfType<IrThrowInstruction>()
+                .Any(static thrown => thrown.ExceptionKind == IrExceptionKind.NullReference), Is.True);
+        }
     }
 
     // The .NET Framework signs mscorlib with the ECMA key.
