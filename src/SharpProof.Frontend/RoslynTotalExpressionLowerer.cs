@@ -416,8 +416,9 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                 SymbolEqualityComparer.Default.Equals(arrayCreation.Type, _context.Target.ReturnType) &&
                 CSharpOperationSemantics.HasFreshJaggedReturn(_context.Target)))
         { return LowerArrayCreation(operation, arrayCreation, block, depth); }
-        if (depth < 256 && operation is IArrayCreationOperation constantMatrix && CSharpOperationSemantics.IsConstantRectangularArray(constantMatrix))
-        { return AllocateValue(constantMatrix, block); }
+        if (depth < 256 && operation is IArrayCreationOperation initializedMatrix &&
+            CSharpOperationSemantics.IsSupportedRectangularArrayInitializer(initializedMatrix))
+        { return LowerRectangularArrayInitializer(initializedMatrix, block, depth); }
         if (depth < 256 && operation is IArrayCreationOperation
             {
                 Type: IArrayTypeSymbol { Rank: 2 } matrix, DimensionSizes.Length: 2, Initializer: null
