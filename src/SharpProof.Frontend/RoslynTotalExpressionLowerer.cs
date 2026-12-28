@@ -2255,8 +2255,11 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         {
             // The pinned array's length is immutable. ElementGuard checks the
             // receiver before evaluating this index and the upper bound.
-            if (appends && index is IUnaryOperation { OperatorKind: UnaryOperatorKind.Hat, OperatorMethod: null,
-                Operand.ConstantValue: { HasValue: true, Value: 1 } })
+            if (appends && index is IUnaryOperation
+                {
+                    OperatorKind: UnaryOperatorKind.Hat, OperatorMethod: null,
+                    Operand.ConstantValue: { HasValue: true, Value: 1 }
+                })
             {
                 indices.Add(_factory.Binary(IrBinaryOperator.Subtract, _factory.Length(array.Value), _factory.Integer(1)));
                 continue;
