@@ -53,6 +53,19 @@ internal static partial class CSharpOperationSemantics
             length == initializer.ElementValues.Length && IsReferenceElementArray(array, initializer.ElementValues);
     }
 
+    // An initializer of an array of struct or type-parameter elements whose
+    // elements are not all constants. Nullable elements are not included.
+    internal static bool IsSupportedValueArrayInitializer(IArrayCreationOperation creation)
+    {
+        creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
+        return creation is { Type: IArrayTypeSymbol { IsSZArray: true } array, DimensionSizes.Length: 1, Initializer: { } initializer } &&
+            creation.DimensionSizes[0].Type?.SpecialType == SpecialType.System_Int32 &&
+            creation.DimensionSizes[0].ConstantValue is { HasValue: true, Value: int length } &&
+            length == initializer.ElementValues.Length && IsReferenceDomain(array) &&
+            (array.ElementType is ITypeParameterSymbol { IsReferenceType: false } ||
+                array.ElementType.TypeKind == TypeKind.Struct && array.ElementType.OriginalDefinition.SpecialType != SpecialType.System_Nullable_T);
+    }
+
     // The same for a collection expression without spreads, such as `[a, b]`,
     // of such an array.
     internal static bool IsSupportedReferenceArrayCollection(ICollectionExpressionOperation collection)
