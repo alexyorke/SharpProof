@@ -20,6 +20,24 @@ public sealed class AnalyzerCoreMetadataLifetimeCoverageTests
             Is.EqualTo(containsClosedPrecondition));
     }
 
+    [TestCase("Other", false)]
+    [TestCase("SharpProof.Attributes", true)]
+    public void RepeatedParameterAttributesUseTheirDeclaringType(string thirdNamespace, bool expected)
+    {
+        using var module = EmitOwnedModule($$"""
+            namespace Other
+            {
+                public sealed class PositiveAttribute : System.Attribute { }
+            }
+            public static class Api
+            {
+                public static int Sum([Other.Positive] int first, [Other.Positive] int second,
+                    [{{thirdNamespace}}.Positive] int third) => first + second + third;
+            }
+            """);
+        Assert.That(SharpProofAnalyzerEngine.PortableReferenceContainsClosedPrecondition(module.GetReference()), Is.EqualTo(expected));
+    }
+
     [Test]
     public void DisposedOwnedModuleRetainsConservativeReferenceAdmission()
     {
