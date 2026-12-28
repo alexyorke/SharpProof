@@ -66,6 +66,10 @@ public sealed class PatternChildAdmissionCoverageTests
     [TestCase("['a', 'b']", true)]
     [TestCase("['a', .., 'b']", true)]
     [TestCase("['a', _, ..]", true)]
+    [TestCase("[> 'a', ..]", true)]
+    [TestCase("['a' or > 'b', ..]", true)]
+    [TestCase("[>= '0' and <= '9', ..]", true)]
+    [TestCase("[.., not (< 'A' or > 'Z')]", true)]
     [TestCase("not ['a', ..]", true)]
     [TestCase("['a'] or ['b', ..]", true)]
     [TestCase("['z', '/' or '.' or ',']", true)]
@@ -94,11 +98,33 @@ public sealed class PatternChildAdmissionCoverageTests
         Assert.That(subject.Invoke([text!]), Is.EqualTo(expected));
     }
 
+    [TestCase("['a', .. var rest]")]
+    [TestCase("[_, _, .. var rest]")]
+    public void AStringSuffixIsBoundOnlyAfterThePrefixMatches(string pattern)
+    {
+        ArgumentNullException.ThrowIfNull(pattern);
+        using var subject = TypedProgramSubject.Create($"bool Target(string s) => s is {pattern} && rest.Length > 0;");
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var entry = subject.Context.Parameters.Single().Entry;
+        foreach (var text in new string?[] { null, "" })
+        {
+            var input = text == null ? subject.Factory.CreateNullValue(subject.Factory.StringType) : subject.Factory.CreateStringValue(text);
+            var replay = new IrProgramInterpreter(subject.Factory).Execute(lowering.Program,
+                ImmutableDictionary<IrVarId, IrValue>.Empty.Add(entry, input));
+            Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
+            Assert.That(replay.ReturnValue!.Boolean, Is.EqualTo(subject.Invoke([text!])));
+        }
+        var calls = lowering.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>();
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, calls.Single().Operation), Is.EqualTo(IrOpaqueCallEffects.Allocates));
+        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: false).IsExact, Is.False);
+    }
+
     [TestCase("bool Target(string s) => s is [var first, ..] && first == 'a';")]
-    [TestCase("bool Target(string s) => s is ['a', .. var rest] && rest.Length == 1;")]
+    [TestCase("bool Target(string s) => s is [.. var rest, 'a'] && rest.Length == 1;")]
+    [TestCase("bool Target(string s) => s is [.. var rest] && rest.Length == 1;")]
     [TestCase("bool Target(string s) => s is ['a', ..] matched && matched.Length > 0;")]
-    [TestCase("bool Target(string s) => s is [> 'a', ..];")]
-    [TestCase("bool Target(string s) => s is ['a' or > 'b', ..];")]
+    [TestCase("bool Target(string s) => s is [> 'a' and var first, ..] && first == 'z';")]
     [TestCase("bool Target(char[] s) => s is ['a', ..];")]
     public void StringListPatternAdmissionExcludesBindingsAndOtherReceivers(string member)
     {

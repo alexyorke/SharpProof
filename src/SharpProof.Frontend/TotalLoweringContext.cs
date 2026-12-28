@@ -253,6 +253,8 @@ internal sealed partial class TotalLoweringContext
 
     private enum AsyncReturnKind { None, Completion, Value }
 
+    // Early .NET Standard targets get Task and Task<T> from the signed
+    // System.Threading.Tasks reference assembly, separate from System.Object.
     // Task, Task<T>, ValueTask or ValueTask<T> of the core library, or the ValueTask types of the extensions package that an
     // older target takes in their place. Its `ValueTask` is the same struct, awaited through the same awaiter and built by the
     // same default builder, so an `async` method returning one is lowered as one returning the core library's.
@@ -266,6 +268,7 @@ internal sealed partial class TotalLoweringContext
             named.ContainingType != null || named.Name is not ("Task" or "ValueTask") || !named.DeclaringSyntaxReferences.IsEmpty ||
             named.ContainingAssembly is not { } assembly ||
             !(SymbolEqualityComparer.Default.Equals(assembly, assembly.GetTypeByMetadataName("System.Object")?.ContainingAssembly) ||
+                CSharpOperationSemantics.IsFrameworkTaskFacade(named) ||
                 named.Name == "ValueTask" && TotalSourceCallSession.IsExtensionsValueTask(named)))
         { return AsyncReturnKind.None; }
         return named.Arity switch { 0 => AsyncReturnKind.Completion, 1 => AsyncReturnKind.Value, _ => AsyncReturnKind.None };
@@ -488,7 +491,7 @@ internal sealed partial class TotalLoweringContext
                     (UsesCallSiteArguments || Target is { MethodKind: MethodKind.Ordinary, IsAsync: false }) ||
                 UsesCallSiteArguments && binding.Parameter is { RefKind: RefKind.None, Type: IArrayTypeSymbol, HasExplicitDefaultValue: true, ExplicitDefaultValue: null })) &&
         (ReturnsDynamicReference || ReturnedType() is not { } returned || CSharpOperationSemantics.IsValueDomain(returned) ||
-            IsAsyncJaggedResult(returned));
+            IsAsyncJaggedResult(returned) || CSharpOperationSemantics.HasFreshJaggedReturn(Target));
 
     // A root can carry the outer reference of a jagged result across the
     // task boundary. This grants no access to either array's elements.

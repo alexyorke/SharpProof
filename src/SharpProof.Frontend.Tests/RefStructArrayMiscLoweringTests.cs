@@ -120,6 +120,19 @@ public sealed class RefStructArrayMiscLoweringTests
     }
 
     [Test]
+    public void LastStringArrayAppendChecksTheLocationBeforeTheValue()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "void Target(int n, int zero) { string[] items = n < 0 ? null : new string[n]; items[^1] += (1 / zero).ToString(); }",
+            admitsUnknownCalls: true);
+        var lowering = Lower(subject);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        Assert.That(ExecuteWithHavoc(subject, lowering, [-1, 0], false).Exception!.Kind, Is.EqualTo(IrExceptionKind.NullReference));
+        Assert.That(ExecuteWithHavoc(subject, lowering, [0, 0], false).Exception!.Kind, Is.EqualTo(IrExceptionKind.IndexOutOfRange));
+        Assert.That(ExecuteWithHavoc(subject, lowering, [1, 0], false).Exception!.Kind, Is.EqualTo(IrExceptionKind.DivideByZero));
+    }
+
+    [Test]
     public void ImplicitArrayIndexFromEndThrowsNullAndBoundsFaults()
     {
         using var subject = TypedProgramSubject.Create(
@@ -158,11 +171,26 @@ public sealed class RefStructArrayMiscLoweringTests
     [TestCase("int Target(System.DateTime[] dates) { int c = 0; foreach (var d in dates) { c += d.Year; } return c; }")]
     [TestCase("int Target(double[] values) { int c = 0; foreach (var v in values) { if (v > 0) c++; } return c; }")]
     [TestCase("int Target((int A, string B)[] pairs) { int c = 0; foreach (var p in pairs) { c += p.A; } return c; }")]
+    [TestCase("double?[] Target(double? t1, double? t2, double? t3, double? t4) => new[] { t1, t2, t3, t4 };")]
+    [TestCase("System.DateTime?[] Target(System.DateTime? a, System.DateTime? b) => new[] { a, b };")]
+    [TestCase("int?[] Target(int? a, int? b, int? c) => new[] { a, b, c };")]
+    [TestCase("int Target<T>(T? item) where T : unmanaged => new[] { item }.Length;")]
     public void UnmodeledStructUnboxingAndForEachLower(string members)
     {
         using var subject = TypedProgramSubject.Create(members, admitsUnknownCalls: true);
         var lowering = Lower(subject);
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+    }
+
+    [TestCase("int Target<T>(T? item) where T : struct => new[] { item }.Length;")]
+    [TestCase("int Target(Cell? item) => new[] { item }.Length; public struct Cell { public object Value; }")]
+    [TestCase("int Target(int?[] items) { int?[] values = [.. items]; return values.Length; }", false)]
+    [TestCase("int Target(int? item) => new int?[,] { { item } }.Length;")]
+    public void NullableArrayInitializersPreserveStorageBoundaries(string members, bool opaqueCalls = true)
+    {
+        ArgumentNullException.ThrowIfNull(members);
+        using var subject = TypedProgramSubject.Create(members, admitsUnknownCalls: true);
+        Assert.That(Lower(subject, opaqueCalls).IsExact, Is.False);
     }
 
     [Test]

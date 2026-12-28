@@ -26,6 +26,23 @@ public sealed class ArrayReceiverModelOwnershipTests
         Assert.That(subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true).IsExact, Is.EqualTo(expected));
     }
 
+    [TestCase("int[][] Target(int n) => new int[n][];", true)]
+    [TestCase("object[][] Target(int n) { return new object[n][]; }", true)]
+    [TestCase("byte[][] Target(ushort[] input) { var rows = new byte[input.Length][]; return rows; }", true)]
+    [TestCase("byte[][] Target(int n, byte[] row) { byte[][] rows = new byte[n][]; if (n > 0) rows[0] = row; return rows; }", true)]
+    [TestCase("int[][] Target(int[][] rows) { var local = rows; return local; }", false)]
+    [TestCase("int[][] Target(int[][] rows) => rows;", false)]
+    [TestCase("int[][] Target(int[] row) => new int[][] { row };", false)]
+    [TestCase("int[][][] Target() => new int[1][][];", false)]
+    [TestCase("int[][] Target(bool use, int[][] rows) { if (use) return rows; return new int[1][]; }", false)]
+    public void JaggedArrayResultsRequireDirectFreshAllocation(string members, bool expected)
+    {
+        ArgumentNullException.ThrowIfNull(members);
+        using var subject = TypedProgramSubject.Create(members);
+        Assert.That(subject.Context.HasScalarSignature, Is.EqualTo(expected));
+        Assert.That(subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true).IsExact, Is.EqualTo(expected));
+    }
+
     [TestCase("++((System.Collections.Generic.IList<int>)values)[0]", 6)]
     [TestCase("((System.Collections.Generic.IList<int>)values)[0] += 3", 8)]
     public void ApproximateArrayInterfaceUpdatesRetainTheirMutation(string expression, int expected)

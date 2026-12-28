@@ -114,6 +114,10 @@ The framework's `BinaryPrimitives.TryReadInt32BigEndian` and `TryReadInt32Little
 
 The numeric overloads of `System.Buffers.Text.Utf8Parser.TryParse` can use this `out` retry with a by-value `ReadOnlySpan<byte>` and a format character. The parsed number and the byte count are both unknown on return or in a handler. The verifier assumes no relationship between the result, the count and the span length.
 
+The five-argument `DateOnly.TryParseExact` overload with character spans for both the input and the format can use this retry. It evaluates the format provider and the date styles in argument order. The date and the success flag are unknown, and the call can throw.
+
+The primitive integer, `float`, `double` and `decimal` types can use this retry for `TryParse` with a by-value `ReadOnlySpan<char>` and an output of the same type. The style and format provider, when supplied, are evaluated as ordinary arguments. The success flag and the parsed value are unknown, and the call can throw.
+
 A resolved source call can also take a `ref` to a class or interface reference in a one-dimensional vector or a mutable field of a class local or parameter. The verifier checks the address at the argument's position. For example, in `Write(ref a[i++], j++)` it saves the array, increments `i`, then checks for a null array, an invalid index or an incompatible runtime array type before incrementing `j`. The callee may see a different value if a later argument changes the location. This retry requires a bound contract without preconditions and forgets the heap and possible aliases on both exits.
 
 The writable-argument retry can also bind a contract for `ref T`, `out T` and struct arguments when the verifier cannot determine what the callee writes. When the callee uses a declaration variable, a forwarded reference must have the same storage representation in both frames. For example, when `Caller<T>(ref T x)` forwards `x` to `Clear<U>(ref U value)`, the verifier uses the caller's type for `U` before checking that the storage matches. The verifier checks the callee's preconditions before it forgets the outputs. It cannot infer that `Clear` stored a default value.
@@ -301,6 +305,8 @@ An iterator, a method whose own body contains `yield`, runs none of that body wh
 ### Async methods
 
 For an ordinary async root returning `Task<dynamic>` or `ValueTask<dynamic>`, the body result has object storage. A reference or null keeps its identity, and a boxed value has the usual allocation effect. A dynamic local can carry the result of a statically bound generic metadata call such as `Deserialize<dynamic>`. The call retains its unknown result and effects. Dynamic dispatch, operators, runtime conversions and an await that yields a dynamic value remain unsupported.
+
+On early .NET Standard targets, the signed `System.Threading.Tasks` reference assembly supplies `Task` and `Task<T>` separately from the assembly that supplies `object`. The verifier uses the normal task rules for these types and checks the framework assembly identity as well as the type's namespace, kind and arity.
 
 An ordinary async root can return a vector of vectors through the default task builder when the inner vector has a supported element type. A by-value input, null or an awaited result of that type preserves its outer reference. An opaque invocation such as `List<byte[]>.ToArray()` can supply the same type, with its effects and result unknown. The await keeps its usual effects and exception behavior. This admission adds no new operations on the elements.
 

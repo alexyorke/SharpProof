@@ -1307,10 +1307,18 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("System.Threading.LazyInitializer.EnsureInitialized(ref cached, ref o, () => new B());", true)]
     [TestCase("System.Threading.LazyInitializer.EnsureInitialized(ref o, ref o, () => new object());", false)]
     [TestCase("System.Threading.LazyInitializer.EnsureInitialized(ref o, () => this);", true)]
+    [TestCase("bool taken = false; System.Threading.Monitor.Enter(other, ref taken);", true)]
+    [TestCase("System.Threading.Monitor.Enter(other.o, ref held);", true)]
+    [TestCase("System.Threading.Monitor.Enter(other.o, ref other.held);", false)]
+    [TestCase("bool taken = false; System.Threading.Monitor.TryEnter(other, ref taken);", true)]
+    [TestCase("bool taken = false; System.Threading.Monitor.TryEnter(other, 0, ref taken);", true)]
+    [TestCase("bool taken = false; System.Threading.Monitor.TryEnter(other, System.TimeSpan.Zero, ref taken);", true)]
+    [TestCase("bool taken = false; try { System.Threading.Monitor.TryEnter(other, ref taken); if (taken) return 2; } finally { if (taken) System.Threading.Monitor.Exit(other); }", true)]
+    [TestCase("bool[] flags = new bool[1]; System.Threading.Monitor.Enter(other, ref flags[0]);", false)]
     public void FrameworkRefCallsAcceptOnlyValidatedStorage(string statement, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(statement);
-        using var subject = TypedProgramSubject.Create("int Target() => 0;", "public class B { public int n; public volatile int v; public object o; " +
+        using var subject = TypedProgramSubject.Create("int Target() => 0;", "public class B { public int n; public volatile int v; public object o; public bool held; " +
             "public static int shared; public static B cached; public static volatile int flag; [System.ThreadStatic] static int perThread; " +
             "public int[] values = new int[1]; public int Run(B other) { " + statement + " return 1; } } " +
             "public class Plain { public static int count; } public class Initialized { public static int count; static Initialized() { System.Console.WriteLine(); } } " +
@@ -1323,6 +1331,49 @@ public sealed class TypedSourceCallLoweringTests
                 .Single(call => IrOpaqueCallSite.Effects(subject.Factory, call.Operation) == IrOpaqueCallEffects.All);
             Assert.That(IrOpaqueCallSite.IsInductiveRootCall(subject.Factory, call.Operation), Is.False);
         }
+    }
+
+    [TestCase("Update(ref observers, static (list, item) => list.Add(item), other);", true)]
+    [TestCase("Update(ref other.observers, static (list, item) => list.Remove(item), this);", true)]
+    [TestCase("Update(ref owner.observers, static (list, item) => list.Remove(item), this);", true)]
+    [TestCase("Update(ref subscribers, list => list.Add(other));", true)]
+    [TestCase("InterlockedExchange(ref observers, default);", true)]
+    [TestCase("TryAdd(ref cache, 1, other);", true)]
+    [TestCase("Update(ref entries[0], static list => list);", false)]
+    [TestCase("Update(ref owner.owner.observers, static list => list);", false)]
+    public void ImmutableInterlockedCallsUseValidatedStorage(string statement, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(statement);
+        using var subject = TypedProgramSubject.Create("int Target() => 0;",
+            "public class B { public B owner; public System.Collections.Immutable.ImmutableArray<B> observers; " +
+            "public static System.Collections.Immutable.ImmutableList<B> subscribers; " +
+            "public System.Collections.Immutable.ImmutableDictionary<int, B> cache; " +
+            "public System.Collections.Immutable.ImmutableArray<B>[] entries; " +
+            "public int Run(B other) { System.Collections.Immutable.ImmutableInterlocked." + statement + " return 1; } }");
+        var lowered = LowerMember(subject);
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+        if (admitted)
+        {
+            var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>()
+                .Single(call => IrOpaqueCallSite.Effects(subject.Factory, call.Operation) == IrOpaqueCallEffects.All);
+            Assert.That(IrOpaqueCallSite.IsInductiveRootCall(subject.Factory, call.Operation), Is.False);
+        }
+    }
+
+    [TestCase("byte[] Target(System.Buffers.ReadOnlySequence<byte> source) => System.Buffers.BuffersExtensions.ToArray(in source);")]
+    [TestCase("byte[] Target(System.Buffers.ReadOnlySequence<byte> source) => System.Buffers.BuffersExtensions.ToArray(source.Slice(1));")]
+    [TestCase("int Target(System.Buffers.ReadOnlySequence<byte> source, byte[] destination) { System.Buffers.BuffersExtensions.CopyTo(in source, destination); return 1; }")]
+    [TestCase("int Target(System.Buffers.ReadOnlySequence<byte> source, System.Span<byte> destination) { System.Buffers.BuffersExtensions.CopyTo(in source, destination); return 1; }")]
+    [TestCase("System.SequencePosition? Target(System.Buffers.ReadOnlySequence<int> source) => System.Buffers.BuffersExtensions.PositionOf(in source, 1);")]
+    public void ReadOnlySequenceExtensionsRetainBufferEffects(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>()
+            .Last();
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
     }
 
     [TestCase("bool Target(System.ReadOnlySpan<byte> input, out int value) => System.Buffers.Binary.BinaryPrimitives.TryReadInt32BigEndian(input, out value);", true)]
@@ -1339,6 +1390,14 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("int Target(System.Collections.Generic.IDictionary<string, int> d, string k) { lock (d) { if (d.TryGetValue(k, out var v)) return v; } return 0; }", true)]
     [TestCase("int Target(System.Collections.Concurrent.ConcurrentDictionary<string, int> d, string k) { try { return d.TryGetValue(k, out var v) ? v : 0; } finally { } }", true)]
     [TestCase("int Target(string s) { try { return int.TryParse(s, out var n) ? n : 0; } catch { return -1; } }", true)]
+    [TestCase("bool Target(System.ReadOnlySpan<char> s, System.IFormatProvider provider, out int i) => int.TryParse(s, System.Globalization.NumberStyles.Integer, provider, out i);", true)]
+    [TestCase("bool Target(System.ReadOnlySpan<char> s, System.IFormatProvider provider, out long i) => long.TryParse(s, System.Globalization.NumberStyles.Integer, provider, out i);", true)]
+    [TestCase("bool Target(System.ReadOnlySpan<char> s, out decimal value) => decimal.TryParse(s, null, out value);", true)]
+    [TestCase("bool Target(System.ReadOnlySpan<char> s, out uint value) => uint.TryParse(s, out value);", true)]
+    [TestCase("bool Target(System.ReadOnlySpan<char> s) { try { return byte.TryParse(s, out _); } catch { return false; } }", true)]
+    [TestCase("bool Target(System.ReadOnlySpan<char> s, int[] values) { try { return int.TryParse(s, out values[0]); } catch { return false; } }", false)]
+    [TestCase("bool Target(System.ReadOnlySpan<char> s, out System.Guid value) => System.Guid.TryParse(s, out value);", false)]
+    [TestCase("bool Target(System.ReadOnlySpan<byte> s, out int value) => int.TryParse(s, out value);", false)]
     [TestCase("int Target(int a) { try { return System.Math.DivRem(a, 3, out var r) + r; } catch { return -1; } }", true)]
     [TestCase("bool Target(System.ReadOnlySpan<byte> source, out float value) => System.Buffers.Text.Utf8Parser.TryParse(source, out value, out _);", true)]
     [TestCase("bool Target(System.ReadOnlySpan<byte> source, out double value, out int count) => System.Buffers.Text.Utf8Parser.TryParse(source, out value, out count);", true)]
@@ -1385,6 +1444,35 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(calls.All(call => IrOpaqueCallSite.Effects(subject.Factory, call.Operation) == IrOpaqueCallEffects.All), Is.True);
     }
 
+    [TestCase("bool Target(System.ReadOnlySpan<char> s, out int i) => int.TryParse(s, System.Globalization.NumberStyles.Integer, System.Globalization.NumberFormatInfo.InvariantInfo, out i);")]
+    [TestCase("bool Target(System.ReadOnlySpan<char> s, out long i) => long.TryParse(s, System.Globalization.NumberStyles.Integer, System.Globalization.NumberFormatInfo.InvariantInfo, out i);")]
+    public void ParsingInvariantNumbersForwardsTheOutput(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var calls = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().ToArray();
+        Assert.That(calls, Has.Length.EqualTo(2));
+        Assert.That(calls.All(call => IrOpaqueCallSite.Effects(subject.Factory, call.Operation) == IrOpaqueCallEffects.All), Is.True);
+    }
+
+    [Test]
+    public void ParsingTheNumericPrefixOfAPixelLengthForwardsTheOutput()
+    {
+        using var subject = TypedProgramSubject.Create("""
+            bool Target(string value, out double pixels)
+            {
+                pixels = 0;
+                return value.EndsWith("px", System.StringComparison.Ordinal)
+                    && double.TryParse(System.MemoryExtensions.AsSpan(value, 0, value.Length - 2), System.Globalization.NumberStyles.Float,
+                        System.Globalization.CultureInfo.InvariantCulture, out pixels);
+            }
+            """);
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+    }
+
     [Test]
     public void ReadingTheLongLengthFormForwardsBothOutputs()
     {
@@ -1411,6 +1499,36 @@ public sealed class TypedSourceCallLoweringTests
                     default:
                         return false;
                 }
+            }
+            """);
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+    }
+
+    [TestCase("bool Target(System.ReadOnlySpan<char> text, System.ReadOnlySpan<char> format, out System.DateOnly date) => System.DateOnly.TryParseExact(text, format, null, System.Globalization.DateTimeStyles.None, out date);", true)]
+    [TestCase("bool Target(System.ReadOnlySpan<char> text, out System.DateOnly date) => System.DateOnly.TryParse(text, out date);", false)]
+    [TestCase("bool Target(System.ReadOnlySpan<char> text, System.DateOnly[] dates) { try { return System.DateOnly.TryParseExact(text, \"yyyy-MM-dd\", null, System.Globalization.DateTimeStyles.None, out dates[0]); } catch { return false; } }", false)]
+    public void ExactDateParsingRequiresTheBoundSpanOverloadAndSupportedStorage(string member, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+    }
+
+    [Test]
+    public void ParsingTheDatePrefixChecksTheCutoffOnlyAfterSuccess()
+    {
+        using var subject = TypedProgramSubject.Create("""
+            bool Target(string line, System.DateOnly cutoff)
+            {
+                var separator = line.IndexOf('\t', System.StringComparison.Ordinal);
+                if (separator <= 0
+                    || !System.DateOnly.TryParseExact(System.MemoryExtensions.AsSpan(line, 0, separator), "yyyy-MM-dd",
+                        System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var date)
+                    || date < cutoff)
+                    return false;
+                return true;
             }
             """);
         var lowered = LowerClaim(subject);

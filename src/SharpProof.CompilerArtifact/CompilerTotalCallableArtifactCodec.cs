@@ -355,7 +355,9 @@ internal static class CompilerTotalCallableArtifactCodec
             disjointInputs.Add(pair);
             previousPair = pair;
         }
-        IrVarId? result = artifact.Result == -1 ? null : Variable(artifact.Result, "result", arrayDepth: 1);
+        IrVarId? result = artifact.Result == -1 ? null : Variable(artifact.Result, "result");
+        if (result is { } returned && !Scalar(factory, factory.GetVariableInfo(returned).Type, arrayDepth: 1))
+        { Require(decoded.Program?.HasFreshArrayResult(returned) == true, "A jagged result must be a fresh array allocation."); }
         var entryVariables = parameters.Select(parameter => parameter.Entry).ToImmutableHashSet();
         var currentVariables = parameters.Select(parameter => parameter.Current).ToImmutableHashSet();
         var postconditions = claims.Where(claim => claim.Kind == WorkerClaimKind.Postcondition).ToImmutableArray();

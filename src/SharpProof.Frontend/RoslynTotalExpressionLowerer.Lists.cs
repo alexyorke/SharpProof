@@ -53,17 +53,25 @@ internal sealed partial class RoslynTotalExpressionLowerer
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         if (ShadowCallSkeleton)
         { return null; }
-        if (operation is ICompoundAssignmentOperation { Target: IImplicitIndexerReferenceOperation target } compound &&
-            CSharpOperationSemantics.IsStringAppend(compound) && AllowOpaqueCalls && RootBody?.Invoke() != false &&
-            InConstructionInitializer?.Invoke() != true &&
+        var fromEnd = operation switch
+        {
+            ISimpleAssignmentOperation { IsRef: false, Target: IImplicitIndexerReferenceOperation store } => store,
+            ICompoundAssignmentOperation { Target: IImplicitIndexerReferenceOperation append } compound
+                when CSharpOperationSemantics.IsStringAppend(compound) => append,
+            IImplicitIndexerReferenceOperation read when IsElementValueUse(read) => read,
+            _ => null
+        };
+        if (fromEnd is { Type.SpecialType: SpecialType.System_String } target &&
+            AllowOpaqueCalls && RootBody?.Invoke() != false && InConstructionInitializer?.Invoke() != true &&
             target.Argument is IUnaryOperation
             {
                 OperatorKind: UnaryOperatorKind.Hat, OperatorMethod: null,
-                Operand.ConstantValue: { HasValue: true, Value: 1 }
-            } && target.LengthSymbol is IPropertySymbol { GetMethod: { } length } &&
+                Operand.ConstantValue: { HasValue: true, Value: int offset }
+            } && offset >= 0 && (operation is not ICompoundAssignmentOperation || offset == 1) &&
+            target.LengthSymbol is IPropertySymbol { GetMethod: { } length } &&
             target.IndexerSymbol is IPropertySymbol { GetMethod: { } getter, SetMethod: not null } item &&
             CSharpOperationSemantics.IsConcreteListStateMember(length) && CSharpOperationSemantics.IsConcreteListStateMember(getter))
-        { return AppendLastListItem(compound, target, item, block, depth); }
+        { return ListFromEnd(operation, target, item, offset, block, depth); }
         if (CSharpOperationSemantics.IsEmptyListCreation(operation))
         {
             // The framework initializer allocates its empty array and writes its
@@ -146,26 +154,37 @@ internal sealed partial class RoslynTotalExpressionLowerer
 
     // The setter uses the original receiver and index. It checks the current
     // count again because the right-hand side may have changed the list.
-    private TotalBodyValue AppendLastListItem(ICompoundAssignmentOperation compound, IImplicitIndexerReferenceOperation target,
-        IPropertySymbol property, IrBlockId block, int depth)
+    private TotalBodyValue ListFromEnd(IOperation operation, IImplicitIndexerReferenceOperation target,
+        IPropertySymbol property, int offset, IrBlockId block, int depth)
     {
+        RepositoryParameterGuard.ThrowIfInvalid(offset < 0, nameof(offset));
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         var receiver = LowerBodyValue(target.Instance, block, depth + 1);
         if (!receiver.Classification.IsExact)
-        { return Approximate(compound, receiver.Continuation, receiver.Classification.Abstention); }
+        { return Approximate(operation, receiver.Continuation, receiver.Classification.Abstention); }
         receiver = Pin(target.Instance, receiver);
         block = CheckReceiver(target, receiver.Value, receiver.Continuation);
         var owner = AsObject(receiver.Value);
         var count = ListCount(owner);
-        var index = Pin(target.Argument, _factory.Binary(IrBinaryOperator.Subtract, count, _factory.Integer(1)), block);
+        var index = Pin(target.Argument, _factory.Binary(IrBinaryOperator.Subtract, count, _factory.Integer(offset)), block);
         var contents = ListField("value", _context.Type(property.Type));
-        var read = ListItem(property, target, owner, index, count, contents, null, block);
-        var old = Pin(target, read.Value, read.Continuation);
-        var next = AppendString(compound, old, read.Continuation, depth);
+        // The simple setter's bounds check follows its value. A compound
+        // assignment first invokes the getter, which can fail before the value.
+        TotalBodyValue next;
+        if (operation is ISimpleAssignmentOperation assignment)
+        { next = LowerBodyValue(assignment.Value, block, depth + 1); }
+        else
+        {
+            var read = ListItem(property, target, owner, index, count, contents, null, block);
+            if (operation is not ICompoundAssignmentOperation compound)
+            { return read; }
+            var old = Pin(target, read.Value, read.Continuation);
+            next = AppendString(compound, old, read.Continuation, depth);
+        }
         if (!next.Classification.IsExact)
-        { return next; }
-        var stored = Pin(compound, next.Value, next.Continuation);
-        return ListItem(property, compound, owner, index, ListCount(owner), contents, stored, next.Continuation);
+        { return Approximate(operation, next.Continuation, next.Classification.Abstention); }
+        var stored = Pin(operation, next.Value, next.Continuation);
+        return ListItem(property, operation, owner, index, ListCount(owner), contents, stored, next.Continuation);
     }
 
     private TotalBodyValue ListItem(IPropertySymbol property, IOperation operation, IrTerm owner, IrTerm index,
