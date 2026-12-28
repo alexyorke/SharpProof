@@ -730,6 +730,9 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (depth < 256 && operation is IInvocationOperation resizing &&
             ArrayResizeBody(resizing, block, depth) is { } resized)
         { return resized; }
+        if (depth < 256 && AllowOpaqueCalls && operation is IInvocationOperation boxing &&
+            RuntimeBoxBody(boxing, block, depth) is { } boxed)
+        { return boxed; }
         if (depth < 256 && operation is IInvocationOperation identity &&
             ReferenceEqualsBody(identity, block, depth) is { } referenceEquality)
         { return referenceEquality; }
@@ -1541,6 +1544,50 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         return EmitOpaqueCall(split, split.TargetMethod, values.MoveToImmutable(), block, null, IrOpaqueCallEffects.All);
     }
 
+    // The address returned by GetArrayDataReference goes straight to Box.
+    // Keep the array alive across evaluation of the handle. The runtime owns
+    // the layout and all reads through that address, including failure paths.
+    private TotalBodyValue? RuntimeBoxBody(IInvocationOperation invocation, IrBlockId block, int depth)
+    {
+        var method = invocation.TargetMethod;
+        if (method is not
+            {
+                Name: "Box", IsStatic: true, Arity: 0, ReturnType.SpecialType: SpecialType.System_Object,
+                Parameters.Length: 2
+            } ||
+            ShadowCallSkeleton || RootBody?.Invoke() == false || InConstructionInitializer?.Invoke() == true ||
+            method.Parameters[0] is not { RefKind: RefKind.Ref, Type.SpecialType: SpecialType.System_Byte } ||
+            method.Parameters[1].RefKind != RefKind.None ||
+            !CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Runtime.CompilerServices.RuntimeHelpers", _context.Compilation) ||
+            !CSharpOperationSemantics.IsBoundFrameworkType(method.Parameters[1].Type, "System.RuntimeTypeHandle", _context.Compilation) ||
+            invocation.Arguments.Length != 2 || invocation.Arguments[0] is not
+            {
+                Parameter.Ordinal: 0,
+                Value: IInvocationOperation
+                {
+                    TargetMethod:
+                    {
+                        Name: "GetArrayDataReference", IsStatic: true, Arity: 1, ReturnsByRef: true,
+                        ReturnType.SpecialType: SpecialType.System_Byte
+                    } reference,
+                    Arguments.Length: 1
+                } address
+            } || address.Arguments[0].Value is not { Type: IArrayTypeSymbol { IsSZArray: true, ElementType.SpecialType: SpecialType.System_Byte } } array ||
+            !CSharpOperationSemantics.IsBoundFrameworkType(reference.ContainingType, "System.Runtime.InteropServices.MemoryMarshal", _context.Compilation) ||
+            CSharpOperationSemantics.IsIntercepted(address, _context.Compilation) ||
+            MetadataCallee?.Invoke(method) != null || MetadataCallee?.Invoke(reference) != null)
+        { return null; }
+        var buffer = LowerBodyValue(array, block, depth + 1);
+        if (!buffer.Classification.IsExact)
+        { return Approximate(invocation, buffer.Continuation, buffer.Classification.Abstention); }
+        buffer = Pin(array, buffer);
+        block = CheckReceiver(address, buffer.Value, buffer.Continuation);
+        var handle = LowerBodyValue(invocation.Arguments[1].Value, block, depth + 1);
+        if (!handle.Classification.IsExact)
+        { return Approximate(invocation, handle.Continuation, handle.Classification.Abstention); }
+        return EmitOpaqueCall(invocation, method, [buffer.Value, handle.Value], handle.Continuation, null, IrOpaqueCallEffects.All);
+    }
+
     // A metadata call, or a dispatched source call, that is neither inlined nor
     // modeled. Its result is unknown, it may throw an exception of unknown
     // type, and its effects are unknown; the worker treats its site as a
@@ -1954,8 +2001,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             operation.Operand.Type is not { IsRefLikeType: false } operandType ||
             operation.Type is not { IsRefLikeType: false } resultType ||
             // A lifted user-defined conversion skips the method when the nullable operand is empty.
-            CompilerIdentityBridge.GetNullableUnderlyingType(operandType) != null &&
-                CompilerIdentityBridge.GetNullableUnderlyingType(parameterType) == null ||
+            CompilerIdentityBridge.GetNullableUnderlyingType(operandType) != null && CompilerIdentityBridge.GetNullableUnderlyingType(parameterType) == null ||
             !CSharpOperationSemantics.IsValueDomain(parameterType) || !CSharpOperationSemantics.IsValueDomain(method.ReturnType) ||
             !CSharpOperationSemantics.IsValueDomain(operandType) || !CSharpOperationSemantics.IsValueDomain(resultType))
         { return null; }
