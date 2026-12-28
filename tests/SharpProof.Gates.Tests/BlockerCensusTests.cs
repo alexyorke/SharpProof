@@ -225,6 +225,8 @@ public sealed class BlockerCensusTests
     [TestCase("public static int M<T>(T[] data, int size) { var local = data; System.Array.Resize(ref local, size); return local.Length; }", "(lowers exactly)")]
     [TestCase("public struct Item { public object Key; public object Value; } public class Box { private Item[] data; public void M(int count) { System.Array.Resize(ref data, count + 2); } }", "(lowers exactly)")]
     [TestCase("public readonly record struct Range(int Start, int End); public static int M(Range[] data, int size) { var local = data; System.Array.Resize(ref local, size); return local.Length; }", "(lowers exactly)")]
+    [TestCase("public class Buffer { private float[] data; public void M(int count) { if (data.Length < count) System.Array.Resize(ref data, count); } }", "(lowers exactly)")]
+    [TestCase("public static int M(double[] data, int size) { var local = data; System.Array.Resize(ref local, size); return local.Length; }", "(lowers exactly)")]
     [TestCase("public static void M(int[] data) { System.Array.Resize(ref data, 1); }", "UnsupportedOperationKind: call System.Array static ref/out generic")]
     [TestCase("static T Get<T>() => default!; public static int? M() => Get<int?>();", "(lowers exactly)")]
     [TestCase("static System.ReadOnlySpan<T> Read<T>(T x) => default; public static System.ReadOnlySpan<int> M() => Read(1);", "(lowers exactly)")]
