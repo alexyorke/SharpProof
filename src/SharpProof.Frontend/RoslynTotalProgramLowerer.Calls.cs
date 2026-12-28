@@ -140,7 +140,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             !readerCall && !jsonReader && !sequenceRead && !IsBinaryPrimitiveRead(method) && !IsUtf8NumberParser(method) &&
             !IsUtf8Formatter(method) &&
             !IsSpanNumberParser(method) && !IsDateOnlyParser(method) && !IsDateTimeParser(method) &&
-            !IsDateTimeOffsetParser(method) && !IsEnumSpanParser(method) && !memoryWrite &&
+            !IsDateTimeOffsetParser(method) && !IsEnumSpanParser(method) && !memoryWrite && !IsBase64Conversion(method) &&
             method.Parameters.Any(static parameter =>
                 parameter.Type.IsRefLikeType || parameter.Type is ITypeParameterSymbol { AllowsRefLikeType: true }) ||
             invocation.Instance is { } receiver && receiver.Type is not { IsReferenceType: true } &&
@@ -369,6 +369,25 @@ internal sealed partial class RoslynTotalProgramLowerer
                 RefKind: RefKind.Out,
                 Type.SpecialType: SpecialType.System_Int16 or SpecialType.System_Int32 or SpecialType.System_Int64
             };
+    }
+
+    // The decoder may write through its byte span. The output count and
+    // Boolean return cannot retain either the input or the destination.
+    private bool IsBase64Conversion(IMethodSymbol method)
+    {
+        return method is
+        {
+            IsStatic: true, Arity: 0, ReturnType.SpecialType: SpecialType.System_Boolean, Parameters.Length: 3
+        } && CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Convert", _context.Compilation) &&
+            method.Parameters[0] is { RefKind: RefKind.None } input &&
+            (method.Name == "TryFromBase64String" && input.Type.SpecialType == SpecialType.System_String ||
+             method.Name == "TryFromBase64Chars" && input.Type is INamedTypeSymbol { Arity: 1 } chars &&
+             chars.TypeArguments[0].SpecialType == SpecialType.System_Char &&
+             CSharpOperationSemantics.IsBoundFrameworkType(chars, "System.ReadOnlySpan`1", _context.Compilation)) &&
+            method.Parameters[1] is { RefKind: RefKind.None, Type: INamedTypeSymbol { Arity: 1 } bytes } &&
+            bytes.TypeArguments[0].SpecialType == SpecialType.System_Byte &&
+            CSharpOperationSemantics.IsBoundFrameworkType(bytes, "System.Span`1", _context.Compilation) &&
+            method.Parameters[2] is { RefKind: RefKind.Out, Type.SpecialType: SpecialType.System_Int32 };
     }
 
     // The input is an unmanaged value, passed by reference. The write can
