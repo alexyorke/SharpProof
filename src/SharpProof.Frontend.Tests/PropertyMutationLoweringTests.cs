@@ -13,6 +13,7 @@ public sealed class PropertyMutationLoweringTests
         "public int Plain { get { calls++; return v; } set { calls += 10; v = value; } } " +
         "public byte Small { get { return sm; } set { sm = value; } } " +
         "public bool Flag { get { return flag; } set { flag = value; } } " +
+        "public int? Count { get { calls++; return v == 0 ? null : v; } set { calls += value.HasValue ? 10 : 1; v = value ?? 0; } } " +
         "public int Calls => calls; " +
         "public int Bump() { Plain += 2; Plain++; return Plain; } " +
         "public int Down() { Plain -= 1; --Plain; return Plain; } } " +
@@ -20,6 +21,9 @@ public sealed class PropertyMutationLoweringTests
         "public static class H { public static Acc Pick(Acc a, Acc b, int i) { return i == 0 ? a : b; } }";
 
     // The compiled result is the truth.
+    [TestCase("var a = new Acc(); var r = a.Count++; return (r ?? -1) * 100 + a.Calls;")]
+    [TestCase("var a = new Acc(); a.Plain = 5; var r = a.Count++; return (r ?? -1) * 100 + a.Calls;")]
+    [TestCase("var a = new Acc(); a.Plain = 5; var r = --a.Count; return (r ?? -1) * 100 + a.Calls;")]
     [TestCase("var a = new Acc(); a.Plain += 5; return a.Plain;")]
     [TestCase("var a = new Acc(); a.Plain = 7; a.Plain -= 3; return a.Plain;")]
     [TestCase("var a = new Acc(); a.Plain = 7; a.Plain *= 3; return a.Plain;")]
@@ -110,7 +114,9 @@ public sealed class PropertyMutationLoweringTests
     [TestCase("void Target(Other o) { o.Lam += 1; }", true)]
     // A property with a compiler-implemented setter is modeled through its field when the receiver is a variable.
     [TestCase("void Target(Other o) { o.Auto += 1; }", true)]
-    // Not an integer or a boolean.
+    [TestCase("void Target(Other o) { o.N++; }", true)]
+    [TestCase("int? Target(Other o) => checked(--o.N);", true)]
+    // Other operators on non-scalar values stay outside this path.
     [TestCase("void Target(Other o) { o.D += 1.0; }", false)]
     [TestCase("void Target(Other o) { o.N += 1; }", false)]
     // Something in the statement that does not lower: the receiver, the getter, the right-hand side or the operator.

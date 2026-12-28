@@ -990,7 +990,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         { return FieldWrite(capturedStore, capturedTarget, block, depth, captured: true); }
         if (depth < 256 && operation is IIncrementOrDecrementOperation incrementedField &&
             (incrementedField.Target as IFieldReferenceOperation ?? _context.CapturedField(incrementedField.Target)) is { } incrementTarget &&
-            IsMutableField(incrementTarget, allowUnknownInitializer: true))
+            IsMutableField(incrementTarget.Field, incrementTarget.Instance, allowUnknownInitializer: true,
+                liftedIncrement: incrementedField.Target is IFieldReferenceOperation && IsLiftedIncrement(incrementedField)))
         { return FieldMutation(operation, incrementTarget, block, depth, captured: incrementedField.Target is not IFieldReferenceOperation); }
         // A nonvirtual auto-property's setter only stores its backing field.
         if (depth < 256 && operation is ISimpleAssignmentOperation { IsRef: false } propertyStore &&
@@ -999,9 +1000,9 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             (CSharpOperationSemantics.IsSupportedFieldWrite(BoundField(setField), _context.Target.ContainingAssembly, simpleAssignment: true) ||
                 IsInitializedStaticWrite(setField, simpleAssignment: true)))
         { return FieldWrite(propertyStore, setField, setProperty.Instance, block, depth); }
-        if (depth < 256 && operation is IIncrementOrDecrementOperation { Target: IPropertyReferenceOperation { Arguments.Length: 0 } incrementedProperty } &&
+        if (depth < 256 && operation is IIncrementOrDecrementOperation { Target: IPropertyReferenceOperation { Arguments.Length: 0 } incrementedProperty } propertyIncrement &&
             CSharpOperationSemantics.SetterField(incrementedProperty.Property, readsValue: true) is { } incrementedBacking &&
-            IsMutableField(incrementedBacking, incrementedProperty.Instance))
+            IsMutableField(incrementedBacking, incrementedProperty.Instance, liftedIncrement: IsLiftedIncrement(propertyIncrement)))
         { return FieldMutation(operation, incrementedProperty, incrementedBacking, incrementedProperty.Instance, block, depth); }
         if (depth < 256 && operation is ICompoundAssignmentOperation { Target: IPropertyReferenceOperation { Arguments.Length: 0 } compoundedProperty } &&
             CSharpOperationSemantics.SetterField(compoundedProperty.Property, readsValue: true) is { } compoundedBacking &&
@@ -2836,7 +2837,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     private bool IsMutableField(IFieldReferenceOperation field, bool allowUnknownInitializer = false)
     { return IsMutableField(field.Field, field.Instance, allowUnknownInitializer); }
 
-    private bool IsMutableField(IFieldSymbol field, IOperation? instance, bool allowUnknownInitializer = false)
+    private bool IsMutableField(IFieldSymbol field, IOperation? instance, bool allowUnknownInitializer = false, bool liftedIncrement = false)
     {
         field = BoundField(field);
         if (field.IsStatic)
@@ -2847,8 +2848,9 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                     (IsInitializedStaticWrite(field) || allowUnknownInitializer && MayWriteUnknownInitializedStatic(field)));
         }
         return CSharpOperationSemantics.IsSupportedFieldRead(field) &&
-            CSharpOperationSemantics.IsSupportedFieldWrite(field, _context.Target.ContainingAssembly) &&
-            (IsImplicitThis(instance) || instance is IParameterReferenceOperation or ILocalReferenceOperation);
+            CSharpOperationSemantics.IsSupportedFieldWrite(field, _context.Target.ContainingAssembly, simpleAssignment: liftedIncrement) &&
+            (IsImplicitThis(instance) || instance is IParameterReferenceOperation or ILocalReferenceOperation ||
+                liftedIncrement && instance is IPropertyReferenceOperation { Type.IsReferenceType: true });
     }
 
     // An access to a static member of the current method's own type needs no
@@ -2913,7 +2915,9 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (!old.Classification.IsExact)
         { return Approximate(operation, old.Continuation, old.Classification.Abstention); }
         TotalBodyValue next;
-        if (operation is IIncrementOrDecrementOperation increment)
+        if (operation is IIncrementOrDecrementOperation { IsLifted: true } lifted)
+        { next = LiftedMemberIncrement(lifted, old.Value, old.Continuation); }
+        else if (operation is IIncrementOrDecrementOperation increment)
         {
             var rule = IncrementRule(increment, old.Value, old.Continuation);
             next = ApplyClassifiedRule(operation, rule, old.Continuation);
