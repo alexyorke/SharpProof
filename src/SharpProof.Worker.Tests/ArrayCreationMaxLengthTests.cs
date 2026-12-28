@@ -22,6 +22,8 @@ internal sealed class ArrayCreationMaxLengthTests
     [TestCase("public static byte[] Target(int n) { Contract.Requires(n >= 0 && n <= 1000); return new byte[n]; }", WorkerClaimOutcome.Proven)]
     [TestCase("public static int Target(int n) { Contract.Requires(n >= 0 && n <= 2146435071); return new long[n].Length; }", WorkerClaimOutcome.Proven)]
     [TestCase("public static int Target(int z) { return new int[4].Length; }", WorkerClaimOutcome.Proven)]
+    [TestCase("public static int[,] Target() => new[,] { { 1, 2 }, { 3, 4 } };", WorkerClaimOutcome.Proven)]
+    [TestCase("public static double[,] Target() => new double[,] { { 1, 2 }, { 3, 4 } };", WorkerClaimOutcome.Proven)]
     [TestCase("public static long Target(int[] a) { Contract.Requires(a != null); return a.LongLength; }", WorkerClaimOutcome.Proven)]
     [TestCase("public static long Target(int[] a) { Contract.Requires(a == null); return a.LongLength; }", WorkerClaimOutcome.Refuted)]
     [TestCase("public static int Target(int z) { return new int[] { 1, 2 }.Length; }", WorkerClaimOutcome.Proven)]

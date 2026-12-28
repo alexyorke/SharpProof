@@ -314,6 +314,8 @@ public sealed class BlockerCensusTests
     [TestCase("public static bool M((int, int) p) => p is (1, > 2);", "(lowers exactly)")]
     [TestCase("public static object Use(object[] x) => x; public static object M(object a) => Use(new object[] { a });", "(lowers exactly)")]
     [TestCase("public static object Use(params object[] x) => x; public static object M(object a) => Use(new object[] { a });", "(lowers exactly)")]
+    [TestCase("public static double[,] M() => new double[,] { { 10, 11 }, { 12, 13 } };", "(lowers exactly)")]
+    [TestCase("public static int[,] M() => new[,] { { 1, 2 }, { 3, 4 } };", "(lowers exactly)")]
     [TestCase("public static object M(int n) => new string[n, 2];", "UnsupportedOperationKind: ArrayCreation of array [sized,System_String elements,multi-dimensional]")]
     [TestCase("public static object M(int n) => new int[n][];", "UnsupportedOperationKind: ArrayCreation of array [sized,array elements]")]
     [TestCase("public static object Use(string[] x) => x; public static object M(string a) => Use(new[] { a, a });", "(lowers exactly)")]
