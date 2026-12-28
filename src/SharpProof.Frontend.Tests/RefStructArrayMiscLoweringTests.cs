@@ -184,6 +184,7 @@ public sealed class RefStructArrayMiscLoweringTests
     [TestCase("int Target(System.DateTime[][] a, int i) { return a[i..].Length; }")]
     [TestCase("int Target(System.ReadOnlySpan<char> s, object x) { return s[..((int[][])x)[0][0]].Length; }")]
     [TestCase("int Target(object x) { return (((System.Collections.Generic.List<int>[][])x)[0][0])[^1]; }")]
+    [TestCase("int Target(object x) { return (((System.Collections.Generic.IReadOnlyList<int>[][])x)[0][0])[^1]; }")]
     [TestCase("int Target(System.DateTime[] items, object x) { var d = items[^((int[][])x)[0][0]]; return d.Year; }")]
     [TestCase("int Target(System.DateTime[] items, object x) { var d = items[((System.Index[][])x)[0][0]]; return d.Year; }")]
     [TestCase("int Target(object x) { var d = (((System.DateTime[][][])x)[0][0])[^1]; return d.Year; }")]
