@@ -198,6 +198,7 @@ public sealed class BlockerCensusTests
     [TestCase("public static void M(string[] names, int i, string name, bool rename) { names[i] = rename ? name.ToLowerInvariant() : name; }", "(lowers exactly)")]
     [TestCase("public static string M(string[] a, int i) => (uint)i < (uint)a.Length ? (a[i] ??= i.ToString()) : i.ToString();", "(lowers exactly)")]
     [TestCase("public static string M(System.DayOfWeek? level) => level.ToString();", "(lowers exactly)")]
+    [TestCase("public static string M(System.IO.DriveInfo drive) => \"volume \" + drive?.Name + \"/\" + drive?.DriveType + \"/\" + drive?.DriveFormat;", "(lowers exactly)")]
     [TestCase("public enum Level : byte { A, B } public static string M(Level? level) => level.ToString().ToUpper();", "(lowers exactly)")]
     [TestCase("public sealed class H { public H? Next { get; set; } } public static void M(H h, H v) { h.Next ??= v; }", "(lowers exactly)")]
     [TestCase("public sealed class H { public H? Next; } public struct S { public H? Next; } public static void M(S s, H v) { s.Next ??= v; }", "UnsupportedOperationKind: CoalesceAssignment of class to field of a struct value")]
