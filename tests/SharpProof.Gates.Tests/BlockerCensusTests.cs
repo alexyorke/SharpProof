@@ -348,6 +348,7 @@ public sealed class BlockerCensusTests
     [TestCase("public static bool M(int[] a) => a is [var first, ..] && first == 1;", "(lowers exactly)")]
     [TestCase("public static bool M(char[] a) => a is ['a', ..];", "(lowers exactly)")]
     [TestCase("public static bool M(bool[] a) => a is [true, .., false];", "(lowers exactly)")]
+    [TestCase("public static bool M(char[] a) => a is [var first, ..] && first == 'a';", "(lowers exactly)")]
     [TestCase("public static bool M((int, int) p) => p is (1, > 2);", "(lowers exactly)")]
     [TestCase("public static object Use(object[] x) => x; public static object M(object a) => Use(new object[] { a });", "(lowers exactly)")]
     [TestCase("public static object Use(params object[] x) => x; public static object M(object a) => Use(new object[] { a });", "(lowers exactly)")]
