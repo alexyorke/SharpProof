@@ -36,6 +36,46 @@ public sealed class AnonymousFunctionCreationBranchTests
         Assert.That(captured, Is.Empty);
     }
 
+    [TestCase("x => this.N = x")]
+    [TestCase("delegate (int x) { N = x; }")]
+    public void ReceiverWriteTargetsTheTrailingInput(string lambda)
+    {
+        ArgumentNullException.ThrowIfNull(lambda);
+        var (compilation, tree) = Compile("public sealed class C { public int N; public System.Action<int> Target() => " + lambda + "; }");
+        var model = compilation.GetSemanticModel(tree);
+        var syntax = tree.GetRoot().DescendantNodes().OfType<AnonymousFunctionExpressionSyntax>().Single();
+        var owner = SourceBodyGraphs.BodySymbol(syntax, model, Token)!;
+        Assert.That(SourceBodyGraphs.CreateGraph(syntax, owner, model, Token), Is.Null);
+        var context = new TotalLoweringContext(new IrFactory(), owner) { Compilation = compilation, AdmitsAnonymousFunction = true };
+        var graph = SourceBodyGraphs.CreateGraph(syntax, owner, model, Token, anonymousContext: context);
+        Assert.That(graph, Is.Not.Null);
+        Assert.That(context.Inputs, Has.Length.EqualTo(2));
+        Assert.That(context.Inputs[1], Is.EqualTo(context.Receiver));
+        var lowered = RoslynProgramLowering.LowerCandidate(graph!, context, static _ => true, null, Token, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var write = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrWriteInstruction>().Single();
+        Assert.That(write.Target, Is.TypeOf<IrCastTerm>());
+        Assert.That(((IrCastTerm)write.Target!).Operand, Is.EqualTo(context.ReceiverValue()));
+    }
+
+    [TestCase("static x => this.N + x", false)]
+    [TestCase("x => this.N + k", false)]
+    [TestCase("x => { System.Func<int> f = () => N; return f(); }", false)]
+    [TestCase("x => this.N + x", true)]
+    public void UnavailableSharedOrQuotedReceiversRemainUnbound(string lambda, bool quoted)
+    {
+        ArgumentNullException.ThrowIfNull(lambda);
+        var type = quoted ? "System.Linq.Expressions.Expression<System.Func<int, int>>" : "System.Func<int, int>";
+        var (compilation, tree) = Compile("public class C { public int N; public " + type + " Target(int k) => " + lambda + "; }");
+        var model = compilation.GetSemanticModel(tree);
+        var syntax = tree.GetRoot().DescendantNodes().OfType<AnonymousFunctionExpressionSyntax>().First();
+        var owner = SourceBodyGraphs.BodySymbol(syntax, model, Token)!;
+        var context = new TotalLoweringContext(new IrFactory(), owner) { Compilation = compilation, AdmitsAnonymousFunction = true };
+        Assert.That(SourceBodyGraphs.CreateGraph(syntax, owner, model, Token, anonymousContext: context), Is.Null);
+        Assert.That(SourceBodyGraphs.CreateGraph(syntax, owner, model, Token, checkExpressionTree: false, anonymousContext: context), Is.Null);
+        Assert.That(context.Receiver, Is.Null);
+    }
+
     [TestCase("y => y + 1")]
     [TestCase("static y => { int value = y; return value; }")]
     [TestCase("delegate (int y) { System.Console.WriteLine(y); return y; }")]
@@ -46,9 +86,10 @@ public sealed class AnonymousFunctionCreationBranchTests
         var model = compilation.GetSemanticModel(tree);
         var outer = tree.GetRoot().DescendantNodes().OfType<AnonymousFunctionExpressionSyntax>().First();
         var owner = SourceBodyGraphs.BodySymbol(outer, model, Token)!;
-        var graph = SourceBodyGraphs.CreateGraph(outer, owner, model, Token);
-        Assert.That(graph, Is.Not.Null);
         var context = new TotalLoweringContext(new IrFactory(), owner) { Compilation = compilation, AdmitsAnonymousFunction = true };
+        var graph = SourceBodyGraphs.CreateGraph(outer, owner, model, Token, anonymousContext: context);
+        Assert.That(graph, Is.Not.Null);
+        Assert.That(context.Receiver, Is.Null);
         var lowered = RoslynProgramLowering.LowerCandidate(graph!, context, static _ => true, null, Token, opaqueCalls: true);
         Assert.That(lowered.IsExact, Is.True);
         var effects = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>()
