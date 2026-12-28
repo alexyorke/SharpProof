@@ -171,6 +171,12 @@ public sealed class BlockerCensusTests
     [TestCase("public sealed class H { public int? N; } public static void M(H h) { h.N = 5; }", "(lowers exactly)")]
     [TestCase("public sealed class H { public System.Guid G; } public static void M(H h, System.Guid g) { h.G = g; }", "(lowers exactly)")]
     [TestCase("public sealed class H { public readonly System.Guid G; public H(System.Guid g) { G = g; } } public static void M(System.Guid g) { new H(g); }", "(lowers exactly)")]
+    // So is one into an auto-property of a type parameter or a modeled struct.
+    [TestCase("public sealed class H<T> { public T V { get; set; } } public static void M<T>(H<T> h, T v) { h.V = v; }", "(lowers exactly)")]
+    [TestCase("public struct S { public int N; } public sealed class H { public S V { get; set; } } public static void M(H h, S v) { h.V = v; }", "(lowers exactly)")]
+    [TestCase("public sealed class H<T> { public T V { get; init; } public void Set(T v) { } } public static void M<T>(T v) { new H<T> { V = v }; }", "(lowers exactly)")]
+    [TestCase("public sealed class H<T> { public T V { get; } public H(T v) { V = v; } } public static void M<T>(T v) { new H<T>(v); }", "(lowers exactly)")]
+    [TestCase("public sealed class H<T> { public T V { get; set; } } public static void M<T>(H<T> h, bool b, T v, T w) { h.V = b ? v : w; }", "(lowers exactly)")]
     [TestCase("public sealed class H { public int? N; } public static void M(H h) { h.N++; }", "UnsupportedOperationKind: Increment of nullable to field of another object")]
     [TestCase("public sealed class H { public H? Next; } public static void M(H h, H v) { h.Next ??= v; }", "(lowers exactly)")]
     [TestCase("public static string M(string[] a, int i, string s) => a[i] ??= s;", "(lowers exactly)")]
@@ -877,6 +883,11 @@ public sealed class BlockerCensusTests
     [TestCase("public static class C { public static ref readonly int M(in int n) => ref n; }", false)]
     [TestCase("public static class C { static int[] F = new int[1]; public static ref readonly int M() => ref F[0]; }", false)]
     [TestCase("public sealed class C { int F; public ref readonly int M(C other) => ref other.F; }", false)]
+    [TestCase("public struct C { static int F; public static ref readonly int M() => ref F; }", true)]
+    [TestCase("public sealed class C<T> { static T F; public static ref readonly T M() => ref F; }", true)]
+    [TestCase("public sealed class C<T> { readonly T F; public ref readonly T M() => ref F; }", true)]
+    [TestCase("public readonly struct C<T> { static readonly T F; public static ref readonly T M() => ref F; }", true)]
+    [TestCase("public sealed class C<T> { static int F; public static ref readonly int M() => ref C<int>.F; }", false)]
     public void OnlyDirectReadOnlyFieldAddressesAreProjected(string source, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(source);

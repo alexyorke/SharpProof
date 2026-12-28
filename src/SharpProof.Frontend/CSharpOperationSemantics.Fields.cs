@@ -91,6 +91,21 @@ internal static partial class CSharpOperationSemantics
             (!field.IsStatic || field.ContainingType.StaticConstructors.Length == 0);
     }
 
+    // The backing field of an auto-property of a class whose value is a type
+    // parameter or a modeled struct, stored by a plain assignment. Only the
+    // accessor can write it, so a modeled struct is stored with its value. A T
+    // slot has no field member, so its store forgets every field: at a
+    // construction of the type it can be a modeled one.
+    // readOnlyStore: the caller is an init accessor or constructor store.
+    internal static bool IsAutoPropertyValueStore(IFieldSymbol field, IAssemblySymbol sourceAssembly, bool readOnlyStore = false)
+    {
+        field = RepositoryParameterGuard.NotNull(field, nameof(field));
+        sourceAssembly = RepositoryParameterGuard.NotNull(sourceAssembly, nameof(sourceAssembly));
+        return field is { IsStatic: false, IsVolatile: false, IsConst: false, ContainingType.IsReferenceType: true } &&
+            (!field.IsReadOnly || readOnlyStore) && (field.Type is ITypeParameterSymbol || IsModeledStruct(field.Type)) &&
+            HasIndependentFieldStorage(field) && SymbolEqualityComparer.Default.Equals(field.ContainingAssembly, sourceAssembly);
+    }
+
     // An open type parameter can alias a modeled field at a concrete
     // instantiation. Only a known struct type is eligible here.
     private static bool IsStructFieldType(ITypeSymbol type)

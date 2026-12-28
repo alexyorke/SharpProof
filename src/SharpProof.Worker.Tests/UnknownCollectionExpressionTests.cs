@@ -11,6 +11,8 @@ public sealed class UnknownCollectionExpressionTests
 {
     private const string Types = "using System.Collections.Generic;\nusing SharpProof.Attributes;\n" +
         "public sealed class Box { public int F; }\n" +
+        "public sealed class Ctx : List<int> { public Ctx() { Globals.Count++; } }\n" +
+        "public sealed class Guarded : List<int> { public Guarded() { Contract.Requires(Globals.Count == 1); } }\n" +
         "public static class Globals { public static int Count; public static int Counted() { Count++; return 1; } " +
         "public static int Fails() { throw new System.InvalidOperationException(); } }\n";
 
@@ -22,6 +24,7 @@ public sealed class UnknownCollectionExpressionTests
     [TestCase("public static int M(System.Guid g) { Contract.Ensures(Contract.Result<int>() == 1); System.Guid[] a = [g]; return 1; }")]
     [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == 1); int?[] a = [x, null]; return 1; }")]
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 1); (int, int)[] a = [(1, 2)]; return 1; }")]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 1); Ctx a = []; return 1; }")]
     public async Task AClaimThatDoesNotDependOnTheCollectionIsProven(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -49,6 +52,11 @@ public sealed class UnknownCollectionExpressionTests
     [TestCase("[DoesNotThrow] public static int M<T>(System.Collections.Generic.IEnumerable<T> s) { T[] a = [.. s]; return 1; }")]
     [TestCase("[EnforcePure] public static int M<T>(T t) { T[] a = [t]; return 1; }")]
     [TestCase("[ZeroAllocations] public static int M<T>(T t) { T[] a = [t]; return 1; }")]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 0); var before = Globals.Count; Ctx a = []; return Globals.Count - before; }")]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 0); Ctx a = []; return a.Count; }")]
+    [TestCase("[EnforcePure] public static int M() { Ctx a = []; return 1; }")]
+    [TestCase("[DoesNotThrow] public static int M() { Ctx a = []; return 1; }")]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 1); Guarded a = []; return 1; }")]
     public async Task NothingIsProvenAboutWhatItHoldsReadsOrRuns(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
