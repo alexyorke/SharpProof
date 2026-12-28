@@ -13,43 +13,39 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var targets = CSharpOperationSemantics.FrameworkDeconstruction(operation);
         if (targets.IsDefault || targets.Any(target => target is not (IDiscardOperation or IArrayElementReferenceOperation or IFieldReferenceOperation) && !TryStorage(target, out _)))
         { return targets.IsDefault ? DeconstructCall(operation, block, depth) : null; }
-        if (targets.Any(static target => target is IFieldReferenceOperation))
-        {
-            if (RootBody?.Invoke() != true || operation.Parent is not IExpressionStatementOperation ||
-                targets.Any(target => target is not IFieldReferenceOperation field || !IsImplicitThis(field.Instance) ||
-                    !CSharpOperationSemantics.IsSupportedFieldWrite(BoundField(field.Field), _context.Target.ContainingAssembly, simpleAssignment: true)))
-            { return null; }
-            if (CSharpOperationSemantics.FrameworkTupleLiteral(operation.Value) is { } literal)
-            { return LowerTupleLiteral(literal, block, depth + 1, targets, discardResult: true); }
-            var source = LowerBodyValue(operation.Value, block, depth + 1);
-            if (source.Classification.IsExact)
-            {
-                foreach (var target in targets)
-                {
-                    var field = (IFieldReferenceOperation)target;
-                    StoreTupleField(field, UnknownTupleElement(field, source.Continuation), source.Continuation);
-                }
-            }
-            return source;
-        }
-        if (targets.Any(static target => target is IArrayElementReferenceOperation))
-        {
-            if (RootBody?.Invoke() != true || operation.Parent is not IExpressionStatementOperation ||
-                targets.Any(static target => target is IParameterReferenceOperation) ||
-                targets.All(static target => target is IArrayElementReferenceOperation) &&
-                    targets.Any(static target => target is IArrayElementReferenceOperation { ArrayReference: ILocalReferenceOperation }))
-            { return null; }
-            return ArrayDeconstruction(operation, targets, block, depth);
-        }
-        if (targets.Any(static target => target is IParameterReferenceOperation))
+        var hasParameters = targets.Any(static target => target is IParameterReferenceOperation);
+        if (hasParameters)
         {
             var captures = _context.OwnerCapturedStorage(Spend, Calls);
             if (captures.IsDefault || targets.Any(target => target is IParameterReferenceOperation parameter &&
                 captures.Contains(parameter.Parameter, SymbolEqualityComparer.Default)))
             { return null; }
-            if (CSharpOperationSemantics.FrameworkTupleLiteral(operation.Value) is { } tuple)
-            { return LowerTupleLiteral(tuple, block, depth + 1, targets, operation.Parent is IExpressionStatementOperation); }
         }
+        if (targets.Any(static target => target is IFieldReferenceOperation))
+        {
+            if (RootBody?.Invoke() != true || operation.Parent is not IExpressionStatementOperation ||
+                targets.Any(target => target is IArrayElementReferenceOperation ||
+                    target is IFieldReferenceOperation field && (!IsImplicitThis(field.Instance) ||
+                        !CSharpOperationSemantics.IsSupportedFieldWrite(BoundField(field.Field), _context.Target.ContainingAssembly, simpleAssignment: true))))
+            { return null; }
+            if (CSharpOperationSemantics.FrameworkTupleLiteral(operation.Value) is { } literal)
+            { return LowerTupleLiteral(literal, block, depth + 1, targets, discardResult: true); }
+            var source = LowerBodyValue(operation.Value, block, depth + 1);
+            if (source.Classification.IsExact)
+            { StoreUnknownElements(targets, source.Continuation, byCall: false); }
+            return source;
+        }
+        if (targets.Any(static target => target is IArrayElementReferenceOperation))
+        {
+            if (RootBody?.Invoke() != true || operation.Parent is not IExpressionStatementOperation ||
+                hasParameters ||
+                targets.All(static target => target is IArrayElementReferenceOperation) &&
+                    targets.Any(static target => target is IArrayElementReferenceOperation { ArrayReference: ILocalReferenceOperation }))
+            { return null; }
+            return ArrayDeconstruction(operation, targets, block, depth);
+        }
+        if (hasParameters && CSharpOperationSemantics.FrameworkTupleLiteral(operation.Value) is { } tuple)
+        { return LowerTupleLiteral(tuple, block, depth + 1, targets, operation.Parent is IExpressionStatementOperation); }
         var lowered = LowerBodyValue(operation.Value, block, depth + 1);
         if (!lowered.Classification.IsExact)
         { return Approximate(operation, lowered.Continuation, lowered.Classification.Abstention); }
@@ -147,6 +143,11 @@ internal sealed partial class RoslynTotalExpressionLowerer
     {
         foreach (var target in targets)
         {
+            if (target is IFieldReferenceOperation field)
+            {
+                StoreTupleField(field, UnknownTupleElement(field, block), block);
+                continue;
+            }
             if (!TryStorage(target, out var storage))
             { continue; }
             StoreLocal(target, target, storage, new(UnknownTupleElement(target, block), block, FrontendSubsetClassification.Exact));
