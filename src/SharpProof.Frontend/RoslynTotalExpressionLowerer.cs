@@ -3618,8 +3618,15 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     {
         Spend?.Invoke();
         return depth < 256 && (pattern is IConstantPatternOperation { Value.ConstantValue: { HasValue: true, Value: char } } ||
-            pattern is IBinaryPatternOperation { OperatorKind: BinaryOperatorKind.Or } either &&
-            IsCharacterListTest(either.LeftPattern, depth + 1) && IsCharacterListTest(either.RightPattern, depth + 1));
+            pattern is IRelationalPatternOperation
+            {
+                OperatorKind: BinaryOperatorKind.LessThan or BinaryOperatorKind.LessThanOrEqual or
+                    BinaryOperatorKind.GreaterThan or BinaryOperatorKind.GreaterThanOrEqual,
+                Value.ConstantValue: { HasValue: true, Value: char }
+            } ||
+            pattern is INegatedPatternOperation negated && IsCharacterListTest(negated.Pattern, depth + 1) ||
+            pattern is IBinaryPatternOperation { OperatorKind: BinaryOperatorKind.And or BinaryOperatorKind.Or } binary &&
+            IsCharacterListTest(binary.LeftPattern, depth + 1) && IsCharacterListTest(binary.RightPattern, depth + 1));
     }
 
     // True for `null`, false for `not null`, otherwise none.
