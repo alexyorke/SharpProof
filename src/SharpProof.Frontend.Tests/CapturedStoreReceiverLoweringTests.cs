@@ -21,14 +21,20 @@ public sealed class CapturedStoreReceiverLoweringTests
     [TestCase("var a = new K { Next = new K() }; var other = new K(); var old = a.Next; a.Next.Z = ((a.Next = other) != null && true) ? 1 : 2; return old.Z * 10 + a.Next.Z;")]
     [TestCase("int i = 0; var k = new K(); k.Q = i++ == 0 ? 7 : 8; return k.Q * 10 + i;")]
     [TestCase("int i = 0; var k = new K(); k.Z = i++ == 0 ? 7 : 8; return k.Z * 10 + i;")]
+    public void AStoreThroughAReceiverWithABranchingValueRunsLikeTheCompiledCode(string body)
+    { RunsLikeTheCompiledCode(body, opaqueCalls: false); }
+
     // An indexer's receiver and index are evaluated before the value.
     [TestCase("var a = new K(); var c = new K(); var p = a; int i = 1; p[i++] = ((p = c) != null && i++ > 0) ? 7 : 8; return a[0] * 1000 + c[0] * 10 + i;")]
-    public void AStoreThroughAReceiverWithABranchingValueRunsLikeTheCompiledCode(string body)
+    public void AnIndexerStoreWithABranchingValueRunsLikeTheCompiledCode(string body)
+    { RunsLikeTheCompiledCode(body, opaqueCalls: true); }
+
+    private static void RunsLikeTheCompiledCode(string body, bool opaqueCalls)
     {
         ArgumentNullException.ThrowIfNull(body);
         using var subject = TypedProgramSubject.Create("int Target() { " + body + " }", Types);
         var expected = subject.Invoke([]);
-        var lowering = subject.LowerSourceCalls();
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls);
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
         var execution = subject.Execute(lowering, []);
         Assert.That(execution.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
@@ -62,6 +68,9 @@ public sealed class CapturedStoreReceiverLoweringTests
     [TestCase("void Target(System.Collections.Generic.List<K> d, int i, K j, bool x) { d[i + 1] = x ? j : null; }", true)]
     [TestCase("void Target(System.Collections.Generic.Dictionary<string, K> d, string k, K j) { d[k] ??= j; }", true)]
     [TestCase("void Target(System.ArraySegment<K> s, K j, bool x) { s[0] = x ? j : null; }", false)]
+    // A receiver or an index that does not lower leaves the store refused.
+    [TestCase("void Target(bool x) { BeforeFieldInitHeld.I[0] = x ? 1 : 2; }", false)]
+    [TestCase("void Target(System.Collections.Generic.Dictionary<K, K> d, K j, bool x) { d[BeforeFieldInitHeld.I] = x ? j : null; }", false)]
     // An operation that reads the target as well as storing it is not a plain store.
     [TestCase("void Target(K k, bool x) { k.Q += x ? 1 : 2; }", false)]
     public void AReceiverOfABranchingStoreLowersOnlyWhenItHoldsAReference(string member, bool admitted)
