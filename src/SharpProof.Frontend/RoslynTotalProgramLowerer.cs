@@ -636,8 +636,9 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 when _expressions.IsImplicitThis(thisCapture.Value) && _mergedCaptures?.Contains(thisCapture.Id) != true:
                 _context.RecordThisCapture(thisCapture.Id);
                 return block;
-            // Capture the array and index before the right-hand side branches.
-            // A compound assignment also reads the original element here.
+            // A branching store holds the original array and index. A compound
+            // store reads the element here. A simple assignment checks the
+            // location only after the right-hand side runs.
             case IFlowCaptureOperation
             {
                 Value: IArrayElementReferenceOperation
@@ -646,10 +647,13 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                     Indices.Length: 1
                 } element
             } arrayCapture when _expressions.AllowOpaqueCalls && IsRootBody() &&
-                (element.Syntax.Parent?.RawKind == (int)Microsoft.CodeAnalysis.CSharp.SyntaxKind.CoalesceAssignmentExpression &&
-                    _context.IsStoreTargetCapture(arrayCapture.Id) && IsCoalescingArrayElement(element.Type) ||
-                    element.Type?.SpecialType == SpecialType.System_Byte &&
-                    element.Syntax.Parent?.RawKind == (int)Microsoft.CodeAnalysis.CSharp.SyntaxKind.OrAssignmentExpression) &&
+                (element.Type?.SpecialType == SpecialType.System_Byte &&
+                    element.Syntax.Parent?.RawKind == (int)Microsoft.CodeAnalysis.CSharp.SyntaxKind.OrAssignmentExpression ||
+                    _context.IsStoreTargetCapture(arrayCapture.Id) &&
+                    (element.Syntax.Parent?.RawKind == (int)Microsoft.CodeAnalysis.CSharp.SyntaxKind.CoalesceAssignmentExpression &&
+                        IsCoalescingArrayElement(element.Type) ||
+                        element.Type?.SpecialType == SpecialType.System_String &&
+                        element.Syntax.Parent?.RawKind == (int)Microsoft.CodeAnalysis.CSharp.SyntaxKind.SimpleAssignmentExpression)) &&
                 CSharpOperationSemantics.IsModeledElementAccess(element):
                 {
                     var array = _expressions.PinStoreReceiver(element.ArrayReference, block);

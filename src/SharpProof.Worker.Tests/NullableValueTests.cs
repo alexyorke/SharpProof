@@ -88,6 +88,8 @@ public sealed class NullableValueTests
     [TestCase("[EnforcePure] public static int M(int? n) { return n.Value; }")]
     [TestCase("[EnforcePure] public static int M(int? n) { return (int)n; }")]
     [TestCase("[DoesNotThrow] public static int M(int? n) { return n.Value; }")]
+    [TestCase("[DoesNotThrow] public static nint M(nint? n) { return n.Value; }")]
+    [TestCase("[EnforcePure] public static nuint M(nuint? n) { return n.Value; }")]
     // Boxing for Equals allocates; formatting reads the current culture.
     [TestCase("[ZeroAllocations] public static bool M(int? n) { return n.Equals(3); }")]
     [TestCase("[EnforcePure] public static string M(int? n) { return n.ToString(); }")]
