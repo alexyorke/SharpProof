@@ -84,20 +84,22 @@ public sealed class AnonymousFunctionCreationBranchTests
     public void AnonymousArrayLoopRetainsInitializationAndCalls(string loop, int length)
     {
         ArgumentNullException.ThrowIfNull(loop);
-        var (compilation, tree) = Compile("public class Sink { public void Add(int value) { } } " +
+        var (_, lowered) = LowerAnonymous("public class Sink { public void Add(int value) { } } " +
             "public class C { public System.Action<Sink> Target() => sink => { " + loop + " }; }");
-        var model = compilation.GetSemanticModel(tree);
-        var syntax = tree.GetRoot().DescendantNodes().OfType<AnonymousFunctionExpressionSyntax>().Single();
-        var owner = SourceBodyGraphs.BodySymbol(syntax, model, Token)!;
-        var graph = SourceBodyGraphs.CreateGraph(syntax, owner, model, Token);
-        Assert.That(graph, Is.Not.Null);
-        var context = new TotalLoweringContext(new IrFactory(), owner) { Compilation = compilation, AdmitsAnonymousFunction = true };
-        var lowered = RoslynProgramLowering.LowerCandidate(graph!, context, static _ => true, null, Token, opaqueCalls: true);
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
         var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
         var allocation = instructions.OfType<IrAllocationInstruction>().Single();
         Assert.That(allocation.InitialValues, Has.Length.EqualTo(length));
         Assert.That(instructions.OfType<IrCallInstruction>(), Is.Not.Empty);
+    }
+
+    [TestCase("var values = new[] { 1, 2 }; foreach (var value in values) System.Console.WriteLine(value);")]
+    [TestCase("System.Collections.IEnumerable values = new[] { 1, 2 }; System.Console.WriteLine(values);")]
+    public void AnonymousArrayLoopRequiresDirectEnumeration(string body)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        var (_, lowered) = LowerAnonymous("public class C { public System.Action Target() => () => { " + body + " }; }");
+        Assert.That(lowered.IsExact, Is.False);
     }
 
     [TestCase("b => { var values = new byte[] { b, 0 }; return values; }")]
