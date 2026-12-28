@@ -20,9 +20,14 @@ public sealed class CoalescedStoreLoweringTests
     [TestCase("string Target(string[] a, int i, string x) => a[i] ??= ((a = null) == null ? x : null);")]
     [TestCase("string Target(string[] a, int i, string x) => a[i] ??= ((i = -1) == -1 ? x : null);")]
     [TestCase("string Target(int i) => (uint)i < (uint)Keys.Length ? (Keys[i] ??= GetKey(i)) : GetKey(i); static readonly string[] Keys = new string[4]; static string GetKey(int i) => i.ToString();")]
-    public void StringArrayCoalescingKeepsTheCapturedStore(string member)
+    [TestCase("K Target(K[] a, int i, K x) => a[i] ??= x;")]
+    [TestCase("K Target(K[] a, int i) => a[++i] ??= new K();")]
+    [TestCase("K Target(K[] a, int i, K x) => a[i] ??= ((a = null) == null ? x : null);")]
+    [TestCase("K Target(K[] a, int i, K x) => a[i] ??= ((i = -1) == -1 ? x : null);")]
+    [TestCase("Base Target(Base[] a, int i, Base x) => a[i] ??= x; public class Base { }")]
+    public void ClassArrayCoalescingKeepsTheCapturedStore(string member)
     {
-        using var subject = TypedProgramSubject.Create(member);
+        using var subject = TypedProgramSubject.Create(member, Types);
         var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
         var write = lowered.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrWriteInstruction>()
@@ -34,9 +39,10 @@ public sealed class CoalescedStoreLoweringTests
     [TestCase("string Target(string[] a, int i, string x) => a[(int)((dynamic)a).GetIndex()] ??= x;")]
     [TestCase("string Target(string[,] a, int i, string x) => a[i, 0] ??= x;")]
     [TestCase("object Target(object[] a, int i, object x) => a[i] ??= x;")]
-    public void StringArrayCoalescingRequiresASupportedLocation(string member)
+    [TestCase("K Target(K[,] a, int i, K x) => a[i, 0] ??= x;")]
+    public void ArrayCoalescingRequiresASupportedLocation(string member)
     {
-        using var subject = TypedProgramSubject.Create(member);
+        using var subject = TypedProgramSubject.Create(member, Types);
         Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
     }
 

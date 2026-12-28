@@ -621,21 +621,24 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             // path. Recording one field or property would redirect every arm.
             case IFlowCaptureOperation merged when _mergedCaptures?.Contains(merged.Id) == true &&
                 _context.IsStoreTargetCapture(merged.Id) && merged.Value is IFieldReferenceOperation or IPropertyReferenceOperation or
-                    IArrayElementReferenceOperation { Type.SpecialType: SpecialType.System_String }:
+                    IArrayElementReferenceOperation { Type: { TypeKind: TypeKind.Class, SpecialType: not SpecialType.System_Object } }:
                 Abstain(new(_context.Site(merged.Value), FrontendAbstention.UnsupportedControlFlow));
                 return block;
             case IFlowCaptureOperation { Value: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } } thisCapture
                 when _expressions.IsImplicitThis(thisCapture.Value) && _mergedCaptures?.Contains(thisCapture.Id) != true:
                 _context.RecordThisCapture(thisCapture.Id);
                 return block;
-            // A string array coalescing store holds the array and index, not
+            // A class array coalescing store holds the array and index, not
             // just the element value. The following capture reads that place
             // before the right-hand side can replace either operand.
             case IFlowCaptureOperation
             {
                 Value: IArrayElementReferenceOperation
                 {
-                    ArrayReference.Type: IArrayTypeSymbol { IsSZArray: true, ElementType.SpecialType: SpecialType.System_String },
+                    ArrayReference.Type: IArrayTypeSymbol
+                    {
+                        IsSZArray: true, ElementType: { TypeKind: TypeKind.Class, SpecialType: not SpecialType.System_Object }
+                    },
                     Indices.Length: 1, Syntax.Parent.RawKind: (int)Microsoft.CodeAnalysis.CSharp.SyntaxKind.CoalesceAssignmentExpression
                 } element
             } arrayCapture when _expressions.AllowOpaqueCalls && IsRootBody() && _context.IsStoreTargetCapture(arrayCapture.Id) &&
