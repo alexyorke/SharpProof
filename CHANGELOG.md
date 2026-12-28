@@ -42,6 +42,8 @@ listing changes against an earlier one. Development history is in the Git log.
 - Array initializers and collection expressions of reference elements, empty
   collection expressions, and other collection expressions lower in the body
   being verified. Their contents are largely unknown.
+- A `stackalloc` held as a `Span<T>` or `ReadOnlySpan<T>` lowers in the body
+  being verified. Its contents are unknown.
 - A `foreach` over a one-dimensional array of strings, classes or interfaces
   lowers, with an unknown element.
 - Anonymous object creation, framework tuple literals, and the deconstruction
