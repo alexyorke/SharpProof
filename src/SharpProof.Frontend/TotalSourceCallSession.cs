@@ -140,6 +140,16 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                 p.Type is not ITypeParameterSymbol { AllowsRefLikeType: true });
     }
 
+    // An async class method with the default Task builder, whose awaited
+    // call may run as an unknown call when its frame cannot be prepared.
+    private static bool CanBindOpaqueTask(IMethodSymbol method)
+    {
+        return method.MethodKind == MethodKind.Ordinary && method.ContainingType.TypeKind == TypeKind.Class &&
+            method.ReturnType.IsReferenceType && TotalLoweringContext.IsAdmittedAsync(method.OriginalDefinition) &&
+            method.Parameters.All(static p => p.RefKind == RefKind.None && !p.Type.IsRefLikeType &&
+                p.Type is not ITypeParameterSymbol { AllowsRefLikeType: true });
+    }
+
     // The ValueTask of an older target comes from the extensions package,
     // not the core library. The retry assumes nothing about its builder.
     internal static bool IsExtensionsValueTask(ITypeSymbol type)
@@ -170,17 +180,18 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
     // violations without replay, so they skip this retry. A lambda is
     // checked only for effects and the unknown call has all effects.
     internal bool RunsUnexpanded(IMethodSymbol method, IOperation operation, TotalLoweringContext caller, IOperation? instance,
-        ImmutableArray<IArgumentOperation> arguments, bool writesReferences, bool readsReferences, bool dispatchedReferences)
+        ImmutableArray<IArgumentOperation> arguments, bool writesReferences, bool readsReferences, bool dispatchedReferences,
+        bool opaqueTask = false)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
         caller = RepositoryParameterGuard.NotNull(caller, nameof(caller));
         RepositoryParameterGuard.RequireInitialized(arguments.IsDefault, nameof(arguments), "Array must be initialized.");
         // Only the advisory analyzer lowers an anonymous function as a
-        // root. It can still account for all effects of a source method
-        // called by value, with the usual type initialization checks.
+        // root. It can still account for all effects of a source method or
+        // conversion called by value, with the usual type initialization checks.
         if (!UnknownInitializerCalls &&
-            (Root?.MethodKind != MethodKind.AnonymousFunction || method.MethodKind != MethodKind.Ordinary ||
+            (Root?.MethodKind != MethodKind.AnonymousFunction || method.MethodKind is not (MethodKind.Ordinary or MethodKind.Conversion) ||
                 method.ContainingType.TypeKind != TypeKind.Class || method.ReturnType.IsRefLikeType ||
                 method.Parameters.Any(static p => p.RefKind != RefKind.None || p.Type.IsRefLikeType ||
                     p.Type is ITypeParameterSymbol { AllowsRefLikeType: true })))
@@ -206,7 +217,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             method is { MethodKind: MethodKind.DelegateInvoke, ContainingType.TypeKind: TypeKind.Delegate };
         var structInstance = instance != null && method.ContainingType.TypeKind == TypeKind.Struct &&
             method.MethodKind == MethodKind.Ordinary;
-        if (!OpaqueCalls || method.IsAsync && !CanBindOpaqueAsync(method) ||
+        if (!OpaqueCalls || method.IsAsync && !CanBindOpaqueAsync(method) && !(opaqueTask && CanBindOpaqueTask(method)) ||
             method.ContainingType.IsRefLikeType && !(structInstance && HasCallerLifetimeReceiver(instance, caller)) ||
             MayBeRefLike(method.ReturnType) && !ReturnsCallerSpan(method, instance) &&
                 (method.MethodKind != MethodKind.Ordinary ||
@@ -442,6 +453,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
         // Its out arguments are forgotten after the call, as those of any unknown call are.
         var frame = caller.CreateFrame(method.OriginalDefinition);
+        frame.BindsEventAccessorContract = method.MethodKind is MethodKind.EventAdd or MethodKind.EventRemove;
         frame.WritesBackReferences = true;
         frame.ForgetsReferenceOutputs = true;
         return prepareCallee != null && Spend(method.Parameters.Length + 1) && prepareCallee(frame) &&
@@ -723,12 +735,12 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         bool assigned = false, bool contractOnly = false, bool constructorInitializers = false, ImmutableArray<IOperation> operands = default,
         bool referenceArguments = false, bool exactTarget = false, bool readOnlyArguments = false,
         ImmutableArray<(int Ordinal, IrVarId Storage)> sharedReferences = default, bool awaited = false, bool detached = false,
-        bool unknownInitializer = false, bool unexpanded = false, bool copyResult = false)
+        bool unknownInitializer = false, bool unexpanded = false, bool copyResult = false, bool opaqueTask = false)
     {
         caller = RepositoryParameterGuard.NotNull(caller, nameof(caller));
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
         var opaqueAsync = contractOnly && (unexpanded || unknownInitializer) && (detached || awaited) && method.IsAsync &&
-            (CanBindOpaqueAsync(method) || !awaited && method.MethodKind == MethodKind.LocalFunction && IsAdmittedLocalAsync(method) ||
+            (CanBindOpaqueAsync(method) || opaqueTask && awaited && CanBindOpaqueTask(method) || !awaited && method.MethodKind == MethodKind.LocalFunction && IsAdmittedLocalAsync(method) ||
                 unknownInitializer && TotalLoweringContext.IsAdmittedAsync(method.OriginalDefinition));
         // An async callee runs as its body only when its call is awaited
         // (RoslynTotalProgramLowerer.Async.cs); a contract alone describes no task.

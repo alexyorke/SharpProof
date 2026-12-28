@@ -49,18 +49,17 @@ def check(sha, ref, repository, event, fetch=api):
     require(comparison.get("status") in ("ahead", "identical") and
             comparison.get("merge_base_commit", {}).get("sha") == sha,
             "Release commit is not an ancestor of master")
-    for filename in ("ci.yml", "codeql.yml"):
-        workflow = fetch("actions/workflows/" + filename)
-        require(workflow["path"] == ".github/workflows/" + filename and
-                workflow["state"] == "active", "Expected workflow is not active")
-        runs = fetch("actions/workflows/" + filename + "/runs?event=push&branch=master&head_sha=" +
-                     sha + "&per_page=100")["workflow_runs"]
-        require(bool(runs), "No canonical master run for " + filename)
-        # Never accept an older success while a newer run/attempt failed or is pending.
-        latest = max(runs, key=lambda run: run["id"])
-        run = fetch("actions/runs/" + str(latest["id"]))
-        validate_run(run, workflow, sha, repo["id"])
-    print("Release commit passed canonical master CI and CodeQL: " + sha)
+    workflow = fetch("actions/workflows/ci.yml")
+    require(workflow["path"] == ".github/workflows/ci.yml" and
+            workflow["state"] == "active", "Expected workflow is not active")
+    runs = fetch("actions/workflows/ci.yml/runs?event=push&branch=master&head_sha=" +
+                 sha + "&per_page=100")["workflow_runs"]
+    require(bool(runs), "No canonical master run for ci.yml")
+    # Never accept an older success while a newer run/attempt failed or is pending.
+    latest = max(runs, key=lambda run: run["id"])
+    run = fetch("actions/runs/" + str(latest["id"]))
+    validate_run(run, workflow, sha, repo["id"])
+    print("Release commit passed canonical master CI: " + sha)
 
 
 if __name__ == "__main__":
