@@ -61,6 +61,13 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
     // inexact whatever the rest of the body lowers to; stop there.
     internal bool StopAtFirstAbstention { get; init; }
 
+    private static bool IsCoalescingArrayElement(ITypeSymbol? type)
+    {
+        var underlying = CompilerIdentityBridge.GetNullableUnderlyingType(type);
+        return type is { TypeKind: TypeKind.Class or TypeKind.Interface, SpecialType: not SpecialType.System_Object } ||
+            CSharpOperationSemantics.IsScalar(underlying) || underlying?.SpecialType == SpecialType.System_Double;
+    }
+
     private bool IsRootBody()
     {
         return _calls?.IsRoot(_context.Target) != false;
@@ -620,8 +627,8 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             // The location of a conditional ref store depends on the selected
             // path. Recording one field or property would redirect every arm.
             case IFlowCaptureOperation merged when _mergedCaptures?.Contains(merged.Id) == true &&
-                _context.IsStoreTargetCapture(merged.Id) && merged.Value is IFieldReferenceOperation or IPropertyReferenceOperation or
-                    IArrayElementReferenceOperation { Type: { TypeKind: TypeKind.Class or TypeKind.Interface, SpecialType: not SpecialType.System_Object } }:
+                _context.IsStoreTargetCapture(merged.Id) && (merged.Value is IFieldReferenceOperation or IPropertyReferenceOperation ||
+                    merged.Value is IArrayElementReferenceOperation arrayElement && IsCoalescingArrayElement(arrayElement.Type)):
                 Abstain(new(_context.Site(merged.Value), FrontendAbstention.UnsupportedControlFlow));
                 return block;
             case IFlowCaptureOperation { Value: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } } thisCapture
@@ -635,14 +642,11 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             {
                 Value: IArrayElementReferenceOperation
                 {
-                    ArrayReference.Type: IArrayTypeSymbol
-                    {
-                        IsSZArray: true, ElementType: { TypeKind: TypeKind.Class or TypeKind.Interface, SpecialType: not SpecialType.System_Object }
-                    },
+                    ArrayReference.Type: IArrayTypeSymbol { IsSZArray: true },
                     Indices.Length: 1, Syntax.Parent.RawKind: (int)Microsoft.CodeAnalysis.CSharp.SyntaxKind.CoalesceAssignmentExpression
                 } element
             } arrayCapture when _expressions.AllowOpaqueCalls && IsRootBody() && _context.IsStoreTargetCapture(arrayCapture.Id) &&
-                CSharpOperationSemantics.IsModeledElementAccess(element):
+                IsCoalescingArrayElement(element.Type) && CSharpOperationSemantics.IsModeledElementAccess(element):
                 {
                     var array = _expressions.PinStoreReceiver(element.ArrayReference, block);
                     if (!array.Classification.IsExact)

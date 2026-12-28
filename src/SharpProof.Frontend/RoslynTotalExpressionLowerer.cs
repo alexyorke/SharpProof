@@ -429,6 +429,13 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                 SymbolEqualityComparer.Default.Equals(arrayCreation.Type, _context.Target.ReturnType) &&
                 CSharpOperationSemantics.HasFreshJaggedReturn(_context.Target)))
         { return LowerArrayCreation(operation, arrayCreation, block, depth); }
+        if (depth < 256 && operation is IArrayCreationOperation
+            {
+                Type: IArrayTypeSymbol { Rank: 2 } matrix, DimensionSizes.Length: 2, Initializer: null
+            } rectangular && CSharpOperationSemantics.IsReferenceDomain(matrix) &&
+            (matrix.ElementType.IsReferenceType || CSharpOperationSemantics.IsScalar(matrix.ElementType)) &&
+            rectangular.DimensionSizes.All(static size => size.Type?.SpecialType == SpecialType.System_Int32))
+        { return LowerRectangularArrayCreation(rectangular, block, depth); }
         if (depth < 256 && operation is IArrayCreationOperation elementwiseCreation &&
             CSharpOperationSemantics.IsSupportedElementwiseArrayInitializer(elementwiseCreation))
         {
@@ -3712,6 +3719,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         var enough = _factory.Binary(slice < 0 ? IrBinaryOperator.Equal : IrBinaryOperator.GreaterThanOrEqual,
             length, _factory.Integer(count));
         var matches = And(nonNull, enough);
+        List<(IOperation Item, ILocalSymbol Local, IrTerm Element)>? bindings = null;
         for (var index = 0; index < list.Patterns.Length; index++)
         {
             var item = list.Patterns[index];
@@ -3723,10 +3731,23 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             var element = ApproximateElementReads
                 ? Unknown(item, block, _context.Type(elementType))
                 : _factory.SequenceAccess(value, position);
+            if (list.Parent is IIsPatternOperation &&
+                item is IDeclarationPatternOperation { DeclaredSymbol: ILocalSymbol { Type.SpecialType: SpecialType.System_Int32 } local })
+            {
+                bindings ??= [];
+                bindings.Add((item, local, element));
+                continue;
+            }
             var test = BuiltInPattern(item, elementType, element, depth + 1);
             if (test == null)
             { return null; }
             matches = And(matches, test);
+        }
+        // An element is available only after the full list has matched, including its length.
+        if (bindings != null)
+        {
+            foreach (var (item, local, element) in bindings)
+            { BindPatternLocal(item, local, _factory.Conditional(matches, element, _factory.Integer(0)), block); }
         }
         return matches;
     }
