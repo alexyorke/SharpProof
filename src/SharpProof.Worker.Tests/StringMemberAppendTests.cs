@@ -32,6 +32,7 @@ public sealed class StringMemberAppendTests
     // concatenation allocates.
     [TestCase("[DoesNotThrow] public static void M(Box b) { b.F += \"x\"; }", "Refuted")]
     [TestCase("[DoesNotThrow] public static void M(string[] a) { a[0] += \"x\"; }", "Refuted")]
+    [TestCase("[DoesNotThrow] public static void M(string[] a) { a[^1] += \"x\"; }", "Refuted")]
     [TestCase("[EnforcePure] public static void M(List<string> a) { Contract.Requires(a != null && a.Count > 0); a[^1] += \"x\"; }", "Refuted")]
     [TestCase("[EnforcePure] public static void M(Box b) { Contract.Requires(b != null); b.F += \"x\"; }", "Refuted")]
     [TestCase("[EnforcePure] public static void M(V v) { v.F += \"x\"; }", "Proven")]
