@@ -719,8 +719,8 @@ function Invoke-CiLane([string]$Lane) {
             Write-Host '::endgroup::'
         }
         '^gates-shards$' { Invoke-CoverageShard @('-CoveragePart', 'Semantic', '-TaskGroup', 'GatesShardsCI') }
-        '^package-([0-3])$' {
-            Invoke-CoverageShard @('-CoveragePart', 'Package', '-PackagePartitionCount', '4', '-PackagePartition', $Matches[1])
+        '^package-([0-2])$' {
+            Invoke-CoverageShard @('-CoveragePart', 'Package', '-PackagePartitionCount', '3', '-PackagePartition', $Matches[1])
         }
         '^gates-corpus-b$' {
             # The corpus tests run one after another and leave room for the
@@ -1617,7 +1617,7 @@ try {
                 if ($rest.Count -eq 0) { Invoke-CoverageMerge }
                 else { Invoke-Tooling (@('coverage') + $rest) }
             }
-            { $_ -in @('worker-a4', 'worker-b', 'projects', 'gates-corpus-b', 'gates-shards', 'package-0', 'package-1', 'package-2', 'package-3', 'repository') } {
+            { $_ -in @('worker-a4', 'worker-b', 'projects', 'gates-corpus-b', 'gates-shards', 'package-0', 'package-1', 'package-2', 'repository') } {
                 Invoke-CiLane -Lane $command
             }
             'image' {

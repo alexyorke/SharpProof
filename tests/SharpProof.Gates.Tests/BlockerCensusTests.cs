@@ -26,6 +26,9 @@ public sealed class BlockerCensusTests
         "lambda = (lowers exactly)",
         "anonymous method = (lowers exactly)",
         "lambda = (lowers exactly)",
+        "lambda = (lowers exactly)",
+        "anonymous method = (lowers exactly)",
+        "lambda = UnsupportedCallable: captures state or nests a function",
         "lambda = UnsupportedCallable: captures state or nests a function",
         "lambda = (lowers exactly)",
         "lambda = (lowers exactly)",
@@ -227,6 +230,8 @@ public sealed class BlockerCensusTests
     [TestCase("public readonly record struct Range(int Start, int End); public static int M(Range[] data, int size) { var local = data; System.Array.Resize(ref local, size); return local.Length; }", "(lowers exactly)")]
     [TestCase("public class Buffer { private float[] data; public void M(int count) { if (data.Length < count) System.Array.Resize(ref data, count); } }", "(lowers exactly)")]
     [TestCase("public static int M(double[] data, int size) { var local = data; System.Array.Resize(ref local, size); return local.Length; }", "(lowers exactly)")]
+    [TestCase("private static int[] data; public static void M(int size) { System.Array.Resize(ref data, size); }", "(lowers exactly)")]
+    [TestCase("public class Buffer<T> { private static T[] data; public static void M(int n) { System.Array.Resize(ref data, n * 2); } }", "(lowers exactly)")]
     [TestCase("public static void M(int[] data) { System.Array.Resize(ref data, 1); }", "UnsupportedOperationKind: call System.Array static ref/out generic")]
     [TestCase("static T Get<T>() => default!; public static int? M() => Get<int?>();", "(lowers exactly)")]
     [TestCase("static System.ReadOnlySpan<T> Read<T>(T x) => default; public static System.ReadOnlySpan<int> M() => Read(1);", "(lowers exactly)")]
@@ -300,6 +305,7 @@ public sealed class BlockerCensusTests
     [TestCase("public sealed class Stroke { } public static void M(System.Collections.Generic.List<Stroke> strokes, Stroke stroke) { strokes[^1] = stroke; }", "(lowers exactly)")]
     [TestCase("public static void M(System.Collections.Generic.List<System.Numerics.Vector3> points, System.Numerics.Vector3 to) { points[^1] = to; }", "(lowers exactly)")]
     [TestCase("public static string[] M(string[] lines, string suffix) { lines[^1] += suffix; return lines; }", "(lowers exactly)")]
+    [TestCase("public int[] Counts { get; } public void M(bool includeOutliers) { if (includeOutliers) Counts[^1] += 1; }", "(lowers exactly)")]
     [TestCase("public static void M(System.Collections.Generic.List<string> parts) { parts[^1] = parts[^1].TrimEnd(); }", "(lowers exactly)")]
     [TestCase("public static void M(System.Collections.Generic.List<string> lines, string text) { lines[^2] = lines[^2].Replace(\",\", \"\") + text; }", "(lowers exactly)")]
     [TestCase("public static void M(System.Collections.Generic.List<string> challenges, string part) { challenges[^1] += \", \" + part; }", "(lowers exactly)")]
@@ -307,6 +313,8 @@ public sealed class BlockerCensusTests
     [TestCase("public static bool M(System.DateTime? d) => d is not { Year: 2020 };", "(lowers exactly)")]
     [TestCase("public struct Cell { public bool Visible; } public static bool M(Cell? c) => c is { Visible: true } value && value.Visible;", "(lowers exactly)")]
     [TestCase("public static bool M(System.DateTimeOffset? d) => d is System.DateTimeOffset x and { Year: > 1 };", "UnsupportedOperationKind: IsPattern of System_Boolean on nullable [and,declaration,property,recursive,relational]")]
+    [TestCase("public readonly struct Value { public static implicit operator bool(in Value v) => false; } public static bool M(Value? x) => x == null || !x.Value;", "(lowers exactly)")]
+    [TestCase("[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Explicit)] public readonly struct Value { [System.Runtime.InteropServices.FieldOffset(0)] public readonly int Number; public static implicit operator bool(in Value v) => v.Number != 0; } public static bool M(Value? x) => x == null || !x.Value;", "(lowers exactly)")]
     // A type pattern over a reference names the kinds it is built from and an array it tests.
     [TestCase("public static bool M(object o) => o is string s;", "(lowers exactly)")]
     [TestCase("public static bool M(object o) => o is int[][] a;", "(lowers exactly)")]
@@ -333,6 +341,7 @@ public sealed class BlockerCensusTests
     [TestCase("public static object Use(object[] x) => x; public static object M(object a) => Use(new object[] { a });", "(lowers exactly)")]
     [TestCase("public static object Use(params object[] x) => x; public static object M(object a) => Use(new object[] { a });", "(lowers exactly)")]
     [TestCase("public static double[,] M() => new double[,] { { 10, 11 }, { 12, 13 } };", "(lowers exactly)")]
+    [TestCase("public static double[,] M(double c, double s) => new[,] { { c, -s }, { s, c } };", "(lowers exactly)")]
     [TestCase("public static int[,] M() => new[,] { { 1, 2 }, { 3, 4 } };", "(lowers exactly)")]
     [TestCase("public static object M(int n) => new string[n, 2];", "(lowers exactly)")]
     [TestCase("public static double[,] M(int rows, int columns) { var matrix = new double[rows, columns]; matrix[0, 0] = 1; return matrix; }", "(lowers exactly)")]
@@ -825,8 +834,8 @@ public sealed class BlockerCensusTests
     }
 
     // Constructors, accessors, auto-properties, expression-bodied properties
-    // and self-contained lambdas are classified as methods are. A capturing
-    // lambda and an interface accessor are named as such. An expression tree
+    // and lambdas with at most a class receiver are classified as methods are.
+    // A shared variable or an interface accessor is refused. An expression tree
     // has an executable conversion in its owner.
     [Test]
     public void NonMethodCallablesAreClassifiedOrNamedAsRefused()
@@ -844,6 +853,9 @@ public sealed class BlockerCensusTests
                 public System.Func<int, int> Free() => y => y + 1;
                 public System.Func<int, int> Anonymous() => delegate (int y) { return y; };
                 public System.Func<int, Box> Initialized() => y => new Box(y) { N = y };
+                public System.Func<int, int> Add() => y => y + N;
+                public System.Action<int> Set() => delegate (int y) { this.N = y; };
+                public System.Func<int, int> Mixed(int k) => y => N + k + y;
                 public System.Func<int, int> Captured(int k) => y => y + k;
                 public System.Linq.Expressions.Expression<System.Func<int, int>> Tree() => y => y + 1;
                 public System.Func<System.Threading.Tasks.Task<int>> Later() => async () => 1;
@@ -1068,6 +1080,41 @@ public sealed class BlockerCensusTests
         compilation = compilation.WithOptions(compilation.Options.WithAllowUnsafe(true));
         var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
         Assert.That(labels, Is.EqualTo(new[] { "ContractBinding: UnsupportedTarget: " + expected }));
+    }
+
+    [Test]
+    public void AwaitedAllocatorWithATypeDependentMessageLowers()
+    {
+        var (compilation, declaration) = Compile("""
+            using System.Runtime.InteropServices;
+            using System.Threading.Tasks;
+            [StructLayout(LayoutKind.Explicit, Size = 64)]
+            public unsafe struct Bucket
+            {
+                [FieldOffset(0)] public fixed long Entries[8];
+            }
+            public sealed class Allocator<T>
+            {
+                private static readonly string Message = typeof(T) != typeof(Bucket) ? string.Empty : "Full";
+                public async ValueTask<ulong> RecoverAsync()
+                {
+                    await Task.Yield();
+                    return (ulong)Message.Length;
+                }
+            }
+            public class Index
+            {
+                public async ValueTask Recover(Allocator<Bucket> allocator)
+                {
+                    await allocator.RecoverAsync().ConfigureAwait(false);
+                }
+            }
+            """);
+        compilation = compilation.WithOptions(compilation.Options.WithAllowUnsafe(true));
+        var token = TestContext.CurrentContext.CancellationToken;
+        Assert.That(compilation.GetDiagnostics(token).Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        var labels = BlockerCensus.Blockers(compilation, declaration, token);
+        Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
     }
 
     // Lifted decimal increments remain unsupported.
