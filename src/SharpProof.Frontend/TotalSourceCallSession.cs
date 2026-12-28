@@ -453,6 +453,8 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
         // Its out arguments are forgotten after the call, as those of any unknown call are.
         var frame = caller.CreateFrame(method.OriginalDefinition);
+        // An awaited dynamic call asks about every candidate's entry clauses.
+        frame.AwaitsAsync = method.IsAsync;
         frame.BindsEventAccessorContract = method.MethodKind is MethodKind.EventAdd or MethodKind.EventRemove;
         frame.WritesBackReferences = true;
         frame.ForgetsReferenceOutputs = true;

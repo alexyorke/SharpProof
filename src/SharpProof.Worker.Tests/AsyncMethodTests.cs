@@ -160,6 +160,15 @@ public sealed class AsyncMethodTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.Reason.ToString());
     }
 
+    [TestCase("[EnforcePure] public async Task M(object input) { await When((dynamic)input); } private Task When(string value) => Task.CompletedTask;")]
+    [TestCase("[DoesNotThrow] public async Task M(object input) { await When((dynamic)input); } private Task When(string value) => Task.CompletedTask;")]
+    public async Task DynamicHandlerAndAwaitKeepUnknownEffects(string member)
+    {
+        System.ArgumentNullException.ThrowIfNull(member);
+        var result = await ResultAsync(member, requireTotal: true);
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.Reason.ToString());
+    }
+
     // SuppressThrowing completes the await without rethrowing the fault, so
     // the store after it runs; only ConfigureAwait(bool) is a plain await.
     [TestCase("[EnforcePure] public static async Task M() { try { await Inner.Fail().ConfigureAwait(System.Threading.Tasks.ConfigureAwaitOptions.SuppressThrowing); Inner.S = 1; } catch (System.InvalidOperationException) { } }")]
