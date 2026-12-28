@@ -17,6 +17,7 @@ public sealed class MetadataOutArgumentTests
     [TestCase("public static int M(System.Collections.Generic.Dictionary<string, int> d, string k) { Contract.Ensures(Contract.Result<int>() >= -1); return d != null && d.TryGetValue(k, out var v) && v >= 0 ? v : -1; }")]
     [TestCase("public static int M(string s, int seed) { Contract.Ensures(Contract.Result<int>() == seed); var v = seed; var keep = seed; int.TryParse(s, out v); return keep; }")]
     // A protected region runs the call as an unknown one, whatever the handler does.
+    [TestCase("public static int M(ref System.Buffers.SequenceReader<byte> reader, int seed) { Contract.Ensures(Contract.Result<int>() == seed); try { reader.TryPeek(out _); } catch { return seed; } return seed; }")]
     [TestCase("public static int M(System.ReadOnlySpan<char> s, int seed) { Contract.Ensures(Contract.Result<int>() == seed); try { System.Enum.TryParse<System.DayOfWeek>(s, true, out _); } catch { return seed; } return seed; }")]
     [TestCase("public static int M(System.ReadOnlySpan<char> s, int seed) { Contract.Ensures(Contract.Result<int>() == seed); try { System.DateTimeOffset.TryParse(s, null, System.Globalization.DateTimeStyles.None, out _); } catch { return seed; } return seed; }")]
     [TestCase("public static int M(System.ReadOnlySpan<char> s, int n) { Contract.Ensures(Contract.Result<int>() == n); try { System.DateTime.TryParse(s, null, System.Globalization.DateTimeStyles.None, out var value); } catch { return n; } return n; }")]
@@ -35,6 +36,8 @@ public sealed class MetadataOutArgumentTests
     }
 
     // The value the callee stores is unknown.
+    [TestCase("public static byte M(ref System.Buffers.SequenceReader<byte> reader) { Contract.Ensures(Contract.Result<byte>() == 0); byte value = 0; try { reader.TryPeek(out value); } catch { return value; } return 0; }")]
+    [TestCase("[DoesNotThrow] public static bool M(ref System.Buffers.SequenceReader<byte> reader, out byte value) => reader.TryPeek(out value);")]
     [TestCase("[DoesNotThrow] public static bool M(System.ReadOnlySpan<char> s, out System.DayOfWeek value) => System.Enum.TryParse(s, out value);")]
     [TestCase("[DoesNotThrow] public static bool M(System.ReadOnlySpan<char> s, out System.DateTimeOffset value) => System.DateTimeOffset.TryParse(s, null, System.Globalization.DateTimeStyles.RoundtripKind, out value);")]
     [TestCase("[DoesNotThrow] public static bool M(System.ReadOnlySpan<char> s, out System.DateTime value) => System.DateTime.TryParse(s, null, System.Globalization.DateTimeStyles.None, out value);")]
