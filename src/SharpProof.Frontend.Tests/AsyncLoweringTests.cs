@@ -394,7 +394,9 @@ public sealed class AsyncLoweringTests
     public void APoolingBuilderIsAdmittedOnlyAtItsOwnRoot(string name)
     {
         System.ArgumentNullException.ThrowIfNull(name);
-        using var subject = TypedProgramSubject.Create("async System.Threading.Tasks.Task Target() { await Pooled.Run(); }", Helpers, admitsAsync: true);
+        var call = name == "Run" ? "Pooled.Run()" : "Pooled.Read(1)";
+        using var subject = TypedProgramSubject.Create("async System.Threading.Tasks.Task Target() { await " + call + "; }", Helpers,
+            admitsAsync: true, admitsUnknownCalls: true);
         var method = subject.Compilation.GetTypeByMetadataName("Pooled")!.GetMembers(name).OfType<IMethodSymbol>().Single();
         Assert.That(TotalLoweringContext.IsAdmittedAsync(method), Is.False);
         var context = new TotalLoweringContext(subject.Factory, method) { AdmitsAsync = true };
@@ -404,7 +406,11 @@ public sealed class AsyncLoweringTests
         var lowering = RoslynProgramLowering.LowerCandidate(graph, context, static _ => true, null, TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
         Assert.That(OpaqueMembers(subject, lowering), Does.Contain("async-task"));
-        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
+        var caller = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(caller.IsExact, Is.True, caller.Classification.Abstention.ToString());
+        var members = OpaqueMembers(subject, caller);
+        Assert.That(members, Does.Contain("await"));
+        Assert.That(members.Any(member => member.Contains("Pooled." + name, StringComparison.Ordinal)), Is.True);
     }
 
     private static ImmutableHashSet<IrBlockId> Reachable(IrProgram program)
