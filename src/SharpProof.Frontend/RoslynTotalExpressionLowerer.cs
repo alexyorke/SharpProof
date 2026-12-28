@@ -423,7 +423,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             {
                 Type: IArrayTypeSymbol { Rank: 2 } matrix, DimensionSizes.Length: 2, Initializer: null
             } rectangular && CSharpOperationSemantics.IsReferenceDomain(matrix) &&
-            (matrix.ElementType.IsReferenceType || CSharpOperationSemantics.IsScalar(matrix.ElementType)) &&
+            (matrix.ElementType.IsReferenceType || CSharpOperationSemantics.IsScalar(matrix.ElementType) ||
+                CSharpOperationSemantics.IsFloatingPoint(matrix.ElementType)) &&
             rectangular.DimensionSizes.All(static size => size.Type?.SpecialType == SpecialType.System_Int32))
         { return LowerRectangularArrayCreation(rectangular, block, depth); }
         if (depth < 256 && operation is IArrayCreationOperation elementwiseCreation &&
@@ -3681,7 +3682,10 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             } list)
         { return StringListPattern(list, value, current, depth); }
 
-        if (block is { } arrayBlock && input is IArrayTypeSymbol { IsSZArray: true, ElementType.SpecialType: SpecialType.System_Int32 } array &&
+        if (block is { } arrayBlock && input is IArrayTypeSymbol
+            {
+                IsSZArray: true, ElementType.SpecialType: SpecialType.System_Int32 or SpecialType.System_Char
+            } array &&
             pattern is IListPatternOperation { DeclaredSymbol: null } arrayList &&
             _factory.GetTypeInfo(value.Type).ElementType == _context.Type(array.ElementType))
         { return IntegerArrayListPattern(arrayList, array.ElementType, value, arrayBlock, depth); }

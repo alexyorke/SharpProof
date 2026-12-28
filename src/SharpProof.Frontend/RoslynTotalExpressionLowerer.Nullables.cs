@@ -286,14 +286,19 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var operand = LowerBodyValue(input, block, depth + 1);
         if (!operand.Classification.IsExact)
         { return Approximate(operation, operand.Continuation, operand.Classification.Abstention); }
-        var underlying = nullable.TypeArguments[0];
+        var parts = UnknownNullableParts(operation, nullable.TypeArguments[0], operand.Continuation);
+        return NullablePatternValue(operation, pattern, nullable, nullable.TypeArguments[0], parts, operand.Continuation, depth);
+    }
+
+    private NullableParts UnknownNullableParts(IOperation operation, ITypeSymbol underlying, IrBlockId block)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         var hasValue = _context.Temporary(_factory.BooleanType);
         var value = _context.Temporary(_context.Type(underlying));
         // One approximated temporary for each fact, as the compiler artifact admits.
-        _builder!.Havoc(operand.Continuation, _context.Site(operation), IrHavocKind.Variables, IrHavocOrigin.Approximation, hasValue);
-        _builder.Havoc(operand.Continuation, _context.Site(operation), IrHavocKind.Variables, IrHavocOrigin.Approximation, value);
-        return NullablePatternValue(operation, pattern, nullable, underlying, new(_factory.Variable(hasValue), _factory.Variable(value)),
-            operand.Continuation, depth);
+        _builder!.Havoc(block, _context.Site(operation), IrHavocKind.Variables, IrHavocOrigin.Approximation, hasValue);
+        _builder.Havoc(block, _context.Site(operation), IrHavocKind.Variables, IrHavocOrigin.Approximation, value);
+        return new(_factory.Variable(hasValue), _factory.Variable(value));
     }
 
     // NullableBody sees every operation, so it captures nothing: a lambda over its
@@ -375,6 +380,15 @@ internal sealed partial class RoslynTotalExpressionLowerer
             case IPropertyReferenceOperation { Instance: { } instance, Property.Name: "HasValue" or "Value" } property when
                 CSharpOperationSemantics.ModeledNullableUnderlying(instance.Type) is { }:
                 return NullableProperty(operation, property, instance, block, depth);
+            case IPropertyReferenceOperation { Instance: { } instance, Property.Name: "Value" } when AllowOpaqueCalls &&
+                CompilerIdentityBridge.GetNullableUnderlyingType(instance.Type) is { SpecialType: SpecialType.System_IntPtr or SpecialType.System_UIntPtr } native:
+                {
+                    var operand = LowerBodyValue(instance, block, depth + 1);
+                    if (!operand.Classification.IsExact)
+                    { return Approximate(operation, operand.Continuation, operand.Classification.Abstention); }
+                    var parts = UnknownNullableParts(operation, native, operand.Continuation);
+                    return RequireNullableValue(operation, instance.Type!, parts, operand.Continuation);
+                }
             case IInvocationOperation { Instance: { } instance, TargetMethod.Name: "GetValueOrDefault" } invocation when
                 CSharpOperationSemantics.ModeledNullableUnderlying(instance.Type) is { } && invocation.Arguments.Length <= 1:
                 return NullableValueOrDefault(operation, invocation, instance, block, depth);
