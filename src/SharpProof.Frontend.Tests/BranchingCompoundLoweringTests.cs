@@ -157,11 +157,24 @@ public sealed class BranchingCompoundLoweringTests
         using var subject = TypedProgramSubject.Create(member, admitsUnknownCalls: true);
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
-        var expected = subject.Invoke(flag);
+        var expected = subject.Invoke([flag]);
         var execution = subject.Execute(lowering, [flag]);
         Assert.That(execution.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
         Assert.That(execution.ReturnValue!.IntegerNumericValue,
             Is.EqualTo(new BigInteger(System.Convert.ToInt32(expected, System.Globalization.CultureInfo.InvariantCulture))));
+    }
+
+    [Test]
+    public void BranchingByteArrayUpdateChecksTheLocationBeforeTheValue()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "void Target(int n, int zero) { byte[] a = n < 0 ? null : new byte[n]; a[0] |= n > 1 ? (byte)4 : (byte)(1 / zero); }",
+            admitsUnknownCalls: true);
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        Assert.That(subject.Execute(lowering, [-1, 0]).Exception!.Kind, Is.EqualTo(IrExceptionKind.NullReference));
+        Assert.That(subject.Execute(lowering, [0, 0]).Exception!.Kind, Is.EqualTo(IrExceptionKind.IndexOutOfRange));
+        Assert.That(subject.Execute(lowering, [1, 0]).Exception!.Kind, Is.EqualTo(IrExceptionKind.DivideByZero));
     }
 
     // A fault in the operator or the right-hand side is the fault the compiled code has.
