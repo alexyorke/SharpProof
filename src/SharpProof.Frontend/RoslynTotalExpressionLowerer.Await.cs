@@ -121,10 +121,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 } syntax
             } call || syntax.ArgumentList.Arguments.Count != 1 || syntax.ArgumentList.Arguments[0].RefKindKeyword.RawKind != 0 ||
             call.Arguments[0] is not ILocalReferenceOperation { Local: { RefKind: RefKind.None, Type.TypeKind: TypeKind.Dynamic } } argument ||
+            owner.GetMembers(member.MemberName) is not { IsEmpty: false } candidates ||
             Reject(argument, depth + 1) != FrontendAbstention.None || !TryLeaf(argument, TotalParameterState.Current, out var input))
-        { return null; }
-        var candidates = owner.GetMembers(member.MemberName);
-        if (candidates.IsEmpty)
         { return null; }
         foreach (var candidate in candidates)
         {
