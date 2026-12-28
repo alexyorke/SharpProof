@@ -526,6 +526,24 @@ public sealed class DocumentedValidationRuntimeTests
     }
 
     [Test]
+    public async Task WithoutReviewEntriesOnlyTheRuntimeRangeIsReported()
+    {
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(AspNetStubs + """
+
+            public sealed class Request {
+                /// <summary>Must be between 10 and 500.</summary>
+                [System.ComponentModel.DataAnnotations.Range(10, 500)]
+                public int Limit { get; set; }
+
+                /// <returns>Must be positive.</returns>
+                public int ReadLimit() => Limit;
+            }
+            """, mode: null, [MismatchRule, UndocumentedRule]);
+        AnalyzerTestHost.AssertIds(diagnostics, [UndocumentedRule]);
+        AnalyzerTestHost.AssertMessageContains(diagnostics[0], "Property 'Limit'");
+    }
+
+    [Test]
     public async Task UndocumentedPropertyRangeIsReportedAsInfo()
     {
         var diagnostics = await Analyze(AspNetStubs + """

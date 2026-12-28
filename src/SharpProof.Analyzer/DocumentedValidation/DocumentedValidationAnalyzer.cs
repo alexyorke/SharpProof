@@ -68,6 +68,11 @@ internal static class DocumentedValidationAnalyzer
                         {
                             continue;
                         }
+                        // Without reviewed claims only parameter checks can report, even on HTTP entries.
+                        if (sidecar.IsEmpty && declaration.ParameterList.Parameters.Count == 0)
+                        {
+                            continue;
+                        }
                         if (model.GetDeclaredSymbol(declaration, cancellationToken) is not IMethodSymbol method ||
                             Suppressed(method, session, cancellationToken))
                         {
@@ -282,7 +287,8 @@ internal static class DocumentedValidationAnalyzer
         ClaimReviewSidecar sidecar,
         Action<Diagnostic> report)
     {
-        if (sidecar.IsEmpty)
+        if (sidecar.IsEmpty || (method.ReturnsVoid && method.Parameters.IsEmpty) ||
+            DocumentationText.Parse(documentation) is not { } member)
         {
             return ImmutableDictionary<string, ImmutableArray<DocumentedClaim>>.Empty;
         }
@@ -291,7 +297,7 @@ internal static class DocumentedValidationAnalyzer
         foreach (var parameter in method.Parameters)
         {
             if (parameter.RefKind != RefKind.None ||
-                DocumentationText.ParameterText(documentation, parameter.Name) is not { } text)
+                DocumentationText.ParameterText(member, parameter.Name) is not { } text)
             {
                 continue;
             }
@@ -310,7 +316,7 @@ internal static class DocumentedValidationAnalyzer
         }
 
         if (!method.ReturnsVoid &&
-            DocumentationText.ReturnText(documentation) is { } returnText)
+            DocumentationText.ReturnText(member) is { } returnText)
         {
             var accepted = ReviewClaims(
                 sidecar,
@@ -487,22 +493,19 @@ internal static class DocumentedValidationAnalyzer
 
         var subject = $"Property '{property.Name}'";
         var location = FirstLocation(property.Locations);
-        var documentation = property.GetDocumentationCommentXml(cancellationToken: cancellationToken) ?? string.Empty;
-        var text = DocumentationText.DescriptionText(documentation);
-        var claims = text is null
-            ? ImmutableArray<DocumentedClaim>.Empty
-            : ReviewClaims(sidecar, subject, property.Name, text, location, report);
-        var intervalClaims = claims.Where(static claim => claim.Kind == DocumentedClaimKind.Interval).ToImmutableArray();
         var hasBounds = range.Lower is not null || range.Upper is not null;
-        if (!hasBounds && intervalClaims.IsEmpty)
+        // Pending reviews can report even when the property has no bounds.
+        if (!sidecar.IsEmpty &&
+            property.GetDocumentationCommentXml(cancellationToken: cancellationToken) is { } documentation &&
+            DocumentationText.DescriptionText(documentation) is { } text)
         {
-            return;
-        }
-
-        if (hasBounds && !intervalClaims.IsEmpty)
-        {
-            CompareInterval(subject, property.Type, intervalClaims, range, location, report, PropertyReasons);
-            return;
+            var claims = ReviewClaims(sidecar, subject, property.Name, text, location, report);
+            var intervalClaims = claims.Where(static claim => claim.Kind == DocumentedClaimKind.Interval).ToImmutableArray();
+            if (hasBounds && !intervalClaims.IsEmpty)
+            {
+                CompareInterval(subject, property.Type, intervalClaims, range, location, report, PropertyReasons);
+                return;
+            }
         }
 
         if (hasBounds)

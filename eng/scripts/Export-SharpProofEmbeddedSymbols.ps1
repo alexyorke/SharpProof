@@ -36,12 +36,10 @@ foreach ($assembly in $assemblyPaths) {
     }
     $embeddedPdb = Get-SharpProofEmbeddedPdb -AssemblyPath $full
     if ($null -eq $embeddedPdb) { continue }
-    $bytes = [Collections.Immutable.ImmutableArray]::CreateRange[byte]($embeddedPdb)
     $pdbPath = [IO.Path]::ChangeExtension($full, '.pdb')
     if (-not [IO.File]::Exists($pdbPath) -or
-        [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([IO.File]::ReadAllBytes($pdbPath))) -cne
-        [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([byte[]]@($bytes)))) {
-        [IO.File]::WriteAllBytes($pdbPath, [byte[]]@($bytes))
+        -not [Linq.Enumerable]::SequenceEqual[byte]([IO.File]::ReadAllBytes($pdbPath), $embeddedPdb)) {
+        [IO.File]::WriteAllBytes($pdbPath, $embeddedPdb)
     }
     $exported++
 }
