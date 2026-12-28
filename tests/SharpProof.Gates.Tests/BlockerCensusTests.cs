@@ -838,6 +838,24 @@ public sealed class BlockerCensusTests
     }
 
     [Test]
+    public void SelectManyLambdaReturnsItsFreshStringArrayAsAnEnumerable()
+    {
+        const string source = """
+            using System.Linq;
+            public static class C
+            {
+                public static string[] M(string[] data) => data.SelectMany(s => new[] { "--set", s }).ToArray();
+            }
+            """;
+        var (compilation, declaration) = Compile(source);
+        var token = TestContext.CurrentContext.CancellationToken;
+        Assert.That(compilation.GetDiagnostics(token).Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        var lambda = declaration.DescendantNodes().OfType<SimpleLambdaExpressionSyntax>().Single();
+        var labels = BlockerCensus.Blockers(compilation, lambda, token);
+        Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
+    }
+
+    [Test]
     public void SelectManyLambdaReturnsItsFreshByteArrayAsAnEnumerable()
     {
         const string source = """

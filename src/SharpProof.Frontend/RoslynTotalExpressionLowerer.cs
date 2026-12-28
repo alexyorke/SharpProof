@@ -57,11 +57,24 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         return AdmitsArrayWidening ||
             _context.AdmitsAnonymousFunction && _context.Target.MethodKind == MethodKind.AnonymousFunction &&
             RootBody?.Invoke() == true && InConstructionInitializer?.Invoke() != true &&
-            upcast.Type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Collections_Generic_IEnumerable_T } &&
+            upcast.Type is INamedTypeSymbol target &&
             upcast.Operand is IArrayCreationOperation creation &&
-            CSharpOperationSemantics.IsSupportedElementwiseArrayInitializer(creation) &&
+            (target.OriginalDefinition.SpecialType == SpecialType.System_Collections_Generic_IEnumerable_T &&
+                CSharpOperationSemantics.IsSupportedElementwiseArrayInitializer(creation) ||
+                IsStringArrayReturn(creation, target)) &&
             creation.Syntax.Parent is Microsoft.CodeAnalysis.CSharp.Syntax.LambdaExpressionSyntax or
                 Microsoft.CodeAnalysis.CSharp.Syntax.ReturnStatementSyntax;
+    }
+
+    // The array itself is the returned object. Preserve its identity and
+    // ordered writes for direct enumerable and read-only list returns.
+    private static bool IsStringArrayReturn(IArrayCreationOperation creation, INamedTypeSymbol target)
+    {
+        return target.OriginalDefinition.SpecialType is SpecialType.System_Collections_Generic_IEnumerable_T or
+                SpecialType.System_Collections_Generic_IReadOnlyList_T &&
+            target.TypeArguments[0].SpecialType == SpecialType.System_String &&
+            creation.Type is IArrayTypeSymbol { ElementType.SpecialType: SpecialType.System_String } &&
+            CSharpOperationSemantics.IsSupportedReferenceArrayInitializer(creation);
     }
 
     // Whether an array of reference elements is lowered. Only the body being

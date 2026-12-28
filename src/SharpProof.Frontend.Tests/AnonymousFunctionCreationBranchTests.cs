@@ -78,6 +78,34 @@ public sealed class AnonymousFunctionCreationBranchTests
         Assert.That(stores[1].Value, Is.EqualTo(CSharpOperationSemantics.Literal(context.Factory, context.Parameters[0].Parameter.Type, (byte)0)));
     }
 
+    [TestCase("IEnumerable", "s => new[] { \"--set\", s }")]
+    [TestCase("IReadOnlyList", "s => { return new[] { \"ACOT\", s }; }")]
+    public void AnonymousStringArrayReturnKeepsOrderedStores(string target, string lambda)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(lambda);
+        var (context, lowered) = LowerAnonymous("using System.Collections.Generic; public class C { " +
+            "public System.Func<string, " + target + "<string>> Target() => " + lambda + "; }");
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        var allocation = instructions.OfType<IrAllocationInstruction>().Single();
+        var stores = instructions.OfType<IrWriteInstruction>().Where(static write => write.Region == IrWriteRegion.Element).ToArray();
+        Assert.That(allocation.Length, Is.EqualTo(context.Factory.Integer(2)));
+        Assert.That(stores, Has.Length.EqualTo(2));
+        Assert.That(stores[0].Target, Is.EqualTo(context.Factory.Variable(allocation.Target!.Value)));
+        Assert.That(stores[1].Target, Is.EqualTo(stores[0].Target));
+        Assert.That(stores[0].Operation, Is.Not.EqualTo(stores[1].Operation));
+    }
+
+    [TestCase("s => { var values = new[] { s, \"x\" }; return values; }")]
+    [TestCase("s => { System.Collections.Generic.IEnumerable<string> values = new[] { s, \"x\" }; return values; }")]
+    public void AnonymousStringArrayWideningRequiresADirectReturn(string lambda)
+    {
+        ArgumentNullException.ThrowIfNull(lambda);
+        var (_, lowered) = LowerAnonymous("public class C { public System.Func<string, System.Collections.Generic.IEnumerable<string>> Target() => " + lambda + "; }");
+        Assert.That(lowered.IsExact, Is.False);
+    }
+
     [TestCase("b => { var values = new byte[] { b, 0 }; return values; }")]
     [TestCase("b => { System.Collections.Generic.IEnumerable<byte> values = new byte[] { b, 0 }; return values; }")]
     public void AnonymousArrayWideningStillRequiresADirectReturn(string lambda)
