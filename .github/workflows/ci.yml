@@ -27,9 +27,11 @@ jobs:
             10.0.x
       - name: Install the pinned Linux test dependencies
         run: |
-          curl -fsSL --retry 3 https://github.com/Z3Prover/z3/releases/download/z3-4.12.2/z3-4.12.2-x64-glibc-2.31.zip -o "$RUNNER_TEMP/z3.zip"
-          echo "a198851a7403d8b25bab920bd4a4792efe1af5c28a5a932d840af0472d3a83eb  $RUNNER_TEMP/z3.zip" | sha256sum -c -
-          unzip -p "$RUNNER_TEMP/z3.zip" '*/bin/libz3.so' > "$RUNNER_TEMP/libz3.so"
+          pins=src/SharpProof.Host/toolchain.json
+          curl -fsSL --retry 3 "$(jq -r .z3.linuxX64Wheel.archiveUrl "$pins")" -o "$RUNNER_TEMP/z3.whl"
+          echo "$(jq -r .z3.linuxX64Wheel.archiveSha256 "$pins")  $RUNNER_TEMP/z3.whl" | sha256sum -c -
+          unzip -p "$RUNNER_TEMP/z3.whl" z3/lib/libz3.so > "$RUNNER_TEMP/libz3.so"
+          echo "$(jq -r .z3.librarySha256 "$pins")  $RUNNER_TEMP/libz3.so" | sha256sum -c -
           sudo install -Dm644 "$RUNNER_TEMP/libz3.so" /opt/sharpproof/native/z3/4.12.2/linux-x64/libz3.so
           sudo install -Dm644 tests/Shared/container-contract.json /etc/sharpproof/container-contract.json
       - id: build
