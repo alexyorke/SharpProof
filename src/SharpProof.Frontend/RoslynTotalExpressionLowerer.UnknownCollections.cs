@@ -152,19 +152,10 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 !(collection.Parent is IArgumentOperation { Parent: IInvocationOperation invocation } && IsForkJoinJoin(invocation.TargetMethod))
                 ? UnknownCollectionShape.Compiler : null;
         }
-        if (type is not INamedTypeSymbol named)
-        { return null; }
         // A type declared in this compilation has code whose contracts an
-        // unknown call would not check: only its constructor runs, as `new T()`
-        // does, and that construction is admitted first.
-        if (!named.DeclaringSyntaxReferences.IsEmpty)
-        {
-            return named.TypeKind == TypeKind.Class && IsEmptyBrackets(collection) &&
-                collection.ConstructMethod is { MethodKind: MethodKind.Constructor } declared && TakesNoWrittenArgument(declared) &&
-                _factory.GetTypeInfo(_context.Type(named)).Kind == IrTypeKind.Reference &&
-                SourceCollectionConstruction?.Invoke(declared) == true
-                ? UnknownCollectionShape.Class : null;
-        }
+        // unknown call would not check.
+        if (type is not INamedTypeSymbol named || !named.DeclaringSyntaxReferences.IsEmpty)
+        { return type is INamedTypeSymbol source ? SourceCollectionShape(collection, source) : null; }
         if (named.TypeKind == TypeKind.Interface)
         { return IsFrameworkCollectionInterface(named) ? UnknownCollectionShape.Compiler : null; }
         var construct = collection.ConstructMethod;
@@ -176,6 +167,17 @@ internal sealed partial class RoslynTotalExpressionLowerer
             : named.TypeKind == TypeKind.Class && (construct.Parameters.IsEmpty || IsEmptyBrackets(collection) && TakesNoWrittenArgument(construct)) &&
                 (collection.Elements.IsEmpty || IsFrameworkAddCollection(named))
                 ? UnknownCollectionShape.Class : null;
+    }
+
+    // Only the constructor of a class declared here runs, as `new T()` does, and
+    // that construction is admitted first.
+    private UnknownCollectionShape? SourceCollectionShape(ICollectionExpressionOperation collection, INamedTypeSymbol type)
+    {
+        return type.TypeKind == TypeKind.Class && IsEmptyBrackets(collection) &&
+            collection.ConstructMethod is { MethodKind: MethodKind.Constructor } declared && TakesNoWrittenArgument(declared) &&
+            _factory.GetTypeInfo(_context.Type(type)).Kind == IrTypeKind.Reference &&
+            SourceCollectionConstruction?.Invoke(declared) == true
+            ? UnknownCollectionShape.Class : null;
     }
 
     // `[with(...)]` has no element either, but it passes arguments.
