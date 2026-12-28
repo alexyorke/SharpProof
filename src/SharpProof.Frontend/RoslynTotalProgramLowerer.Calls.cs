@@ -140,7 +140,8 @@ internal sealed partial class RoslynTotalProgramLowerer
             !IsSpanNumberParser(method) && !IsDateOnlyParser(method) && !IsDateTimeParser(method) &&
             !IsDateTimeOffsetParser(method) && !IsEnumSpanParser(method) && !memoryWrite && !IsBase64Conversion(method) &&
             method.Parameters.Any(static parameter =>
-                parameter.Type.IsRefLikeType || parameter.Type is ITypeParameterSymbol { AllowsRefLikeType: true }) ||
+                parameter.Type.IsRefLikeType || parameter.Type is ITypeParameterSymbol { AllowsRefLikeType: true }) &&
+            !IsTextConverter(method) ||
             invocation.Instance is { } receiver && receiver.Type is not { IsReferenceType: true } &&
                 !(method.IsReadOnly && SymbolEqualityComparer.Default.Equals(receiver.Type, method.ContainingType) &&
                   (CSharpOperationSemantics.IsBoundFrameworkType(receiver.Type, "System.Text.Json.JsonElement", _context.Compilation) ||
@@ -244,6 +245,28 @@ internal sealed partial class RoslynTotalProgramLowerer
             CSharpOperationSemantics.IsBoundFrameworkType(styles.Type, "System.Globalization.DateTimeStyles", _context.Compilation) &&
             method.Parameters[4] is { RefKind: RefKind.Out } result &&
             SymbolEqualityComparer.Default.Equals(result.Type, method.ContainingType);
+    }
+
+    // A virtual conversion can change the receiver and destination. The
+    // two counts and the completion flag cannot carry a reference to either span.
+    private bool IsTextConverter(IMethodSymbol method)
+    {
+        if (method is not { Name: "Convert", IsStatic: false, IsVirtual: true, ReturnsVoid: true, Arity: 0, Parameters.Length: 6 } ||
+            method.Parameters[0] is not { RefKind: RefKind.None, Type: INamedTypeSymbol { Arity: 1 } input } ||
+            method.Parameters[1] is not { RefKind: RefKind.None, Type: INamedTypeSymbol { Arity: 1 } output } ||
+            !CSharpOperationSemantics.IsBoundFrameworkType(input, "System.ReadOnlySpan`1", _context.Compilation) ||
+            !CSharpOperationSemantics.IsBoundFrameworkType(output, "System.Span`1", _context.Compilation) ||
+            method.Parameters[2] is not { RefKind: RefKind.None, Type.SpecialType: SpecialType.System_Boolean } ||
+            method.Parameters[3] is not { RefKind: RefKind.Out, Type.SpecialType: SpecialType.System_Int32 } ||
+            method.Parameters[4] is not { RefKind: RefKind.Out, Type.SpecialType: SpecialType.System_Int32 } ||
+            method.Parameters[5] is not { RefKind: RefKind.Out, Type.SpecialType: SpecialType.System_Boolean })
+        { return false; }
+        var source = input.TypeArguments[0].SpecialType;
+        var destination = output.TypeArguments[0].SpecialType;
+        return source == SpecialType.System_Char && destination == SpecialType.System_Byte &&
+            CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Text.Encoder", _context.Compilation) ||
+            source == SpecialType.System_Byte && destination == SpecialType.System_Char &&
+            CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Text.Decoder", _context.Compilation);
     }
 
     // Enum.TryParse reads its span by value. A concrete enum or a type
