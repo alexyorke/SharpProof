@@ -1085,6 +1085,41 @@ public sealed class BlockerCensusTests
         Assert.That(labels, Is.EqualTo(new[] { "ContractBinding: UnsupportedTarget: " + expected }));
     }
 
+    [Test]
+    public void AwaitedAllocatorWithATypeDependentMessageLowers()
+    {
+        var (compilation, declaration) = Compile("""
+            using System.Runtime.InteropServices;
+            using System.Threading.Tasks;
+            [StructLayout(LayoutKind.Explicit, Size = 64)]
+            public unsafe struct Bucket
+            {
+                [FieldOffset(0)] public fixed long Entries[8];
+            }
+            public sealed class Allocator<T>
+            {
+                private static readonly string Message = typeof(T) != typeof(Bucket) ? string.Empty : "Full";
+                public async ValueTask<ulong> RecoverAsync()
+                {
+                    await Task.Yield();
+                    return (ulong)Message.Length;
+                }
+            }
+            public class Index
+            {
+                public async ValueTask Recover(Allocator<Bucket> allocator)
+                {
+                    await allocator.RecoverAsync().ConfigureAwait(false);
+                }
+            }
+            """);
+        compilation = compilation.WithOptions(compilation.Options.WithAllowUnsafe(true));
+        var token = TestContext.CurrentContext.CancellationToken;
+        Assert.That(compilation.GetDiagnostics(token).Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        var labels = BlockerCensus.Blockers(compilation, declaration, token);
+        Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
+    }
+
     // Lifted decimal increments remain unsupported.
     [TestCase("public static decimal? M(decimal? x) { x++; return x; }")]
     public void FloatingFaultsStillAbstain(string member)
