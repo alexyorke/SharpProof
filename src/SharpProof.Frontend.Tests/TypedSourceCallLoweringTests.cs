@@ -1517,6 +1517,25 @@ public sealed class TypedSourceCallLoweringTests
     }
 
     [Test]
+    public void ParsingAnOffsetFromUtf8ForwardsTheResultOnBothPaths()
+    {
+        using var subject = TypedProgramSubject.Create("""
+            bool Target(System.ReadOnlySpan<byte> s, System.IFormatProvider provider, out System.DateTimeOffset value)
+            {
+                if (s.Length <= 128)
+                {
+                    System.Span<char> chars = stackalloc char[128];
+                    var n = System.Text.Encoding.UTF8.GetChars(s, chars);
+                    return System.DateTimeOffset.TryParse(chars.Slice(0, n), provider, System.Globalization.DateTimeStyles.RoundtripKind, out value);
+                }
+                return System.DateTimeOffset.TryParse(System.Text.Encoding.UTF8.GetString(s), provider, System.Globalization.DateTimeStyles.RoundtripKind, out value);
+            }
+            """);
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+    }
+
+    [Test]
     public void ParsingTheDatePrefixChecksTheCutoffOnlyAfterSuccess()
     {
         using var subject = TypedProgramSubject.Create("""
