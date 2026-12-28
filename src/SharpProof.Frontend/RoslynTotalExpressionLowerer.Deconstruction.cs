@@ -11,8 +11,16 @@ internal sealed partial class RoslynTotalExpressionLowerer
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         var targets = CSharpOperationSemantics.FrameworkDeconstruction(operation);
-        if (targets.IsDefault || targets.Any(target => target is not IDiscardOperation && !TryStorage(target, out _)))
+        if (targets.IsDefault || targets.Any(target => target is not (IDiscardOperation or IArrayElementReferenceOperation) && !TryStorage(target, out _)))
         { return targets.IsDefault ? DeconstructCall(operation, block, depth) : null; }
+        if (targets.Any(static target => target is IArrayElementReferenceOperation))
+        {
+            return RootBody?.Invoke() == true && operation.Parent is IExpressionStatementOperation &&
+                targets.All(static target => target is IArrayElementReferenceOperation) &&
+                CSharpOperationSemantics.FrameworkTupleLiteral(operation.Value) is { } literal
+                ? LowerTupleLiteral(literal, block, depth + 1, targets, discardResult: true)
+                : null;
+        }
         if (targets.Any(static target => target is IParameterReferenceOperation))
         {
             var captures = _context.OwnerCapturedStorage(Spend, Calls);
@@ -38,6 +46,20 @@ internal sealed partial class RoslynTotalExpressionLowerer
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         var values = targets.IsDefault ? null : new IrTerm[targets.Length];
+        // Capture all target locations before evaluating any component. The
+        // array stores themselves check null and bounds after the right side.
+        if (!targets.IsDefault)
+        {
+            foreach (var target in targets)
+            {
+                if (target is not IArrayElementReferenceOperation element)
+                { continue; }
+                var targetLocation = PinArrayElementTarget(element, block);
+                if (!targetLocation.Classification.IsExact)
+                { return Approximate(tuple, targetLocation.Continuation, targetLocation.Classification.Abstention); }
+                block = targetLocation.Continuation;
+            }
+        }
         for (var i = 0; i < tuple.Elements.Length; i++)
         {
             var component = tuple.Elements[i];
@@ -52,7 +74,16 @@ internal sealed partial class RoslynTotalExpressionLowerer
         {
             for (var i = 0; i < targets.Length; i++)
             {
-                if (TryStorage(targets[i], out var storage))
+                if (targets[i] is IArrayElementReferenceOperation element)
+                {
+                    var store = ElementAccess(element, element, block, depth + 1, tupleElement: (tuple.Elements[i], values[i]));
+                    // Array targets occur only in standalone statements. The
+                    // final store completes the statement and its value is unused.
+                    if (!store.Classification.IsExact || i == targets.Length - 1)
+                    { return store; }
+                    block = store.Continuation;
+                }
+                else if (TryStorage(targets[i], out var storage))
                 { StoreLocal(targets[i], targets[i], storage, new(values[i], block, FrontendSubsetClassification.Exact)); }
             }
         }
