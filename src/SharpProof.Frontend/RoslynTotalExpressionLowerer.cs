@@ -431,8 +431,9 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                 SymbolEqualityComparer.Default.Equals(arrayCreation.Type, _context.Target.ReturnType) &&
                 CSharpOperationSemantics.HasFreshJaggedReturn(_context.Target)))
         { return LowerArrayCreation(operation, arrayCreation, block, depth); }
-        if (depth < 256 && operation is IArrayCreationOperation constantMatrix && CSharpOperationSemantics.IsConstantRectangularArray(constantMatrix))
-        { return AllocateValue(constantMatrix, block); }
+        if (depth < 256 && operation is IArrayCreationOperation initializedMatrix &&
+            CSharpOperationSemantics.IsSupportedRectangularArrayInitializer(initializedMatrix))
+        { return LowerRectangularArrayInitializer(initializedMatrix, block, depth); }
         if (depth < 256 && operation is IArrayCreationOperation
             {
                 Type: IArrayTypeSymbol { Rank: > 1 } matrix, Initializer: null
@@ -1064,23 +1065,19 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             if (!input.Classification.IsExact)
             { return Approximate(operation, input.Continuation, input.Classification.Abstention); }
             if (patternInput.Type?.SpecialType == SpecialType.System_String &&
-                input.Value.Type == _factory.StringType && isPattern.Pattern is IListPatternOperation stringList)
+                isPattern.Pattern is IListPatternOperation stringList &&
+                StringListWithTrailingSlice(stringList, input.Value, input.Continuation, depth + 1) is { } bound)
+            { return bound; }
+            if (BuiltInPattern(isPattern.Pattern, patternInput.Type!, input.Value, depth + 1, input.Continuation) is not { } matched)
+            { return Approximate(operation, input.Continuation, FrontendAbstention.UnsupportedOperationKind); }
+            var result = Capture(operation, new(matched, input.Continuation, FrontendSubsetClassification.Exact));
+            if (isPattern.Pattern is IListPatternOperation { DeclaredSymbol: ILocalSymbol designation } designatedList)
             {
-                if (stringList.DeclaredSymbol is ILocalSymbol { Type.SpecialType: SpecialType.System_String } local &&
-                    StringListPattern(stringList, input.Value, input.Continuation, depth + 1) is { } test)
-                {
-                    // The designation holds the original string, including its identity.
-                    var captured = Capture(operation, new(test, input.Continuation, FrontendSubsetClassification.Exact));
-                    BindPatternLocal(stringList, local, _factory.Conditional(captured.Value, input.Value,
-                        _factory.Null(_factory.StringType)), captured.Continuation);
-                    return captured;
-                }
-                if (StringListWithTrailingSlice(stringList, input.Value, input.Continuation, depth + 1) is { } bound)
-                { return bound; }
+                // A whole-list designation holds the original reference on a successful match.
+                BindPatternLocal(designatedList, designation, _factory.Conditional(result.Value, input.Value,
+                    _factory.Null(input.Value.Type)), result.Continuation);
             }
-            return BuiltInPattern(isPattern.Pattern, patternInput.Type!, input.Value, depth + 1, input.Continuation) is { } matched
-                ? Capture(operation, new(matched, input.Continuation, FrontendSubsetClassification.Exact))
-                : Approximate(operation, input.Continuation, FrontendAbstention.UnsupportedOperationKind);
+            return result;
         }
         if (depth < 256 && operation is IImplicitIndexerReferenceOperation stringLast &&
             CSharpOperationSemantics.IsLastStringIndex(stringLast))
@@ -3689,19 +3686,23 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (block is { } current && input.SpecialType == SpecialType.System_String && value.Type == _factory.StringType &&
             pattern is IListPatternOperation
             {
-                DeclaredSymbol: null, LengthSymbol: IPropertySymbol
+                LengthSymbol: IPropertySymbol
                 {
                     IsStatic: false, MetadataName: "Length", Parameters.Length: 0,
                     ContainingType.SpecialType: SpecialType.System_String, Type.SpecialType: SpecialType.System_Int32
                 }
-            } list)
+            } list && (list.DeclaredSymbol == null || list is
+            {
+                Parent: IIsPatternOperation, DeclaredSymbol: ILocalSymbol { Type.SpecialType: SpecialType.System_String }
+            }))
         { return StringListPattern(list, value, current, depth); }
 
         if (block is { } arrayBlock && input is IArrayTypeSymbol
             {
                 IsSZArray: true, ElementType.SpecialType: SpecialType.System_Int32 or SpecialType.System_Char
             } array &&
-            pattern is IListPatternOperation { DeclaredSymbol: null } arrayList &&
+            pattern is IListPatternOperation arrayList &&
+            (arrayList.DeclaredSymbol == null || arrayList is { Parent: IIsPatternOperation, DeclaredSymbol: ILocalSymbol }) &&
             _factory.GetTypeInfo(value.Type).ElementType == _context.Type(array.ElementType))
         { return IntegerArrayListPattern(arrayList, array.ElementType, value, arrayBlock, depth); }
 
