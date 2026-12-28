@@ -335,6 +335,7 @@ public sealed class BlockerCensusTests
     [TestCase("public static object Use(object[] x) => x; public static object M(object a) => Use(new object[] { a });", "(lowers exactly)")]
     [TestCase("public static object Use(params object[] x) => x; public static object M(object a) => Use(new object[] { a });", "(lowers exactly)")]
     [TestCase("public static double[,] M() => new double[,] { { 10, 11 }, { 12, 13 } };", "(lowers exactly)")]
+    [TestCase("public static double[,] M(double c, double s) => new[,] { { c, -s }, { s, c } };", "(lowers exactly)")]
     [TestCase("public static int[,] M() => new[,] { { 1, 2 }, { 3, 4 } };", "(lowers exactly)")]
     [TestCase("public static object M(int n) => new string[n, 2];", "(lowers exactly)")]
     [TestCase("public static double[,] M(int rows, int columns) { var matrix = new double[rows, columns]; matrix[0, 0] = 1; return matrix; }", "(lowers exactly)")]
