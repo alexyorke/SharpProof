@@ -649,7 +649,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             } arrayCapture when _expressions.AllowOpaqueCalls && IsRootBody() && _context.IsStoreTargetCapture(arrayCapture.Id) &&
                 (element.Syntax.Parent?.RawKind == (int)Microsoft.CodeAnalysis.CSharp.SyntaxKind.CoalesceAssignmentExpression &&
                     IsCoalescingArrayElement(element.Type) ||
-                    element.Type?.SpecialType == SpecialType.System_String &&
+                    element.Type?.SpecialType is SpecialType.System_String or SpecialType.System_Byte or SpecialType.System_Int32 &&
                     element.Syntax.Parent?.RawKind == (int)Microsoft.CodeAnalysis.CSharp.SyntaxKind.SimpleAssignmentExpression) &&
                 CSharpOperationSemantics.IsModeledElementAccess(element):
                 {
