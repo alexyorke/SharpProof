@@ -58,16 +58,21 @@ internal sealed partial class RoslynTotalExpressionLowerer
             ISimpleAssignmentOperation { IsRef: false, Target: IImplicitIndexerReferenceOperation store } => store,
             ICompoundAssignmentOperation { Target: IImplicitIndexerReferenceOperation append } compound
                 when CSharpOperationSemantics.IsStringAppend(compound) => append,
+            IIncrementOrDecrementOperation
+            {
+                OperatorMethod: null, IsLifted: false, Type.SpecialType: SpecialType.System_Int32,
+                Target: IImplicitIndexerReferenceOperation { Type.SpecialType: SpecialType.System_Int32 } increment
+            } => increment,
             IImplicitIndexerReferenceOperation read when IsElementValueUse(read) => read,
             _ => null
         };
-        if (fromEnd is { Type.SpecialType: SpecialType.System_String } target &&
+        if (fromEnd is { } target && (target.Type?.SpecialType == SpecialType.System_String || operation is IIncrementOrDecrementOperation) &&
             AllowOpaqueCalls && RootBody?.Invoke() != false && InConstructionInitializer?.Invoke() != true &&
             target.Argument is IUnaryOperation
             {
                 OperatorKind: UnaryOperatorKind.Hat, OperatorMethod: null,
                 Operand.ConstantValue: { HasValue: true, Value: int offset }
-            } && offset >= 0 && (operation is not ICompoundAssignmentOperation || offset == 1) &&
+            } && offset >= 0 && (operation is not (ICompoundAssignmentOperation or IIncrementOrDecrementOperation) || offset == 1) &&
             target.LengthSymbol is IPropertySymbol { GetMethod: { } length } &&
             target.IndexerSymbol is IPropertySymbol { GetMethod: { } getter, SetMethod: not null } item &&
             CSharpOperationSemantics.IsConcreteListStateMember(length) && CSharpOperationSemantics.IsConcreteListStateMember(getter))
@@ -169,22 +174,32 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var index = Pin(target.Argument, _factory.Binary(IrBinaryOperator.Subtract, count, _factory.Integer(offset)), block);
         var contents = ListField("value", _context.Type(property.Type));
         // The simple setter's bounds check follows its value. A compound
-        // assignment first invokes the getter, which can fail before the value.
+        // assignment or increment first invokes the getter.
+        IrTerm? postfix = null;
         TotalBodyValue next;
         if (operation is ISimpleAssignmentOperation assignment)
         { next = LowerBodyValue(assignment.Value, block, depth + 1); }
         else
         {
             var read = ListItem(property, target, owner, index, count, contents, null, block);
-            if (operation is not ICompoundAssignmentOperation compound)
+            if (operation is IImplicitIndexerReferenceOperation)
             { return read; }
             var old = Pin(target, read.Value, read.Continuation);
-            next = AppendString(compound, old, read.Continuation, depth);
+            if (operation is IIncrementOrDecrementOperation increment)
+            {
+                var rule = IncrementRule(increment, old, read.Continuation);
+                next = ApplyClassifiedRule(increment, rule, read.Continuation);
+                if (increment.IsPostfix)
+                { postfix = old; }
+            }
+            else
+            { next = AppendString((ICompoundAssignmentOperation)operation, old, read.Continuation, depth); }
         }
         if (!next.Classification.IsExact)
         { return Approximate(operation, next.Continuation, next.Classification.Abstention); }
         var stored = Pin(operation, next.Value, next.Continuation);
-        return ListItem(property, operation, owner, index, ListCount(owner), contents, stored, next.Continuation);
+        var write = ListItem(property, operation, owner, index, ListCount(owner), contents, stored, next.Continuation);
+        return postfix == null ? write : new(postfix, write.Continuation, write.Classification);
     }
 
     private TotalBodyValue ListItem(IPropertySymbol property, IOperation operation, IrTerm owner, IrTerm index,
