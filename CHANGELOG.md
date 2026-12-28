@@ -6,6 +6,11 @@ listing changes against an earlier one. Development history is in the Git log.
 
 ## Unreleased
 
+- An empty `[]` of a class declared in the source, or of a framework class
+  whose constructor has only optional or `params` parameters (such as
+  `JsonArray`), now lowers as an unknown constructor call. A source
+  constructor with preconditions is still refused.
+
 ### Soundness
 
 - Fixed a wrong proof: in a body with calls, what an exception filter observed
@@ -35,6 +40,9 @@ listing changes against an earlier one. Development history is in the Git log.
 
 ### Collections, arrays and tuples
 
+- A `ref` or `ref readonly` local bound once to an element of a
+  one-dimensional array of booleans, integers or enums lowers when it is only
+  read or assigned through.
 - In the body being verified, array collection expressions with struct,
   nullable or type-parameter elements, such as `T[] a = [x]`, lower with
   unknown contents.
