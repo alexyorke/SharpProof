@@ -999,10 +999,10 @@ class ToolingTests(unittest.TestCase):
                 $weight = 0
                 foreach ($case in $cases) {
                     if ($case.filter -in $filters) {
-                        $weight += Get-SharpProofPackageCaseSeconds $seconds $case.method
+                        $weight += Get-SharpProofPackageCaseMilliseconds $seconds $case.method
                     }
                 }
-                [pscustomobject]@{ filters = $filters; seconds = $weight } | ConvertTo-Json -Compress
+                [pscustomobject]@{ filters = $filters; milliseconds = $weight } | ConvertTo-Json -Compress
             }
         ''')
         result = self.pwsh("estimate.ps1")
@@ -1014,7 +1014,27 @@ class ToolingTests(unittest.TestCase):
         # Eight serial consumer builds should precede a 30-second worker shard.
         self.assertEqual(3, len(parts))
         for part in parts:
-            self.assertGreater(part["seconds"], 30)
+            self.assertGreater(part["milliseconds"], 30_000)
+
+    def test_package_partitions_start_large_worker_pools_while_smaller_shards_can_overlap(self):
+        self.copy("eng/scripts/SharpProof.PackagePartitions.ps1")
+        self.write("eng/scripts/order.ps1", '''
+            $ErrorActionPreference = 'Stop'
+            . "$PSScriptRoot/SharpProof.PackagePartitions.ps1"
+            $shards = @(
+                @{ Name = 'serial'; Slots = 1; EstimatedMilliseconds = 80000 }
+                @{ Name = 'half'; Slots = 2; EstimatedMilliseconds = 25000 }
+                @{ Name = 'wide'; Slots = 3; EstimatedMilliseconds = 13000 }
+                @{ Name = 'full'; Slots = 4; EstimatedMilliseconds = 90000 }
+            )
+            foreach ($partitioned in $true, $false) {
+                $ordered = @(Get-SharpProofOrderedPackageShards $shards 4 -Partitioned:$partitioned)
+                ($ordered | ForEach-Object { $_.Name }) -join ','
+            }
+        ''')
+        result = self.pwsh("order.ps1")
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(["full,wide,serial,half", "full,serial,half,wide"], result.stdout.splitlines())
 
     def test_package_shards_split_one_partition_listing_and_require_unique_ownership(self):
         self.copy("eng/scripts/SharpProof.PackagePartitions.ps1")
@@ -1068,10 +1088,13 @@ class ToolingTests(unittest.TestCase):
                 'SharpProof.Package.Test.SampleTests.RenamedMethod' = 5
                 'SharpProof.Package.Test.SampleTests.CustomCaseName' = 25
             }
-            $lookup = Get-SharpProofPackageCaseSeconds $weights 'SharpProof.Package.Test.SampleTests.RenamedMethod' 'SharpProof.Package.Test.SampleTests.CustomCaseName'
+            $method = 'SharpProof.Package.Test.SampleTests.RenamedMethod'
             [pscustomobject]@{
                 filters = @($cases | ForEach-Object { $_.filter })
-                lookup = $lookup
+                lookup = Get-SharpProofPackageCaseMilliseconds $weights $method 'SharpProof.Package.Test.SampleTests.CustomCaseName'
+                fallback = Get-SharpProofPackageCaseMilliseconds $weights $method
+                unlisted = Get-SharpProofPackageCaseMilliseconds $weights 'Unlisted'
+                unweighted = Get-SharpProofPackageCaseMilliseconds @{} 'Unlisted'
             } | ConvertTo-Json -Compress
         ''')
         result = self.pwsh("check_discovery.ps1")
@@ -1080,7 +1103,10 @@ class ToolingTests(unittest.TestCase):
         self.assertIn(r"FullyQualifiedName=SharpProof.Package.Test.SampleTests.MultiSafe\(0\)", data["filters"])
         self.assertIn(r"FullyQualifiedName=SharpProof.Package.Test.SampleTests.MultiSafe\(1\)", data["filters"])
         self.assertEqual(2, data["filters"].count("FullyQualifiedName~SharpProof.Package.Test.SampleTests.MultiQuoted"))
-        self.assertEqual(25, data["lookup"])
+        self.assertEqual(25_000, data["lookup"])
+        self.assertEqual(5_000, data["fallback"])
+        self.assertEqual(100, data["unlisted"])
+        self.assertEqual(1_000, data["unweighted"])
 
     def test_links_script_retries_only_transient_http_errors_even_with_unsupported_links(self):
         self.copy("eng/scripts/Test-SharpProofLinks.sh")
