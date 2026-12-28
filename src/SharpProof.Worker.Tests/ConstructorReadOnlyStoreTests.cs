@@ -29,6 +29,12 @@ public sealed class ConstructorReadOnlyStoreTests
             public int Size => size;
             public string Name => name;
         }
+        public sealed class Initialized
+        {
+            private readonly int size;
+            public Initialized() { size = 1; }
+            public int Size { get => size; init => size = value; }
+        }
         public sealed class Named
         {
             public Named(int id) { Id = id; }
@@ -74,6 +80,16 @@ public sealed class ConstructorReadOnlyStoreTests
     [TestCase("public static bool M() { Contract.Ensures(!Contract.Result<bool>()); return new Picked(true).On; }")]
     [TestCase("[DoesNotThrow] public static string M(string s) { return new Picked(s).Name; }")]
     public async Task ABranchingStoreProvesNothingFalse(string member)
+    {
+        System.ArgumentNullException.ThrowIfNull(member);
+        Assert.That(await OutcomeAsync(member), Is.Not.EqualTo(WorkerClaimOutcome.Proven));
+    }
+
+    // Neither the constructor's value nor any other is assumed past an `init` accessor's store.
+    [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == 1); return new Initialized { Size = x }.Size; }")]
+    [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == 0); return new Initialized { Size = x }.Size; }")]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 1); return new Initialized { Size = 2 }.Size; }")]
+    public async Task AnInitAccessorStoreProvesNothingFalse(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
         Assert.That(await OutcomeAsync(member), Is.Not.EqualTo(WorkerClaimOutcome.Proven));
