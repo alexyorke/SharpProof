@@ -969,7 +969,7 @@ internal sealed partial class RoslynTotalProgramLowerer
     private TotalBodyValue? BindSourceMember(IOperation invocation, IMethodSymbol method, IOperation? instance,
         ImmutableArray<IArgumentOperation> callArguments, IrBlockId block, int depth, IOperation? assigned,
         Func<IrBlockId, IrBlockId>? prelude, Func<IrTerm?>? constructedReceiver, ImmutableArray<IOperation> operands,
-        bool exactTarget, bool opaqueConstructor, bool awaited, bool expansionFailed)
+        bool exactTarget, bool opaqueConstructor, bool awaited, bool expansionFailed, bool opaqueTask = false)
     {
         // An awaited async callee runs its body; its value is the task's result.
         awaited = awaited && method.IsAsync;
@@ -1033,7 +1033,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         var unexpanded = writeBack == null && _expressions.AllowOpaqueCalls && _calls != null &&
             (!protectedInputs || references == null && !method.IsExtern) &&
             (expansionFailed
-                ? _calls.RunsUnexpandedAfterFailure(method, invocation, _context, instance, callArguments, references != null, readOnly != null, dispatchedReferences) ||
+                ? _calls.RunsUnexpandedAfterFailure(method, invocation, _context, instance, callArguments, references != null, readOnly != null, dispatchedReferences, opaqueTask) ||
                     readOnly == null && method.MethodKind == MethodKind.PropertyGet && CSharpOperationSemantics.IsComputingFieldGetter(method)
                 : _calls.RunsUnexpanded(method, invocation, _context, instance, callArguments, references != null, readOnly != null, dispatchedReferences));
         if (expansionFailed && !unexpanded)
@@ -1107,7 +1107,7 @@ internal sealed partial class RoslynTotalProgramLowerer
                     readOnlyArguments: opaqueConstructor ? unknownConstructorReads : readOnly != null,
                     copyResult: copyResult,
                     sharedReferences: opaqueConstructor && !unknownConstructorReads ? default : sharedArguments, awaited: awaited,
-                    detached: detached) &&
+                    detached: detached, opaqueTask: opaqueTask) &&
                 !(_expressions.AllowOpaqueCalls && writeBack == null && (
                     !opaqueConstructor && !awaited && references == null &&
                     _calls.TryPrepare(_context, method, instance, callArguments, out frame, out graph, assigned != null, contractOnly: true,
