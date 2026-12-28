@@ -315,6 +315,10 @@ public sealed class BlockerCensusTests
     [TestCase("public static bool M(System.DateTimeOffset? d) => d is System.DateTimeOffset x and { Year: > 1 };", "UnsupportedOperationKind: IsPattern of System_Boolean on nullable [and,declaration,property,recursive,relational]")]
     [TestCase("public readonly struct Value { public static implicit operator bool(in Value v) => false; } public static bool M(Value? x) => x == null || !x.Value;", "(lowers exactly)")]
     [TestCase("[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Explicit)] public readonly struct Value { [System.Runtime.InteropServices.FieldOffset(0)] public readonly int Number; public static implicit operator bool(in Value v) => v.Number != 0; } public static bool M(Value? x) => x == null || !x.Value;", "(lowers exactly)")]
+    [TestCase("public readonly struct Header { public static implicit operator string(Header value) => \"ok\"; } public class Request { public Header Host => default; } public static string M(Request r) => r?.Host;", "(lowers exactly)")]
+    [TestCase("public readonly struct Header { public static implicit operator string(Header value) => \"ok\"; } public class Request { public Header this[string key] => default; } public static string M(Request r) => r?[\"Host\"];", "(lowers exactly)")]
+    [TestCase("public readonly struct Header { public static implicit operator string(Header value) => \"ok\"; } public static string M(Header? h) => h;", "(lowers exactly)")]
+    [TestCase("public readonly struct Header { public static implicit operator string(Header value) => \"ok\"; } public class Request { public Header this[string key] => default; } public class Context { public Request Headers => default; } public static string M(Context c) => c?.Headers?[\"Host\"];", "(lowers exactly)")]
     // A type pattern over a reference names the kinds it is built from and an array it tests.
     [TestCase("public static bool M(object o) => o is string s;", "(lowers exactly)")]
     [TestCase("public static bool M(object o) => o is int[][] a;", "(lowers exactly)")]
