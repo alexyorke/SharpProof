@@ -26,6 +26,23 @@ public sealed class ArrayReceiverModelOwnershipTests
         Assert.That(subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true).IsExact, Is.EqualTo(expected));
     }
 
+    [TestCase("int Target(int n) { var matrix = new int[n, 2]; return n; }", true)]
+    [TestCase("int Target(int n) { var matrix = new string[2, n]; return n; }", true)]
+    [TestCase("int Target(int n) { var matrix = new int[n, 2, 3]; return n; }", false)]
+    [TestCase("int Target(int n) { var matrix = new decimal[n, 2]; return n; }", true)]
+    [TestCase("int Target(int n) { var matrix = new float[n, 2]; return n; }", true)]
+    [TestCase("double[,] Target(int rows, int columns) => new double[rows, columns];", true)]
+    [TestCase("int Target(int n) { var matrix = new System.Guid[n, 2]; return n; }", false)]
+    [TestCase("int Target(int n) { var matrix = new int[,] { { n } }; return n; }", false)]
+    [TestCase("int Target(int n) { var matrix = new int[System.Math.Abs(n), 2]; return n; }", false)]
+    [TestCase("int Target(int n) { var matrix = new int[2, System.Math.Abs(n)]; return n; }", false)]
+    public void RectangularArrayAdmissionRequiresTwoSupportedDimensions(string member, bool expected)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        Assert.That(subject.LowerSourceCalls(arrayModels: false, opaqueCalls: false).IsExact, Is.EqualTo(expected));
+    }
+
     [TestCase("int[][] Target(int n) => new int[n][];", true)]
     [TestCase("object[][] Target(int n) { return new object[n][]; }", true)]
     [TestCase("byte[][] Target(ushort[] input) { var rows = new byte[input.Length][]; return rows; }", true)]

@@ -137,6 +137,26 @@ public sealed class ArrayResizeLoweringTests
         Assert.That(throws.Any(static instruction => instruction.ExceptionKind == IrExceptionKind.ArgumentOutOfRange), Is.True);
     }
 
+    [TestCase("int Target<T>(T[] source) { var local = source; System.Array.Resize(ref local, 2); return local.Length; }")]
+    [TestCase("int Target<T>(Container<T> box) { System.Array.Resize(ref box.Items, 2); return box.Items.Length; } public class Container<T> { public T[] Items; }")]
+    [TestCase("int Target(Entry[] source) { var local = source; System.Array.Resize(ref local, 2); return local.Length; } public struct Entry { public int X; }")]
+    [TestCase("int Target(Container box) { System.Array.Resize(ref box.Items, 2); return box.Items.Length; } public class Container { public Entry[] Items; } public struct Entry { public object Value; }")]
+    [TestCase("int Target(float[] source) { var local = source; System.Array.Resize(ref local, 2); return local.Length; }")]
+    [TestCase("int Target(Container box) { System.Array.Resize(ref box.Items, 2); return box.Items.Length; } public class Container { public double[] Items; }")]
+    public void OpaqueCopiesRetainAnElementEffectWithoutInventingValues(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        var lowering = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var copy = lowering.Program.Blocks.Single(block =>
+            block.Name is { } name && subject.Factory.GetString(name) == "array-resize:copy");
+        var write = copy.Instructions.OfType<IrWriteInstruction>().Single();
+        Assert.That(write.Region, Is.EqualTo(IrWriteRegion.Element));
+        Assert.That(write.IsStore, Is.False);
+        Assert.That(write.Target, Is.Not.Null);
+    }
+
     [TestCase("void Target(int[] a) { System.Array.Resize(ref a, 1); }")]
     [TestCase("void Target() { System.Array.Resize(ref Values, 1); } static int[] Values;")]
     [TestCase("void Target(B b) { System.Array.Resize(ref b.Values, 1); } public struct B { public int[] Values; }")]
@@ -146,6 +166,7 @@ public sealed class ArrayResizeLoweringTests
     [TestCase("void Target() { var a = new int[1]; ref var alias = ref a; System.Array.Resize(ref alias, 2); }")]
     [TestCase("void Target() { int[][] a = null; System.Array.Resize(ref a, 1); }")]
     [TestCase("void Target() { decimal[] a = null; System.Array.Resize(ref a, 1); }")]
+    [TestCase("void Target() { int?[] a = null; System.Array.Resize(ref a, 1); }")]
     [TestCase("void Target() { int[] a = null; System.Array.Resize(ref a, 1); System.Func<int> f = () => a.Length; }")]
     [TestCase("void Target(int n) { int[] a = null; System.Array.Resize(ref a, __refvalue(__makeref(n), int)); }")]
     public void UnsupportedStorageElementsAndSizesKeepTheirRefusal(string member)

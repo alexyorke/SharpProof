@@ -261,11 +261,15 @@ internal sealed partial class RoslynTotalExpressionLowerer
             IRecursivePatternOperation recursive => recursive.DeclaredSymbol as ILocalSymbol,
             _ => null
         };
+        var canBind = declared == null || declared.RefKind == RefKind.None &&
+            RootClosure?.Captures.Contains(declared, SymbolEqualityComparer.Default) != true;
+        if (canBind && core is IRecursivePatternOperation propertyPattern && IsRecursivePatternCandidate(underlying, propertyPattern))
+        {
+            return CompleteRecursivePattern(operation, isPattern, propertyPattern, null, underlying, parts.Value, current, depth, parts.HasValue);
+        }
         var inner = NullablePattern(core, nullable, underlying, parts, depth + 1, top: true);
         var matched = inner == null ? null : negated ? Not(inner) : inner;
-        if (matched == null ||
-            declared != null && (declared.RefKind != RefKind.None ||
-                RootClosure?.Captures.Contains(declared, SymbolEqualityComparer.Default) == true))
+        if (matched == null || !canBind)
         { return Approximate(operation, current, FrontendAbstention.UnsupportedOperationKind); }
         if (declared != null)
         {
@@ -282,14 +286,19 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var operand = LowerBodyValue(input, block, depth + 1);
         if (!operand.Classification.IsExact)
         { return Approximate(operation, operand.Continuation, operand.Classification.Abstention); }
-        var underlying = nullable.TypeArguments[0];
+        var parts = UnknownNullableParts(operation, nullable.TypeArguments[0], operand.Continuation);
+        return NullablePatternValue(operation, pattern, nullable, nullable.TypeArguments[0], parts, operand.Continuation, depth);
+    }
+
+    private NullableParts UnknownNullableParts(IOperation operation, ITypeSymbol underlying, IrBlockId block)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         var hasValue = _context.Temporary(_factory.BooleanType);
         var value = _context.Temporary(_context.Type(underlying));
         // One approximated temporary for each fact, as the compiler artifact admits.
-        _builder!.Havoc(operand.Continuation, _context.Site(operation), IrHavocKind.Variables, IrHavocOrigin.Approximation, hasValue);
-        _builder.Havoc(operand.Continuation, _context.Site(operation), IrHavocKind.Variables, IrHavocOrigin.Approximation, value);
-        return NullablePatternValue(operation, pattern, nullable, underlying, new(_factory.Variable(hasValue), _factory.Variable(value)),
-            operand.Continuation, depth);
+        _builder!.Havoc(block, _context.Site(operation), IrHavocKind.Variables, IrHavocOrigin.Approximation, hasValue);
+        _builder.Havoc(block, _context.Site(operation), IrHavocKind.Variables, IrHavocOrigin.Approximation, value);
+        return new(_factory.Variable(hasValue), _factory.Variable(value));
     }
 
     // NullableBody sees every operation, so it captures nothing: a lambda over its
@@ -371,6 +380,15 @@ internal sealed partial class RoslynTotalExpressionLowerer
             case IPropertyReferenceOperation { Instance: { } instance, Property.Name: "HasValue" or "Value" } property when
                 CSharpOperationSemantics.ModeledNullableUnderlying(instance.Type) is { }:
                 return NullableProperty(operation, property, instance, block, depth);
+            case IPropertyReferenceOperation { Instance: { } instance, Property.Name: "Value" } when AllowOpaqueCalls &&
+                CompilerIdentityBridge.GetNullableUnderlyingType(instance.Type) is { SpecialType: SpecialType.System_IntPtr or SpecialType.System_UIntPtr } native:
+                {
+                    var operand = LowerBodyValue(instance, block, depth + 1);
+                    if (!operand.Classification.IsExact)
+                    { return Approximate(operation, operand.Continuation, operand.Classification.Abstention); }
+                    var parts = UnknownNullableParts(operation, native, operand.Continuation);
+                    return RequireNullableValue(operation, instance.Type!, parts, operand.Continuation);
+                }
             case IInvocationOperation { Instance: { } instance, TargetMethod.Name: "GetValueOrDefault" } invocation when
                 CSharpOperationSemantics.ModeledNullableUnderlying(instance.Type) is { } && invocation.Arguments.Length <= 1:
                 return NullableValueOrDefault(operation, invocation, instance, block, depth);
@@ -671,8 +689,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
                         : CSharpOperationSemantics.ConvertInteger(_factory, parts.Value, _factory.IntegerType, false).Value;
                     return Capture(member, new(_factory.Conditional(parts.HasValue, hash, _factory.Integer(0)), current, FrontendSubsetClassification.Exact));
                 };
-            case "ToString" when member.Arguments.IsEmpty:
-                return (parts, current) => NullableToString(member, underlying, parts, current);
+            case "ToString" when member.Arguments.IsEmpty && FormattedToString(underlying, _context.Compilation) is { } format:
+                return (parts, current) => NullableToString(member, underlying, format, parts, current);
             default:
                 return null;
         }
@@ -702,8 +720,9 @@ internal sealed partial class RoslynTotalExpressionLowerer
     }
 
     // "" without a value; "True" or "False" for bool; otherwise the value's
-    // ToString, which formats through the current culture: an unknown call.
-    private TotalBodyValue NullableToString(IInvocationOperation operation, ITypeSymbol underlying, NullableParts parts, IrBlockId block)
+    // ToString, which may use the current culture: an unknown call. Enums
+    // inherit the parameterless method from System.Enum.
+    private TotalBodyValue NullableToString(IInvocationOperation operation, ITypeSymbol underlying, IMethodSymbol format, NullableParts parts, IrBlockId block)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         var empty = _factory.String(string.Empty);
@@ -712,8 +731,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
             return Capture(operation, new(_factory.Conditional(parts.HasValue,
                 _factory.Conditional(parts.Value, _factory.String("True"), _factory.String("False")), empty), block, FrontendSubsetClassification.Exact));
         }
-        if (underlying.GetMembers("ToString").OfType<IMethodSymbol>().FirstOrDefault(method => method.Parameters.IsEmpty && !method.IsStatic) is not { } format)
-        { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
         var site = _context.Site(operation);
         var result = _context.Temporary(empty.Type);
         var present = _builder!.CreateBlock("nullable:format");

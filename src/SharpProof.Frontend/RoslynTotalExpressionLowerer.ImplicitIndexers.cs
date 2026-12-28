@@ -58,6 +58,39 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return EmitOpaqueCall(access, indexerMethod, callArgs.MoveToImmutable(), block, null, effects);
     }
 
+    // The receiver and its length determine the index before the value runs.
+    // The setter can fault after the value, even if it changed that length.
+    private TotalBodyValue? StringBuilderFromEndStore(ISimpleAssignmentOperation store, IImplicitIndexerReferenceOperation target,
+        IrBlockId block, int depth)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        if (!AllowOpaqueCalls || RootBody?.Invoke() == false || InConstructionInitializer?.Invoke() == true ||
+            target is not
+            {
+                Type.SpecialType: SpecialType.System_Char,
+                Argument: IUnaryOperation
+                {
+                    OperatorKind: UnaryOperatorKind.Hat, OperatorMethod: null,
+                    Operand.ConstantValue: { HasValue: true, Value: int offset }
+                },
+                LengthSymbol: IPropertySymbol { Name: "Length", GetMethod: { } length },
+                IndexerSymbol: IPropertySymbol { IsIndexer: true, SetMethod: { } setter }
+            } || offset < 0 || !CSharpOperationSemantics.IsBoundFrameworkType(target.Instance.Type, "System.Text.StringBuilder",
+                _context.Compilation ?? target.SemanticModel?.Compilation))
+        { return null; }
+        var receiver = LowerBodyValue(target.Instance, block, depth + 1);
+        if (!receiver.Classification.IsExact)
+        { return Approximate(store, receiver.Continuation, receiver.Classification.Abstention); }
+        receiver = Pin(target.Instance, receiver);
+        block = CheckReceiver(target, receiver.Value, receiver.Continuation);
+        var count = EmitOpaqueCall(target, length, [receiver.Value], block, null, IrOpaqueCallEffects.Reads);
+        var index = Pin(target.Argument, _factory.Binary(IrBinaryOperator.Subtract, count.Value, _factory.Integer(offset)), count.Continuation);
+        var value = LowerBodyValue(store.Value, count.Continuation, depth + 1);
+        if (!value.Classification.IsExact)
+        { return Approximate(store, value.Continuation, value.Classification.Abstention); }
+        return EmitOpaqueCall(store, setter, [receiver.Value, index, value.Value], value.Continuation, value.Value, IrOpaqueCallEffects.All);
+    }
+
     // `array[^n]` and `array[index]` on a one-dimensional array, where Roslyn
     // represents the element read as an IArrayElementReferenceOperation with a
     // System.Index operand.
@@ -135,6 +168,23 @@ internal sealed partial class RoslynTotalExpressionLowerer
         }
         destination.Add(Pin(source, lowered.Value, block));
         return true;
+    }
+
+    // C# promotes uint % int to long. Every successful remainder still fits
+    // in int, even with int.MinValue as divisor. Narrow only after evaluating
+    // the division, so a zero divisor faults before the array is checked.
+    private bool IsBoundedRemainderRead(IArrayElementReferenceOperation access)
+    {
+        access = RepositoryParameterGuard.NotNull(access, nameof(access));
+        return AllowOpaqueCalls && RootBody?.Invoke() == true && InConstructionInitializer?.Invoke() != true &&
+            access.ArrayReference.Type is IArrayTypeSymbol { IsSZArray: true } array &&
+            CSharpOperationSemantics.IsValueDomain(array.ElementType) &&
+            access.Indices.Length == 1 && access.Indices[0] is IBinaryOperation
+            {
+                OperatorKind: BinaryOperatorKind.Remainder, OperatorMethod: null, Type.SpecialType: SpecialType.System_Int64,
+                LeftOperand: IConversionOperation { IsImplicit: true, Operand.Type.SpecialType: SpecialType.System_UInt32 },
+                RightOperand: IConversionOperation { IsImplicit: true, Operand.Type.SpecialType: SpecialType.System_Int32 }
+            } && IsElementValueUse(access);
     }
 
     private bool IsElementValueUse(IOperation access)

@@ -15,6 +15,11 @@ public sealed class CapturedIndexerStoreTests
     [TestCase("int at; public int this[int i] { get => at; set => at = value * 10 + i; } public int M(bool a) { Contract.Ensures(Contract.Result<int>() == (a ? 13 : 23)); int i = 3; this[i] = a ? 1 : 2; return at; }")]
     // The index is read before the right-hand side changes it.
     [TestCase("public int M(Dictionary<int, int> d, bool a) { Contract.Ensures(Contract.Result<int>() == (a ? 2 : 1)); int i = 0; d[i++] = a && i++ == 1 ? 1 : 2; return i; }")]
+    [TestCase("public int M(string[] a, bool select) { Contract.Requires(a != null && a.Length > 0); Contract.Ensures(Contract.Result<int>() == (select ? 2 : 1)); int i = 0; a[i++] = select && i++ == 1 ? \"a\" : \"b\"; return i; }")]
+    [TestCase("[DoesNotThrow] public void M(string[] a, bool select) { Contract.Requires(a != null && a.Length > 0); int i = 0; a[i] = select && (i = -1) == -1 ? \"a\" : \"b\"; }")]
+    [TestCase("[DoesNotThrow] public void M(string[] a, bool select) { Contract.Requires(a != null && a.Length > 0); a[0] = select && (a = null) == null ? \"a\" : \"b\"; }")]
+    [TestCase("[AllowedExceptions(typeof(System.DivideByZeroException))] public void M(string[] a, int n) { Contract.Requires(a == null && n == 0); a[0] = 1 / n > 0 ? \"a\" : \"b\"; }")]
+    [TestCase("[AllowedExceptions(typeof(System.DivideByZeroException))] public void M(string[] a, int n) { Contract.Requires(a != null && a.Length == 0 && n == 0); a[0] = 1 / n > 0 ? \"a\" : \"b\"; }")]
     public async Task AnIndexerStoreWithABranchingValueIsStoredAfterTheBranches(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
@@ -28,6 +33,8 @@ public sealed class CapturedIndexerStoreTests
     [TestCase("int at; public int this[int i] { get => at; set => at = value; } public int M(bool a) { Contract.Ensures(Contract.Result<int>() == 1); this[0] = a ? 1 : 2; return at; }")]
     [TestCase("[DoesNotThrow] public void M(Dictionary<int, int> d, bool a) { d[0] = a ? 1 : 2; }")]
     [TestCase("[EnforcePure] public void M(Dictionary<int, int> d, bool a) { d[0] = a ? 1 : 2; }")]
+    [TestCase("[EnforcePure] public void M(string[] a, bool x) { Contract.Requires(a != null && a.Length > 0); a[0] = x ? \"a\" : \"b\"; }")]
+    [TestCase("[DoesNotThrow] public void M(string[] a, bool x) { a[0] = x ? \"a\" : \"b\"; }")]
     public async Task AnIndexerStoreWithABranchingValueIsNotMoreThanItIs(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);

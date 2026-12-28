@@ -6,6 +6,11 @@ namespace SharpProof.Frontend.Test;
 public sealed class SpanElementAndFloatingLoweringTests
 {
     [TestCase("void Target(System.Span<double> s, int i) { s[i] = 1; }")]
+    [TestCase("void Target(System.Span<byte> s, byte b) { s[^1] = b; }")]
+    [TestCase("void Target(System.Span<byte> s, byte b) { s[^1] |= b; }")]
+    [TestCase("byte Target(System.Span<byte> s, byte b) => s[^1] |= b;")]
+    [TestCase("void Target(System.Span<byte> s, byte[] bytes) { System.MemoryExtensions.CopyTo(bytes, s); s[^1] = checked((byte)bytes.Length); }")]
+    [TestCase("void Target(Writer w) { w.Written[^1] |= 8; } public sealed class Writer { public System.Span<byte> Written => new byte[4]; }")]
     [TestCase("void Target(System.Span<double> s, int i, bool b) { s[i] = b ? 1 : 2; }")]
     [TestCase("void Target(System.Span<string> s, int i) { s[i] ??= \"a\"; }")]
     [TestCase("int Target(System.Span<int> s, int i) { s[i] += 2; ++s[i]; return s[i]++; }")]
@@ -20,6 +25,10 @@ public sealed class SpanElementAndFloatingLoweringTests
     [TestCase("float[] Target() => new[] { +2f, 0f, 0f, 0f, -1f, 0f, 0f, 0f, -1f };")]
     [TestCase("float[] Target() => new[] { float.NaN, float.PositiveInfinity, -0f };")]
     [TestCase("bool Target(double x) { x += 1; x++; return -x < +x; }")]
+    [TestCase("double? Target(double? x) { x += 1.0; return x; }")]
+    [TestCase("double? Target(double? x, double y) { x *= y; x -= y; return x; }")]
+    [TestCase("float? Target(float? x, float? y) { float? result = x; result %= y; return result; }")]
+    [TestCase("double? Target(double? x, bool flag) { checked { x /= flag ? 0.0 : 1.0; } return x; }")]
     // Lean's single-variable risk parity path and PdfSharpCore's dash pattern.
     [TestCase("double[] Target() => new double[] { 1d };")]
     [TestCase("double[] Target() => new double[] { 3, 3 };")]
@@ -44,6 +53,10 @@ public sealed class SpanElementAndFloatingLoweringTests
     [TestCase("void Target(int n) { System.Span<char> s = n < 128 ? stackalloc char[n] : new char[n]; }")]
     [TestCase("void Target(bool b) { System.Span<byte> s = stackalloc byte[b ? 4 : 8]; }")]
     [TestCase("int Target() => Make(); private static int Make() { System.Span<byte> s = stackalloc byte[4]; return 1; }")]
+    [TestCase("double[,] Target() => new double[,] { { 1, 2 }, { 3, 4 } };")]
+    [TestCase("float[,] Target() => new float[,] { { 1f, 2f } };")]
+    [TestCase("int[,] Target() => new[,] { { 1, 2 }, { 3, 4 } };")]
+    [TestCase("string[,] Target() => new string[,] { { \"first\", null } };")]
     public void SpanElementsAndFloatingOperatorsLower(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
@@ -71,15 +84,21 @@ public sealed class SpanElementAndFloatingLoweringTests
     [TestCase("bool Target(nint x) => (double)(int)x is > 1;")]
     [TestCase("bool Target(double x) => x is double v;")]
     [TestCase("double[] Target(nint x) => new double[] { 1d, (int)x };")]
-    [TestCase("double[,] Target() => new double[,] { { 1d, 2d } };")]
+    [TestCase("double[,] Target(double x) => new double[,] { { 1d, x } };")]
     [TestCase("float[] Target(nint x) => new float[] { 1f, (int)x };")]
-    [TestCase("float[,] Target() => new float[,] { { 1f, 2f } };")]
+    [TestCase("float[,,] Target() => new float[,,] { { { 1f, 2f } } };")]
+    [TestCase("int[,] Target() => new int[,] { { 1, 2 }, { 3, System.Console.Read() } };")]
     [TestCase("void Target(System.Span<int> s) { N(s[0]); } private static void N(in int x) { }")]
     [TestCase("void Target(System.Span<int> s) { N(in s[0]); } private static void N(in int x) { }")]
     [TestCase("ref int Target(System.Span<int> s) => ref s[0];")]
     [TestCase("ref readonly int Target(System.ReadOnlySpan<int> s) => ref s[0];")]
     // A stack buffer with a length or an element that does not lower.
     [TestCase("void Target(nint x) { System.Span<byte> s = stackalloc byte[(int)x]; }")]
+    [TestCase("void Target(System.Span<byte> s, byte b) { s[^2] = b; }")]
+    [TestCase("void Target(System.Span<byte> s, int i) { s[^i] |= 8; }")]
+    [TestCase("void Target(System.Span<int> s, int i) { s[^1] = i; }")]
+    [TestCase("void Target(System.Span<byte> s, byte b) { s[^1] += b; }")]
+    [TestCase("void Target(System.Span<byte> s, nint n) { s[^1] = (byte)n; }")]
     [TestCase("void Target(nint x) { System.Span<int> s = stackalloc int[] { (int)x }; }")]
     // A stack buffer with a length or an element that does not lower.
     [TestCase("void Target(nint x) { System.Span<byte> s = stackalloc byte[(int)x]; }")]

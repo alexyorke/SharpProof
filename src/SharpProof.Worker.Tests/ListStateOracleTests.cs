@@ -38,6 +38,9 @@ public sealed class ListStateOracleTests
     [TestCase("var data = new System.Collections.Generic.List<string>(); data.Add(\"a\"); data[^1] += data[0] = \"b\"; return data[0] == \"ab\" ? 1 : 0;")]
     [TestCase("var data = new System.Collections.Generic.List<string>(); data.Add(\"a\"); var original = data; var other = new System.Collections.Generic.List<string>(); other.Add(\"b\"); data[^1] += (data = other)[0]; return original[0] == \"ab\" && other[0] == \"b\" ? 1 : 0;")]
     [TestCase("var data = new System.Collections.Generic.List<decimal>(); return data.Count;")]
+    [TestCase("var data = new System.Collections.Generic.List<object>(); var value = new object(); data.Add(null); data[^1] = value; return object.ReferenceEquals(data[0], value) ? 1 : 0;")]
+    [TestCase("var data = new System.Collections.Generic.List<int>() { 1, 3 }; data[^2] = data[^1]; return data[0] * 10 + data[1];")]
+    [TestCase("var data = new System.Collections.Generic.List<object>(); var value = new object(); data.Add(null); var original = data; var other = new System.Collections.Generic.List<object>(); other.Add(value); data[^1] = (data = other)[0]; return object.ReferenceEquals(original[0], value) ? 1 : 0;")]
     [TestCase("var data = new System.Collections.Generic.List<string>(); data.Add(\"a\"); data.Add(\"b\"); return (data[^2] = data[^1]) == \"b\" && data[0] == \"b\" ? 1 : 0;")]
     [TestCase("var data = new System.Collections.Generic.List<string>(); data.Add(\"a\"); var original = data; var other = new System.Collections.Generic.List<string>(); other.Add(\"b\"); data[^1] = (data = other)[0]; return original[0] == \"b\" ? 1 : 0;")]
     [TestCase("var data = new System.Collections.Generic.List<string>(); int zero = 0; try { data[^1] = (1 / zero).ToString(); } catch (System.DivideByZeroException) { return 1; } return 0;")]
@@ -45,6 +48,11 @@ public sealed class ListStateOracleTests
     [TestCase("var data = new System.Collections.Generic.List<int>(); data.Add(17); var alias = data; data[0] = (data = new System.Collections.Generic.List<int>()).Count; return alias[0];")]
     [TestCase("var data = new System.Collections.Generic.List<int>(); data.Add(17); data.Add(29); int index = 0; data[index++] = (index = 0) + 31; return data[0] * 100 + data[1];")]
     [TestCase("var data = new System.Collections.Generic.List<int>() { 2, 3 }; return data.Count * 100 + data[0] + data[1];")]
+    [TestCase("var data = new System.Collections.Generic.List<int>() { 2, 3 }; return data[^1]++ * 100 + data[0] * 10 + data[1];")]
+    [TestCase("var data = new System.Collections.Generic.List<int>() { 2, 3 }; return --data[^1] * 100 + data[0] * 10 + data[1];")]
+    [TestCase("var data = new System.Collections.Generic.List<int>() { int.MaxValue }; return unchecked(++data[^1]);")]
+    [TestCase("var data = new System.Collections.Generic.List<int>() { int.MaxValue }; try { checked { data[^1]++; } } catch (System.OverflowException) { return data[0]; } return 0;")]
+    [TestCase("var data = new System.Collections.Generic.List<int>() { 4 }; int i = 0; var result = (i++ == 0 ? data : null)[^1]++; return result * 100 + i * 10 + data[0];")]
     public void NormalStateAndEvaluationOrderAgreeWithCompiledRuntime(string body)
     {
         ArgumentNullException.ThrowIfNull(body);
@@ -77,6 +85,8 @@ public sealed class ListStateOracleTests
     [TestCase("data[-1] = 23; return 0;")]
     [TestCase("data[1] = 23; return 0;")]
     [TestCase("return data[int.MaxValue];")]
+    [TestCase("var empty = new System.Collections.Generic.List<object>(); empty[^1] = new object(); return 0;")]
+    [TestCase("var empty = new System.Collections.Generic.List<int>(); return empty[^1]++;")]
     [TestCase("var empty = new System.Collections.Generic.List<string>(); int zero = 0; empty[^1] += (1 / zero).ToString(); return 0;")]
     [TestCase("var empty = new System.Collections.Generic.List<string>(); empty[^1] = \"x\"; return 0;")]
     [TestCase("var items = new System.Collections.Generic.List<string>(); items.Add(\"x\"); items[^0] = \"y\"; return 0;")]

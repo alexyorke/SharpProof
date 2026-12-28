@@ -59,6 +59,22 @@ public sealed class ReferenceArrayInitializerLoweringTests
         Assert.That(instructions.OfType<IrAllocationInstruction>().Count(static allocation => allocation.Length != null), Is.GreaterThanOrEqualTo(1));
     }
 
+    [TestCase("System.Collections.IEnumerable Target(byte[] bytes) => new[] { bytes };")]
+    [TestCase("System.Collections.IEnumerable Target(object value) { if (value is byte[] bytes) return new[] { bytes }; return new[] { value }; }")]
+    [TestCase("System.Collections.IEnumerable Target(object value) { if (value is byte[] bytes) return new[] { bytes }; return value is string s ? new[] { s } : value as System.Collections.IEnumerable ?? new[] { value }; }")]
+    [TestCase("System.Collections.IEnumerable Target(int[] a, int[] b) { return new[] { a, b }; }")]
+    public void AReturnedJaggedEnumerableStoresEachRow(string member)
+    {
+        using var subject = TypedProgramSubject.Create(member);
+        var lowered = LowerAsVerified(subject);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var writes = lowered.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrWriteInstruction>();
+        Assert.That(writes.Any(write => write.Region == IrWriteRegion.Element), Is.True);
+    }
+
+    [TestCase("System.Collections.IEnumerable Target(int[] a) { var rows = new[] { a }; return rows; }")]
+    [TestCase("System.Collections.IEnumerable Target(int[,] a) => new[] { a };")]
+    [TestCase("System.Collections.IEnumerable Target(int[][] a) => new[] { a };")]
     [TestCase("int Target(int a) { var x = new object[][] { new object[1] }; return x.Length; }")]
     [TestCase("int Target(int a) { var x = new object[] { __refvalue(__makeref(a), int) }; return x.Length; }")]
     [TestCase("int Target(int a) { var x = new object[,] { { a, a } }; return x.Length; }")]
@@ -103,6 +119,28 @@ public sealed class ReferenceArrayInitializerLoweringTests
         var lowering = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
         Assert.That(lowering.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>(), Is.Empty);
+    }
+
+    [Test]
+    public void CompositeDisposableConstructorReceivesTheFreshArrayAfterBothCalls()
+    {
+        const string source = """
+            public interface IFilter { System.IDisposable Disable<T>() where T : class; }
+            public sealed class Composite : System.IDisposable
+            {
+                private readonly System.IDisposable[] _items;
+                public Composite(System.IDisposable[] items) { _items = items; }
+                public void Dispose() { foreach (var item in _items) item.Dispose(); }
+            }
+            """;
+        using var subject = TypedProgramSubject.Create(
+            "System.IDisposable Target(IFilter filter) => new Composite(new[] { filter.Disable<string>(), filter.Disable<object>() });",
+            source);
+        var lowered = LowerAsVerified(subject);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        Assert.That(instructions.OfType<IrWriteInstruction>().Count(static write => write.Region == IrWriteRegion.Element), Is.EqualTo(2));
+        Assert.That(instructions.OfType<IrCallInstruction>().Count(), Is.GreaterThanOrEqualTo(2));
     }
 
     [TestCase(false)]
