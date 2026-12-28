@@ -1599,6 +1599,19 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
     }
 
+    [TestCase("System.Buffers.OperationStatus Target(System.ReadOnlySpan<byte> input, System.Span<byte> output, out int consumed, out int written) => System.Buffers.Text.Base64.DecodeFromUtf8(input, output, out consumed, out written);", true)]
+    [TestCase("System.Buffers.OperationStatus Target(System.ReadOnlySpan<byte> input, System.Span<byte> output, out int count) => System.Buffers.Text.Base64.EncodeToUtf8(input, output, out count, out count);", false)]
+    [TestCase("System.Buffers.OperationStatus Target(System.Span<byte> buffer, int length, out int count) => System.Buffers.Text.Base64.EncodeToUtf8InPlace(buffer, length, out count);", true)]
+    [TestCase("System.Buffers.OperationStatus Target(System.Span<byte> buffer, out int count) => System.Buffers.Text.Base64.DecodeFromUtf8InPlace(buffer, out count);", true)]
+    [TestCase("bool Target(System.ReadOnlySpan<char> input, out int count) => System.Buffers.Text.Base64.IsValid(input, out count);", true)]
+    public void Base64UsesValidatedByteCountOutputs(string member, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+    }
+
     [TestCase("bool Target(System.Span<byte> buffer, int value, out int count) => System.Buffers.Text.Utf8Formatter.TryFormat(value, buffer, out count);", true)]
     [TestCase("bool Target(byte[] buffer, decimal value, out int count) => System.Buffers.Text.Utf8Formatter.TryFormat(value, buffer, out count);", true)]
     [TestCase("bool Target(System.Span<byte> buffer, System.Guid value, out int count) => System.Buffers.Text.Utf8Formatter.TryFormat(value, buffer, out count, new System.Buffers.StandardFormat('D'));", true)]
@@ -1628,6 +1641,55 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
     }
 
+    [TestCase("void Target(System.Text.Encoder encoder, System.ReadOnlySpan<char> chars, System.Span<byte> bytes, bool flush, out bool done) => encoder.Convert(chars, bytes, flush, out _, out _, out done);", true)]
+    [TestCase("void Target(System.Text.Decoder decoder, System.ReadOnlySpan<byte> bytes, System.Span<char> chars, int[] counts) => decoder.Convert(bytes, chars, true, out counts[0], out _, out _);", false)]
+    [TestCase("void Target(System.Text.Decoder decoder, System.ReadOnlySpan<byte> bytes, System.Span<char> chars, out int count) => decoder.Convert(bytes, chars, true, out count, out count, out _);", false)]
+    [TestCase("""
+            void Target(System.Text.Encoder encoder, System.ReadOnlySpan<char> chars, System.Buffers.IBufferWriter<byte> writer,
+                bool flush, out long bytesUsed, out bool completed)
+            {
+                long total = 0;
+                do
+                {
+                    int size = chars.Length <= 1024
+                        ? encoder.GetByteCount(chars, flush)
+                        : encoder.GetByteCount(chars.Slice(0, 1024), flush: false);
+                    var buffer = writer.GetSpan(size);
+                    encoder.Convert(chars, buffer, flush, out int consumed, out int written, out completed);
+                    chars = chars.Slice(consumed);
+                    writer.Advance(written);
+                    total += written;
+                } while (!chars.IsEmpty);
+                bytesUsed = total;
+            }
+            """, true)]
+    [TestCase("""
+            void Target(System.Text.Decoder decoder, System.ReadOnlySpan<byte> bytes, System.Buffers.IBufferWriter<char> writer,
+                bool flush, out long charsUsed, out bool completed)
+            {
+                long total = 0;
+                do
+                {
+                    int size = bytes.Length <= 1024
+                        ? decoder.GetCharCount(bytes, flush)
+                        : decoder.GetCharCount(bytes.Slice(0, 1024), flush: false);
+                    var buffer = writer.GetSpan(size);
+                    decoder.Convert(bytes, buffer, flush, out int consumed, out int written, out completed);
+                    bytes = bytes.Slice(consumed);
+                    writer.Advance(written);
+                    total += written;
+                } while (!bytes.IsEmpty);
+                charsUsed = total;
+            }
+            """, true)]
+    public void TextConversionRequiresDistinctOutputStorage(string member, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+    }
+
     [Test]
     public void ParsingAnOffsetFromUtf8ForwardsTheResultOnBothPaths()
     {
@@ -1645,6 +1707,34 @@ public sealed class TypedSourceCallLoweringTests
             """);
         var lowered = LowerClaim(subject);
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+    }
+
+    [TestCase("bool Target(System.DateTimeOffset value, System.Span<byte> bytes, out int count) => value.TryFormat(bytes, out count, \"yyyy-MM-dd'T'HH:mm:ss.FFFFFFFzzz\", System.Globalization.CultureInfo.InvariantCulture);", true)]
+    [TestCase("bool Target(System.DateTime value, System.Span<char> chars, System.ReadOnlySpan<char> format, System.IFormatProvider provider, out int written) => value.TryFormat(chars, out written, format, provider);", true)]
+    [TestCase("bool Target(System.DateTimeOffset value, System.Span<char> chars) => value.TryFormat(chars, out _);", true)]
+    [TestCase("bool Target(System.DateTime value, System.Span<byte> bytes, int[] counts) => value.TryFormat(bytes, out counts[0]);", false)]
+    [TestCase("bool Target(System.TimeSpan value, System.Span<char> chars, out int count) => value.TryFormat(chars, out count);", false)]
+    [TestCase("""
+            bool Target(System.DateTime value, int kind, System.Span<byte> bytes, out int bytesWritten)
+            {
+                var format = kind switch
+                {
+                    0 => value.Kind == System.DateTimeKind.Utc
+                        ? "yyyy-MM-dd'T'HH:mm:ss.FFFFFFF'Z'"
+                        : "yyyy-MM-dd'T'HH:mm:ss.FFFFFFFzzz",
+                    1 => "yyyy-MM-dd",
+                    2 => "HH:mm:ss.FFFFFFF",
+                    _ => "yyyy-MM-dd'T'HH:mm:ss.FFFFFFF"
+                };
+                return value.TryFormat(bytes, out bytesWritten, format, System.Globalization.CultureInfo.InvariantCulture);
+            }
+            """, true)]
+    public void TimestampFormattingRequiresReadonlyFrameworkReceivers(string member, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
     }
 
     [Test]
@@ -1684,6 +1774,34 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("bool Target(System.ReadOnlySpan<char> span, out int value) => System.Enum.TryParse(span, out value);", false)]
     [TestCase("bool Target(System.ReadOnlySpan<char> span, System.DayOfWeek[] values) { try { return System.Enum.TryParse(span, out values[0]); } catch { return false; } }", false)]
     public void ParsingAnEnumFromACharacterSpanRequiresAnEnumOutput(string member, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+    }
+
+    [TestCase("bool Target(System.ReadOnlySpan<char> payload, byte[] buffer, out int length) => System.Convert.TryFromBase64Chars(payload, buffer, out length);", true)]
+    [TestCase("""
+        int Target(System.ReadOnlySpan<char> payload)
+        {
+            byte[] buffer = null;
+            try
+            {
+                buffer = System.Buffers.ArrayPool<byte>.Shared.Rent((payload.Length / 4 * 3) + 3);
+                if (!System.Convert.TryFromBase64Chars(payload, buffer, out var length)) return 0;
+                return length;
+            }
+            finally
+            {
+                if (buffer != null) System.Buffers.ArrayPool<byte>.Shared.Return(buffer);
+            }
+        }
+        """, true)]
+    [TestCase("bool Target(string payload, System.Span<byte> buffer, out int length) => System.Convert.TryFromBase64String(payload, buffer, out length);", true)]
+    [TestCase("bool Target(System.ReadOnlySpan<char> payload, System.Span<byte> buffer) { try { return System.Convert.TryFromBase64Chars(payload, buffer, out _); } catch { return false; } }", true)]
+    [TestCase("bool Target(string payload, System.Span<byte> buffer, int[] lengths) => System.Convert.TryFromBase64String(payload, buffer, out lengths[0]);", false)]
+    public void Base64ConversionsUseValidatedByteCountStorage(string member, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(member);
         using var subject = TypedProgramSubject.Create(member);
@@ -1852,7 +1970,8 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("Read(1, grid: null)", "int[][]? grid = null", false)]
     [TestCase("Read(1, new int[0][])", "int[][]? grid = null", false)]
     [TestCase("Read(1, new int[0, 0])", "int[,]? grid = null", true)]
-    [TestCase("Read(1, new int[0, 0, 0])", "int[,,]? grid = null", false)]
+    [TestCase("Read(1, new int[0, 0, 0])", "int[,,]? grid = null", true)]
+    [TestCase("Read(1, new System.Guid[0, 0, 0])", "System.Guid[,,]? grid = null", false)]
     [TestCase("Read(1, default)", "int[][]? grid = null", false)]
     [TestCase("Read(1, count: 2)", "int[][]? grid = null, int count = 0", true)]
     [TestCase("Read(1, null)", "int[][]? grid", false)]

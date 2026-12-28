@@ -69,6 +69,18 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             CSharpOperationSemantics.IsScalar(underlying) || underlying?.SpecialType == SpecialType.System_Double;
     }
 
+    private static bool IsBranchingArrayStore(IArrayElementReferenceOperation element)
+    {
+        element = RepositoryParameterGuard.NotNull(element, nameof(element));
+        var vector = element.ArrayReference.Type is IArrayTypeSymbol { IsSZArray: true };
+        if (element.Syntax.Parent?.RawKind == (int)Microsoft.CodeAnalysis.CSharp.SyntaxKind.CoalesceAssignmentExpression)
+        { return vector && IsCoalescingArrayElement(element.Type); }
+        var underlying = CompilerIdentityBridge.GetNullableUnderlyingType(element.Type);
+        return element.Syntax.Parent?.RawKind == (int)Microsoft.CodeAnalysis.CSharp.SyntaxKind.SimpleAssignmentExpression &&
+            (vector && element.Type?.SpecialType == SpecialType.System_String ||
+                CSharpOperationSemantics.IsScalar(underlying) || CSharpOperationSemantics.IsFloatingPoint(underlying));
+    }
+
     private bool IsRootBody()
     {
         return _calls?.IsRoot(_context.Target) != false;
@@ -636,22 +648,12 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 when _expressions.IsImplicitThis(thisCapture.Value) && _mergedCaptures?.Contains(thisCapture.Id) != true:
                 _context.RecordThisCapture(thisCapture.Id);
                 return block;
-            // A branching store holds the original array and index. A
+            // A branching store holds the original array and all indices. A
             // coalescing store reads the location immediately. A simple
             // assignment checks it only after the right-hand side runs.
-            case IFlowCaptureOperation
-            {
-                Value: IArrayElementReferenceOperation
-                {
-                    ArrayReference.Type: IArrayTypeSymbol { IsSZArray: true },
-                    Indices.Length: 1
-                } element
-            } arrayCapture when _expressions.AllowOpaqueCalls && IsRootBody() && _context.IsStoreTargetCapture(arrayCapture.Id) &&
-                (element.Syntax.Parent?.RawKind == (int)Microsoft.CodeAnalysis.CSharp.SyntaxKind.CoalesceAssignmentExpression &&
-                    IsCoalescingArrayElement(element.Type) ||
-                    element.Type?.SpecialType == SpecialType.System_String &&
-                    element.Syntax.Parent?.RawKind == (int)Microsoft.CodeAnalysis.CSharp.SyntaxKind.SimpleAssignmentExpression) &&
-                CSharpOperationSemantics.IsModeledElementAccess(element):
+            case IFlowCaptureOperation { Value: IArrayElementReferenceOperation element } arrayCapture
+                when _expressions.AllowOpaqueCalls && IsRootBody() && _context.IsStoreTargetCapture(arrayCapture.Id) &&
+                IsBranchingArrayStore(element) && CSharpOperationSemantics.IsModeledElementAccess(element):
                 {
                     var location = _expressions.PinArrayElementTarget(element, block);
                     if (!location.Classification.IsExact)

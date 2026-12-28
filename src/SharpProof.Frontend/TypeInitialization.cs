@@ -566,6 +566,15 @@ internal static class TypeInitialization
                         (typeCompare.OperatorMethod == null || CSharpOperationSemantics.IsBoundFrameworkType(typeCompare.OperatorMethod.ContainingType, "System.Type", _compilation)) &&
                         IsAdmittedTypeOf(leftType, owner, constructor) && IsAdmittedTypeOf(rightType, owner, constructor):
                     return InitializationEffect.FreshValues;
+                // Both possible strings must be safe even when the comparison
+                // depends on a type argument of the class being initialized.
+                case IConditionalOperation
+                {
+                    Type.SpecialType: SpecialType.System_String,
+                    Condition: IBinaryOperation { LeftOperand: ITypeOfOperation, RightOperand: ITypeOfOperation } condition
+                } choice when !immutableValues:
+                    return Max(Value(condition, owner, constructor),
+                        Max(Value(choice.WhenTrue, owner, constructor), Value(choice.WhenFalse, owner, constructor)));
                 // `typeof(A).IsAssignableFrom(typeof(B))` queries CLR type
                 // hierarchy metadata without running type initializers or user code.
                 case IInvocationOperation
@@ -681,7 +690,35 @@ internal static class TypeInitialization
         // `typeof` of a type that always loads.
         private bool IsLoadedTypeOf(ITypeOfOperation typeOf)
         {
-            return IsLoadedType(typeOf.TypeOperand);
+            return IsLoadedType(typeOf.TypeOperand) ||
+                typeOf.TypeOperand is INamedTypeSymbol structure && IsSingleLongBuffer(structure);
+        }
+
+        // A single fixed long buffer occupies the whole explicit layout.
+        // It contains no managed references and cannot overlap another field.
+        private bool IsSingleLongBuffer(INamedTypeSymbol structure)
+        {
+            if (structure is not
+                {
+                    TypeKind: TypeKind.Struct, IsGenericType: false, IsRecord: false, IsRefLikeType: false,
+                    ContainingType: null, Interfaces.IsEmpty: true
+                } || !IsSource(structure) || !Spend() || structure.GetAttributes().Length != 1)
+            { return false; }
+            var layout = structure.GetAttributes()[0];
+            if (!CSharpOperationSemantics.IsBoundFrameworkType(layout.AttributeClass, "System.Runtime.InteropServices.StructLayoutAttribute", _compilation) ||
+                layout.ConstructorArguments.Length != 1 || layout.ConstructorArguments[0].Value is not 2 ||
+                layout.NamedArguments.Length != 1 || layout.NamedArguments[0] is not { Key: "Size", Value.Value: int size })
+            { return false; }
+            var fields = structure.GetMembers().OfType<IFieldSymbol>().Where(static field => !field.IsStatic).ToArray();
+            if (fields.Length != 1 || fields[0] is not
+                {
+                    IsFixedSizeBuffer: true, FixedSize: > 0 and <= 8192,
+                    Type: IPointerTypeSymbol { PointedAtType.SpecialType: SpecialType.System_Int64 }
+                } buffer || size != buffer.FixedSize * sizeof(long) || buffer.GetAttributes().Length != 1)
+            { return false; }
+            var offset = buffer.GetAttributes()[0];
+            return CSharpOperationSemantics.IsBoundFrameworkType(offset.AttributeClass, "System.Runtime.InteropServices.FieldOffsetAttribute", _compilation) &&
+                offset.ConstructorArguments.Length == 1 && offset.ConstructorArguments[0].Value is 0 && offset.NamedArguments.IsEmpty;
         }
 
         // A type that loading cannot reject: one of the core library, or a

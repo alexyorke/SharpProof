@@ -25,6 +25,8 @@ public sealed class BaseConstructorChainAdmissionTests
         public class Below : OverException { }
         public class Finalizer { ~Finalizer() { } }
         public class AfterFinalizer : Finalizer { }
+        public class UnderFinalizer : Finalizer { public UnderFinalizer() { } }
+        public class UnderMetadata : System.EventArgs { public UnderMetadata() { } }
         public class WithOwnFinalizer : Root { ~WithOwnFinalizer() { } }
         public record class Rec { }
         public record class RecLeaf : Rec { }
@@ -128,10 +130,12 @@ public sealed class BaseConstructorChainAdmissionTests
 
     [TestCase("Derived", true)]
     [TestCase("Leaf", true)]
-    [TestCase("OwnInitializer", false)]
-    [TestCase("Delegating", false)]
+    [TestCase("OwnInitializer", true)]
+    [TestCase("Delegating", true)]
+    [TestCase("UnderMetadata", false)]
+    [TestCase("UnderFinalizer", false)]
     [TestCase("OnPrimary", false)]
-    public void DirectGraphsCanRunSourceBaseCallsButNotSeparateInitializers(string name, bool expected)
+    public void DirectGraphsRetainTheSourceConstructorCall(string name, bool expected)
     {
         var token = TestContext.CurrentContext.CancellationToken;
         var constructor = Type(name).InstanceConstructors.Single(static method => method.Parameters.IsEmpty);
