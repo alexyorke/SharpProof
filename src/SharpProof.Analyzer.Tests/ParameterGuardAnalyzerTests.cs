@@ -119,6 +119,32 @@ public sealed class ParameterGuardAnalyzerTests
             Is.EqualTo(ImmutableArray.Create("Parameter 'text' has no explicit guard")));
     }
     [Test]
+    public async Task OnlyRejectingBranchesAndValidationArgumentsGuardTheirInputs()
+    {
+        const string source = """
+            public static class Sample
+            {
+                public static int Read(string first, string second, string third, string fourth)
+                {
+                    var alias = first;
+                    var copy = alias;
+                    var result = 0;
+                    if (fourth != null) result++;
+                    if (copy == null || second == null) return -1;
+                    Require(copy, third);
+                    return result;
+                }
+                private static void Require(string left, string right)
+                {
+                    if (left == null || right == null) throw new System.ArgumentException();
+                }
+            }
+            """;
+        Assert.That(Messages(await Analyze(source, validateCompilation: true)),
+            Is.EqualTo(ImmutableArray.Create("Parameter 'fourth' has no explicit guard")));
+    }
+
+    [Test]
     public async Task PrivateMethodsAndLocalFunctionsAreNotBoundaries()
     {
         const string source = """
@@ -485,8 +511,9 @@ public sealed class ParameterGuardAnalyzerTests
     [Test]
     public async Task InstanceValidationIsRecognizedAndLambdasAreExempt()
     {
+        // An empty struct would be exempt before the receiver check runs.
         const string source = """
-            public readonly struct Item { public void Validate() { } }
+            public sealed class Item { public void Validate() { } }
             public static class Sample
             {
                 public static Item Read(Item value) { value.Validate(); return value; }
@@ -494,7 +521,7 @@ public sealed class ParameterGuardAnalyzerTests
             }
             """;
 
-        Assert.That(await Analyze(source), Is.Empty);
+        Assert.That(await Analyze(source, validateCompilation: true), Is.Empty);
     }
     [Test]
     public async Task NumericChecksDistinguishUncheckedAndTotalDispatchFromUnsafeOperations()

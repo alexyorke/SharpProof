@@ -7,32 +7,67 @@ internal static class ResourceBoundsDiagnostics
     internal static void Register(CompilationStartAnalysisContext context)
     {
         context = RepositoryParameterGuard.ValidateInitialized(context, context.Compilation is null, nameof(context), "Value must be initialized.");
-        context.RegisterSyntaxNodeAction(Analyze, SyntaxKind.MethodDeclaration);
+        // Registering even a no-op node action makes Roslyn walk declarations.
+        // SP0060 is opt-in and its effective severity is constant within a tree.
+        var options = context.Compilation.Options;
+        var enabledByDefault = options.SpecificDiagnosticOptions.TryGetValue("SP0060", out var severity) &&
+            severity is not (ReportDiagnostic.Suppress or ReportDiagnostic.Default);
+        var enabledTrees = new HashSet<SyntaxTree>(ReferenceComparer<SyntaxTree>.Instance);
+        var treeCount = 0;
+        foreach (var tree in context.Compilation.SyntaxTrees)
+        {
+            context.CancellationToken.ThrowIfCancellationRequested();
+            treeCount++;
+            if (IsEnabled(tree, options.SyntaxTreeOptionsProvider, context.Options.AnalyzerConfigOptionsProvider,
+                enabledByDefault, context.CancellationToken))
+            {
+                enabledTrees.Add(tree);
+            }
+        }
+        if (enabledTrees.Count == 0)
+        {
+            return;
+        }
+        if (enabledTrees.Count == treeCount)
+        {
+            context.RegisterSyntaxNodeAction(Analyze, SyntaxKind.MethodDeclaration);
+            return;
+        }
+        context.RegisterSyntaxNodeAction(nodeContext =>
+        {
+            if (enabledTrees.Contains(nodeContext.Node.SyntaxTree))
+            {
+                Analyze(nodeContext);
+            }
+        }, SyntaxKind.MethodDeclaration);
+    }
+
+    private static bool IsEnabled(SyntaxTree tree, SyntaxTreeOptionsProvider? treeOptions,
+        AnalyzerConfigOptionsProvider options, bool enabledByDefault, CancellationToken cancellationToken)
+    {
+        const string key = "dotnet_diagnostic.SP0060.severity";
+        // Compiler hosts consume diagnostic severities into the syntax-tree
+        // provider; they need not retain those reserved keys in generic options.
+        if (treeOptions is not null &&
+            (treeOptions.TryGetDiagnosticValue(tree, "SP0060", cancellationToken, out var treeSeverity) ||
+                treeOptions.TryGetGlobalDiagnosticValue("SP0060", cancellationToken, out treeSeverity)))
+        {
+            return treeSeverity is not (ReportDiagnostic.Suppress or ReportDiagnostic.Default);
+        }
+        if (options.GetOptions(tree).TryGetValue(key, out var configured) ||
+            options.GlobalOptions.TryGetValue(key, out configured))
+        {
+            return configured.Equals("suggestion", StringComparison.OrdinalIgnoreCase) ||
+                configured.Equals("warning", StringComparison.OrdinalIgnoreCase) ||
+                configured.Equals("error", StringComparison.OrdinalIgnoreCase) ||
+                configured.Equals("silent", StringComparison.OrdinalIgnoreCase);
+        }
+        return enabledByDefault;
     }
 
     private static void Analyze(SyntaxNodeAnalysisContext context)
     {
         context = RepositoryParameterGuard.ValidateInitialized(context, context.Node is null, nameof(context), "Value must be initialized.");
-        var options = context.Options.AnalyzerConfigOptionsProvider;
-        var key = "dotnet_diagnostic.SP0060.severity";
-        var enabled = context.Compilation.Options.SpecificDiagnosticOptions.TryGetValue("SP0060", out var severity) &&
-            severity is not (ReportDiagnostic.Suppress or ReportDiagnostic.Default);
-        // Compiler hosts consume diagnostic severities into the syntax-tree
-        // provider; they need not retain those reserved keys in generic options.
-        if (context.Compilation.Options.SyntaxTreeOptionsProvider is { } treeOptions &&
-            (treeOptions.TryGetDiagnosticValue(context.Node.SyntaxTree, "SP0060", context.CancellationToken, out var treeSeverity) ||
-                treeOptions.TryGetGlobalDiagnosticValue("SP0060", context.CancellationToken, out treeSeverity)))
-        { enabled = treeSeverity is not (ReportDiagnostic.Suppress or ReportDiagnostic.Default); }
-        else if (options.GetOptions(context.Node.SyntaxTree).TryGetValue(key, out var configured) ||
-            options.GlobalOptions.TryGetValue(key, out configured))
-        {
-            enabled = configured.Equals("suggestion", StringComparison.OrdinalIgnoreCase) ||
-                configured.Equals("warning", StringComparison.OrdinalIgnoreCase) ||
-                configured.Equals("error", StringComparison.OrdinalIgnoreCase) ||
-                configured.Equals("silent", StringComparison.OrdinalIgnoreCase);
-        }
-        if (!enabled)
-        { return; }
         var declaration = (MethodDeclarationSyntax)context.Node;
         AnalyzeBoundDeclaration(context, context.SemanticModel.GetDeclaredSymbol(declaration, context.CancellationToken));
     }
