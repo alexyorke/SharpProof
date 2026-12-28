@@ -129,6 +129,7 @@ public sealed class BlockerCensusTests
     [TestCase("public static async System.Threading.Tasks.Task<int> M(System.Threading.Tasks.Task<int> t) { return await t.ConfigureAwait(false) + 1; }", "(lowers exactly)")]
     [TestCase("public sealed class Client { private static readonly System.DateTimeOffset Epoch = new(2015, 1, 1, 0, 0, 0, System.TimeSpan.Zero); public async System.Threading.Tasks.Task ConnectAsync() { } } public static async System.Threading.Tasks.Task M(Client client) { await client.ConnectAsync(); }", "(lowers exactly)")]
     [TestCase("[System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(System.Runtime.CompilerServices.PoolingAsyncValueTaskMethodBuilder))] public static async System.Threading.Tasks.ValueTask M() { await System.Threading.Tasks.Task.Yield(); }", "(lowers exactly)")]
+    [TestCase("[System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(System.Runtime.CompilerServices.PoolingAsyncValueTaskMethodBuilder))] static async System.Threading.Tasks.ValueTask Core() { } public static async System.Threading.Tasks.Task M() { await Core(); }", "(lowers exactly)")]
     [TestCase("public static async System.Threading.Tasks.Task<dynamic> M() { await System.Threading.Tasks.Task.Yield(); return null!; }", "(lowers exactly)")]
     [TestCase("public static async System.Threading.Tasks.Task<int[][]> M() { await System.Threading.Tasks.Task.Yield(); return null!; }", "(lowers exactly)")]
     [TestCase("public static async System.Threading.Tasks.Task<int[][][]> M() { await System.Threading.Tasks.Task.Yield(); return null!; }", "ContractBinding: UnsupportedTarget: async result of array")]
@@ -189,6 +190,8 @@ public sealed class BlockerCensusTests
     [TestCase("public sealed class H { public H? Next; } public static void M(H h, H v) { h.Next ??= v; }", "(lowers exactly)")]
     [TestCase("public static string M(string[] a, int i, string s) => a[i] ??= s;", "(lowers exactly)")]
     [TestCase("public static string M(string[] a, int i) => (uint)i < (uint)a.Length ? (a[i] ??= i.ToString()) : i.ToString();", "(lowers exactly)")]
+    [TestCase("public static string M(System.DayOfWeek? level) => level.ToString();", "(lowers exactly)")]
+    [TestCase("public enum Level : byte { A, B } public static string M(Level? level) => level.ToString().ToUpper();", "(lowers exactly)")]
     [TestCase("public sealed class H { public H? Next { get; set; } } public static void M(H h, H v) { h.Next ??= v; }", "(lowers exactly)")]
     [TestCase("public sealed class H { public H? Next; } public struct S { public H? Next; } public static void M(S s, H v) { s.Next ??= v; }", "UnsupportedOperationKind: CoalesceAssignment of class to field of a struct value")]
     [TestCase("public sealed class H { public static H? Shared; } public static void M(H v) { H.Shared ??= v; }", "(lowers exactly)")]
@@ -280,6 +283,7 @@ public sealed class BlockerCensusTests
     [TestCase("public static string[] M(string s) => s.Split('/', '\\\\');", "(lowers exactly)")]
     [TestCase("public static string[] M(string s) => s.Split('-', ':');", "(lowers exactly)")]
     [TestCase("public static string[] M(string s, char a, char b) => s.Split(a, b);", "(lowers exactly)")]
+    [TestCase("public static void M(System.Text.StringBuilder result, char c) { if (result.Length > 0 && result[^1] is ' ') result[^1] = c; if (result.Length > 1 && result[^2] is ',') { result[^2] = c; result.Length -= 1; } }", "(lowers exactly)")]
     [TestCase("public static void M(System.Collections.Generic.List<string> pieces, string element) { pieces[^1] += element; }", "(lowers exactly)")]
     [TestCase("public readonly System.Collections.Generic.List<int> EnvDraws = []; public int EntryDraws; public void M() { if (EnvDraws.Count > 0) EnvDraws[^1]++; else EntryDraws++; }", "(lowers exactly)")]
     [TestCase("public static string[] M(string[] lines, string suffix) { lines[^1] += suffix; return lines; }", "(lowers exactly)")]
@@ -875,6 +879,36 @@ public sealed class BlockerCensusTests
             public static class C
             {
                 public static string[] M(Policy[] data) => data.SelectMany({{lambdaSource}}).ToArray();
+            }
+            """;
+        var (compilation, declaration) = Compile(source);
+        var token = TestContext.CurrentContext.CancellationToken;
+        Assert.That(compilation.GetDiagnostics(token).Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        var lambda = declaration.DescendantNodes().OfType<SimpleLambdaExpressionSyntax>().Single();
+        var labels = BlockerCensus.Blockers(compilation, lambda, token);
+        Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
+    }
+
+    [TestCase("states.SelectMany(s => new[] { s.Entry, s.Exit })")]
+    [TestCase("keys.SelectMany(k => new[] { new Request(k, 1), new Request(k, 2) })")]
+    public void SelectManyLambdaReturnsItsFreshReferenceArrayAsAnEnumerable(string expression)
+    {
+        ArgumentNullException.ThrowIfNull(expression);
+        var source = $$"""
+            using System.Linq;
+            public interface IActivity { }
+            public class State
+            {
+                public IActivity Entry { get; set; }
+                public IActivity Exit { get; set; }
+            }
+            public class Request
+            {
+                public Request(int key, int number) { }
+            }
+            public static class C
+            {
+                public static object M(State[] states, int[] keys) => {{expression}};
             }
             """;
         var (compilation, declaration) = Compile(source);

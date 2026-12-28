@@ -1,79 +1,110 @@
 # OSS audit coverage gaps
 
-The [500 pinned repositories](tests/oss-corpus/README.md) are part of SharpProof through [#845](https://github.com/alexyorke/SharpProof/pull/845). Every submodule commit matches the manifest. The audit checks C# product code once per target framework. A declaration lowers exactly when the frontend accounts for the whole body. Purity requires a separate verdict.
+SharpProof lowers **2,632,195 of 3,285,399 declarations (80.12%)** exactly across [500 pinned repositories](tests/oss-corpus/README.md). The [inventory](#all-reported-reasons) lists all 3,784 remaining reasons, including 1,035 seen just once. Exact lowering accounts for the whole body. Purity requires a separate verdict.
 
 ## Scope and changes reviewed
 
-The analyzer matches [master at `c11da3a97`](https://github.com/alexyorke/SharpProof/commit/c11da3a97872fcd6f2b66288fcd2185fda67a73c). The audit covers all target frameworks of the pinned C# projects. It ran in [GitHub Actions](https://github.com/alexyorke/SharpProof/actions/runs/52194439103) on that commit plus the three extraction fixes below, which change no analyzer code. One shard of 127 lost its connection while pulling the SDK image and passed on its second attempt. Changes merged after `c11da3a97` are not reflected. The [audit status](docs/audit-status.md) describes an earlier run.
+The [full audit](https://github.com/alexyorke/SharpProof/actions/runs/52194439103) and [retry of shards 057 and 077](https://github.com/alexyorke/SharpProof/actions/runs/52207652513) used the analyzer from [`c11da3a97`](https://github.com/alexyorke/SharpProof/commit/c11da3a97872fcd6f2b66288fcd2185fda67a73c) with [Linux extraction fixes](https://github.com/alexyorke/SharpProof/compare/c11da3a97...a9c249132). All 500 submodule commits match the [manifest](tests/oss-corpus/sources.json). Each target framework counts separately.
 
-Since the previous inventory at `d96300075`, 35,259 more declarations lower exactly, and the number of declarations is unchanged. This is the difference between the totals. The declarations were not compared one by one, so the run does not show that every previously exact result was retained. The largest gains are 21,739 constructors, 9,942 methods, 1,836 accessors and 1,022 lambdas. 525 of the 627 destructors now lower exactly.
+[The extraction fixes in #1045](https://github.com/alexyorke/SharpProof/pull/1045) preserve generated sources when a later build skips compilation, let four repositories create Git snapshots inside the Linux build container, and make a restrictive `rusttext` source file readable by the audit.
 
-The constructor refusal for member initializers fell from 19,313 to 6, the refusal for `: this(...)` chains fell from 7,286 to none, and the async anonymous function refusal fell from 10,014 to none. Some bodies now expose a more specific blocker: field initializer inventory is new at 3,228, field initializer stores rose from 376 to 1,425, and the capture or nested function refusal rose from 144,566 to 153,744.
+A follow-up audit ran the first 100 repositories in manifest order on [`eb5bdfff7`](https://github.com/alexyorke/SharpProof/commit/eb5bdfff7cd96fc9394dfdf89c47a640e2255b87). The figures below use its 96 complete reports with identical declaration sets. The other 404 repositories retain the full audit results, including `garnet`, `ilspy`, `kavita` and `restsharp`, whose cached inputs differed. Later merges require another replay.
 
-The audit compiler reported zero errors, missing inputs, missing references and analyzer exceptions. The extraction needed three fixes first:
+| Measurement | Exact | Incomplete | Distinct reasons |
+| --- | ---: | ---: | ---: |
+| [Previous full inventory](https://github.com/alexyorke/SharpProof/blob/386a7458e/GAPS.md) | 2,594,608 | 690,791 | 3,794 |
+| All 500 at `c11da3a97` | 2,629,867 | 655,532 | 3,789 |
+| After 96 matching replays | 2,632,195 | 653,204 | 3,784 |
 
-- A later build that found a project up to date replaced its dump with one that had no generator output, which left 4,453 compile errors in the audit's own compilation.
-- The four repositories that need a git snapshot could not create one on a Linux host.
-- One `rusttext` input was copied with a mode the audit could not read.
+Since the previous full inventory, 37,587 declarations gained exact coverage and none lost it. The comparison matched all declarations by repository, project and framework, file, line, method name and kind. It preserved duplicate entries and normalized the NuGet cache directory.
 
-Three entries exceeded the ten-second audit limit: a constructor in `DSharpPlus` (`DiscordEmoji.EmojiUtils.cs`, line 18), `TryComputeFast` in `OoplesFinance.StockIndicators` and `CreateCatalogMaps` in `Nop.Web`. They were not replayed in isolation.
+The new inventory drops 90 reasons and adds 80. A further 25,874 declarations remained incomplete but reported different reasons. For example, the earlier audit refused 7,286 constructors that chain through `this(...)` and 10,014 async anonymous functions at entry. Neither entry restriction appears in the new reports. A fix can expose another operation in the same body. The table shows the most frequent transitions for declarations with one reason in each audit.
+
+| Previous reason | Remaining reason | Declarations |
+| --- | --- | ---: |
+| `ContractBinding: UnsupportedTarget: async anonymous function` | `UnsupportedCallable: captures state or nests a function` | 8,879 |
+| `UnsupportedCallable: constructor of a type with member initializers` | `UnsupportedControlFlow: field initializer inventory` | 3,228 |
+| `UnsupportedCallable: constructor of a type with member initializers` | `UnsupportedControlFlow: field initializer store` | 1,006 |
+| `UnsupportedCallable: constructor of a type with member initializers` | `UnsupportedControlFlow: field initializer UnsupportedOperationKind` | 889 |
+| `UnsupportedCallable: constructor that calls this(...)` | `UnsupportedOperationKind: call source class instance [same-type]` | 567 |
+
+The follow-up compared 1,919,963 declarations. It found 2,328 more exact results and no losses. The table groups the largest gains by the only reason the first pass reported.
+
+| Previous sole reason | Newly exact declarations |
+| --- | ---: |
+| `UnsupportedOperationKind: SimpleAssignment of type parameter to property source explicit` | 346 |
+| `UnsupportedOperationKind: CollectionExpression of class [empty]` | 289 |
+| `UnsupportedOperationKind: ArrayCreation of array [initializer,struct elements]` | 276 |
+| `UnsupportedOperationKind: SimpleAssignment of struct to property source auto` | 269 |
+| `UnsupportedOperationKind: SimpleAssignment of type parameter to property source auto` | 252 |
 
 ## Remaining frontend work
 
-- **Callables and storage.** Model shared captured variables, nested functions, expression trees and constructors of derived classes. Direct analysis of a constructor or lambda has its own admission rules.
-- **Type initialization.** The largest operation refusals are source static calls on types with initializers, followed by reads of source static fields. Field initializer inventory and stores now block constructors.
-- **Signatures and control flow.** Handle pointer types and pointer parameters, dynamic signatures and operations, async return types and async struct members. Distinguish unsupported signatures from declarations without bodies.
-- **Effects and mutation.** Track compound updates on struct storage, properties and fields, source calls through dispatch or by-reference arguments, and atomic calls. Model array initializers and element writes by element type.
-- **Expressions.** Resolve the individual conversions, patterns, framework calls, operators, and string operations in the inventory. A generic label can hide the specific operand or callee, so use the original entry to reproduce that case.
-- **Analysis limits.** Trace work exhaustion separately from the audit timer. Replaying an entry in isolation can distinguish a slow analysis from a refusal that persists across runs.
+These are the most common reasons reported alone on methods with bodies. A method can still encounter another blocker after the first one clears.
+
+| Sole reason | Methods | Repositories |
+| --- | ---: | ---: |
+| `UnsupportedOperationKind: call source class static [type-initializer]` | 13,710 | 247 |
+| `UnsupportedOperationKind: field source class static` | 7,598 | 230 |
+| `UnsupportedOperationKind: AnonymousFunction` | 5,418 | 309 |
+| `UnsupportedOperationKind: call source class instance [type-initializer]` | 4,302 | 149 |
+| `UnsupportedOperationKind: new source class` | 4,108 | 179 |
+| `UnsupportedOperationKind: property source class static` | 4,049 | 160 |
+
+Of the 653,204 incomplete declarations, 173,809 have no body. These comprise 124,485 methods and 49,324 other declarations.
+
+For bodies outside ordinary methods, the most common blockers are captured state or nested functions (153,744), derived constructors (85,885) and expression trees (33,734).
+
+Beyond the leading reasons, the inventory still includes pointer and dynamic signatures, async return types, compound writes through fields and properties, and by-reference calls. For initialization failures, check whether the type initializer runs before a static call and which field initializer the constructor reaches. For array failures, check the element type and whether the failure occurs during construction or a later write.
 
 ## Selected methods
 
-The [500-method gate](tests/SharpProof.Gates/Corpus/README.md) samples four libraries. The snapshot at `c11da3a97` has 52 proven methods, 52 refuted methods and 396 unknowns. The two tuple conversions in #862 (`OSS0230` and `OSS0263`) now reach effect analysis and remain unknown. Array collection expressions with type-parameter elements lower, so `OSS0201` is Refuted.
+The separate [500-method gate](tests/SharpProof.Gates/Corpus/verdicts-by-source.md) samples four libraries. The [snapshot at `2e73eb9a9`](https://github.com/alexyorke/SharpProof/blob/2e73eb9a905dafa5bd15814b2a2f4733ebcfa016/tests/SharpProof.Gates/Corpus/expected.canonical.snapshot) records 52 proven, 53 refuted and 395 unknown methods. The table counts only unknowns.
 
-| Remaining diagnostic | Methods | Work to investigate |
+| Diagnostic | Methods | Examples to investigate |
 | --- | ---: | --- |
-| `SP0002` | 317 | Resolve observable effects, including mutations of fresh arrays, escape, disposal, locks, and cached state. Inspect `OSS0308`, `OSS0229` and `OSS0326`. |
-| `SP0047 UnsupportedOperationKind` | 68 | Trace the first refusing operation. The examples below identify constructs present in the affected bodies. |
-| `SP0047 UnsupportedTarget` | 9 | Support by-reference signatures for generic graph and collection references (`OSS0008`, `OSS0009`, `OSS0012`, `OSS0095`, `OSS0096`, `OSS0104`), generic `out TValue` (`OSS0212`) and `ref long` overrides (`OSS0470`, `OSS0471`). |
-| `SP0047 UnsupportedControlFlow` | 1 | Reproduce the nested graph enumeration, `continue` and early returns in `OSS0171` (`BellmanFordShortestPaths._checkOptimalityConditions`). |
-| `SP0047 EntryInitialization` | 1 | Account for the declaring type's dictionary initializer in `OSS0479` (`IcelandicNumberToWordsConverter.IsAndSplitNeeded`). |
+| `SP0002` | 317 | Observable effects and whether fresh state escapes (`OSS0308`, `OSS0229`, `OSS0326`). |
+| `SP0047 UnsupportedOperationKind` | 67 | Locate the first unsupported operation in the method body (`OSS0018`, `OSS0035`, `OSS0203`, `OSS0475`). |
+| `SP0047 UnsupportedTarget` | 9 | By-reference parameters and overrides (`OSS0008`, `OSS0009`, `OSS0012`, `OSS0095`, `OSS0096`, `OSS0104`, `OSS0212`, `OSS0470`, `OSS0471`). |
+| `SP0047 UnsupportedControlFlow` | 1 | Nested enumeration and early returns in `BellmanFordShortestPaths._checkOptimalityConditions` (`OSS0171`). |
+| `SP0047 TypeInitializer` | 1 | The dictionary initializer on `IcelandicNumberToWordsConverter` (`OSS0479`). |
 
-The operation diagnostic names a broad category. These cases give starting points for smaller reproductions.
+The following cases still report `UnsupportedOperationKind`. Each example identifies a construct to inspect in the affected body.
 
-- Generic null checks and comparisons (`OSS0018`, `OSS0019`), multidimensional array elements (`OSS0035`), class construction into array slots (`OSS0082`, `OSS0163`).
-- Source calls with `out` arguments (`OSS0083`, `OSS0164`), `Array.Resize` on a field inside exception handling (`OSS0145`) and calls with reference arguments (`OSS0475`, `OSS0485`).
-- Property and declaration patterns in switches (`OSS0203`, `OSS0283`), nullable equality and construction (`OSS0226`), and switch defaults returning cached interfaces or throwing (`OSS0360`, `OSS0397`).
-- Delegate invocation and closure capture (`OSS0234`, `OSS0235`, `OSS0237`, `OSS0272`, `OSS0293`), method groups (`OSS0405`), reflection and callbacks (`OSS0422`).
-- Static caches, interface dispatch and struct calls (`OSS0301`, `OSS0313`, `OSS0328`, `OSS0358`, `OSS0392`, `OSS0406`, `OSS0420`, `OSS0434`).
-- Culture-sensitive formatting, interpolation and `StringBuilder` (`OSS0385`, `OSS0403`, `OSS0447`, `OSS0449`, `OSS0455`), floating-point arithmetic and casts (`OSS0426`, `OSS0461`), struct iteration and concatenation in loops (`OSS0466`, `OSS0499`).
+- Check graph comparisons and null tests (`OSS0018`, `OSS0019`).
+- Trace construction into array slots and calls with `out` arguments (`OSS0082`, `OSS0163`, `OSS0083`, `OSS0164`).
+- Inspect pattern matching in switches and nullable equality (`OSS0203`, `OSS0283`, `OSS0226`).
+- Trace captured variables, method groups and callbacks (`OSS0234`, `OSS0235`, `OSS0237`, `OSS0272`, `OSS0293`, `OSS0405`, `OSS0422`).
+- Check interface dispatch, static caches and struct calls (`OSS0301`, `OSS0313`, `OSS0328`, `OSS0358`, `OSS0392`, `OSS0406`, `OSS0420`, `OSS0434`).
+- Check culture-sensitive formatting, interpolation and `StringBuilder` calls (`OSS0385`, `OSS0403`, `OSS0447`, `OSS0449`, `OSS0455`).
+- Trace floating-point casts, struct iteration and concatenation in loops (`OSS0426`, `OSS0461`, `OSS0466`, `OSS0499`).
 
 ## Repository audit
 
-The inventory covers all 500 pinned repositories.
-
-The audit classified 6,183 project targets and 3,285,399 declarations. It skipped 47,421 generated files. The inventory includes all 3,789 distinct labels, including 1,036 that appeared only once.
+The audit classified 6,183 project targets and skipped 47,421 generated files. It recorded no failed builds, missing references, missing inputs, compile errors or analyzer exceptions.
 
 | Declaration | Total | Exact | Incomplete |
-| --- | ---: | ---: | ---: |
-| Method | 1,409,183 | 1,139,342 | 269,841 |
-| Accessor | 1,151,981 | 1,090,201 | 61,780 |
+| --- | ---: | ---: |
+| Method | 1,409,183 | 1,140,922 | 268,261 |
+| Accessor | 1,151,981 | 1,090,260 | 61,721 |
 | Anonymous method | 425 | 129 | 296 |
-| Constructor | 211,243 | 91,792 | 119,451 |
-| Conversion | 4,584 | 3,961 | 623 |
+| Constructor | 211,243 | 92,328 | 118,915 |
+| Conversion | 4,584 | 4,035 | 549 |
 | Destructor | 627 | 525 | 102 |
 | Expression indexer | 930 | 889 | 41 |
-| Expression property | 154,122 | 149,275 | 4,847 |
-| Lambda | 327,722 | 142,734 | 184,988 |
-| Local function | 16,770 | 4,075 | 12,695 |
-| Operator | 7,812 | 6,944 | 868 |
-| Total | 3,285,399 | 2,629,867 | 655,532 |
+| Expression property | 154,122 | 149,312 | 4,810 |
+| Lambda | 327,722 | 142,749 | 184,973 |
+| Local function | 16,770 | 4,090 | 12,680 |
+| Operator | 7,812 | 6,956 | 856 |
+| Total | 3,285,399 | 2,632,195 | 653,204 |
+
+The ten-second timer expired on `actions-runner` (`UriUtility.Combine`, net8.0) and `spectre-console` (`ControlCode.Create`, netstandard2.0). Both had reported static member access on the first pass. Three first-pass timeouts produced more specific results on replay. The DSharpPlus constructor reached the lowering work limit, `TryComputeFast` in OoplesFinance reported a static call and field access, and `CreateCatalogMaps` in nopCommerce reported an anonymous function.
+
+Three repositories contributed no declarations. The audit skipped the non-product target in `samples` and found no eligible declarations in `eventcloud` or `regiontoshare`. Compared with the previous full inventory, one fewer project target appears. The [Sharpmake functional test project](https://github.com/ubisoft/Sharpmake/blob/c28b2d629c3a13672b66f5a96cd907c80b29bb21/Sharpmake.FunctionalTests/Sharpmake.FunctionalTests.csproj) uses `Microsoft.Build.NoTargets` and previously contributed zero declarations.
 
 ### Projects outside the audit
 
-The audit excludes non-C# targets and targets that include source files in another language. The locked builds supplied all expected inputs and references for the remaining targets.
-
-The `steeltoe` solution build (`src/Steeltoe.All.slnx`) exited with a failure. All 36 of its product project targets were captured, the same set as an earlier local extraction, and compiled without errors in the audit. The cause was not determined. The previous inventory counted one more project target: `Sharpmake.FunctionalTests [net6.0]`, which had no methods.
+The audit excluded nine targets that use other source languages or project formats.
 
 ```text
 asp-net-core-clean-architecture-cqrs-event-sourcing / docker-compose: not a C# project (.dcproj)
@@ -89,20 +120,22 @@ wtrace / wtrace.cmd [net48]: not a C# project (.fsproj)
 
 ## All reported reasons
 
-Each row gives the number of methods reporting the label, the number of methods where it was the sole reason, and the number of other declarations reporting it. Multiple labels may apply to one declaration. A refusal can hide later operations. A bodyless declaration is a scope limit. A timeout or exception requires a replay to distinguish a slow or failed analysis from an unsupported construct.
+`Methods` counts methods with the reason. `Sole` counts the subset with no other reported reason. `Other` counts all other declaration kinds with the reason. A declaration can have several reasons, so the columns do not sum to the number of incomplete declarations.
+
+To reproduce a case, use the [audit instructions](docs/analyzer-audit.md#run-it) with the repository ID and revision above. Search for the label in `methods.jsonl` or `non-methods.jsonl`. The row gives the project, target framework, source file and line. The hosted artifacts record the first pass, so cases affected by the follow-up need a local replay.
 
 ### `(lowering work budget exhausted)`
 
 ```text
   Methods      Sole     Other  Reason
-    3,355       698       224  (lowering work budget exhausted)
+    3,356       702       222  (lowering work budget exhausted)
 ```
 
 ### `AuditTimeout`
 
 ```text
   Methods      Sole     Other  Reason
-        2         2         1  AuditTimeout: 10s
+        2         2         0  AuditTimeout: 10s
 ```
 
 ### `ContractBinding`
@@ -123,7 +156,7 @@ Each row gives the number of methods reporting the label, the number of methods 
         0         0       150  ContractBinding: UnsupportedTarget: Ref parameter of struct
         4         4         4  ContractBinding: UnsupportedTarget: RefReadOnlyParameter parameter of struct
         7         7         0  ContractBinding: UnsupportedTarget: async method builder
-       21        21         0  ContractBinding: UnsupportedTarget: async result of array
+        3         3         0  ContractBinding: UnsupportedTarget: async result of array
       368       368        18  ContractBinding: UnsupportedTarget: async return of class
         2         2         0  ContractBinding: UnsupportedTarget: async return of struct
       141       141         0  ContractBinding: UnsupportedTarget: async struct member
@@ -135,7 +168,7 @@ Each row gives the number of methods reporting the label, the number of methods 
        26        26       294  ContractBinding: UnsupportedTarget: parameter of dynamic
        61        61         9  ContractBinding: UnsupportedTarget: parameter of function pointer
     1,653     1,653       428  ContractBinding: UnsupportedTarget: parameter of pointer
-      524       524     1,430  ContractBinding: UnsupportedTarget: ref return
+      524       524     1,429  ContractBinding: UnsupportedTarget: ref return
       442       442        85  ContractBinding: UnsupportedTarget: return of array
         0         0        93  ContractBinding: UnsupportedTarget: return of dynamic
        16        16       459  ContractBinding: UnsupportedTarget: return of function pointer
@@ -186,7 +219,7 @@ Each row gives the number of methods reporting the label, the number of methods 
         3         0         0  InvalidOperation: None of System_Decimal
        45        25         0  InvalidOperation: None of System_Double
        10         2         2  InvalidOperation: None of System_Int16
-      296        32        10  InvalidOperation: None of System_Int32
+      296        35        10  InvalidOperation: None of System_Int32
       100        44         7  InvalidOperation: None of System_Int64
         8         2         0  InvalidOperation: None of System_IntPtr
         4         0         0  InvalidOperation: None of System_SByte
@@ -242,7 +275,7 @@ Each row gives the number of methods reporting the label, the number of methods 
         2         2         3  UnsupportedControlFlow: ConditionalAccess of nullable
         1         1         0  UnsupportedControlFlow: ExplicitThrow
         1         1         0  UnsupportedControlFlow: InstanceReference of class
-      586       472        37  UnsupportedControlFlow: InterpolatedString of System_String
+      586       475        37  UnsupportedControlFlow: InterpolatedString of System_String
         1         0         0  UnsupportedControlFlow: IsPattern of System_Boolean on array [declaration,list,property,recursive,slice]
         5         1         0  UnsupportedControlFlow: Literal of System_Char
         4         4         0  UnsupportedControlFlow: LocalReference of System_Double
@@ -298,7 +331,7 @@ Each row gives the number of methods reporting the label, the number of methods 
         4         4         0  UnsupportedControlFlow: call source interface interface
         1         0         0  UnsupportedControlFlow: call source struct static ref/out [same-type]
         1         0         0  UnsupportedControlFlow: call source struct static ref/out generic [throws] [same-type]
-       99        71         0  UnsupportedControlFlow: callee frame abstained
+       96        68         0  UnsupportedControlFlow: callee frame abstained
         6         6         0  UnsupportedControlFlow: conversion to enum
         0         0     1,297  UnsupportedControlFlow: field initializer UnsupportedOperationKind
         0         0        14  UnsupportedControlFlow: field initializer UnsupportedType
@@ -308,7 +341,7 @@ Each row gives the number of methods reporting the label, the number of methods 
         5         2         0  UnsupportedControlFlow: field source class static
         1         1         0  UnsupportedControlFlow: field source enum static
        15        15         0  UnsupportedControlFlow: field source struct
-      319       319         6  UnsupportedControlFlow: local of <no-assembly>::/ArrayType:
+      325       325         6  UnsupportedControlFlow: local of <no-assembly>::/ArrayType:
       335       335        16  UnsupportedControlFlow: local of <no-assembly>::/DynamicType:dynamic
        19        19         3  UnsupportedControlFlow: local of <no-assembly>::/FunctionPointerType:
       550       550        26  UnsupportedControlFlow: local of <no-assembly>::/PointerType:
@@ -441,19 +474,18 @@ Each row gives the number of methods reporting the label, the number of methods 
   Methods      Sole     Other  Reason
        25        19         0  UnsupportedOperationKind: AddressOf of function pointer
        35        17         8  UnsupportedOperationKind: AddressOf of pointer
-    7,597     5,376     2,511  UnsupportedOperationKind: AnonymousFunction
+    7,599     5,418     2,511  UnsupportedOperationKind: AnonymousFunction
         1         1         0  UnsupportedOperationKind: AnonymousObjectCreation of class
        35        35         0  UnsupportedOperationKind: ArrayCreation of array [initializer,System_Double elements,multi-dimensional]
         0         0         9  UnsupportedOperationKind: ArrayCreation of array [initializer,System_Double elements]
        84        84         0  UnsupportedOperationKind: ArrayCreation of array [initializer,System_IDisposable elements]
         7         5         0  UnsupportedOperationKind: ArrayCreation of array [initializer,System_Int32 elements,multi-dimensional]
-        0         0         6  UnsupportedOperationKind: ArrayCreation of array [initializer,System_Int32 elements]
+        0         0         1  UnsupportedOperationKind: ArrayCreation of array [initializer,System_Int32 elements]
         2         0         0  UnsupportedOperationKind: ArrayCreation of array [initializer,System_Int64 elements,multi-dimensional]
-        3         0         0  UnsupportedOperationKind: ArrayCreation of array [initializer,System_IntPtr elements]
         1         1         0  UnsupportedOperationKind: ArrayCreation of array [initializer,System_Object elements,multi-dimensional]
-      105       102         1  UnsupportedOperationKind: ArrayCreation of array [initializer,System_Object elements]
+       70        67         1  UnsupportedOperationKind: ArrayCreation of array [initializer,System_Object elements]
         1         0         0  UnsupportedOperationKind: ArrayCreation of array [initializer,System_RuntimeTypeHandle elements]
-        2         0         5  UnsupportedOperationKind: ArrayCreation of array [initializer,System_Single elements,multi-dimensional]
+        2         2         5  UnsupportedOperationKind: ArrayCreation of array [initializer,System_Single elements,multi-dimensional]
         3         2         0  UnsupportedOperationKind: ArrayCreation of array [initializer,System_String elements,multi-dimensional]
        99        80        57  UnsupportedOperationKind: ArrayCreation of array [initializer,System_String elements]
         3         3         0  UnsupportedOperationKind: ArrayCreation of array [initializer,System_UInt16 elements,multi-dimensional]
@@ -461,9 +493,9 @@ Each row gives the number of methods reporting the label, the number of methods 
       336       269       161  UnsupportedOperationKind: ArrayCreation of array [initializer,class elements]
         0         0         1  UnsupportedOperationKind: ArrayCreation of array [initializer,delegate elements]
        33        28         5  UnsupportedOperationKind: ArrayCreation of array [initializer,interface elements]
-       29        24         1  UnsupportedOperationKind: ArrayCreation of array [initializer,nullable elements]
-      694       483       131  UnsupportedOperationKind: ArrayCreation of array [initializer,struct elements]
-       86        82        15  UnsupportedOperationKind: ArrayCreation of array [initializer,type parameter elements]
+       22        17         1  UnsupportedOperationKind: ArrayCreation of array [initializer,nullable elements]
+      333       266        60  UnsupportedOperationKind: ArrayCreation of array [initializer,struct elements]
+       58        54        15  UnsupportedOperationKind: ArrayCreation of array [initializer,type parameter elements]
        11         9         0  UnsupportedOperationKind: ArrayCreation of array [sized,System_Boolean elements,multi-dimensional]
         1         0         0  UnsupportedOperationKind: ArrayCreation of array [sized,System_Boolean elements]
        18        12         5  UnsupportedOperationKind: ArrayCreation of array [sized,System_Byte elements,multi-dimensional]
@@ -518,8 +550,8 @@ Each row gives the number of methods reporting the label, the number of methods 
         4         3         0  UnsupportedOperationKind: ArrayElementReference of nullable
       383        70         6  UnsupportedOperationKind: ArrayElementReference of struct
        12         1         1  UnsupportedOperationKind: ArrayElementReference of type parameter
-       49        47         0  UnsupportedOperationKind: ArrayInitializer
-      157        71         1  UnsupportedOperationKind: Await of System_Boolean
+       48        47         0  UnsupportedOperationKind: ArrayInitializer
+      157        72         1  UnsupportedOperationKind: Await of System_Boolean
         1         0         0  UnsupportedOperationKind: Await of System_DateTime
         1         0         0  UnsupportedOperationKind: Await of System_IDisposable
       195        65         0  UnsupportedOperationKind: Await of System_Int32
@@ -529,7 +561,7 @@ Each row gives the number of methods reporting the label, the number of methods 
         1         0         0  UnsupportedOperationKind: Await of System_UInt32
         2         2         0  UnsupportedOperationKind: Await of System_UInt64
       699       261        82  UnsupportedOperationKind: Await of System_Void
-      112        82         0  UnsupportedOperationKind: Await of array
+      112        83         0  UnsupportedOperationKind: Await of array
       745       369         9  UnsupportedOperationKind: Await of class
        13         6         0  UnsupportedOperationKind: Await of dynamic
        13         9         0  UnsupportedOperationKind: Await of enum
@@ -553,7 +585,7 @@ Each row gives the number of methods reporting the label, the number of methods 
        16        15         0  UnsupportedOperationKind: CoalesceAssignment of class to field of a struct value
        30        18         8  UnsupportedOperationKind: CoalesceAssignment of class to field of this
        33        21        13  UnsupportedOperationKind: CoalesceAssignment of class to field of this struct
-       15         8         0  UnsupportedOperationKind: CoalesceAssignment of class to indexer
+        3         2         0  UnsupportedOperationKind: CoalesceAssignment of class to indexer
         2         2         0  UnsupportedOperationKind: CoalesceAssignment of class to property source explicit
         3         0         0  UnsupportedOperationKind: CoalesceAssignment of class to property source struct auto
         1         1         6  UnsupportedOperationKind: CoalesceAssignment of class to static field
@@ -572,11 +604,11 @@ Each row gives the number of methods reporting the label, the number of methods 
         0         0        10  UnsupportedOperationKind: CoalesceAssignment of type parameter to array element
         1         1         6  UnsupportedOperationKind: CoalesceAssignment of type parameter to field of this
       292       258        42  UnsupportedOperationKind: CollectionExpression of array [empty]
-       43        28         6  UnsupportedOperationKind: CollectionExpression of array [spread]
+       43        29         6  UnsupportedOperationKind: CollectionExpression of array [spread]
       118        55        36  UnsupportedOperationKind: CollectionExpression of class [elements]
-      598       521        42  UnsupportedOperationKind: CollectionExpression of class [empty]
+      303       259        16  UnsupportedOperationKind: CollectionExpression of class [empty]
       218       176         8  UnsupportedOperationKind: CollectionExpression of class [spread]
-       43        30        46  UnsupportedOperationKind: CollectionExpression of interface [empty]
+       43        31        46  UnsupportedOperationKind: CollectionExpression of interface [empty]
        56        39        32  UnsupportedOperationKind: CollectionExpression of interface [spread]
       490       299       205  UnsupportedOperationKind: CollectionExpression of struct [elements]
        62        42         3  UnsupportedOperationKind: CollectionExpression of struct [empty]
@@ -607,8 +639,8 @@ Each row gives the number of methods reporting the label, the number of methods 
         4         4         0  UnsupportedOperationKind: CompoundAssignment of System_Decimal to indexer
        10        10         0  UnsupportedOperationKind: CompoundAssignment of System_Decimal to property metadata
         2         1         0  UnsupportedOperationKind: CompoundAssignment of System_Decimal to property metadata virtual
-       12         9         0  UnsupportedOperationKind: CompoundAssignment of System_Decimal to property source auto
-       15         2         0  UnsupportedOperationKind: CompoundAssignment of System_Decimal to property source explicit
+       12        10         0  UnsupportedOperationKind: CompoundAssignment of System_Decimal to property source auto
+       15         3         0  UnsupportedOperationKind: CompoundAssignment of System_Decimal to property source explicit
         8         8         0  UnsupportedOperationKind: CompoundAssignment of System_Decimal to property source virtual auto
         3         3         0  UnsupportedOperationKind: CompoundAssignment of System_Decimal to property source virtual explicit
         1         1         0  UnsupportedOperationKind: CompoundAssignment of System_Double to InlineArrayAccess
@@ -631,8 +663,8 @@ Each row gives the number of methods reporting the label, the number of methods 
         5         5         0  UnsupportedOperationKind: CompoundAssignment of System_Int16 to indexer
         5         0         0  UnsupportedOperationKind: CompoundAssignment of System_Int32 to Invocation
         5         3         0  UnsupportedOperationKind: CompoundAssignment of System_Int32 to array element
-       72        17         0  UnsupportedOperationKind: CompoundAssignment of System_Int32 to field of a struct value
-      121        67         4  UnsupportedOperationKind: CompoundAssignment of System_Int32 to field of another object
+       72        21         0  UnsupportedOperationKind: CompoundAssignment of System_Int32 to field of a struct value
+      121        69         4  UnsupportedOperationKind: CompoundAssignment of System_Int32 to field of another object
         0         0        13  UnsupportedOperationKind: CompoundAssignment of System_Int32 to field of this
       341       227        12  UnsupportedOperationKind: CompoundAssignment of System_Int32 to field of this struct
        63        51         1  UnsupportedOperationKind: CompoundAssignment of System_Int32 to indexer
@@ -668,7 +700,7 @@ Each row gives the number of methods reporting the label, the number of methods 
         1         1         0  UnsupportedOperationKind: CompoundAssignment of System_Single to property metadata struct
         2         0         0  UnsupportedOperationKind: CompoundAssignment of System_Single to property source auto
         7         6         0  UnsupportedOperationKind: CompoundAssignment of System_Single to property source explicit
-        9         5         0  UnsupportedOperationKind: CompoundAssignment of System_String to ImplicitIndexerReference
+        7         5         0  UnsupportedOperationKind: CompoundAssignment of System_String to ImplicitIndexerReference
         1         1         0  UnsupportedOperationKind: CompoundAssignment of System_String to array element
         2         0         0  UnsupportedOperationKind: CompoundAssignment of System_String to field of a struct value
        10         2         0  UnsupportedOperationKind: CompoundAssignment of System_String to field of another object
@@ -707,7 +739,7 @@ Each row gives the number of methods reporting the label, the number of methods 
        32        32         0  UnsupportedOperationKind: CompoundAssignment of delegate to property source auto
        15         8         3  UnsupportedOperationKind: CompoundAssignment of delegate to static field
         4         4         0  UnsupportedOperationKind: CompoundAssignment of delegate to static property
-       46         9         0  UnsupportedOperationKind: CompoundAssignment of enum to field of a struct value
+       46        12         0  UnsupportedOperationKind: CompoundAssignment of enum to field of a struct value
         1         0         0  UnsupportedOperationKind: CompoundAssignment of enum to field of another object
         4         4         3  UnsupportedOperationKind: CompoundAssignment of enum to field of this
        23         5        30  UnsupportedOperationKind: CompoundAssignment of enum to field of this struct
@@ -750,7 +782,7 @@ Each row gives the number of methods reporting the label, the number of methods 
         0         0         3  UnsupportedOperationKind: ConditionalAccess of System_String
         8         5         3  UnsupportedOperationKind: ConditionalAccess of array
         7         5         0  UnsupportedOperationKind: ConditionalAccess of nullable
-        0         0       906  UnsupportedOperationKind: ConstructorBodyOperation
+        0         0       916  UnsupportedOperationKind: ConstructorBodyOperation
        97        30         3  UnsupportedOperationKind: DeclarationExpression of struct
        44        20         0  UnsupportedOperationKind: DeclarationPattern
         1         0         0  UnsupportedOperationKind: DeconstructionAssignment of struct from long tuple to discard,local
@@ -864,7 +896,7 @@ Each row gives the number of methods reporting the label, the number of methods 
         1         1         0  UnsupportedOperationKind: Increment of System_Int16 to indexer
         1         1         0  UnsupportedOperationKind: Increment of System_Int32 to ImplicitIndexerReference
         1         1         1  UnsupportedOperationKind: Increment of System_Int32 to Invocation
-       60        22         1  UnsupportedOperationKind: Increment of System_Int32 to field of a struct value
+       60        26         1  UnsupportedOperationKind: Increment of System_Int32 to field of a struct value
        60        25         2  UnsupportedOperationKind: Increment of System_Int32 to field of another object
        16         9         4  UnsupportedOperationKind: Increment of System_Int32 to field of this
       470       173         1  UnsupportedOperationKind: Increment of System_Int32 to field of this struct
@@ -898,8 +930,8 @@ Each row gives the number of methods reporting the label, the number of methods 
         3         1         0  UnsupportedOperationKind: InlineArrayAccess of System_UInt32
         1         1         6  UnsupportedOperationKind: InlineArrayAccess of struct
        27        27         0  UnsupportedOperationKind: InstanceReference of System_ValueType
-        0         0     1,510  UnsupportedOperationKind: InstanceReference of class
-      801       606       147  UnsupportedOperationKind: InstanceReference of struct
+        0         0     1,514  UnsupportedOperationKind: InstanceReference of class
+      801       610       147  UnsupportedOperationKind: InstanceReference of struct
       226        15         6  UnsupportedOperationKind: InterpolatedString of System_String
       137        11        13  UnsupportedOperationKind: Interpolation
         2         2         0  UnsupportedOperationKind: IsPattern of System_Boolean on System_Char [and,constant,declaration,not]
@@ -908,7 +940,7 @@ Each row gives the number of methods reporting the label, the number of methods 
         1         0         0  UnsupportedOperationKind: IsPattern of System_Boolean on System_Int32 [and,constant,declaration,or]
         7         6         0  UnsupportedOperationKind: IsPattern of System_Boolean on System_Int32 [and,declaration,not,relational]
        81        55         2  UnsupportedOperationKind: IsPattern of System_Boolean on System_Int32 [and,declaration,relational]
-       14         5         2  UnsupportedOperationKind: IsPattern of System_Boolean on System_Int32 [declaration]
+       14         9         2  UnsupportedOperationKind: IsPattern of System_Boolean on System_Int32 [declaration]
         3         0         0  UnsupportedOperationKind: IsPattern of System_Boolean on System_Int32 [recursive]
         1         0         1  UnsupportedOperationKind: IsPattern of System_Boolean on System_Int64 [and,constant,declaration,not]
         5         2         0  UnsupportedOperationKind: IsPattern of System_Boolean on System_Int64 [and,declaration,relational]
@@ -1188,11 +1220,11 @@ Each row gives the number of methods reporting the label, the number of methods 
         7         0         0  UnsupportedOperationKind: LocalReference of System_Int64
        15         0         0  UnsupportedOperationKind: LocalReference of System_Object
         3         0         0  UnsupportedOperationKind: LocalReference of System_Single
-       56        14         7  UnsupportedOperationKind: LocalReference of System_String
+       54        14         7  UnsupportedOperationKind: LocalReference of System_String
         1         0         0  UnsupportedOperationKind: LocalReference of System_UInt16
         6         0         0  UnsupportedOperationKind: LocalReference of System_UInt32
        17         0         0  UnsupportedOperationKind: LocalReference of System_UInt64
-       71        36        29  UnsupportedOperationKind: LocalReference of array
+       68        36        29  UnsupportedOperationKind: LocalReference of array
        81         6         2  UnsupportedOperationKind: LocalReference of class
        35        32         0  UnsupportedOperationKind: LocalReference of delegate
         7         0         0  UnsupportedOperationKind: LocalReference of dynamic
@@ -1201,7 +1233,7 @@ Each row gives the number of methods reporting the label, the number of methods 
         1         0         0  UnsupportedOperationKind: LocalReference of pointer
       564        25        25  UnsupportedOperationKind: LocalReference of struct
        33         0         0  UnsupportedOperationKind: LocalReference of type parameter
-    1,868     1,418     1,513  UnsupportedOperationKind: MethodReference
+    1,868     1,419     1,513  UnsupportedOperationKind: MethodReference
        10         0         0  UnsupportedOperationKind: None of System_Byte
         1         0         0  UnsupportedOperationKind: None of System_Char
         3         0         0  UnsupportedOperationKind: None of System_Int32
@@ -1220,7 +1252,7 @@ Each row gives the number of methods reporting the label, the number of methods 
        30        13         0  UnsupportedOperationKind: ParameterReference of dynamic
         0         0        16  UnsupportedOperationKind: ParameterReference of enum
         3         3        14  UnsupportedOperationKind: ParameterReference of interface
-       58        33        11  UnsupportedOperationKind: ParameterReference of nullable
+       58        34        11  UnsupportedOperationKind: ParameterReference of nullable
       258       127       105  UnsupportedOperationKind: ParameterReference of struct
        24        21        10  UnsupportedOperationKind: ParameterReference of type parameter
         1         0         0  UnsupportedOperationKind: PositionalPatternClause
@@ -1233,11 +1265,11 @@ Each row gives the number of methods reporting the label, the number of methods 
         5         0         0  UnsupportedOperationKind: SimpleAssignment of System_Boolean to Invocation
         6         6         0  UnsupportedOperationKind: SimpleAssignment of System_Boolean to None
        21         6         0  UnsupportedOperationKind: SimpleAssignment of System_Boolean to array element
-      218        25        43  UnsupportedOperationKind: SimpleAssignment of System_Boolean to field of a struct value
+      185        21        43  UnsupportedOperationKind: SimpleAssignment of System_Boolean to field of a struct value
       196        74        12  UnsupportedOperationKind: SimpleAssignment of System_Boolean to field of another object
       902       611        66  UnsupportedOperationKind: SimpleAssignment of System_Boolean to field of this
       451        48        59  UnsupportedOperationKind: SimpleAssignment of System_Boolean to field of this struct
-       20        18        11  UnsupportedOperationKind: SimpleAssignment of System_Boolean to indexer
+       13        12        11  UnsupportedOperationKind: SimpleAssignment of System_Boolean to indexer
         0         0         1  UnsupportedOperationKind: SimpleAssignment of System_Boolean to local
         2         0         0  UnsupportedOperationKind: SimpleAssignment of System_Boolean to parameter
         2         0         0  UnsupportedOperationKind: SimpleAssignment of System_Boolean to property metadata struct
@@ -1245,7 +1277,7 @@ Each row gives the number of methods reporting the label, the number of methods 
        43        19       132  UnsupportedOperationKind: SimpleAssignment of System_Boolean to property source explicit
        90        15         6  UnsupportedOperationKind: SimpleAssignment of System_Boolean to property source struct auto
       104        25        22  UnsupportedOperationKind: SimpleAssignment of System_Boolean to property source struct auto init
-      101        20       206  UnsupportedOperationKind: SimpleAssignment of System_Boolean to property source struct explicit
+      101        24       206  UnsupportedOperationKind: SimpleAssignment of System_Boolean to property source struct explicit
        47        14         6  UnsupportedOperationKind: SimpleAssignment of System_Boolean to property source struct explicit init
         6         5         1  UnsupportedOperationKind: SimpleAssignment of System_Boolean to property source virtual auto
         0         0        18  UnsupportedOperationKind: SimpleAssignment of System_Boolean to property source virtual explicit
@@ -1259,7 +1291,7 @@ Each row gives the number of methods reporting the label, the number of methods 
         5         3         0  UnsupportedOperationKind: SimpleAssignment of System_Byte to field of another object
       231        17        11  UnsupportedOperationKind: SimpleAssignment of System_Byte to field of this
        87         8        58  UnsupportedOperationKind: SimpleAssignment of System_Byte to field of this struct
-       24        22         0  UnsupportedOperationKind: SimpleAssignment of System_Byte to indexer
+       14        13         0  UnsupportedOperationKind: SimpleAssignment of System_Byte to indexer
        14         0         0  UnsupportedOperationKind: SimpleAssignment of System_Byte to local
         5         0         0  UnsupportedOperationKind: SimpleAssignment of System_Byte to property source struct auto
         2         0         0  UnsupportedOperationKind: SimpleAssignment of System_Byte to property source struct auto init
@@ -1271,10 +1303,9 @@ Each row gives the number of methods reporting the label, the number of methods 
        10         0         0  UnsupportedOperationKind: SimpleAssignment of System_Char to Invocation
        13         0         0  UnsupportedOperationKind: SimpleAssignment of System_Char to None
        39        39         1  UnsupportedOperationKind: SimpleAssignment of System_Char to array element
-       23         3         6  UnsupportedOperationKind: SimpleAssignment of System_Char to field of a struct value
+       17         3         0  UnsupportedOperationKind: SimpleAssignment of System_Char to field of a struct value
        10         5         0  UnsupportedOperationKind: SimpleAssignment of System_Char to field of this
        33         0         2  UnsupportedOperationKind: SimpleAssignment of System_Char to field of this struct
-        2         2         0  UnsupportedOperationKind: SimpleAssignment of System_Char to indexer
         7         0         0  UnsupportedOperationKind: SimpleAssignment of System_Char to local
         1         0         0  UnsupportedOperationKind: SimpleAssignment of System_Char to parameter
        54         0         0  UnsupportedOperationKind: SimpleAssignment of System_Char to property source struct auto
@@ -1287,7 +1318,7 @@ Each row gives the number of methods reporting the label, the number of methods 
         8         2         0  UnsupportedOperationKind: SimpleAssignment of System_DateTime to field of another object
        17         0         0  UnsupportedOperationKind: SimpleAssignment of System_DateTime to field of this
        31         0         0  UnsupportedOperationKind: SimpleAssignment of System_DateTime to field of this struct
-        3         2         0  UnsupportedOperationKind: SimpleAssignment of System_DateTime to indexer
+        2         1         0  UnsupportedOperationKind: SimpleAssignment of System_DateTime to indexer
         0         0        15  UnsupportedOperationKind: SimpleAssignment of System_DateTime to property source explicit
         8         5         0  UnsupportedOperationKind: SimpleAssignment of System_DateTime to property source struct auto
         6         0         0  UnsupportedOperationKind: SimpleAssignment of System_DateTime to property source struct auto init
@@ -1299,12 +1330,12 @@ Each row gives the number of methods reporting the label, the number of methods 
         3         0         0  UnsupportedOperationKind: SimpleAssignment of System_Decimal to field of a struct value
         0         0         3  UnsupportedOperationKind: SimpleAssignment of System_Decimal to property source explicit
         3         0         0  UnsupportedOperationKind: SimpleAssignment of System_Double to None
-      564       285        11  UnsupportedOperationKind: SimpleAssignment of System_Double to array element
-      207       108        31  UnsupportedOperationKind: SimpleAssignment of System_Double to field of a struct value
+      561       287        11  UnsupportedOperationKind: SimpleAssignment of System_Double to array element
+      148        90        13  UnsupportedOperationKind: SimpleAssignment of System_Double to field of a struct value
         1         0         0  UnsupportedOperationKind: SimpleAssignment of System_Double to field of another object
         4         0         0  UnsupportedOperationKind: SimpleAssignment of System_Double to field of this
       353        61       175  UnsupportedOperationKind: SimpleAssignment of System_Double to field of this struct
-       76        25        20  UnsupportedOperationKind: SimpleAssignment of System_Double to indexer
+       70        20        20  UnsupportedOperationKind: SimpleAssignment of System_Double to indexer
         0         0         1  UnsupportedOperationKind: SimpleAssignment of System_Double to property source auto
        10         5         4  UnsupportedOperationKind: SimpleAssignment of System_Double to property source explicit
        35        31         5  UnsupportedOperationKind: SimpleAssignment of System_Double to property source struct auto
@@ -1318,21 +1349,20 @@ Each row gives the number of methods reporting the label, the number of methods 
         2         2         0  UnsupportedOperationKind: SimpleAssignment of System_IDisposable to field of this
        43         1         2  UnsupportedOperationKind: SimpleAssignment of System_Int16 to None
        10         9         0  UnsupportedOperationKind: SimpleAssignment of System_Int16 to array element
-       75        37         0  UnsupportedOperationKind: SimpleAssignment of System_Int16 to field of a struct value
+       72        37         0  UnsupportedOperationKind: SimpleAssignment of System_Int16 to field of a struct value
        29         5         0  UnsupportedOperationKind: SimpleAssignment of System_Int16 to field of this
        41         1         3  UnsupportedOperationKind: SimpleAssignment of System_Int16 to field of this struct
-        1         1         0  UnsupportedOperationKind: SimpleAssignment of System_Int16 to indexer
         5         0         0  UnsupportedOperationKind: SimpleAssignment of System_Int16 to parameter
         3         0         3  UnsupportedOperationKind: SimpleAssignment of System_Int16 to property source struct auto
         0         0         3  UnsupportedOperationKind: SimpleAssignment of System_Int16 to static field
        21         3         0  UnsupportedOperationKind: SimpleAssignment of System_Int32 to Invocation
       465         8         7  UnsupportedOperationKind: SimpleAssignment of System_Int32 to None
        79        50         0  UnsupportedOperationKind: SimpleAssignment of System_Int32 to array element
-      586       151        39  UnsupportedOperationKind: SimpleAssignment of System_Int32 to field of a struct value
+      481       137        39  UnsupportedOperationKind: SimpleAssignment of System_Int32 to field of a struct value
       115        20         0  UnsupportedOperationKind: SimpleAssignment of System_Int32 to field of another object
       186        40        36  UnsupportedOperationKind: SimpleAssignment of System_Int32 to field of this
     1,168       347       258  UnsupportedOperationKind: SimpleAssignment of System_Int32 to field of this struct
-       81        59         7  UnsupportedOperationKind: SimpleAssignment of System_Int32 to indexer
+       63        41         7  UnsupportedOperationKind: SimpleAssignment of System_Int32 to indexer
        13         0         2  UnsupportedOperationKind: SimpleAssignment of System_Int32 to local
         5         0         0  UnsupportedOperationKind: SimpleAssignment of System_Int32 to parameter
         1         1         1  UnsupportedOperationKind: SimpleAssignment of System_Int32 to property metadata struct
@@ -1347,11 +1377,11 @@ Each row gives the number of methods reporting the label, the number of methods 
        12         8        11  UnsupportedOperationKind: SimpleAssignment of System_Int32 to static property
       185         8         5  UnsupportedOperationKind: SimpleAssignment of System_Int64 to None
        30         9         0  UnsupportedOperationKind: SimpleAssignment of System_Int64 to array element
-      300        43        17  UnsupportedOperationKind: SimpleAssignment of System_Int64 to field of a struct value
+      232        31        13  UnsupportedOperationKind: SimpleAssignment of System_Int64 to field of a struct value
        67        19         2  UnsupportedOperationKind: SimpleAssignment of System_Int64 to field of another object
        22         1         2  UnsupportedOperationKind: SimpleAssignment of System_Int64 to field of this
       321        92        53  UnsupportedOperationKind: SimpleAssignment of System_Int64 to field of this struct
-       13         9         7  UnsupportedOperationKind: SimpleAssignment of System_Int64 to indexer
+        9         6         7  UnsupportedOperationKind: SimpleAssignment of System_Int64 to indexer
         1         0         0  UnsupportedOperationKind: SimpleAssignment of System_Int64 to local
         5         0         0  UnsupportedOperationKind: SimpleAssignment of System_Int64 to parameter
         6         0        11  UnsupportedOperationKind: SimpleAssignment of System_Int64 to property source explicit
@@ -1364,7 +1394,7 @@ Each row gives the number of methods reporting the label, the number of methods 
         1         0         0  UnsupportedOperationKind: SimpleAssignment of System_Int64 to static property
         9         0         0  UnsupportedOperationKind: SimpleAssignment of System_IntPtr to None
         0         0         3  UnsupportedOperationKind: SimpleAssignment of System_IntPtr to array element
-       51         8         5  UnsupportedOperationKind: SimpleAssignment of System_IntPtr to field of a struct value
+       36         8         5  UnsupportedOperationKind: SimpleAssignment of System_IntPtr to field of a struct value
         7         5         0  UnsupportedOperationKind: SimpleAssignment of System_IntPtr to field of this
       159        26        29  UnsupportedOperationKind: SimpleAssignment of System_IntPtr to field of this struct
         1         0         0  UnsupportedOperationKind: SimpleAssignment of System_IntPtr to property source explicit
@@ -1377,7 +1407,7 @@ Each row gives the number of methods reporting the label, the number of methods 
         2         1         0  UnsupportedOperationKind: SimpleAssignment of System_Object to field of another object
        17        10         4  UnsupportedOperationKind: SimpleAssignment of System_Object to field of this
        84         7        14  UnsupportedOperationKind: SimpleAssignment of System_Object to field of this struct
-      316       209        60  UnsupportedOperationKind: SimpleAssignment of System_Object to indexer
+      191       104        55  UnsupportedOperationKind: SimpleAssignment of System_Object to indexer
        13         0         0  UnsupportedOperationKind: SimpleAssignment of System_Object to local
         0         0        20  UnsupportedOperationKind: SimpleAssignment of System_Object to property source explicit
        12         0         0  UnsupportedOperationKind: SimpleAssignment of System_Object to property source struct auto
@@ -1392,7 +1422,7 @@ Each row gives the number of methods reporting the label, the number of methods 
         5         0         0  UnsupportedOperationKind: SimpleAssignment of System_SByte to parameter
         7         0         2  UnsupportedOperationKind: SimpleAssignment of System_Single to None
         4         1         3  UnsupportedOperationKind: SimpleAssignment of System_Single to array element
-      594       373       147  UnsupportedOperationKind: SimpleAssignment of System_Single to field of a struct value
+      558       370       122  UnsupportedOperationKind: SimpleAssignment of System_Single to field of a struct value
        20         7         1  UnsupportedOperationKind: SimpleAssignment of System_Single to field of another object
        15         5        10  UnsupportedOperationKind: SimpleAssignment of System_Single to field of this
       195        50       152  UnsupportedOperationKind: SimpleAssignment of System_Single to field of this struct
@@ -1405,14 +1435,14 @@ Each row gives the number of methods reporting the label, the number of methods 
         1         0         0  UnsupportedOperationKind: SimpleAssignment of System_Single to property source struct explicit init
         4         0         6  UnsupportedOperationKind: SimpleAssignment of System_Single to property source virtual auto
         1         0         2  UnsupportedOperationKind: SimpleAssignment of System_Single to static property
-        3         3         0  UnsupportedOperationKind: SimpleAssignment of System_String to ImplicitIndexerReference
+        2         2         0  UnsupportedOperationKind: SimpleAssignment of System_String to ImplicitIndexerReference
         5         0         0  UnsupportedOperationKind: SimpleAssignment of System_String to Invocation
        73        65         9  UnsupportedOperationKind: SimpleAssignment of System_String to array element
-      125        51         2  UnsupportedOperationKind: SimpleAssignment of System_String to field of a struct value
+      110        51         2  UnsupportedOperationKind: SimpleAssignment of System_String to field of a struct value
        54        12         0  UnsupportedOperationKind: SimpleAssignment of System_String to field of another object
       186        37        19  UnsupportedOperationKind: SimpleAssignment of System_String to field of this
       150        50        51  UnsupportedOperationKind: SimpleAssignment of System_String to field of this struct
-      198       166         6  UnsupportedOperationKind: SimpleAssignment of System_String to indexer
+      128        99         5  UnsupportedOperationKind: SimpleAssignment of System_String to indexer
         8         0         1  UnsupportedOperationKind: SimpleAssignment of System_String to local
        43        22       677  UnsupportedOperationKind: SimpleAssignment of System_String to property source explicit
       120        18         7  UnsupportedOperationKind: SimpleAssignment of System_String to property source struct auto
@@ -1427,7 +1457,7 @@ Each row gives the number of methods reporting the label, the number of methods 
         1         0         0  UnsupportedOperationKind: SimpleAssignment of System_UInt16 to Invocation
        10         0         0  UnsupportedOperationKind: SimpleAssignment of System_UInt16 to None
         4         2         0  UnsupportedOperationKind: SimpleAssignment of System_UInt16 to array element
-       34         0         0  UnsupportedOperationKind: SimpleAssignment of System_UInt16 to field of a struct value
+       31         0         0  UnsupportedOperationKind: SimpleAssignment of System_UInt16 to field of a struct value
        29         3         0  UnsupportedOperationKind: SimpleAssignment of System_UInt16 to field of another object
        62         5         3  UnsupportedOperationKind: SimpleAssignment of System_UInt16 to field of this
       134         2        38  UnsupportedOperationKind: SimpleAssignment of System_UInt16 to field of this struct
@@ -1442,7 +1472,7 @@ Each row gives the number of methods reporting the label, the number of methods 
         6         2         0  UnsupportedOperationKind: SimpleAssignment of System_UInt32 to Invocation
        28         1         1  UnsupportedOperationKind: SimpleAssignment of System_UInt32 to None
         7         3         3  UnsupportedOperationKind: SimpleAssignment of System_UInt32 to array element
-      135        28         3  UnsupportedOperationKind: SimpleAssignment of System_UInt32 to field of a struct value
+      122        28         3  UnsupportedOperationKind: SimpleAssignment of System_UInt32 to field of a struct value
         7         3         0  UnsupportedOperationKind: SimpleAssignment of System_UInt32 to field of another object
       424        31         5  UnsupportedOperationKind: SimpleAssignment of System_UInt32 to field of this
       324        23        67  UnsupportedOperationKind: SimpleAssignment of System_UInt32 to field of this struct
@@ -1458,7 +1488,7 @@ Each row gives the number of methods reporting the label, the number of methods 
         2         0         0  UnsupportedOperationKind: SimpleAssignment of System_UInt64 to Invocation
        15         0         3  UnsupportedOperationKind: SimpleAssignment of System_UInt64 to None
         2         1         0  UnsupportedOperationKind: SimpleAssignment of System_UInt64 to array element
-       74        17         0  UnsupportedOperationKind: SimpleAssignment of System_UInt64 to field of a struct value
+       66        13         0  UnsupportedOperationKind: SimpleAssignment of System_UInt64 to field of a struct value
         5         0         0  UnsupportedOperationKind: SimpleAssignment of System_UInt64 to field of another object
        44         0         0  UnsupportedOperationKind: SimpleAssignment of System_UInt64 to field of this
        81        26        18  UnsupportedOperationKind: SimpleAssignment of System_UInt64 to field of this struct
@@ -1474,11 +1504,11 @@ Each row gives the number of methods reporting the label, the number of methods 
         5         5         0  UnsupportedOperationKind: SimpleAssignment of System_UIntPtr to field of this
         7         0         0  UnsupportedOperationKind: SimpleAssignment of System_UIntPtr to field of this struct
         6         0         0  UnsupportedOperationKind: SimpleAssignment of array to array element
-       71        25        14  UnsupportedOperationKind: SimpleAssignment of array to field of a struct value
+       67        25         5  UnsupportedOperationKind: SimpleAssignment of array to field of a struct value
        14         4         0  UnsupportedOperationKind: SimpleAssignment of array to field of another object
       119        76        19  UnsupportedOperationKind: SimpleAssignment of array to field of this
       295        59        18  UnsupportedOperationKind: SimpleAssignment of array to field of this struct
-        3         3         2  UnsupportedOperationKind: SimpleAssignment of array to indexer
+        1         1         2  UnsupportedOperationKind: SimpleAssignment of array to indexer
         2         0         0  UnsupportedOperationKind: SimpleAssignment of array to local
         7         6         0  UnsupportedOperationKind: SimpleAssignment of array to property source auto
         1         1        64  UnsupportedOperationKind: SimpleAssignment of array to property source explicit
@@ -1489,11 +1519,11 @@ Each row gives the number of methods reporting the label, the number of methods 
         1         1        11  UnsupportedOperationKind: SimpleAssignment of array to static property
        21        12         0  UnsupportedOperationKind: SimpleAssignment of class to ImplicitIndexerReference
       178       116        32  UnsupportedOperationKind: SimpleAssignment of class to array element
-      199        59        12  UnsupportedOperationKind: SimpleAssignment of class to field of a struct value
+      179        59         8  UnsupportedOperationKind: SimpleAssignment of class to field of a struct value
       119        35         3  UnsupportedOperationKind: SimpleAssignment of class to field of another object
       453       291        49  UnsupportedOperationKind: SimpleAssignment of class to field of this
       513       146        61  UnsupportedOperationKind: SimpleAssignment of class to field of this struct
-      607       436        28  UnsupportedOperationKind: SimpleAssignment of class to indexer
+      302       209         7  UnsupportedOperationKind: SimpleAssignment of class to indexer
        15         1         0  UnsupportedOperationKind: SimpleAssignment of class to local
         8         6         0  UnsupportedOperationKind: SimpleAssignment of class to parameter
         1         0         0  UnsupportedOperationKind: SimpleAssignment of class to property metadata struct
@@ -1506,12 +1536,12 @@ Each row gives the number of methods reporting the label, the number of methods 
        16         0        29  UnsupportedOperationKind: SimpleAssignment of class to property source struct explicit init
        15        13         6  UnsupportedOperationKind: SimpleAssignment of class to property source virtual auto
         0         0       130  UnsupportedOperationKind: SimpleAssignment of class to property source virtual explicit
-      267       108        63  UnsupportedOperationKind: SimpleAssignment of class to static field
+      267       109        63  UnsupportedOperationKind: SimpleAssignment of class to static field
        40        22        87  UnsupportedOperationKind: SimpleAssignment of class to static property
        37        32        13  UnsupportedOperationKind: SimpleAssignment of delegate to EventReference
         2         2         0  UnsupportedOperationKind: SimpleAssignment of delegate to array element
        12         0         0  UnsupportedOperationKind: SimpleAssignment of delegate to field of a struct value
-       93        46        19  UnsupportedOperationKind: SimpleAssignment of delegate to field of another object
+       93        48        19  UnsupportedOperationKind: SimpleAssignment of delegate to field of another object
        24        12         5  UnsupportedOperationKind: SimpleAssignment of delegate to field of this
        79         7         3  UnsupportedOperationKind: SimpleAssignment of delegate to field of this struct
         4         4         0  UnsupportedOperationKind: SimpleAssignment of delegate to indexer
@@ -1523,12 +1553,12 @@ Each row gives the number of methods reporting the label, the number of methods 
         4         4         0  UnsupportedOperationKind: SimpleAssignment of delegate to property source virtual auto
        57        28         0  UnsupportedOperationKind: SimpleAssignment of delegate to static field
        18        18         0  UnsupportedOperationKind: SimpleAssignment of delegate to static property
-      387        23         1  UnsupportedOperationKind: SimpleAssignment of enum to array element
-      209        15        51  UnsupportedOperationKind: SimpleAssignment of enum to field of a struct value
+      384        27         1  UnsupportedOperationKind: SimpleAssignment of enum to array element
+      139        15         6  UnsupportedOperationKind: SimpleAssignment of enum to field of a struct value
        45        15         1  UnsupportedOperationKind: SimpleAssignment of enum to field of another object
       500        96        16  UnsupportedOperationKind: SimpleAssignment of enum to field of this
-      394        25       115  UnsupportedOperationKind: SimpleAssignment of enum to field of this struct
-        8         6         0  UnsupportedOperationKind: SimpleAssignment of enum to indexer
+      394        28       115  UnsupportedOperationKind: SimpleAssignment of enum to field of this struct
+        4         3         0  UnsupportedOperationKind: SimpleAssignment of enum to indexer
         0         0        84  UnsupportedOperationKind: SimpleAssignment of enum to parameter
         5         2         0  UnsupportedOperationKind: SimpleAssignment of enum to property metadata struct
        12         4        64  UnsupportedOperationKind: SimpleAssignment of enum to property source explicit
@@ -1542,11 +1572,11 @@ Each row gives the number of methods reporting the label, the number of methods 
        11         7         5  UnsupportedOperationKind: SimpleAssignment of enum to static property
         3         3         0  UnsupportedOperationKind: SimpleAssignment of interface to Invocation
        19        12         1  UnsupportedOperationKind: SimpleAssignment of interface to array element
-      104         8         0  UnsupportedOperationKind: SimpleAssignment of interface to field of a struct value
+       88         8         0  UnsupportedOperationKind: SimpleAssignment of interface to field of a struct value
        26        16         1  UnsupportedOperationKind: SimpleAssignment of interface to field of another object
        83        51        17  UnsupportedOperationKind: SimpleAssignment of interface to field of this
       145        46        27  UnsupportedOperationKind: SimpleAssignment of interface to field of this struct
-       77        74         3  UnsupportedOperationKind: SimpleAssignment of interface to indexer
+       65        62         0  UnsupportedOperationKind: SimpleAssignment of interface to indexer
         1         0         0  UnsupportedOperationKind: SimpleAssignment of interface to local
         3         3         0  UnsupportedOperationKind: SimpleAssignment of interface to property metadata struct
        11         0       443  UnsupportedOperationKind: SimpleAssignment of interface to property source explicit
@@ -1557,8 +1587,8 @@ Each row gives the number of methods reporting the label, the number of methods 
         0         0        86  UnsupportedOperationKind: SimpleAssignment of interface to property source virtual explicit
        31        25         4  UnsupportedOperationKind: SimpleAssignment of interface to static field
        25        22        19  UnsupportedOperationKind: SimpleAssignment of interface to static property
-       68        52         1  UnsupportedOperationKind: SimpleAssignment of nullable to array element
-        7         1         0  UnsupportedOperationKind: SimpleAssignment of nullable to field of a struct value
+       65        52         1  UnsupportedOperationKind: SimpleAssignment of nullable to array element
+        3         0         0  UnsupportedOperationKind: SimpleAssignment of nullable to field of a struct value
         3         0         2  UnsupportedOperationKind: SimpleAssignment of nullable to field of this
         9         2        16  UnsupportedOperationKind: SimpleAssignment of nullable to field of this struct
         5         3         0  UnsupportedOperationKind: SimpleAssignment of nullable to indexer
@@ -1576,17 +1606,16 @@ Each row gives the number of methods reporting the label, the number of methods 
       246       131        15  UnsupportedOperationKind: SimpleAssignment of struct to InstanceReference
        18         3         0  UnsupportedOperationKind: SimpleAssignment of struct to Invocation
        25         9         0  UnsupportedOperationKind: SimpleAssignment of struct to None
-      405       145        10  UnsupportedOperationKind: SimpleAssignment of struct to array element
-      394        56         5  UnsupportedOperationKind: SimpleAssignment of struct to field of a struct value
+      405       148        10  UnsupportedOperationKind: SimpleAssignment of struct to array element
+      330        52         4  UnsupportedOperationKind: SimpleAssignment of struct to field of a struct value
       322        90       258  UnsupportedOperationKind: SimpleAssignment of struct to field of another object
-    1,390       564       306  UnsupportedOperationKind: SimpleAssignment of struct to field of this
+    1,390       568       307  UnsupportedOperationKind: SimpleAssignment of struct to field of this
       754       105        81  UnsupportedOperationKind: SimpleAssignment of struct to field of this struct
-      182        54         8  UnsupportedOperationKind: SimpleAssignment of struct to indexer
+      151        36         7  UnsupportedOperationKind: SimpleAssignment of struct to indexer
        68         3         2  UnsupportedOperationKind: SimpleAssignment of struct to local
         5         2         0  UnsupportedOperationKind: SimpleAssignment of struct to parameter
         5         1         0  UnsupportedOperationKind: SimpleAssignment of struct to property metadata struct
-      715       500       619  UnsupportedOperationKind: SimpleAssignment of struct to property source auto
-       10         9         4  UnsupportedOperationKind: SimpleAssignment of struct to property source auto init
+      455       315       526  UnsupportedOperationKind: SimpleAssignment of struct to property source auto
        18        10        76  UnsupportedOperationKind: SimpleAssignment of struct to property source explicit
       259        20        11  UnsupportedOperationKind: SimpleAssignment of struct to property source struct auto
        79         9         6  UnsupportedOperationKind: SimpleAssignment of struct to property source struct auto init
@@ -1599,17 +1628,16 @@ Each row gives the number of methods reporting the label, the number of methods 
        14        10         0  UnsupportedOperationKind: SimpleAssignment of type parameter to Invocation
        18         1         0  UnsupportedOperationKind: SimpleAssignment of type parameter to None
        16        13         1  UnsupportedOperationKind: SimpleAssignment of type parameter to array element
-      115        68         8  UnsupportedOperationKind: SimpleAssignment of type parameter to field of a struct value
+      104        62         8  UnsupportedOperationKind: SimpleAssignment of type parameter to field of a struct value
        79        70        10  UnsupportedOperationKind: SimpleAssignment of type parameter to field of another object
       497       415       758  UnsupportedOperationKind: SimpleAssignment of type parameter to field of this
        96         2         1  UnsupportedOperationKind: SimpleAssignment of type parameter to field of this struct
-       24        24         1  UnsupportedOperationKind: SimpleAssignment of type parameter to indexer
+       18        18         1  UnsupportedOperationKind: SimpleAssignment of type parameter to indexer
        30         0         0  UnsupportedOperationKind: SimpleAssignment of type parameter to local
        64         0         0  UnsupportedOperationKind: SimpleAssignment of type parameter to parameter
-      519       455       276  UnsupportedOperationKind: SimpleAssignment of type parameter to property source auto
-        9         9        15  UnsupportedOperationKind: SimpleAssignment of type parameter to property source auto init
-        0         0       576  UnsupportedOperationKind: SimpleAssignment of type parameter to property source explicit
-        4         4         0  UnsupportedOperationKind: SimpleAssignment of type parameter to property source explicit init
+      345       307       158  UnsupportedOperationKind: SimpleAssignment of type parameter to property source auto
+        6         6         5  UnsupportedOperationKind: SimpleAssignment of type parameter to property source auto init
+        0         0       166  UnsupportedOperationKind: SimpleAssignment of type parameter to property source explicit
         4         0         0  UnsupportedOperationKind: SimpleAssignment of type parameter to property source interface virtual explicit
        34        11         0  UnsupportedOperationKind: SimpleAssignment of type parameter to property source struct auto
         4         0         1  UnsupportedOperationKind: SimpleAssignment of type parameter to property source struct auto init
@@ -1618,7 +1646,7 @@ Each row gives the number of methods reporting the label, the number of methods 
         3         0         0  UnsupportedOperationKind: SimpleMemberAccessExpression
         1         1         0  UnsupportedOperationKind: SwitchExpression of System_String
       163       129         7  UnsupportedOperationKind: SwitchExpressionArm
-    1,211       693        61  UnsupportedOperationKind: Tuple of struct
+    1,217       699        61  UnsupportedOperationKind: Tuple of struct
        64        28         3  UnsupportedOperationKind: TupleBinaryOperator of System_Boolean
         2         1         0  UnsupportedOperationKind: Unary of System_Boolean
         1         0         0  UnsupportedOperationKind: Unary of System_Double
@@ -1658,7 +1686,7 @@ Each row gives the number of methods reporting the label, the number of methods 
         3         0         0  UnsupportedOperationKind: binary Add on struct (TechnicalRatingValue: source struct static [type-initializer])
        18         6         2  UnsupportedOperationKind: binary Add on struct (Vector3f: source struct static [type-initializer])
         0         0         1  UnsupportedOperationKind: binary Add on struct (WAngle: source struct static [type-initializer])
-        5         3         1  UnsupportedOperationKind: binary Add on struct (WPos: source struct static ref/out [type-initializer])
+        6         4         1  UnsupportedOperationKind: binary Add on struct (WPos: source struct static ref/out [type-initializer])
         1         1         0  UnsupportedOperationKind: binary Add on struct (WPos: source struct static ref/out)
         1         1         0  UnsupportedOperationKind: binary Add on struct (WVec: source struct static ref/out)
         2         2         0  UnsupportedOperationKind: binary Add on struct (bigint: source struct static [type-initializer])
@@ -1865,7 +1893,7 @@ Each row gives the number of methods reporting the label, the number of methods 
         2         1         0  UnsupportedOperationKind: binary Equals on class (ProjectItem: source class static [type-initializer])
         2         2         0  UnsupportedOperationKind: binary Equals on class (ProviderFileReference: source class static)
         2         2         0  UnsupportedOperationKind: binary Equals on class (ProviderFileTarget: source class static)
-        1         0         0  UnsupportedOperationKind: binary Equals on class (ProviderOffer: source class static)
+        1         1         0  UnsupportedOperationKind: binary Equals on class (ProviderOffer: source class static)
         0         0         1  UnsupportedOperationKind: binary Equals on class (PublishedSet: source class static)
         0         0         1  UnsupportedOperationKind: binary Equals on class (Quality: source class static [type-initializer])
         1         1         0  UnsupportedOperationKind: binary Equals on class (QualityDefinitionItem: source class static)
@@ -1953,7 +1981,7 @@ Each row gives the number of methods reporting the label, the number of methods 
         2         0         0  UnsupportedOperationKind: binary Equals on class (VectorClock: source class static [throws])
         1         1         0  UnsupportedOperationKind: binary Equals on class (VendorModel: source class static)
         1         1         0  UnsupportedOperationKind: binary Equals on class (WarehouseModel: source class static)
-        3         0         0  UnsupportedOperationKind: binary Equals on class (WeaverChatMessage: source class static)
+        3         3         0  UnsupportedOperationKind: binary Equals on class (WeaverChatMessage: source class static)
         1         0         0  UnsupportedOperationKind: binary Equals on class (WebSocketAuthRequest: source class static [type-initializer])
         1         1         0  UnsupportedOperationKind: binary Equals on class (WebSocketRequest: source class static [type-initializer])
         3         3         0  UnsupportedOperationKind: binary Equals on class (WebhookDelivery: source class static)
@@ -1986,7 +2014,7 @@ Each row gives the number of methods reporting the label, the number of methods 
         2         0         2  UnsupportedOperationKind: binary Equals on nullable (Point: source struct static)
         2         2         0  UnsupportedOperationKind: binary Equals on nullable (SheetPoint: source struct static)
         1         0         0  UnsupportedOperationKind: binary Equals on nullable (Size: source struct static ref/out)
-        1         0         0  UnsupportedOperationKind: binary Equals on nullable (Size: source struct static)
+        1         1         0  UnsupportedOperationKind: binary Equals on nullable (Size: source struct static)
         1         1         0  UnsupportedOperationKind: binary Equals on nullable (UniqueAddress: source struct static)
        14         6         2  UnsupportedOperationKind: binary Equals on struct
         3         0         0  UnsupportedOperationKind: binary Equals on struct (AnsiStyle: source struct static)
@@ -2534,7 +2562,7 @@ Each row gives the number of methods reporting the label, the number of methods 
         5         5         0  UnsupportedOperationKind: call Medallion.Threading.Internal.RefBox static ref/out generic
         2         2         0  UnsupportedOperationKind: call MediaBrowser.Common.Net.NetworkUtils static ref/out
         1         1         0  UnsupportedOperationKind: call MemoryPack.MemoryPackSerializer static ref/out generic
-       39        31         0  UnsupportedOperationKind: call MessagePack.Formatters.IMessagePackFormatter interface ref/out
+       39        32         0  UnsupportedOperationKind: call MessagePack.Formatters.IMessagePackFormatter interface ref/out
         4         4         0  UnsupportedOperationKind: call MessagePack.Internal.AutomataDictionary instance ref/out
         4         4         0  UnsupportedOperationKind: call MessagePack.Internal.ByteArrayStringHashTable instance ref/out
         6         6         0  UnsupportedOperationKind: call MessagePack.MessagePackBinary static ref/out
@@ -2543,7 +2571,7 @@ Each row gives the number of methods reporting the label, the number of methods 
         4         0         0  UnsupportedOperationKind: call MessagePack.MessagePackSecurity instance ref/out
        12         3         0  UnsupportedOperationKind: call MessagePack.MessagePackSerializer static ref/out
         2         0         0  UnsupportedOperationKind: call MessagePack.MessagePackSerializer static ref/out generic
-       84        52         0  UnsupportedOperationKind: call Microsoft.AspNetCore.Components.Forms.EditContext instance ref/out
+       84        76         0  UnsupportedOperationKind: call Microsoft.AspNetCore.Components.Forms.EditContext instance ref/out
         0         0        68  UnsupportedOperationKind: call Microsoft.AspNetCore.Components.Forms.EditContextFieldClassExtensions static ref/out
        27        27         0  UnsupportedOperationKind: call Microsoft.AspNetCore.Components.Forms.ValidationMessageStore instance ref/out
         9         9         0  UnsupportedOperationKind: call Microsoft.AspNetCore.Components.ParameterView instance ref/out generic
@@ -2732,17 +2760,17 @@ Each row gives the number of methods reporting the label, the number of methods 
         1         1         0  UnsupportedOperationKind: call Statiq.Common.ZipFileHelper static ref/out
         2         1         0  UnsupportedOperationKind: call System.Array instance
         0         0         7  UnsupportedOperationKind: call System.Array static generic
-      286       218        21  UnsupportedOperationKind: call System.Array static ref/out generic
+      251       195        21  UnsupportedOperationKind: call System.Array static ref/out generic
         6         1         0  UnsupportedOperationKind: call System.Boolean static ref/out
        12         0         0  UnsupportedOperationKind: call System.Buffers.Binary.BinaryPrimitives static
-      292       195         1  UnsupportedOperationKind: call System.Buffers.BuffersExtensions static ref/out generic
+      292       200         1  UnsupportedOperationKind: call System.Buffers.BuffersExtensions static ref/out generic
        28         0         0  UnsupportedOperationKind: call System.Buffers.ReadOnlySequence instance ref/out
         6         6         0  UnsupportedOperationKind: call System.Buffers.SequenceReader instance ref/out
        20        18         0  UnsupportedOperationKind: call System.Buffers.SequenceReaderExtensions static ref/out
         5         1         0  UnsupportedOperationKind: call System.Buffers.Text.Base64 static ref/out
         1         1         0  UnsupportedOperationKind: call System.Buffers.Text.Base64Url static ref/out
        20        20         0  UnsupportedOperationKind: call System.Buffers.Text.Utf8Formatter static ref/out
-       42        25         0  UnsupportedOperationKind: call System.Buffers.Text.Utf8Parser static ref/out
+       30        22         0  UnsupportedOperationKind: call System.Buffers.Text.Utf8Parser static ref/out
        13        13         5  UnsupportedOperationKind: call System.Byte instance
         1         0         1  UnsupportedOperationKind: call System.Byte instance ref/out
        15         4         0  UnsupportedOperationKind: call System.Byte static ref/out
@@ -2820,7 +2848,7 @@ Each row gives the number of methods reporting the label, the number of methods 
         4         0         1  UnsupportedOperationKind: call System.Net.IPAddress static ref/out
         6         2         0  UnsupportedOperationKind: call System.Net.Sockets.Socket instance ref/out
        19        15         0  UnsupportedOperationKind: call System.Net.Sockets.UdpClient instance ref/out
-       37        31        15  UnsupportedOperationKind: call System.Nullable virtual
+       37        32        15  UnsupportedOperationKind: call System.Nullable virtual
         3         0         0  UnsupportedOperationKind: call System.Numerics.BigInteger static ref/out
         8         8         0  UnsupportedOperationKind: call System.Numerics.IBinaryInteger interface ref/out
         1         0         0  UnsupportedOperationKind: call System.Numerics.Matrix4x4 static ref/out
@@ -2861,7 +2889,7 @@ Each row gives the number of methods reporting the label, the number of methods 
         6         3        10  UnsupportedOperationKind: call System.Single static ref/out
         2         2         0  UnsupportedOperationKind: call System.Span instance
        14         3        55  UnsupportedOperationKind: call System.String instance
-      294       264        24  UnsupportedOperationKind: call System.String static
+      294       265        24  UnsupportedOperationKind: call System.String static
         1         0         0  UnsupportedOperationKind: call System.String static ref/out
         1         1         0  UnsupportedOperationKind: call System.Text.Decoder virtual ref/out
         1         1         0  UnsupportedOperationKind: call System.Text.Encoder virtual ref/out
@@ -2880,13 +2908,13 @@ Each row gives the number of methods reporting the label, the number of methods 
        18        17         0  UnsupportedOperationKind: call System.Text.StringBuilder instance
         1         0         0  UnsupportedOperationKind: call System.Text.Unicode.Utf8 static ref/out
         4         3         0  UnsupportedOperationKind: call System.Threading.CancellationTokenSource static
-      658       452        34  UnsupportedOperationKind: call System.Threading.Interlocked static ref/out
+      658       460        34  UnsupportedOperationKind: call System.Threading.Interlocked static ref/out
       240       166         4  UnsupportedOperationKind: call System.Threading.Interlocked static ref/out generic
-        6         6        49  UnsupportedOperationKind: call System.Threading.LazyInitializer static ref/out generic
+        2         2        41  UnsupportedOperationKind: call System.Threading.LazyInitializer static ref/out generic
        38        36         2  UnsupportedOperationKind: call System.Threading.Monitor static ref/out
        90        47         0  UnsupportedOperationKind: call System.Threading.SpinLock instance ref/out
       142       115         0  UnsupportedOperationKind: call System.Threading.Tasks.Task static
-       25        22         1  UnsupportedOperationKind: call System.Threading.Tasks.Task static generic
+       25        23         1  UnsupportedOperationKind: call System.Threading.Tasks.Task static generic
        26        20         9  UnsupportedOperationKind: call System.Threading.Thread static ref/out
       101        47        21  UnsupportedOperationKind: call System.Threading.Volatile static ref/out
        86        36         6  UnsupportedOperationKind: call System.Threading.Volatile static ref/out generic
@@ -2937,14 +2965,14 @@ Each row gives the number of methods reporting the label, the number of methods 
        53        45         0  UnsupportedOperationKind: call source class instance [non-value-domain] [throws] [same-type]
        14        11         0  UnsupportedOperationKind: call source class instance [non-value-domain] [type-initializer]
        12         6         0  UnsupportedOperationKind: call source class instance [non-value-domain] [type-initializer] [same-type]
-    1,334       629       740  UnsupportedOperationKind: call source class instance [same-type]
+    1,334       632       740  UnsupportedOperationKind: call source class instance [same-type]
        10         5       269  UnsupportedOperationKind: call source class instance [throws]
       141        52       206  UnsupportedOperationKind: call source class instance [throws] [same-type]
-    7,079     4,285     2,190  UnsupportedOperationKind: call source class instance [type-initializer]
+    7,079     4,302     2,190  UnsupportedOperationKind: call source class instance [type-initializer]
        48        13         0  UnsupportedOperationKind: call source class instance [type-initializer] [iterator]
        30        16         0  UnsupportedOperationKind: call source class instance [type-initializer] [iterator] [throws]
       238       178        32  UnsupportedOperationKind: call source class instance [type-initializer] [same-type]
-    1,065       684       195  UnsupportedOperationKind: call source class instance [type-initializer] [throws]
+    1,065       690       195  UnsupportedOperationKind: call source class instance [type-initializer] [throws]
        37        27        24  UnsupportedOperationKind: call source class instance [type-initializer] [throws] [same-type]
        11         9         0  UnsupportedOperationKind: call source class instance generic
         1         1         0  UnsupportedOperationKind: call source class instance generic [iterator]
@@ -2959,7 +2987,7 @@ Each row gives the number of methods reporting the label, the number of methods 
         6         1         0  UnsupportedOperationKind: call source class instance generic [type-initializer] [same-type]
       204       158        18  UnsupportedOperationKind: call source class instance generic [type-initializer] [throws]
         1         0         0  UnsupportedOperationKind: call source class instance generic [type-initializer] [throws] [same-type]
-      394       119        19  UnsupportedOperationKind: call source class instance ref/out
+      394       116        19  UnsupportedOperationKind: call source class instance ref/out
        11         3         0  UnsupportedOperationKind: call source class instance ref/out [non-value-domain]
        13         1         0  UnsupportedOperationKind: call source class instance ref/out [non-value-domain] [same-type]
         8         4         0  UnsupportedOperationKind: call source class instance ref/out [non-value-domain] [type-initializer]
@@ -2978,7 +3006,7 @@ Each row gives the number of methods reporting the label, the number of methods 
        26        15        22  UnsupportedOperationKind: call source class instance ref/out generic [type-initializer]
         2         2         0  UnsupportedOperationKind: call source class instance ref/out generic [type-initializer] [same-type]
        14         9         0  UnsupportedOperationKind: call source class instance ref/out generic [type-initializer] [throws]
-      181        76        37  UnsupportedOperationKind: call source class static
+      181        79        37  UnsupportedOperationKind: call source class static
        21        21         0  UnsupportedOperationKind: call source class static [iterator] [same-type]
         1         1         0  UnsupportedOperationKind: call source class static [iterator] [throws] [same-type]
     6,610       849         4  UnsupportedOperationKind: call source class static [non-value-domain]
@@ -2990,13 +3018,13 @@ Each row gives the number of methods reporting the label, the number of methods 
         1         1         0  UnsupportedOperationKind: call source class static [non-value-domain] [type-initializer] [throws]
       162        98        55  UnsupportedOperationKind: call source class static [same-type]
        16         1         0  UnsupportedOperationKind: call source class static [throws]
-       12         7         0  UnsupportedOperationKind: call source class static [throws] [same-type]
-   21,535    13,696     2,673  UnsupportedOperationKind: call source class static [type-initializer]
+       13         7         0  UnsupportedOperationKind: call source class static [throws] [same-type]
+   21,535    13,710     2,673  UnsupportedOperationKind: call source class static [type-initializer]
       137        98        13  UnsupportedOperationKind: call source class static [type-initializer] [iterator]
         2         0         2  UnsupportedOperationKind: call source class static [type-initializer] [iterator] [same-type]
        21         9         1  UnsupportedOperationKind: call source class static [type-initializer] [iterator] [throws]
       620       434        49  UnsupportedOperationKind: call source class static [type-initializer] [same-type]
-    4,034     1,680       376  UnsupportedOperationKind: call source class static [type-initializer] [throws]
+    4,033     1,681       376  UnsupportedOperationKind: call source class static [type-initializer] [throws]
        30        16         3  UnsupportedOperationKind: call source class static [type-initializer] [throws] [same-type]
        86        24         5  UnsupportedOperationKind: call source class static generic
        15        13         0  UnsupportedOperationKind: call source class static generic [non-value-domain]
@@ -3004,7 +3032,7 @@ Each row gives the number of methods reporting the label, the number of methods 
         1         1         0  UnsupportedOperationKind: call source class static generic [non-value-domain] [throws] [same-type]
        30        25         0  UnsupportedOperationKind: call source class static generic [same-type]
        10         6         0  UnsupportedOperationKind: call source class static generic [throws] [same-type]
-    2,435     1,545       645  UnsupportedOperationKind: call source class static generic [type-initializer]
+    2,435     1,554       645  UnsupportedOperationKind: call source class static generic [type-initializer]
        19        17         2  UnsupportedOperationKind: call source class static generic [type-initializer] [iterator]
         7         7         0  UnsupportedOperationKind: call source class static generic [type-initializer] [iterator] [same-type]
        31        31         0  UnsupportedOperationKind: call source class static generic [type-initializer] [same-type]
@@ -3012,10 +3040,10 @@ Each row gives the number of methods reporting the label, the number of methods 
         6         6         0  UnsupportedOperationKind: call source class static generic [type-initializer] [throws] [same-type]
       467       258        97  UnsupportedOperationKind: call source class static ref/out
        44        36        10  UnsupportedOperationKind: call source class static ref/out [non-value-domain]
-       83        33         0  UnsupportedOperationKind: call source class static ref/out [non-value-domain] [same-type]
+       83        37         0  UnsupportedOperationKind: call source class static ref/out [non-value-domain] [same-type]
         1         1         0  UnsupportedOperationKind: call source class static ref/out [non-value-domain] [throws]
        14         0         0  UnsupportedOperationKind: call source class static ref/out [non-value-domain] [type-initializer]
-    1,327       734       107  UnsupportedOperationKind: call source class static ref/out [same-type]
+    1,327       738       107  UnsupportedOperationKind: call source class static ref/out [same-type]
        84         5         3  UnsupportedOperationKind: call source class static ref/out [throws]
        89        26        17  UnsupportedOperationKind: call source class static ref/out [throws] [same-type]
     2,371     1,547       103  UnsupportedOperationKind: call source class static ref/out [type-initializer]
@@ -3057,7 +3085,7 @@ Each row gives the number of methods reporting the label, the number of methods 
         7         3         0  UnsupportedOperationKind: call source interface interface ref/out [same-type]
         8         1         0  UnsupportedOperationKind: call source interface interface ref/out [type-initializer]
       197        45         4  UnsupportedOperationKind: call source interface interface ref/out generic
-    1,623       653     1,781  UnsupportedOperationKind: call source struct instance
+    1,624       654     1,781  UnsupportedOperationKind: call source struct instance
        23         2         0  UnsupportedOperationKind: call source struct instance [non-value-domain]
        14         0        12  UnsupportedOperationKind: call source struct instance [non-value-domain] [same-type]
         8         8         0  UnsupportedOperationKind: call source struct instance [non-value-domain] [throws] [same-type]
@@ -3105,7 +3133,6 @@ Each row gives the number of methods reporting the label, the number of methods 
        17         5         0  UnsupportedOperationKind: call source struct static ref/out generic [same-type]
         1         1         0  UnsupportedOperationKind: call source struct static ref/out generic [type-initializer]
         2         2         0  UnsupportedOperationKind: call source struct virtual [same-type]
-        1         0         0  UnsupportedOperationKind: conversion to System_Int32
        47        36         0  UnsupportedOperationKind: conversion to System_String
         2         2         1  UnsupportedOperationKind: conversion to array
         8         0         7  UnsupportedOperationKind: conversion to class
@@ -3123,7 +3150,7 @@ Each row gives the number of methods reporting the label, the number of methods 
         4         2         0  UnsupportedOperationKind: field System.String static
        18        18        13  UnsupportedOperationKind: field System.ValueTuple
       106        39        33  UnsupportedOperationKind: field source class
-   10,760     7,580     2,595  UnsupportedOperationKind: field source class static
+   10,761     7,598     2,596  UnsupportedOperationKind: field source class static
         7         3         6  UnsupportedOperationKind: field source interface static
        92         6        11  UnsupportedOperationKind: field source struct
       603       279       379  UnsupportedOperationKind: field source struct static
@@ -3141,11 +3168,11 @@ Each row gives the number of methods reporting the label, the number of methods 
        98        47        15  UnsupportedOperationKind: new System.ReadOnlySpan
       208        69        13  UnsupportedOperationKind: new System.Span
        39         8         2  UnsupportedOperationKind: new System.String
-       21        19         0  UnsupportedOperationKind: new System.Text.Json.Nodes.JsonArray
+       24        22         0  UnsupportedOperationKind: new System.Text.Json.Nodes.JsonArray
         0         0         1  UnsupportedOperationKind: new System.Text.RegularExpressions.RegexOptions
         7         5         2  UnsupportedOperationKind: new System.Threading.Mutex
         2         2         0  UnsupportedOperationKind: new YamlDotNet.Core.YamlException
-    5,784     4,103     1,307  UnsupportedOperationKind: new source class
+    5,784     4,108     1,307  UnsupportedOperationKind: new source class
         7         7         0  UnsupportedOperationKind: new source struct
         1         0         0  UnsupportedOperationKind: new source struct AABB [mutable]
        24        20         0  UnsupportedOperationKind: new source struct ActiveMqEndpointAddress
@@ -3158,7 +3185,7 @@ Each row gives the number of methods reporting the label, the number of methods 
        24        17         2  UnsupportedOperationKind: new source struct Arr [generic]
         3         0         0  UnsupportedOperationKind: new source struct AsinKernel
         2         1         0  UnsupportedOperationKind: new source struct AudioBufferLease [mutable]
-        6         0         0  UnsupportedOperationKind: new source struct AuthorRole
+        9         3         0  UnsupportedOperationKind: new source struct AuthorRole
        16        16         0  UnsupportedOperationKind: new source struct AxisAlignedBox3d [mutable]
         4         2         2  UnsupportedOperationKind: new source struct AxisAlignedBox3f [mutable]
         2         2         0  UnsupportedOperationKind: new source struct BaseTypeRegistration
@@ -3187,7 +3214,7 @@ Each row gives the number of methods reporting the label, the number of methods 
         2         0         0  UnsupportedOperationKind: new source struct CustomProcedureInput [mutable]
         2         2         0  UnsupportedOperationKind: new source struct DateRange [mutable]
         1         1         0  UnsupportedOperationKind: new source struct DateRangeBound [mutable]
-        4         0         0  UnsupportedOperationKind: new source struct DeleteAsyncResult [mutable] [generic]
+        4         4         0  UnsupportedOperationKind: new source struct DeleteAsyncResult [mutable] [generic]
         1         1         0  UnsupportedOperationKind: new source struct DescendingValueListEnumerator [mutable] [generic]
         0         0         4  UnsupportedOperationKind: new source struct DiscordColor
         1         1         2  UnsupportedOperationKind: new source struct DiscordPermissions [mutable]
@@ -3269,6 +3296,7 @@ Each row gives the number of methods reporting the label, the number of methods 
         2         1         1  UnsupportedOperationKind: new source struct NormalizedPath
         0         0        15  UnsupportedOperationKind: new source struct NullTerminatedString [mutable]
        64         1         0  UnsupportedOperationKind: new source struct ObjectInput [mutable]
+        3         3         0  UnsupportedOperationKind: new source struct OpenAIFilePurpose
         3         2         0  UnsupportedOperationKind: new source struct OperationState [mutable] [generic]
         1         1         0  UnsupportedOperationKind: new source struct PairSimplex [mutable]
         4         4         0  UnsupportedOperationKind: new source struct ParameterChangedContext
@@ -3288,7 +3316,7 @@ Each row gives the number of methods reporting the label, the number of methods 
         4         4         0  UnsupportedOperationKind: new source struct RabbitMqHostAddress
         0         0        69  UnsupportedOperationKind: new source struct RangeAccessor [mutable] [generic]
         1         0         0  UnsupportedOperationKind: new source struct RationalTime
-        4         0         0  UnsupportedOperationKind: new source struct ReadAsyncResult [mutable] [generic]
+        4         4         0  UnsupportedOperationKind: new source struct ReadAsyncResult [mutable] [generic]
         2         1         0  UnsupportedOperationKind: new source struct ReadLockScope [mutable]
        12        12         0  UnsupportedOperationKind: new source struct Reader [mutable] [generic]
         1         0         0  UnsupportedOperationKind: new source struct Rect
@@ -3296,7 +3324,7 @@ Each row gives the number of methods reporting the label, the number of methods 
         2         0         0  UnsupportedOperationKind: new source struct ReferenceList [mutable]
         2         0         0  UnsupportedOperationKind: new source struct ReservationInfo
         2         0         2  UnsupportedOperationKind: new source struct ReverseLutEnumerator [mutable] [generic]
-        4         0         0  UnsupportedOperationKind: new source struct RmwAsyncResult [mutable] [generic]
+        4         4         0  UnsupportedOperationKind: new source struct RmwAsyncResult [mutable] [generic]
         0         0         2  UnsupportedOperationKind: new source struct RoleMention
         6         0         0  UnsupportedOperationKind: new source struct ScaledTicks
         4         4         0  UnsupportedOperationKind: new source struct SearchPattern [mutable]
@@ -3347,7 +3375,7 @@ Each row gives the number of methods reporting the label, the number of methods 
         6         6         0  UnsupportedOperationKind: new source struct TypeRewriter [mutable] [generic]
         2         0         0  UnsupportedOperationKind: new source struct UInt128
        44        20        12  UnsupportedOperationKind: new source struct UPath
-        4         0         0  UnsupportedOperationKind: new source struct UpsertAsyncResult [mutable] [generic]
+        4         4         0  UnsupportedOperationKind: new source struct UpsertAsyncResult [mutable] [generic]
         8         0         0  UnsupportedOperationKind: new source struct UpsertInfo [mutable]
         0         0         2  UnsupportedOperationKind: new source struct UserMention
         1         1         0  UnsupportedOperationKind: new source struct ValueEnumerator [mutable] [generic]
@@ -3454,10 +3482,10 @@ Each row gives the number of methods reporting the label, the number of methods 
         0         0         7  UnsupportedOperationKind: property Volo.Abp.DependencyInjection.ReplaceDbContextAttribute
         0         0         2  UnsupportedOperationKind: property Volo.Abp.Modularity.IAbpModuleDescriptor
     1,868     1,039       792  UnsupportedOperationKind: property source class
-    5,937     4,030     1,140  UnsupportedOperationKind: property source class static
+    5,935     4,049     1,140  UnsupportedOperationKind: property source class static
        24         7        17  UnsupportedOperationKind: property source interface
-    5,875     3,200     1,660  UnsupportedOperationKind: property source struct
-      316       232       106  UnsupportedOperationKind: property source struct static
+    5,875     3,239     1,660  UnsupportedOperationKind: property source struct
+      326       241       106  UnsupportedOperationKind: property source struct static
         1         1         0  UnsupportedOperationKind: type pattern on System_Object [constant,not,null,property,recursive]
         1         1         0  UnsupportedOperationKind: type pattern on System_Object [constant,null,property,recursive]
         3         0         5  UnsupportedOperationKind: type pattern on System_Object [constant,property,recursive,to-array]
@@ -3491,7 +3519,7 @@ Each row gives the number of methods reporting the label, the number of methods 
         6         3         0  UnsupportedOperationKind: type pattern on class [declaration,property,recursive,to-value-type]
         0         0         3  UnsupportedOperationKind: type pattern on class [discard,list,property,recursive]
         1         1         0  UnsupportedOperationKind: type pattern on class [list,null,property,recursive]
-       28        19         5  UnsupportedOperationKind: type pattern on class [not,null,property,recursive]
+       28        20         5  UnsupportedOperationKind: type pattern on class [not,null,property,recursive]
         3         3         0  UnsupportedOperationKind: type pattern on class [not,or,property,recursive,type]
         1         1         1  UnsupportedOperationKind: type pattern on class [null,or,property,recursive,type]
        11         7         1  UnsupportedOperationKind: type pattern on class [null,property,recursive]
@@ -3528,7 +3556,7 @@ Each row gives the number of methods reporting the label, the number of methods 
         1         0         0  UnsupportedOperationKind: type test System_String
         7         0         0  UnsupportedOperationKind: type test class
         2         2         0  UnsupportedOperationKind: type test interface
-        7         7         0  UnsupportedOperationKind: type test nullable
+        6         6         0  UnsupportedOperationKind: type test nullable
         2         2         0  UnsupportedOperationKind: type test struct
 ```
 
@@ -3600,8 +3628,8 @@ Each row gives the number of methods reporting the label, the number of methods 
        40         5         0  UnsupportedType: LocalReference of System_Int32
         4         0         0  UnsupportedType: LocalReference of System_Int64
         0         0         2  UnsupportedType: LocalReference of System_IntPtr
-       10         3         0  UnsupportedType: LocalReference of System_String
-      225         5         7  UnsupportedType: LocalReference of array
+       10         5         0  UnsupportedType: LocalReference of System_String
+      222         5         7  UnsupportedType: LocalReference of array
        63        21         1  UnsupportedType: LocalReference of class
        64         0        11  UnsupportedType: LocalReference of dynamic
        18         0         4  UnsupportedType: LocalReference of enum
@@ -3691,12 +3719,12 @@ Each row gives the number of methods reporting the label, the number of methods 
         2         0         0  UnsupportedType: SimpleAssignment of type parameter to property source struct auto init
         0         0         3  UnsupportedType: SwitchExpression of dynamic
         8         8         0  UnsupportedType: SwitchExpression of struct
-      362       278        21  UnsupportedType: Tuple of struct
+      367       283        21  UnsupportedType: Tuple of struct
         0         0         8  UnsupportedType: Unary of System_Int32
         3         1         0  UnsupportedType: Unary of System_IntPtr
         3         2         0  UnsupportedType: Unary of class
        18         1         0  UnsupportedType: Unary of dynamic
-      317       214        52  UnsupportedType: Unary of struct
+      319       216        52  UnsupportedType: Unary of struct
         6         4         0  UnsupportedType: Unary of type parameter
         1         0         1  UnsupportedType: as dynamic
         1         0         0  UnsupportedType: as nullable
@@ -3872,7 +3900,7 @@ Each row gives the number of methods reporting the label, the number of methods 
        11         6        17  UnsupportedType: field System.ValueTuple
        11         3         0  UnsupportedType: field Tsavorite.core.PinnedSpanByte
         2         2         0  UnsupportedType: field Tsavorite.core.SectorAlignedMemory
-      683       282        73  UnsupportedType: field source class
+      683       290        73  UnsupportedType: field source class
       311       163        13  UnsupportedType: field source class static
        28         6        12  UnsupportedType: field source enum static
        94        14       102  UnsupportedType: field source struct

@@ -82,10 +82,13 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (target.OriginalDefinition.SpecialType == SpecialType.System_Collections_Generic_IEnumerable_T &&
             CSharpOperationSemantics.IsSupportedElementwiseArrayInitializer(creation))
         { return true; }
-        return target.OriginalDefinition.SpecialType is SpecialType.System_Collections_Generic_IEnumerable_T or
-                SpecialType.System_Collections_Generic_IReadOnlyList_T &&
-            target.TypeArguments[0].SpecialType == SpecialType.System_String &&
-            creation.Type is IArrayTypeSymbol { ElementType.SpecialType: SpecialType.System_String } &&
+        // A direct selector can expose the fresh array through its own
+        // element type. Keep covariance and other interface views closed.
+        return (target.OriginalDefinition.SpecialType == SpecialType.System_Collections_Generic_IEnumerable_T ||
+                target.OriginalDefinition.SpecialType == SpecialType.System_Collections_Generic_IReadOnlyList_T &&
+                    target.TypeArguments[0].SpecialType == SpecialType.System_String) &&
+            creation.Type is IArrayTypeSymbol { ElementType.TypeKind: TypeKind.Class or TypeKind.Interface } array &&
+            SymbolEqualityComparer.Default.Equals(array.ElementType, target.TypeArguments[0]) &&
             CSharpOperationSemantics.IsSupportedReferenceArrayInitializer(creation);
     }
 
@@ -1007,6 +1010,9 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (depth < 256 && operation is IImplicitIndexerReferenceOperation implicitIndexer &&
             ImplicitIndexerRead(implicitIndexer, block, depth) is { } indexed)
         { return indexed; }
+        if (depth < 256 && operation is ISimpleAssignmentOperation { IsRef: false, Target: IImplicitIndexerReferenceOperation builderTarget } builderStore &&
+            StringBuilderFromEndStore(builderStore, builderTarget, block, depth) is { } storedCharacter)
+        { return storedCharacter; }
         // The conversion can run arbitrary code. Only handle a direct non-lifted
         // conversion with no extra surrounding conversion steps.
         if (depth < 256 && AllowOpaqueCalls && SourceOperator != null && operation is IConversionOperation

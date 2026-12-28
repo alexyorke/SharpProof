@@ -183,10 +183,12 @@ public sealed class NullableValueLoweringTests
 
     // Formatting a present value goes through the current culture: an unknown
     // call. An empty value formats as "".
-    [Test]
-    public void FormattingAPresentValueIsAnUnknownCall()
+    [TestCase("int Target(int x) { " + Maybe + "return n.ToString().Length; }")]
+    [TestCase("int Target(int x) { System.DayOfWeek? d = x < 0 ? null : (System.DayOfWeek)x; return d.ToString().Length; }")]
+    [TestCase("int Target(int x) { Flag? d = x < 0 ? null : (Flag)x; return d.ToString().Length; } enum Flag : byte { A, B }")]
+    public void FormattingAPresentValueIsAnUnknownCall(string members)
     {
-        const string members = "int Target(int x) { " + Maybe + "return n.ToString().Length; }";
+        System.ArgumentNullException.ThrowIfNull(members);
         AssertAgrees(members, [-1]);
         using var subject = TypedProgramSubject.Create(members);
         var replay = subject.Execute(subject.LowerSourceCalls(), [5]);
