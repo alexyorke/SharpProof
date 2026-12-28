@@ -1,5 +1,6 @@
 using System.Security;
 using System.Text;
+using NUnit.Framework;
 
 namespace SharpProof.Package.Test;
 
@@ -8,7 +9,7 @@ internal static class IsolatedPackageFeedConfiguration
     private const string ApprovedPackageSource =
         "https://api.nuget.org/v3/index.json";
 
-    internal static string Write(
+    internal static async Task<string> WriteAsync(
         string directory,
         string productSource,
         string? offlineFrameworkSource = null)
@@ -43,7 +44,7 @@ internal static class IsolatedPackageFeedConfiguration
                     <package pattern="NETStandard.*" />
                   </packageSource>
               """;
-        File.WriteAllText(
+        await File.WriteAllTextAsync(
             path,
             $"""
             <?xml version="1.0" encoding="utf-8"?>
@@ -62,7 +63,7 @@ internal static class IsolatedPackageFeedConfiguration
               </packageSourceMapping>
             </configuration>
             """,
-            new UTF8Encoding(false));
+            new UTF8Encoding(false), TestContext.CurrentContext.CancellationToken);
         return path;
     }
 

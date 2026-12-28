@@ -13,8 +13,8 @@ public sealed class ActualResponseCompletionAdmissionTests
     [Test]
     public async Task ResponseCompletionRejectsActualForeignOwnerBeforeCachePublication()
     {
-        using var first = CreateProject("FirstSubject", "ActualResponseCompletionFirst");
-        using var other = CreateProject("OtherSubject", "ActualResponseCompletionOther");
+        using var first = await CreateProjectAsync("FirstSubject", "ActualResponseCompletionFirst");
+        using var other = await CreateProjectAsync("OtherSubject", "ActualResponseCompletionOther");
         using var firstWorker = SharpProofWorker.Create(first.Request.Budgets);
         using var otherWorker = SharpProofWorker.Create(other.Request.Budgets);
         var actual = await firstWorker.VerifyAsync(first.Request, first.Snapshot, TestContext.CurrentContext.CancellationToken);
@@ -89,8 +89,8 @@ public sealed class ActualResponseCompletionAdmissionTests
     [Test]
     public async Task ResponseCompletionCancelsRealProjectBoundaryAfterItsActualDeadline()
     {
-        using var first = CreateProject("DeadlineFirstSubject", "ActualResponseDeadlineFirst");
-        using var other = CreateProject("DeadlineOtherSubject", "ActualResponseDeadlineOther");
+        using var first = await CreateProjectAsync("DeadlineFirstSubject", "ActualResponseDeadlineFirst");
+        using var other = await CreateProjectAsync("DeadlineOtherSubject", "ActualResponseDeadlineOther");
         using var firstWorker = SharpProofWorker.Create(first.Request.Budgets);
         using var otherWorker = SharpProofWorker.Create(other.Request.Budgets);
         var actual = await firstWorker.VerifyAsync(first.Request, first.Snapshot, TestContext.CurrentContext.CancellationToken);
@@ -151,7 +151,7 @@ public sealed class ActualResponseCompletionAdmissionTests
         // No response is returned or enrolled after the actual deadline cancellation.
     }
 
-    private static ShadowTestProject CreateProject(string typeName, string assemblyName)
+    private static async Task<ShadowTestProject> CreateProjectAsync(string typeName, string assemblyName)
     {
         System.ArgumentNullException.ThrowIfNull(assemblyName);
         System.ArgumentNullException.ThrowIfNull(typeName);
@@ -164,7 +164,7 @@ public sealed class ActualResponseCompletionAdmissionTests
         Assert.That(emitted.Success, Is.True, string.Join("\n", emitted.Diagnostics));
         var artifact = CompilerManifestArtifactProducer.Create(compilation, "/project", "net9.0", WorkerFeatureSet.All,
             new ClaimManifestBuilder(compilation).Build(), WorkerBudgets.DefaultMaximumExpressionDepth, TestContext.CurrentContext.CancellationToken);
-        var project = new ShadowTestProject(artifact, cacheEnabled: false);
+        var project = await ShadowTestProject.CreateAsync(artifact, cacheEnabled: false);
         artifact = project.Artifact;
         Assert.That(project.Request.Budgets.QueryRlimit, Is.EqualTo(3_000_000));
         Assert.That(project.Request.Budgets.MethodRlimit, Is.EqualTo(20_000_000));

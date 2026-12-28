@@ -112,7 +112,7 @@ public sealed partial class PackageLayoutSmokeTests
         }
     }
 
-    private static void VerifyPackageLayouts(PackagedProductFeed feed)
+    private static async Task VerifyPackageLayoutsAsync(PackagedProductFeed feed)
     {
         System.ArgumentNullException.ThrowIfNull(feed);
         var attributes = feed.GetPackage(
@@ -185,7 +185,7 @@ public sealed partial class PackageLayoutSmokeTests
                 .. ExpectedToolEntries,
                 .. ExpectedNativeZ3Entries
             ]);
-        VerifyVerifierLayout(verifier.Path);
+        await VerifyVerifierLayoutAsync(verifier.Path);
         VerifyPortableLayout(verifier.Path);
 
         var allEntries = feed.Packages.SelectMany(package =>
@@ -517,7 +517,7 @@ public sealed partial class PackageLayoutSmokeTests
             Has.None.StartsWith("lib/"));
     }
 
-    private static void VerifyVerifierLayout(string packagePath)
+    private static async Task VerifyVerifierLayoutAsync(string packagePath)
     {
         System.ArgumentNullException.ThrowIfNull(packagePath);
         using var archive = ZipFile.OpenRead(packagePath);
@@ -589,7 +589,7 @@ public sealed partial class PackageLayoutSmokeTests
             entries.Where(static entry =>
                 IsNativeZ3(entry)),
             Is.EquivalentTo(ExpectedNativeZ3Entries));
-        VerifyPinnedZ3Payload(archive);
+        await VerifyPinnedZ3PayloadAsync(archive);
     }
 
     [TestCase("Microsoft.CodeAnalysis/4.14.0", true)]
@@ -644,15 +644,15 @@ public sealed partial class PackageLayoutSmokeTests
         return forbidden.Distinct(StringComparer.Ordinal).ToImmutableArray();
     }
 
-    private static void VerifyPinnedZ3Payload(ZipArchive archive)
+    private static async Task VerifyPinnedZ3PayloadAsync(ZipArchive archive)
     {
         System.ArgumentNullException.ThrowIfNull(archive);
-        using var catalog = JsonDocument.Parse(File.ReadAllText(
+        using var catalog = JsonDocument.Parse(await File.ReadAllTextAsync(
             Path.Combine(
                 TestRepository.FindRoot(),
                 "src",
                 "SharpProof.Host",
-                "toolchain.json")));
+                "toolchain.json"), TestContext.CurrentContext.CancellationToken));
         var z3 = catalog.RootElement.GetProperty("z3");
         VerifyCompressedPackagePayload(
             archive,

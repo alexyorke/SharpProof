@@ -28,7 +28,7 @@ internal sealed class ExpressionBodiedGetterWorkflowTests
     private static async Task<(WorkerClaimOutcome Outcome, string Reason)> Verify(string body, int result)
     {
         System.ArgumentNullException.ThrowIfNull(body);
-        using var project = new ShadowTestProject("using SharpProof.Attributes; public static class Subject { " +
+        using var project = await ShadowTestProject.CreateAsync("using SharpProof.Attributes; public static class Subject { " +
             "private static int Arrow => 0; " +
             "private static int Accessor { get => 0; } " +
             "public sealed class Grid { public int Arrow => 0; public int Accessor { get => 0; } " +

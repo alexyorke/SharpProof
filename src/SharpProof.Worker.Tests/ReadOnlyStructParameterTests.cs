@@ -45,7 +45,7 @@ public sealed class ReadOnlyStructParameterTests
     {
         var source = Declarations + "public static class C { public static int M(" + parameters + ") { Contract.Requires(" +
             requires + "); Contract.Ensures(Contract.Result<int>() == 0); " + body + " } }";
-        using var project = new ShadowTestProject(source);
+        using var project = await ShadowTestProject.CreateAsync(source);
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         var claim = response.Manifest.Claims.Single(static claim => claim.CallableId.Contains("C.M", System.StringComparison.Ordinal) &&

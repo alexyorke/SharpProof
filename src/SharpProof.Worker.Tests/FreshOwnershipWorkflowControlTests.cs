@@ -23,7 +23,7 @@ public sealed class FreshOwnershipWorkflowControlTests
             "[EnforcePure] public static int Target(" + type + " input, bool flag) { Contract.Requires(input != null); " +
             (array ? "Contract.Requires(input.Length == 1); " : "") + "Contract.Requires(flag == " + (rebind ? "true" : "false") +
             "); var local = " + fresh + "; if (flag) local = input; var alias = local; " + (escape ? "Keep = alias; " : "") + write + " return 0; } }";
-        using var project = new ShadowTestProject(source, cacheEnabled: false);
+        using var project = await ShadowTestProject.CreateAsync(source, cacheEnabled: false);
         using var worker = SharpProofWorker.Create(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.Errors, Is.Empty);
@@ -39,7 +39,7 @@ public sealed class FreshOwnershipWorkflowControlTests
     {
         var source = "using SharpProof.Attributes; public sealed class Cell { public int Value; } public static class C { " +
             "[EnforcePure] public static int Target() { " + (array ? "var local = new int[1]; local[0] = 7;" : "var local = new Cell(); local.Value = 7;") + " return 0; } }";
-        using var project = new ShadowTestProject(source, cacheEnabled: false);
+        using var project = await ShadowTestProject.CreateAsync(source, cacheEnabled: false);
         using var worker = SharpProofWorker.Create(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.Errors, Is.Empty);

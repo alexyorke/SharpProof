@@ -128,7 +128,7 @@ public sealed class SourceAndFrameworkConstructionTests
     public async Task StructConstructorRequiresClauseIsCheckedAndRefutedWhenViolated()
     {
         const string member = "public static int M(int x) { Contract.Ensures(Contract.Result<int>() == 1); var r = new StructWithRequires(x, 1.0); return 1; }";
-        using var project = new ShadowTestProject(Types + "\npublic static class C { " + member + " }\n");
+        using var project = await ShadowTestProject.CreateAsync(Types + "\npublic static class C { " + member + " }\n");
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
@@ -141,7 +141,7 @@ public sealed class SourceAndFrameworkConstructionTests
     [Test]
     public async Task NestedSourceTypeInsideEffectfulEnclosingClassPreservesSoundness()
     {
-        using var project = new ShadowTestProject(Types);
+        using var project = await ShadowTestProject.CreateAsync(Types);
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
@@ -191,8 +191,8 @@ public sealed class SourceAndFrameworkConstructionTests
                 public static ExtParamsStruct EmptyParamsStruct() => new ExtParamsStruct("h");
             }
             """;
-        using var subject = new MetadataTestSubject(externalSource, consumerSource);
-        using var project = new ShadowTestProject(subject.CreateArtifact());
+        using var subject = await MetadataTestSubject.CreateAsync(externalSource, consumerSource);
+        using var project = await ShadowTestProject.CreateAsync(subject.CreateArtifact());
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
@@ -213,7 +213,7 @@ public sealed class SourceAndFrameworkConstructionTests
     private static async Task<WorkerClaimResult> ResultAsync(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
-        using var project = new ShadowTestProject(Types + "\npublic static class C { " + member + " }\n");
+        using var project = await ShadowTestProject.CreateAsync(Types + "\npublic static class C { " + member + " }\n");
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));

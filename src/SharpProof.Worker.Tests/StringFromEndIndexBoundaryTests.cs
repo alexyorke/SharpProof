@@ -20,7 +20,7 @@ internal sealed class StringFromEndIndexBoundaryTests
         Assert.Throws<NullReferenceException>(new Action(() => { const string value = null!; _ = value[^1]; }));
         Assert.Throws<IndexOutOfRangeException>(new Action(() => { _ = Runtime(""); }));
 
-        using var project = new ShadowTestProject(source, cacheEnabled: false);
+        using var project = await ShadowTestProject.CreateAsync(source, cacheEnabled: false);
         using var worker = SharpProofWorker.Create(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.Errors, Is.Empty);
@@ -33,7 +33,7 @@ internal sealed class StringFromEndIndexBoundaryTests
     public async Task FromEndIndexRespectsStringLengthGuard(string precondition, WorkerClaimOutcome expected)
     {
         System.ArgumentNullException.ThrowIfNull(precondition);
-        using var project = new ShadowTestProject(
+        using var project = await ShadowTestProject.CreateAsync(
             "using SharpProof.Attributes; public static class Subject { [DoesNotThrow] " +
             "public static char Target(string value) { Contract.Requires(" + precondition + "); return value[^1]; } }",
             cacheEnabled: false);

@@ -25,12 +25,12 @@ public sealed class TypedMetadataConversionTests
     }
 
     [TestCaseSource(nameof(Conversions))]
-    public void EveryNumericConversionMatchesCompiledBoundaryBehavior(string source, string target, bool checkedConversion)
+    public async Task EveryNumericConversionMatchesCompiledBoundaryBehavior(string source, string target, bool checkedConversion)
     {
         System.ArgumentNullException.ThrowIfNull(source);
         System.ArgumentNullException.ThrowIfNull(target);
         var mode = checkedConversion ? "checked" : "unchecked";
-        using var subject = new MetadataTestSubject(
+        using var subject = await MetadataTestSubject.CreateAsync(
             $"public static class Library {{ public static {target} Target({source} value) {{ return {mode}(({target})value); }} }}",
             $$"""
             #undef SHARPPROOF_CONTRACTS

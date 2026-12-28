@@ -16,39 +16,56 @@ internal sealed class ShadowTestProject : IDisposable
         } }
         """;
 
-    private readonly TempDirectory _directory = new("sharpproof-shadow-");
+    private readonly TempDirectory _directory;
     internal CompilerManifestArtifact Artifact { get; }
     internal WorkerVerifyRequest Request { get; }
     internal WorkerInputSnapshot Snapshot { get; }
-    internal ShadowTestProject(string source, bool cacheEnabled = false)
-        : this(CompilerTotalCallableArtifactTests.CreateArtifact(source), cacheEnabled)
+
+    private ShadowTestProject(TempDirectory directory, CompilerManifestArtifact artifact,
+        WorkerVerifyRequest request, WorkerInputSnapshot snapshot)
     {
-        System.ArgumentNullException.ThrowIfNull(source, nameof(source));
+        _directory = directory;
+        Artifact = artifact;
+        Request = request;
+        Snapshot = snapshot;
     }
-    internal ShadowTestProject(CompilerManifestArtifact artifact, bool cacheEnabled = false)
+
+    internal static Task<ShadowTestProject> CreateAsync(string source, bool cacheEnabled = false)
     {
-        System.ArgumentNullException.ThrowIfNull(artifact);
+        ArgumentNullException.ThrowIfNull(source);
+        return CreateAsync(CompilerTotalCallableArtifactTests.CreateArtifact(source), cacheEnabled);
+    }
+
+    internal static async Task<ShadowTestProject> CreateAsync(CompilerManifestArtifact artifact, bool cacheEnabled = false)
+    {
+        ArgumentNullException.ThrowIfNull(artifact);
+        var directory = new TempDirectory("sharpproof-shadow-");
         try
         {
-            Artifact = artifact with { Compilation = artifact.Compilation with { ProjectDirectory = _directory.FullName } };
-            artifact = Artifact;
-            var bytes = Encoding.UTF8.GetBytes(CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken)).ToImmutableArray();
-            var path = Path.Combine(_directory.FullName, "compiler-manifest.json");
-            File.WriteAllBytes(path, bytes.AsSpan());
-            Request = new WorkerVerifyRequest
+            var token = TestContext.CurrentContext.CancellationToken;
+            artifact = artifact with { Compilation = artifact.Compilation with { ProjectDirectory = directory.FullName } };
+            var bytes = Encoding.UTF8.GetBytes(CompilerManifestArtifactJson.SerializeProducerValidated(
+                artifact, cancellationToken: token)).ToImmutableArray();
+            var path = Path.Combine(directory.FullName, "compiler-manifest.json");
+            await File.WriteAllBytesAsync(path, bytes.AsMemory(), token);
+            var request = new WorkerVerifyRequest
             {
                 CompilerManifest = new WorkerFileReference { Path = path, Sha256 = WorkerProtocolJson.ComputeSha256(bytes) },
-                Cache = new WorkerCacheOptions { Enabled = cacheEnabled, Directory = Path.Combine(_directory.FullName, "cache") },
+                Cache = new WorkerCacheOptions { Enabled = cacheEnabled, Directory = Path.Combine(directory.FullName, "cache") },
                 Budgets = new WorkerBudgets()
             };
-            Snapshot = WorkerInputSnapshot.Load(Request, WorkerCacheIdentity.Current, TestContext.CurrentContext.CancellationToken);
-            // Native verification must reuse the prepared
-            // immutable artifact, including a later validated cache hit.
+            var snapshot = WorkerInputSnapshot.Load(request, WorkerCacheIdentity.Current, token);
+            // Verification must reuse the immutable snapshot even after a cache hit.
             File.Delete(path);
+            return new ShadowTestProject(directory, artifact, request, snapshot);
         }
         catch
-        { _directory.Dispose(); throw; }
+        {
+            directory.Dispose();
+            throw;
+        }
     }
+
     public void Dispose()
     { _directory.Dispose(); }
 

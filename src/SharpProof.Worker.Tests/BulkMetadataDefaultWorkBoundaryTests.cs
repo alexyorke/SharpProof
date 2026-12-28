@@ -24,10 +24,10 @@ public sealed class BulkMetadataDefaultWorkBoundaryTests
     // A body that ran out of the default work is lowered again with eight times
     // the work, so what the default refused at 125 negations now completes.
     [Test]
-    public void NaturalMetadataDivisionPastTheDefaultFaultWorkBoundaryLowersThroughTheRetry()
+    public async Task NaturalMetadataDivisionPastTheDefaultFaultWorkBoundaryLowersThroughTheRetry()
     {
         const string caller = "public static class Subject { public static int Target(int x,int y) => Library.Target(x,y); }";
-        using var candidate = new MetadataTestSubject(DivisionLibrary(125), caller, includeSharpProofReference: true);
+        using var candidate = await MetadataTestSubject.CreateAsync(DivisionLibrary(125), caller, includeSharpProofReference: true);
         Assert.That(candidate.Method.Invoke(null, [3, 2]), Is.EqualTo(-2));
         Assert.That(candidate.RootMethod.Invoke(null, [3, 2]), Is.EqualTo(-2));
         var fault = Assert.Throws<TargetInvocationException>(new Action(() => candidate.RootMethod.Invoke(null, [3, 0])));
@@ -43,10 +43,10 @@ public sealed class BulkMetadataDefaultWorkBoundaryTests
     // The enlarged work is a boundary too: 1,300 negations decode, as the body is under the instruction limit,
     // and still run out of work.
     [Test]
-    public void NaturalMetadataDivisionStopsAtTheEnlargedFaultWorkBoundary()
+    public async Task NaturalMetadataDivisionStopsAtTheEnlargedFaultWorkBoundary()
     {
         const string caller = "public static class Subject { public static int Target(int x,int y) => Library.Target(x,y); }";
-        using var candidate = new MetadataTestSubject(DivisionLibrary(1300), caller, includeSharpProofReference: true);
+        using var candidate = await MetadataTestSubject.CreateAsync(DivisionLibrary(1300), caller, includeSharpProofReference: true);
         Assert.That(candidate.Method.Invoke(null, [3, 2]), Is.EqualTo(1));
         Assert.That(candidate.RootMethod.Invoke(null, [3, 2]), Is.EqualTo(1));
         var fault = Assert.Throws<TargetInvocationException>(new Action(() => candidate.RootMethod.Invoke(null, [3, 0])));
@@ -60,7 +60,7 @@ public sealed class BulkMetadataDefaultWorkBoundaryTests
 
         // An odd number of unchecked negations has the same integer semantics.
         // This cheap control must complete, not merely fail at a later debit.
-        using var control = new MetadataTestSubject(DivisionLibrary(1), caller, includeSharpProofReference: true);
+        using var control = await MetadataTestSubject.CreateAsync(DivisionLibrary(1), caller, includeSharpProofReference: true);
         Assert.That(control.Method.Invoke(null, [3, 2]), Is.EqualTo(-2));
         Assert.That(control.RootMethod.Invoke(null, [3, 2]), Is.EqualTo(-2));
         AssertCompleteControl(control, DivisionInputs, -2);
@@ -68,10 +68,10 @@ public sealed class BulkMetadataDefaultWorkBoundaryTests
 
     // The clause work of 168 additions ran out of the default work; with eight times the work it completes.
     [Test]
-    public void NaturalMetadataRequiresPastTheDefaultClauseWorkBoundaryLowersThroughTheRetry()
+    public async Task NaturalMetadataRequiresPastTheDefaultClauseWorkBoundaryLowersThroughTheRetry()
     {
         const string caller = "public static class Subject { public static int Target(int x) { Library.Target(x); return x; } }";
-        using var candidate = new MetadataTestSubject(MetadataLibrary(168), caller, includeSharpProofReference: true);
+        using var candidate = await MetadataTestSubject.CreateAsync(MetadataLibrary(168), caller, includeSharpProofReference: true);
         Assert.That(candidate.Method.Invoke(null, [3]), Is.EqualTo(171));
         Assert.That(candidate.RootMethod.Invoke(null, [3]), Is.EqualTo(3));
         AssertCallerShape(candidate.Compilation, discarded: true);
@@ -81,7 +81,7 @@ public sealed class BulkMetadataDefaultWorkBoundaryTests
         Assert.That(body.MaximumStack, Is.EqualTo(2));
         AssertCompleteControl(candidate, MetadataInputs, 3);
 
-        using var control = new MetadataTestSubject(MetadataLibrary(1), caller, includeSharpProofReference: true);
+        using var control = await MetadataTestSubject.CreateAsync(MetadataLibrary(1), caller, includeSharpProofReference: true);
         Assert.That(control.Method.Invoke(null, [3]), Is.EqualTo(4));
         Assert.That(control.RootMethod.Invoke(null, [3]), Is.EqualTo(3));
         AssertCompleteControl(control, MetadataInputs, 3);

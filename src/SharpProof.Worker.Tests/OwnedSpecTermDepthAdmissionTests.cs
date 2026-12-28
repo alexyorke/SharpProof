@@ -17,7 +17,7 @@ public sealed class OwnedSpecTermDepthAdmissionTests
 {
     [TestCase(255)]
     [TestCase(256)]
-    public void PublicBooleanDeclarationDepthKeepsOwnedTermAdmissionBounded(int unaryCount)
+    public async Task PublicBooleanDeclarationDepthKeepsOwnedTermAdmissionBounded(int unaryCount)
     {
         const string source = """
             using SharpProof.Attributes;
@@ -64,7 +64,7 @@ public sealed class OwnedSpecTermDepthAdmissionTests
             { System.ArgumentNullException.ThrowIfNull(assembly); Assert.That(assembly.GetType("Subject")!.GetMethod("Target")!.Invoke(null, []), Is.True); });
         var artifact = CompilerManifestArtifactProducer.Create(compilation, "/project", "net9.0", WorkerFeatureSet.All,
             new ClaimManifestBuilder(compilation).Build(), WorkerBudgets.DefaultMaximumExpressionDepth, TestContext.CurrentContext.CancellationToken);
-        using var project = new ShadowTestProject(artifact);
+        using var project = await ShadowTestProject.CreateAsync(artifact);
         artifact = project.Artifact;
         var preparation = project.Snapshot.Callables.Single();
         Assert.That(preparation.Total, Is.Not.Null);

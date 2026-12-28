@@ -66,7 +66,7 @@ public sealed class NaNPublicBuildWorkflowAuditTests
         await File.WriteAllBytesAsync(Path.Combine(consumer, "Subject.cs"), sourceBytes.AsMemory());
         await File.WriteAllBytesAsync(Path.Combine(consumer, "global.json"),
             await File.ReadAllBytesAsync(Path.Combine(repository, "global.json")));
-        var nugetConfig = IsolatedPackageFeedConfiguration.Write(consumer, feed.Source);
+        var nugetConfig = await IsolatedPackageFeedConfiguration.WriteAsync(consumer, feed.Source);
         foreach (var name in ImmutableArray.Create("Consumer.csproj", "global.json", "NuGet.config"))
         {
             await SaveFileAsync(Path.Combine(consumer, name), Path.Combine(evidence, name));

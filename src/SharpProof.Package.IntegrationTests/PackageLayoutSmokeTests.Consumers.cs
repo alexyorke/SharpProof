@@ -24,7 +24,7 @@ public sealed partial class PackageLayoutSmokeTests
     {
         var feed = await PackagedProductFeed.GetAsync();
         using var workspace = PackageWorkspace.Create();
-        workspace.WriteAnalyzerConsumer(
+        await workspace.WriteAnalyzerConsumerAsync(
             feed.Version,
             PackagedProductFeed.MainPackageId,
             """
@@ -106,7 +106,7 @@ public sealed partial class PackageLayoutSmokeTests
     {
         var feed = await PackagedProductFeed.GetAsync();
         using var workspace = PackageWorkspace.Create();
-        workspace.WritePassingVerifierConsumer(
+        await workspace.WritePassingVerifierConsumerAsync(
             feed.Version,
             PackagedProductFeed.VerifierPackageId);
         var restore = await BuildOkAsync(RestoreConsumerAsync(workspace, feed));
@@ -270,7 +270,7 @@ public sealed partial class PackageLayoutSmokeTests
         System.ArgumentNullException.ThrowIfNull(property);
         System.ArgumentNullException.ThrowIfNull(value);
         using var workspace = PackageWorkspace.Create();
-        workspace.WriteSourceConsumerEvaluationProject([(property, value)]);
+        await workspace.WriteSourceConsumerEvaluationProjectAsync([(property, value)]);
 
         var validation = await RunDotNetAsync(
             workspace.ConsumerDirectory,
@@ -293,7 +293,7 @@ public sealed partial class PackageLayoutSmokeTests
         System.ArgumentNullException.ThrowIfNull(targetFramework);
         var feed = await PackagedProductFeed.GetAsync();
         using var workspace = PackageWorkspace.Create();
-        workspace.WriteFrameworkConsumer(feed.Version, targetFramework);
+        await workspace.WriteFrameworkConsumerAsync(feed.Version, targetFramework);
         var restore = await BuildOkAsync(RestoreConsumerAsync(
             workspace,
             feed,
@@ -340,7 +340,7 @@ public sealed partial class PackageLayoutSmokeTests
     {
         var feed = await PackagedProductFeed.GetAsync();
         using var workspace = PackageWorkspace.Create();
-        workspace.WritePassingVerifierConsumer(
+        await workspace.WritePassingVerifierConsumerAsync(
             feed.Version,
             PackagedProductFeed.VerifierPackageId);
         var restore = await BuildOkAsync(RestoreConsumerAsync(workspace, feed));
@@ -401,7 +401,7 @@ public sealed partial class PackageLayoutSmokeTests
         TestRepository.RequireCanonicalContainer();
         var feed = await PackagedProductFeed.GetAsync();
         using var workspace = PackageWorkspace.Create();
-        workspace.WriteEffectReplayVerifierConsumer(feed.Version);
+        await workspace.WriteEffectReplayVerifierConsumerAsync(feed.Version);
         var restore = await BuildOkAsync(RestoreConsumerAsync(workspace, feed));
 
         var verification = await RunDotNetAsync(
@@ -495,7 +495,7 @@ public sealed partial class PackageLayoutSmokeTests
         TestRepository.RequireCanonicalContainer();
         var feed = await PackagedProductFeed.GetAsync();
         using var workspace = PackageWorkspace.Create();
-        workspace.WriteLinkedMappedVerifierConsumer(feed.Version);
+        await workspace.WriteLinkedMappedVerifierConsumerAsync(feed.Version);
         var restore = await BuildOkAsync(RestoreConsumerAsync(workspace, feed));
 
         var verification = await RunDotNetAsync(
@@ -628,7 +628,7 @@ public sealed partial class PackageLayoutSmokeTests
         TestRepository.RequireCanonicalContainer();
         var feed = await PackagedProductFeed.GetAsync();
         using var workspace = PackageWorkspace.Create();
-        workspace.WriteConsumer(feed.Version, PackagedProductFeed.VerifierPackageId);
+        await workspace.WriteConsumerAsync(feed.Version, PackagedProductFeed.VerifierPackageId);
         await BuildOkAsync(RestoreConsumerAsync(workspace, feed));
         var evaluation = await RunDotNetAsync(
             workspace.ConsumerDirectory,
@@ -654,7 +654,7 @@ public sealed partial class PackageLayoutSmokeTests
         System.ArgumentNullException.ThrowIfNull(sdkVersion);
         var feed = await PackagedProductFeed.GetAsync();
         using var workspace = PackageWorkspace.Create();
-        workspace.WriteConsumer(feed.Version, PackagedProductFeed.VerifierPackageId);
+        await workspace.WriteConsumerAsync(feed.Version, PackagedProductFeed.VerifierPackageId);
         var restore = await BuildOkAsync(RestoreConsumerAsync(workspace, feed));
         var verification = await RunDotNetAsync(
             workspace.ConsumerDirectory,
@@ -676,7 +676,7 @@ public sealed partial class PackageLayoutSmokeTests
     {
         var feed = await PackagedProductFeed.GetAsync();
         using var workspace = PackageWorkspace.Create();
-        workspace.WriteConsumer(
+        await workspace.WriteConsumerAsync(
             feed.Version,
             PackagedProductFeed.VerifierPackageId);
         var restore = await BuildOkAsync(RestoreConsumerAsync(workspace, feed));

@@ -10,7 +10,7 @@ public sealed class MetadataIlShiftSemanticsTests
     [Test]
     public async Task LogicalRightShiftFromMetadataProvesMatchingClaim()
     {
-        using var subject = new MetadataTestSubject(
+        using var subject = await MetadataTestSubject.CreateAsync(
             "public static class Library { public static int Target(int value) => value >>> 1; }",
             """
             #undef SHARPPROOF_CONTRACTS
@@ -25,7 +25,7 @@ public sealed class MetadataIlShiftSemanticsTests
         Assert.That(subject.Invoke(-1), Is.EqualTo(int.MaxValue));
         Assert.That(subject.InvokeRoot(-1), Is.EqualTo(int.MaxValue));
 
-        using var project = new ShadowTestProject(subject.CreateArtifact(), cacheEnabled: false);
+        using var project = await ShadowTestProject.CreateAsync(subject.CreateArtifact(), cacheEnabled: false);
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.Errors, Is.Empty);
@@ -58,10 +58,10 @@ public sealed class MetadataIlShiftSemanticsTests
                 }
             }
             """;
-        using var subject = new MetadataTestSubject(library, source);
+        using var subject = await MetadataTestSubject.CreateAsync(library, source);
         Assert.That(subject.Invoke(input), Is.EqualTo(expected));
         Assert.That(subject.InvokeRoot(input), Is.EqualTo(expected));
-        using var project = new ShadowTestProject(subject.CreateArtifact(), cacheEnabled: false);
+        using var project = await ShadowTestProject.CreateAsync(subject.CreateArtifact(), cacheEnabled: false);
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.Errors, Is.Empty);
@@ -72,7 +72,7 @@ public sealed class MetadataIlShiftSemanticsTests
     [Test]
     public async Task FalseMetadataShiftClaimIsRefuted()
     {
-        using var subject = new MetadataTestSubject(
+        using var subject = await MetadataTestSubject.CreateAsync(
             "public static class Library { public static int Target(int value) => value >>> 1; }",
             """
             #undef SHARPPROOF_CONTRACTS
@@ -85,7 +85,7 @@ public sealed class MetadataIlShiftSemanticsTests
             }
             """);
         Assert.That(subject.InvokeRoot(-1), Is.Not.EqualTo(-1));
-        using var project = new ShadowTestProject(subject.CreateArtifact(), cacheEnabled: false);
+        using var project = await ShadowTestProject.CreateAsync(subject.CreateArtifact(), cacheEnabled: false);
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.Errors, Is.Empty);

@@ -28,7 +28,7 @@ public sealed class NativeAssumptionMapTests
         Assert.That(emitted.Success, Is.True, string.Join("\n", emitted.Diagnostics));
         var artifact = CompilerManifestArtifactProducer.Create(compilation, "/project", "net9.0", WorkerFeatureSet.All,
             new ClaimManifestBuilder(compilation).Build(), WorkerBudgets.DefaultMaximumExpressionDepth, TestContext.CurrentContext.CancellationToken);
-        using var project = new ShadowTestProject(artifact);
+        using var project = await ShadowTestProject.CreateAsync(artifact);
         artifact = project.Artifact;
         var preparation = project.Snapshot.Callables.Single();
         var entry = preparation.TotalEntry;

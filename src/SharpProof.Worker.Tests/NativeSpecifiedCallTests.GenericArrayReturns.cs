@@ -74,10 +74,10 @@ internal sealed partial class NativeSpecifiedCallTests
         ArgumentNullException.ThrowIfNull(element);
         var helper = "static T Read<T>(" + (directArray ? "T[]" : "System.Collections.Generic.IList<T>") + " list, int index) => Identity<T>(list[index]); " +
             "static U Identity<U>(U value) => value;";
-        using var project = WorkerTests.TestProject.Create("public static class C { public static " + element + " Target(" + element +
+        using var project = await WorkerTests.TestProject.CreateAsync("public static class C { public static " + element + " Target(" + element +
             "[] values, int index) { return Read<" + element + ">(values, index); " + (local ? helper : "") + " } " + (local ? "" : helper) + " }");
         project.UseNetCoreReferencePack();
-        var compilation = project.CreateCompilation();
+        var compilation = await project.CreateCompilationAsync();
         var tree = compilation.SyntaxTrees.Single();
         var model = compilation.GetSemanticModel(tree);
         var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>()

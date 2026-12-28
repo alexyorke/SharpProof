@@ -82,7 +82,7 @@ public sealed class MetadataCallPreconditionTests
     private static async Task<WorkerVerifyResponse> Verify(CompilerManifestArtifact artifact)
     {
         System.ArgumentNullException.ThrowIfNull(artifact);
-        using var project = new ShadowTestProject(artifact);
+        using var project = await ShadowTestProject.CreateAsync(artifact);
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete), () => string.Join("; ", response.Errors.Select(static error => error.Code + ": " + error.Message)));

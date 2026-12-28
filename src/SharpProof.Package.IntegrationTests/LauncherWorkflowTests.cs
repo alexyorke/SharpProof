@@ -72,7 +72,7 @@ internal sealed class LauncherWorkflowTests
     {
         System.ArgumentNullException.ThrowIfNull(invalid);
         using var directory = new TempDirectory("sharpproof-direct-invalid-");
-        ImmutableArray<string> arguments = invalid == "missing" ? [] : Arguments(directory.FullName);
+        ImmutableArray<string> arguments = invalid == "missing" ? [] : await ArgumentsAsync(directory.FullName);
         arguments = invalid switch
         {
             "unknown" => [.. arguments, "--unknown", "value"],
@@ -91,7 +91,7 @@ internal sealed class LauncherWorkflowTests
     public async Task PreManifestTimeoutIsPromotedOnlyWhenItsRequestAuthorityIsValid(bool invalidAuthority, bool requireProven)
     {
         using var directory = new TempDirectory("sharpproof-pre-manifest-timeout-");
-        var argumentBuilder = Arguments(directory.FullName).ToBuilder();
+        var argumentBuilder = (await ArgumentsAsync(directory.FullName)).ToBuilder();
         if (requireProven)
         {
             argumentBuilder[argumentBuilder.IndexOf("--verify-policy") + 1] = "require-proven";
@@ -128,7 +128,7 @@ internal sealed class LauncherWorkflowTests
         using var directory = new TempDirectory("sharpproof-publication-failure-");
         var result = Path.Combine(directory.FullName, "published-result.json");
         Directory.CreateDirectory(result);
-        var arguments = Arguments(directory.FullName);
+        var arguments = await ArgumentsAsync(directory.FullName);
         arguments = [.. arguments,
             "--publish-request", Path.Combine(directory.FullName, "published-request.json"),
             "--publish-result", result,
@@ -147,7 +147,7 @@ internal sealed class LauncherWorkflowTests
         using var directory = new TempDirectory("sharpproof-aggregate-failure-");
         var failure = new AggregateException("Cannot classify combined failures", new FormatException());
         await Assert.ThatAsync(async () =>
-            await Program.RunMain(Arguments(directory.FullName), (_, _) => throw failure, validatePreflight: null, cancellationToken: TestContext.CurrentContext.CancellationToken),
+            await Program.RunMain(await ArgumentsAsync(directory.FullName), (_, _) => throw failure, validatePreflight: null, cancellationToken: TestContext.CurrentContext.CancellationToken),
             Throws.TypeOf<AggregateException>().And.SameAs(failure));
         Assert.That(File.Exists(Path.Combine(directory.FullName, "result.json")), Is.False);
     }
@@ -156,7 +156,7 @@ internal sealed class LauncherWorkflowTests
     public async Task DirectWorkerPublishesOneBoundRequestResultAndSarifSet()
     {
         using var directory = new TempDirectory("sharpproof-direct-publication-");
-        var arguments = Arguments(directory.FullName);
+        var arguments = await ArgumentsAsync(directory.FullName);
         var publishedRequest = Path.Combine(directory.FullName, "published-request.json");
         var publishedResult = Path.Combine(directory.FullName, "published-result.json");
         var publishedManifest = Path.Combine(directory.FullName, "published-manifest.json");
@@ -214,7 +214,7 @@ internal sealed class LauncherWorkflowTests
     {
         System.ArgumentNullException.ThrowIfNull(failure);
         using var directory = new TempDirectory("sharpproof-direct-failure-");
-        var arguments = Arguments(directory.FullName);
+        var arguments = await ArgumentsAsync(directory.FullName);
         var resultPath = Path.Combine(directory.FullName, "result.json");
         await File.WriteAllTextAsync(resultPath, "stale result");
         var exit = await Program.RunMain(arguments, (_, _) => failure switch
@@ -247,7 +247,7 @@ internal sealed class LauncherWorkflowTests
     public async Task PreflightFailureWritesNoInvocationEvidence()
     {
         using var directory = new TempDirectory("sharpproof-direct-preflight-");
-        var exit = await Program.RunMain(Arguments(directory.FullName),
+        var exit = await Program.RunMain(await ArgumentsAsync(directory.FullName),
             validatePreflight: static _ => throw new PlatformNotSupportedException("unsupported container"), verify: null, cancellationToken: TestContext.CurrentContext.CancellationToken);
         using (Assert.EnterMultipleScope())
         {
@@ -272,7 +272,7 @@ internal sealed class LauncherWorkflowTests
         }
     }
 
-    private static ImmutableArray<string> Arguments(string directory)
+    private static async Task<ImmutableArray<string>> ArgumentsAsync(string directory)
     {
         System.ArgumentNullException.ThrowIfNull(directory);
         var manifest = new WorkerClaimManifest();
@@ -284,7 +284,8 @@ internal sealed class LauncherWorkflowTests
             Manifest = manifest
         };
         var artifactPath = Path.Combine(directory, "manifest.json");
-        File.WriteAllText(artifactPath, CompilerManifestArtifactJson.Serialize(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken));
+        var token = TestContext.CurrentContext.CancellationToken;
+        await File.WriteAllTextAsync(artifactPath, CompilerManifestArtifactJson.Serialize(artifact, cancellationToken: token), token);
         return [
             "verify", "--worker", typeof(SharpProofWorker).Assembly.Location,
             "--request", Path.Combine(directory, "request.json"),

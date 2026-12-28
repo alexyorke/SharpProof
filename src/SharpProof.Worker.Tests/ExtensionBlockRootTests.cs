@@ -114,7 +114,7 @@ public sealed class ExtensionBlockRootTests
             Microsoft.CodeAnalysis.CSharp.LanguageVersion.Preview);
         TestCompilation.AssertNoErrors(compilation);
         var discovery = new ClaimManifestBuilder(compilation).Build();
-        using var project = new ShadowTestProject(CompilerManifestArtifactProducer.Create(compilation, "/project", "net10.0",
+        using var project = await ShadowTestProject.CreateAsync(CompilerManifestArtifactProducer.Create(compilation, "/project", "net10.0",
             WorkerFeatureSet.All, discovery, WorkerBudgets.DefaultMaximumExpressionDepth, TestContext.CurrentContext.CancellationToken));
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);

@@ -9,8 +9,8 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task InvalidCachePathPreservesNativeRefutation()
     {
-        using var project = TestProject.Create(RefutationSource);
-        var request = project.CreateRequest(cacheEnabled: true);
+        using var project = await TestProject.CreateAsync(RefutationSource);
+        var request = await project.CreateRequestAsync(cacheEnabled: true);
         { request = request with { Cache = request.Cache with { Directory = request.Cache.Directory + ("\0") } }; }
         using var worker = SharpProofWorker.Create(request.Budgets);
 
@@ -24,8 +24,8 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task InvalidCompilerPathReturnsTypedInputFailure()
     {
-        using var project = TestProject.Create(TautologySource);
-        var request = project.CreateRequest(cacheEnabled: false);
+        using var project = await TestProject.CreateAsync(TautologySource);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         { request = request with { CompilerManifest = request.CompilerManifest with { Path = request.CompilerManifest.Path + ("\0") } }; }
         using var worker = SharpProofWorker.Create(request.Budgets);
 
@@ -44,7 +44,7 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task ReceiverPreconditionSupportsNativeEffectProof()
     {
-        using var project = TestProject.Create("""
+        using var project = await TestProject.CreateAsync("""
             using SharpProof.Attributes;
             public sealed class Subject {
                 [DoesNotThrow]
@@ -54,7 +54,7 @@ internal sealed partial class WorkerTests
                 }
             }
             """);
-        var request = project.CreateRequest(cacheEnabled: false);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         using var worker = SharpProofWorker.Create(request.Budgets);
 
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -69,8 +69,8 @@ internal sealed partial class WorkerTests
     public async Task BackendQueryExceptionsProduceTypedFailure(string kind, WorkerClaimReason expected)
     {
         System.ArgumentNullException.ThrowIfNull(kind);
-        using var project = TestProject.Create(TautologySource);
-        var request = project.CreateRequest(cacheEnabled: false);
+        using var project = await TestProject.CreateAsync(TautologySource);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         Exception failure = kind switch
         {
             "missing" => new DllNotFoundException("The backend dependency is unavailable."),
@@ -93,8 +93,8 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task AggregateBackendFailuresPreserveTheThrownException()
     {
-        using var project = TestProject.Create(TautologySource);
-        var request = project.CreateRequest(cacheEnabled: false);
+        using var project = await TestProject.CreateAsync(TautologySource);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         var failure = new AggregateException(new InvalidOperationException("Backend aggregate failure."));
         using var worker = new SharpProofWorker(new QueryExceptionBackend(failure));
 

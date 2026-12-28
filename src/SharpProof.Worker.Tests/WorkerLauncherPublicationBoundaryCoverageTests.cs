@@ -10,8 +10,8 @@ internal sealed partial class WorkerTests
     public async Task PublicationPreservesPrivateInputsAndPublishesDistinctMembers(string alias)
     {
         System.ArgumentNullException.ThrowIfNull(alias);
-        using var project = TestProject.Create(TautologySource);
-        var sourceRequest = project.CreateRequest(cacheEnabled: false);
+        using var project = await TestProject.CreateAsync(TautologySource);
+        var sourceRequest = await project.CreateRequestAsync(cacheEnabled: false);
         var privateRequest = Path.Combine(project.DirectoryPath, "private-request.json");
         var privateResult = Path.Combine(project.DirectoryPath, "private-result.json");
         var privateManifest = sourceRequest.CompilerManifest.Path;

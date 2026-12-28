@@ -9,11 +9,11 @@ public sealed partial class ApiSpecRuntimeOracleTests
 {
     private static readonly string EvidenceTest = typeof(ApiSpecRuntimeOracleTests).FullName + "." + nameof(ModeledFacetsHaveExecutedTestEvidence);
     [Test]
-    public void ModeledFacetsHaveExecutedTestEvidence()
+    public async Task ModeledFacetsHaveExecutedTestEvidence()
     {
         var rows = CollectTestEvidence(ApiSpecTable.Default.Templates, Witnesses);
         var root = RepositoryRoot.Find(AppContext.BaseDirectory, "SharpProof.slnx", "global.json") ?? throw new InvalidOperationException("Repository root unavailable.");
-        ApiTestEvidence.Write(root, "catalog-test-evidence", rows);
+        await ApiTestEvidence.WriteAsync(root, "catalog-test-evidence", rows);
         Assert.That(rows, Is.Not.Empty);
         Assert.That(rows.Where(row => row.Status != "passed").Select(row => row.Api + "/" + row.Facet + ": " + row.Detail), Is.Empty, "Every modeled facet/postcondition requires executed behavioral and wrong-claim evidence. See catalog-test-evidence.md.");
     }

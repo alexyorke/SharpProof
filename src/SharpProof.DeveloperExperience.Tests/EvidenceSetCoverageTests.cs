@@ -13,9 +13,9 @@ namespace SharpProof.DeveloperExperience.Tests;
 internal sealed class EvidenceSetCoverageTests
 {
     [Test]
-    public void ConstructorRequiresEveryEvidenceAuthority()
+    public async Task ConstructorRequiresEveryEvidenceAuthority()
     {
-        using var fixture = new StoredEvidenceFixture();
+        using var fixture = await StoredEvidenceFixture.CreateAsync();
         Assert.Throws<ArgumentNullException>(new Action(() => { _ = new EvidenceSet(null!, fixture.Request, fixture.Artifact); }));
         Assert.Throws<ArgumentNullException>(new Action(() => { _ = new EvidenceSet(fixture.Response, null!, fixture.Artifact); }));
         Assert.Throws<ArgumentNullException>(new Action(() => { _ = new EvidenceSet(fixture.Response, fixture.Request, null!); }));
@@ -26,9 +26,9 @@ internal sealed class EvidenceSetCoverageTests
 
     [TestCase(true)]
     [TestCase(false)]
-    public void StoredEvidenceRoundTripsWithOptionalDescriptions(bool includeMetadata)
+    public async Task StoredEvidenceRoundTripsWithOptionalDescriptions(bool includeMetadata)
     {
-        using var fixture = new StoredEvidenceFixture(includeMetadata);
+        using var fixture = await StoredEvidenceFixture.CreateAsync(includeMetadata);
         var loaded = EvidenceSet.Load(fixture.ResultPath, null, null, TestContext.CurrentContext.CancellationToken);
         Assert.That(loaded.Response.InputHash, Is.EqualTo(fixture.Response.InputHash));
         Assert.That(loaded.Request.CompilerManifest.Sha256, Is.EqualTo(fixture.Request.CompilerManifest.Sha256));
@@ -37,11 +37,11 @@ internal sealed class EvidenceSetCoverageTests
     }
 
     [Test]
-    public void ExplicitEvidencePathsAndOmittedResponseDescriptionsAreAccepted()
+    public async Task ExplicitEvidencePathsAndOmittedResponseDescriptionsAreAccepted()
     {
-        using var fixture = new StoredEvidenceFixture();
+        using var fixture = await StoredEvidenceFixture.CreateAsync();
         fixture.Response.ClaimResults = [fixture.Response.ClaimResults[0] with { Presentation = null, Diagnostic = null }];
-        fixture.Save();
+        await fixture.SaveAsync();
         var loaded = EvidenceSet.Load(fixture.ResultPath, fixture.RequestPath, fixture.ManifestPath, TestContext.CurrentContext.CancellationToken);
         Assert.That(loaded.Response.ClaimResults[0].Presentation, Is.Null);
         Assert.That(loaded.Artifact.Callables[0].Presentation, Is.Not.Null);
@@ -64,7 +64,7 @@ internal sealed class EvidenceSetCoverageTests
     [Test]
     public async Task ReadRequiresNonemptyBoundedRegularFilesAndStrictUtf8()
     {
-        using var fixture = new StoredEvidenceFixture();
+        using var fixture = await StoredEvidenceFixture.CreateAsync();
         var token = TestContext.CurrentContext.CancellationToken;
         Assert.Throws<ArgumentNullException>(new Action(() => { _ = EvidenceSet.ReadBounded((string)null!, 4, token); }));
         Assert.Throws<ArgumentException>(new Action(() => { _ = EvidenceSet.ReadBounded("", 4, token); }));
@@ -82,9 +82,9 @@ internal sealed class EvidenceSetCoverageTests
     }
 
     [Test]
-    public void SymlinkEvidenceIsRejectedBeforeOpeningItsTarget()
+    public async Task SymlinkEvidenceIsRejectedBeforeOpeningItsTarget()
     {
-        using var fixture = new StoredEvidenceFixture();
+        using var fixture = await StoredEvidenceFixture.CreateAsync();
         var path = Path.Combine(fixture.Root, "linked.json");
         File.CreateSymbolicLink(path, fixture.ResultPath);
         Assert.Throws<InvalidDataException>(new Action(() => { _ = EvidenceSet.ReadBounded(path, 16 * 1024 * 1024, TestContext.CurrentContext.CancellationToken); }));
@@ -93,7 +93,7 @@ internal sealed class EvidenceSetCoverageTests
     [Test]
     public async Task ExactByteLimitAndMultipleReadChunksPreserveContent()
     {
-        using var fixture = new StoredEvidenceFixture();
+        using var fixture = await StoredEvidenceFixture.CreateAsync();
         var text = new string('a', 65_537) + "\u00e9";
         var path = Path.Combine(fixture.Root, "large.txt");
         await File.WriteAllTextAsync(path, text, new UTF8Encoding(false), TestContext.CurrentContext.CancellationToken);
@@ -105,26 +105,26 @@ internal sealed class EvidenceSetCoverageTests
     [TestCase(false)]
     public async Task JsonNullIsRejectedAsMissingEvidence(bool result)
     {
-        using var fixture = new StoredEvidenceFixture();
+        using var fixture = await StoredEvidenceFixture.CreateAsync();
         await File.WriteAllTextAsync(result ? fixture.ResultPath : fixture.RequestPath, "null", TestContext.CurrentContext.CancellationToken);
         var error = Assert.Throws<InvalidDataException>(new Action(() => { _ = fixture.Load(); }));
         Assert.That(error!.Message, Does.Contain(result ? "result is empty" : "request is empty"));
     }
 
     [Test]
-    public void TypedRequestValidationPrecedesProvenanceUse()
+    public async Task TypedRequestValidationPrecedesProvenanceUse()
     {
-        using var fixture = new StoredEvidenceFixture();
-        fixture.WriteRequest(fixture.Request with { VerifyPolicy = WorkerVerifyPolicy.Unspecified });
+        using var fixture = await StoredEvidenceFixture.CreateAsync();
+        await fixture.WriteRequestAsync(fixture.Request with { VerifyPolicy = WorkerVerifyPolicy.Unspecified });
         var error = Assert.Throws<InvalidDataException>(new Action(() => { _ = fixture.Load(); }));
         Assert.That(error!.Message, Does.Contain("policy.verify"));
     }
 
     [Test]
-    public void MissingSummaryIsValidationFailureInsteadOfNullDereference()
+    public async Task MissingSummaryIsValidationFailureInsteadOfNullDereference()
     {
-        using var fixture = new StoredEvidenceFixture();
-        fixture.WriteResponse(fixture.Response with { Summary = null! });
+        using var fixture = await StoredEvidenceFixture.CreateAsync();
+        await fixture.WriteResponseAsync(fixture.Response with { Summary = null! });
         var error = Assert.Throws<InvalidDataException>(new Action(() => { _ = fixture.Load(); }));
         Assert.That(error!.Message, Does.Contain("response.summary"));
     }
@@ -132,7 +132,7 @@ internal sealed class EvidenceSetCoverageTests
     [Test]
     public async Task ChangedArtifactBytesCannotReuseRecordedDigest()
     {
-        using var fixture = new StoredEvidenceFixture();
+        using var fixture = await StoredEvidenceFixture.CreateAsync();
         await File.AppendAllTextAsync(fixture.ManifestPath, " ", TestContext.CurrentContext.CancellationToken);
         var error = Assert.Throws<InvalidDataException>(new Action(() => { _ = fixture.Load(); }));
         Assert.That(error!.Message, Does.Contain("request digest"));
@@ -141,35 +141,35 @@ internal sealed class EvidenceSetCoverageTests
     [Test]
     public async Task MatchingDigestCannotMakeMalformedArtifactAuthoritative()
     {
-        using var fixture = new StoredEvidenceFixture();
+        using var fixture = await StoredEvidenceFixture.CreateAsync();
         var bytes = Encoding.UTF8.GetBytes("{}").ToImmutableArray();
         await File.WriteAllBytesAsync(fixture.ManifestPath, bytes.ToArray(), TestContext.CurrentContext.CancellationToken);
-        fixture.WriteRequest(fixture.Request with { CompilerManifest = fixture.Request.CompilerManifest with { Sha256 = ArtifactDigest.Compute(bytes) } });
+        await fixture.WriteRequestAsync(fixture.Request with { CompilerManifest = fixture.Request.CompilerManifest with { Sha256 = ArtifactDigest.Compute(bytes) } });
         Assert.Throws<JsonException>(new Action(() => { _ = fixture.Load(); }));
     }
 
     [Test]
-    public void RequestPolicyMutationCannotReuseOldResponseHash()
+    public async Task RequestPolicyMutationCannotReuseOldResponseHash()
     {
-        using var fixture = new StoredEvidenceFixture();
-        fixture.WriteRequest(fixture.Request with { VerifyPolicy = WorkerVerifyPolicy.RequireProven });
+        using var fixture = await StoredEvidenceFixture.CreateAsync();
+        await fixture.WriteRequestAsync(fixture.Request with { VerifyPolicy = WorkerVerifyPolicy.RequireProven });
         var error = Assert.Throws<InvalidDataException>(new Action(() => { _ = fixture.Load(); }));
         Assert.That(error!.Message, Does.Contain("response.request_mismatch"));
     }
 
     [Test]
-    public void ValidlyShapedButWrongInputHashIsRejected()
+    public async Task ValidlyShapedButWrongInputHashIsRejected()
     {
-        using var fixture = new StoredEvidenceFixture();
-        fixture.WriteResponse(fixture.Response with { InputHash = new string('a', 64) });
+        using var fixture = await StoredEvidenceFixture.CreateAsync();
+        await fixture.WriteResponseAsync(fixture.Response with { InputHash = new string('a', 64) });
         var error = Assert.Throws<InvalidDataException>(new Action(() => { _ = fixture.Load(); }));
         Assert.That(error!.Message, Does.Contain("response.input_mismatch"));
     }
 
     [Test]
-    public void ResponseManifestMustMatchCapturedArtifact()
+    public async Task ResponseManifestMustMatchCapturedArtifact()
     {
-        using var fixture = new StoredEvidenceFixture();
+        using var fixture = await StoredEvidenceFixture.CreateAsync();
         var original = fixture.Response;
         var originalCallable = fixture.Artifact.Manifest.Callables[0];
         fixture.Artifact = fixture.Artifact with
@@ -180,8 +180,8 @@ internal sealed class EvidenceSetCoverageTests
                 Claims = [fixture.Artifact.Manifest.Claims[0] with { ClaimId = "claim:changed" }]
             }
         };
-        fixture.Save();
-        fixture.WriteResponse(original with { InputHash = fixture.Response.InputHash, RequestHash = fixture.Response.RequestHash });
+        await fixture.SaveAsync();
+        await fixture.WriteResponseAsync(original with { InputHash = fixture.Response.InputHash, RequestHash = fixture.Response.RequestHash });
         var error = Assert.Throws<InvalidDataException>(new Action(() => { _ = fixture.Load(); }));
         Assert.That(error!.Message, Does.Contain("response.manifest_mismatch"));
     }
@@ -189,10 +189,10 @@ internal sealed class EvidenceSetCoverageTests
     [TestCase("name")]
     [TestCase("parameters")]
     [TestCase("absent")]
-    public void ResponsePresentationMustMatchCapturedDescription(string mutation)
+    public async Task ResponsePresentationMustMatchCapturedDescription(string mutation)
     {
         ArgumentException.ThrowIfNullOrEmpty(mutation);
-        using var fixture = new StoredEvidenceFixture();
+        using var fixture = await StoredEvidenceFixture.CreateAsync();
         if (mutation == "absent")
         {
             fixture.Artifact = fixture.Artifact with { Callables = [fixture.Artifact.Callables[0] with { Presentation = null }] };
@@ -205,25 +205,25 @@ internal sealed class EvidenceSetCoverageTests
                 Presentation = mutation == "name" ? presentation with { Name = "Other.Sample" } : presentation with { ParameterNames = ["other"] }
             }];
         }
-        fixture.Save();
+        await fixture.SaveAsync();
         var error = Assert.Throws<InvalidDataException>(new Action(() => { _ = fixture.Load(); }));
         Assert.That(error!.Message, Does.Contain("presentation does not match"));
     }
 
     [Test]
-    public void ResponseDiagnosticMustMatchCapturedOrigin()
+    public async Task ResponseDiagnosticMustMatchCapturedOrigin()
     {
-        using var fixture = new StoredEvidenceFixture();
+        using var fixture = await StoredEvidenceFixture.CreateAsync();
         fixture.Response.ClaimResults = [fixture.Response.ClaimResults[0] with { Diagnostic = fixture.Response.ClaimResults[0].Diagnostic! with { Code = "lowering.Other" } }];
-        fixture.Save();
+        await fixture.SaveAsync();
         var error = Assert.Throws<InvalidDataException>(new Action(() => { _ = fixture.Load(); }));
         Assert.That(error!.Message, Does.Contain("diagnostic context does not match"));
     }
 
     [Test]
-    public void DepthMismatchRejectsResultsThatDidNotReportTheMismatch()
+    public async Task DepthMismatchRejectsResultsThatDidNotReportTheMismatch()
     {
-        using var fixture = new StoredEvidenceFixture(artifactDepth: 63);
+        using var fixture = await StoredEvidenceFixture.CreateAsync(artifactDepth: 63);
         var error = Assert.Throws<InvalidDataException>(new Action(() => { _ = fixture.Load(); }));
         Assert.That(error!.Message, Does.Contain("expression-depth limit"));
     }
@@ -278,30 +278,30 @@ internal sealed class EvidenceSetCoverageTests
         }
     }
     [Test]
-    public void DifferentFailureReasonDoesNotExcuseDepthMismatch()
+    public async Task DifferentFailureReasonDoesNotExcuseDepthMismatch()
     {
-        using var fixture = new StoredEvidenceFixture(artifactDepth: 63, failedDepthMismatch: true);
+        using var fixture = await StoredEvidenceFixture.CreateAsync(artifactDepth: 63, failedDepthMismatch: true);
         fixture.Response = fixture.Response with { FailureReason = WorkerRunFailureReason.InfrastructureFailure, Errors = [new() { Code = "worker.infrastructure", Message = "Other failure" }] };
-        fixture.Save();
+        await fixture.SaveAsync();
         Assert.That(WorkerProtocolJson.Validate(fixture.Response).IsValid, Is.True);
         var error = Assert.Throws<InvalidDataException>(new Action(() => { _ = fixture.Load(); }));
         Assert.That(error!.Message, Does.Contain("expression-depth limit"));
     }
 
     [Test]
-    public void DepthMismatchFailureCannotCarryAnAcceptedProof()
+    public async Task DepthMismatchFailureCannotCarryAnAcceptedProof()
     {
-        using var fixture = new StoredEvidenceFixture(artifactDepth: 63, failedDepthMismatch: true);
+        using var fixture = await StoredEvidenceFixture.CreateAsync(artifactDepth: 63, failedDepthMismatch: true);
         fixture.Response.ClaimResults = [fixture.Response.ClaimResults[0] with { Outcome = WorkerClaimOutcome.Proven, Reason = WorkerClaimReason.None, Diagnostic = null }];
-        fixture.Save();
+        await fixture.SaveAsync();
         Assert.That(WorkerProtocolJson.Validate(fixture.Response).IsValid, Is.True);
         var error = Assert.Throws<InvalidDataException>(new Action(() => { _ = fixture.Load(); }));
         Assert.That(error!.Message, Does.Contain("expression-depth limit"));
     }
     [Test]
-    public void RecordedDepthMismatchFailureRemainsExplainable()
+    public async Task RecordedDepthMismatchFailureRemainsExplainable()
     {
-        using var fixture = new StoredEvidenceFixture(artifactDepth: 63, failedDepthMismatch: true);
+        using var fixture = await StoredEvidenceFixture.CreateAsync(artifactDepth: 63, failedDepthMismatch: true);
         var evidence = fixture.Load();
         Assert.That(evidence.Response.FailureReason, Is.EqualTo(WorkerRunFailureReason.CompilerManifestMismatch));
         Assert.That(evidence.Response.ClaimResults[0].Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
@@ -311,7 +311,7 @@ internal sealed class EvidenceSetCoverageTests
 // A small, admitted compiler failure isolates evidence transport from compiler or solver execution.
 internal sealed class StoredEvidenceFixture : IDisposable
 {
-    internal StoredEvidenceFixture(bool includeMetadata = true, int artifactDepth = 64, int requestDepth = 64, bool failedDepthMismatch = false)
+    private StoredEvidenceFixture(bool includeMetadata, int artifactDepth, int requestDepth, bool failedDepthMismatch)
     {
         Root = Path.Combine(Path.GetTempPath(), "sharpproof-evidence-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(Root);
@@ -349,13 +349,24 @@ internal sealed class StoredEvidenceFixture : IDisposable
             failedDepthMismatch ? WorkerClaimReason.InfrastructureFailure : WorkerClaimReason.UnsupportedCallable,
             failedDepthMismatch ? [new WorkerProtocolError { Code = "compiler_manifest.options", Message = "Captured expression depth differs from the request." }] : [], versions);
         Response.ClaimResults = [Response.ClaimResults[0] with { Presentation = presentation, Diagnostic = diagnostic }];
-        Save();
-        var validation = WorkerProtocolJson.Validate(Response);
-        Assert.That(validation.IsValid, Is.True, string.Join(", ", validation.Errors.Select(static error =>
+    }
+
+    internal static async Task<StoredEvidenceFixture> CreateAsync(bool includeMetadata = true,
+        int artifactDepth = 64, int requestDepth = 64, bool failedDepthMismatch = false)
+    {
+        var fixture = new StoredEvidenceFixture(includeMetadata, artifactDepth, requestDepth, failedDepthMismatch);
+        try
         {
-            ArgumentNullException.ThrowIfNull(error);
-            return error.Code;
-        })));
+            await fixture.SaveAsync();
+            var validation = WorkerProtocolJson.Validate(fixture.Response);
+            Assert.That(validation.IsValid, Is.True, string.Join(", ", validation.Errors.Select(static error => error.Code)));
+            return fixture;
+        }
+        catch
+        {
+            fixture.Dispose();
+            throw;
+        }
     }
 
     internal string Root { get; }
@@ -367,12 +378,12 @@ internal sealed class StoredEvidenceFixture : IDisposable
     internal WorkerVerifyResponse Response { get; set; }
     internal EvidenceSet Evidence => new(Response, Request, Artifact);
 
-    internal void Save()
+    internal async Task SaveAsync()
     {
         var token = TestContext.CurrentContext.CancellationToken;
         WorkerProtocolJson.SealManifest(Artifact.Manifest);
         var json = CompilerManifestArtifactJson.Serialize(Artifact, token);
-        File.WriteAllText(ManifestPath, json, new UTF8Encoding(false));
+        await File.WriteAllTextAsync(ManifestPath, json, token);
         Request = Request with { CompilerManifest = Request.CompilerManifest with { Path = ManifestPath, Sha256 = ArtifactDigest.Compute(Encoding.UTF8.GetBytes(json).ToImmutableArray()) } };
         var versions = Response.Summary.Versions;
         Response = Response with
@@ -382,23 +393,23 @@ internal sealed class StoredEvidenceFixture : IDisposable
             InputHash = CompilerArtifactInputHash.Compute(Request, Request.CompilerManifest.Sha256, "SharpProof.Worker", versions.WorkerVersion, versions.WorkerBinarySha256, ApiSpecTable.DefaultTableIdentity, versions.ApiSpecVersion, versions.ApiSpecContentSha256),
             Summary = Response.Summary with { Budgets = Request.Budgets }
         };
-        WriteRequest(Request);
-        WriteResponse(Response);
+        await WriteRequestAsync(Request);
+        await WriteResponseAsync(Response);
     }
 
     internal EvidenceSet Load()
     {
         return EvidenceSet.Load(ResultPath, RequestPath, ManifestPath, TestContext.CurrentContext.CancellationToken);
     }
-    internal void WriteRequest(WorkerVerifyRequest request)
+    internal Task WriteRequestAsync(WorkerVerifyRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
-        File.WriteAllText(RequestPath, WorkerProtocolJson.SerializeRequest(request), new UTF8Encoding(false));
+        return File.WriteAllTextAsync(RequestPath, WorkerProtocolJson.SerializeRequest(request), TestContext.CurrentContext.CancellationToken);
     }
-    internal void WriteResponse(WorkerVerifyResponse response)
+    internal Task WriteResponseAsync(WorkerVerifyResponse response)
     {
         ArgumentNullException.ThrowIfNull(response);
-        File.WriteAllText(ResultPath, JsonSerializer.Serialize(response, WorkerProtocolJson.SharedOptions), new UTF8Encoding(false));
+        return File.WriteAllTextAsync(ResultPath, JsonSerializer.Serialize(response, WorkerProtocolJson.SharedOptions), TestContext.CurrentContext.CancellationToken);
     }
     public void Dispose()
     {

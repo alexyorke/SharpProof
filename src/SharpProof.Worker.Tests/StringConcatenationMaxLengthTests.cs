@@ -44,7 +44,7 @@ internal sealed class StringConcatenationMaxLengthTests
     {
         System.ArgumentNullException.ThrowIfNull(guard);
         const string Expression = "(flag ? a + b + c : a)";
-        using var project = new ShadowTestProject("using SharpProof.Attributes; public static class Subject { " +
+        using var project = await ShadowTestProject.CreateAsync("using SharpProof.Attributes; public static class Subject { " +
             "public static string Target(bool flag, string a, string b, string c) { " +
             "Contract.Requires(" + guard + " && a == \"a\" && b == \"b\" && c == \"c\"); " +
             "Contract.Ensures(Contract.Result<string>() " + (invalid ? "!=" : "==") + " " + Expression + "); " +
@@ -71,7 +71,7 @@ internal sealed class StringConcatenationMaxLengthTests
     private static async Task<WorkerClaimOutcome> Verify(string declaration)
     {
         System.ArgumentNullException.ThrowIfNull(declaration);
-        using var project = new ShadowTestProject("using SharpProof.Attributes; public static class Subject { [DoesNotThrow] " +
+        using var project = await ShadowTestProject.CreateAsync("using SharpProof.Attributes; public static class Subject { [DoesNotThrow] " +
             declaration + " }", cacheEnabled: false);
         using var worker = SharpProofWorker.Create(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);

@@ -15,6 +15,7 @@ public sealed class PublicationRuntimeProtectionTests
     {
         ArgumentNullException.ThrowIfNull(collision);
         using var fixture = new Fixture();
+        await fixture.WriteFilesAsync();
         var protectedPath = collision == "managed" ? fixture.Worker : fixture.Native;
         var task = new ResetPublishedVerification
         {
@@ -40,6 +41,7 @@ public sealed class PublicationRuntimeProtectionTests
     public async System.Threading.Tasks.Task InvalidationProtectsManagedAndNativeCaptureAndResultPaths(bool capture, bool native)
     {
         using var fixture = new Fixture();
+        await fixture.WriteFilesAsync();
         var task = fixture.Invalidation();
         var protectedPath = native ? fixture.Native : fixture.Worker;
         if (capture)
@@ -54,9 +56,10 @@ public sealed class PublicationRuntimeProtectionTests
 
     [TestCase(false)]
     [TestCase(true)]
-    public void MissingStandaloneWorkerDoesNotClaimItsParentDirectory(bool clean)
+    public async System.Threading.Tasks.Task MissingStandaloneWorkerDoesNotClaimItsParentDirectory(bool clean)
     {
         using var fixture = new Fixture();
+        await fixture.WriteFilesAsync();
         var worker = Path.Combine(fixture.Root, "missing-worker.dll");
         var invalidation = fixture.Invalidation();
         invalidation.WorkerPath = worker;
@@ -82,6 +85,7 @@ public sealed class PublicationRuntimeProtectionTests
     public async System.Threading.Tasks.Task MissingPackageWorkerStillProtectsNativePayloads(bool clean)
     {
         using var fixture = new Fixture();
+        await fixture.WriteFilesAsync();
         File.Delete(fixture.Worker);
         var invalidation = fixture.Invalidation();
         invalidation.InvocationManifestPath = fixture.Native;
@@ -108,6 +112,7 @@ public sealed class PublicationRuntimeProtectionTests
     public async System.Threading.Tasks.Task ExistingStandaloneWorkerStillProtectsItsParentDirectory()
     {
         using var fixture = new Fixture();
+        await fixture.WriteFilesAsync();
         var worker = Path.Combine(fixture.Root, "standalone-worker.dll");
         await File.WriteAllTextAsync(worker, "runtime", TestContext.CurrentContext.CancellationToken);
         var task = fixture.Invalidation();
@@ -129,6 +134,7 @@ public sealed class PublicationRuntimeProtectionTests
     {
         ArgumentNullException.ThrowIfNull(collision);
         using var fixture = new Fixture();
+        await fixture.WriteFilesAsync();
         var task = fixture.Invalidation();
         task.CompilerCaptureRequestPath = "capture.request";
         task.CompilerCaptureNonce = Guid.NewGuid().ToString("N");
@@ -160,6 +166,7 @@ public sealed class PublicationRuntimeProtectionTests
     {
         ArgumentNullException.ThrowIfNull(inputName);
         using var fixture = new Fixture();
+        await fixture.WriteFilesAsync();
         var target = Path.Combine(fixture.Root, "capture.json");
         var input = Path.Combine(fixture.Root, inputName);
         var original = new byte[] { 0, 1, 2, 127, 255 };
@@ -182,6 +189,7 @@ public sealed class PublicationRuntimeProtectionTests
     public async System.Threading.Tasks.Task CaptureNonceReplacesLeafSymlinkWithoutChangingCompilerSource()
     {
         using var fixture = new Fixture();
+        await fixture.WriteFilesAsync();
         var source = Path.Combine(fixture.Root, "Subject.cs");
         var capture = Path.Combine(fixture.Root, "capture.request");
         await File.WriteAllTextAsync(source, "public class Subject { }", TestContext.CurrentContext.CancellationToken);
@@ -199,9 +207,10 @@ public sealed class PublicationRuntimeProtectionTests
 
     [Test]
     [Platform("Linux")]
-    public void FilesystemInvalidationDoesNotRequireAVerifierHostContract()
+    public async System.Threading.Tasks.Task FilesystemInvalidationDoesNotRequireAVerifierHostContract()
     {
         using var fixture = new Fixture();
+        await fixture.WriteFilesAsync();
         var previousContainer = Environment.GetEnvironmentVariable("SHARPPROOF_CONTAINER");
         var previousContract = Environment.GetEnvironmentVariable("SHARPPROOF_CONTAINER_CONTRACT");
         try
@@ -247,10 +256,15 @@ public sealed class PublicationRuntimeProtectionTests
             Native = Path.Combine(Root, "tools", "native", "linux-x64", "libz3.so");
             Directory.CreateDirectory(Path.GetDirectoryName(Worker)!);
             Directory.CreateDirectory(Path.GetDirectoryName(Native)!);
-            File.WriteAllText(Worker, "runtime");
-            File.WriteAllText(Native, "runtime");
-            File.WriteAllText(Path.Combine(Root, "request.json"), "request");
-            File.WriteAllText(Path.Combine(Root, "result.json"), "result");
+        }
+
+        internal async System.Threading.Tasks.Task WriteFilesAsync()
+        {
+            var token = TestContext.CurrentContext.CancellationToken;
+            await File.WriteAllTextAsync(Worker, "runtime", token);
+            await File.WriteAllTextAsync(Native, "runtime", token);
+            await File.WriteAllTextAsync(Path.Combine(Root, "request.json"), "request", token);
+            await File.WriteAllTextAsync(Path.Combine(Root, "result.json"), "result", token);
         }
 
         internal InvalidatePublishedResult Invalidation()

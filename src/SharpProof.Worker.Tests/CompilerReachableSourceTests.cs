@@ -131,9 +131,9 @@ public sealed class CompilerReachableSourceTests
     }
 
     [Test]
-    public void UnrelatedConstantChangesPreserveTheSelectedSemanticArtifact()
+    public async Task UnrelatedConstantChangesPreserveTheSelectedSemanticArtifact()
     {
-        var source = GoldenTest.Load("lowering", "total-unused-constant-stability").Source;
+        var source = (await GoldenTest.LoadAsync("lowering", "total-unused-constant-stability")).Source;
         var first = CompilerTotalCallableArtifactTests.CreateArtifact(source);
         var changed = CompilerTotalCallableArtifactTests.CreateArtifact(
             source.Replace("\"first\"", "\"considerably-longer\"", StringComparison.Ordinal));

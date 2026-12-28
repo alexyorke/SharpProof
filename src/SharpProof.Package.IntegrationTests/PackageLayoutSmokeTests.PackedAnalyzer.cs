@@ -24,7 +24,7 @@ public sealed partial class PackageLayoutSmokeTests
     {
         var feed = await PackagedProductFeed.GetAsync();
         using var workspace = PackageWorkspace.Create();
-        workspace.WriteAnalyzerConsumer(
+        await workspace.WriteAnalyzerConsumerAsync(
             feed.Version,
             PackagedProductFeed.MainPackageId,
             """
@@ -50,7 +50,7 @@ public sealed partial class PackageLayoutSmokeTests
         var validBuild = await BuildOkAsync(BuildAnalyzerConsumerAsync(workspace));
         Assert.That(validBuild.Output, Does.Contain("SP0027"));
 
-        workspace.WriteSource(
+        await workspace.WriteSourceAsync(
             """
             using System;
             using System.Threading.Tasks;
@@ -105,7 +105,7 @@ public sealed partial class PackageLayoutSmokeTests
     {
         var feed = await PackagedProductFeed.GetAsync();
         using var workspace = PackageWorkspace.Create();
-        workspace.WriteAnalyzerConsumer(
+        await workspace.WriteAnalyzerConsumerAsync(
             feed.Version,
             PackagedProductFeed.MainPackageId,
             """
@@ -146,7 +146,7 @@ public sealed partial class PackageLayoutSmokeTests
     {
         var feed = await PackagedProductFeed.GetAsync();
         using var workspace = PackageWorkspace.Create();
-        workspace.WriteCompilerProbeConsumer(
+        await workspace.WriteCompilerProbeConsumerAsync(
             feed.Version);
         var restore = await BuildOkAsync(RestoreConsumerAsync(workspace, feed));
 
@@ -186,7 +186,7 @@ public sealed partial class PackageLayoutSmokeTests
             (await File.ReadAllBytesAsync(workspace.ProbeOutputPath)).ToImmutableArray(),
             Is.EqualTo(firstBytes));
 
-        workspace.WriteProbeInput("second-input");
+        await workspace.WriteProbeInputAsync("second-input");
         var changedInput = await BuildOkAsync(RebuildProbeAsync(
             workspace,
             "first-global",
@@ -218,7 +218,7 @@ public sealed partial class PackageLayoutSmokeTests
             Is.Not.EqualTo(inputBytes));
     }
 
-    private static Task<ProcessResult> RestoreConsumerAsync(
+    private static async Task<ProcessResult> RestoreConsumerAsync(
         PackageWorkspace workspace,
         PackagedProductFeed feed,
         bool includeNetStandardFrameworkPackages = false,
@@ -232,7 +232,7 @@ public sealed partial class PackageLayoutSmokeTests
                     includeNetStandardFrameworkPackages,
                     includeNet472ReferenceAssemblies)
                 : null;
-        var nugetConfig = IsolatedPackageFeedConfiguration.Write(
+        var nugetConfig = await IsolatedPackageFeedConfiguration.WriteAsync(
             workspace.ConsumerDirectory,
             feed.Source,
             offlineFrameworkSource);
@@ -246,7 +246,7 @@ public sealed partial class PackageLayoutSmokeTests
             "-p:NuGetAudit=false"));
         arguments.Add("--packages");
         arguments.Add(workspace.PackageCache);
-        return RunDotNetAsync(
+        return await RunDotNetAsync(
             workspace.ConsumerDirectory,
             arguments.ToImmutable());
     }

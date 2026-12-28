@@ -38,8 +38,8 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task NamedSynchronizationCapabilityIsAcceptedByThePublicWorker()
     {
-        using var project = TestProject.Create(SynchronizationPolicyBoundarySource);
-        var request = project.CreateRequest(cacheEnabled: false);
+        using var project = await TestProject.CreateAsync(SynchronizationPolicyBoundarySource);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         using var worker = SharpProofWorker.Create(request.Budgets);
 
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);

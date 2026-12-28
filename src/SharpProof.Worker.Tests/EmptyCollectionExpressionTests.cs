@@ -50,7 +50,7 @@ public sealed class EmptyCollectionExpressionTests
         var holder = constructed
             ? "public sealed class Holder { private readonly List<int> _items = new List<int>(); private readonly Dictionary<int, int> _map = new Dictionary<int, int>(); public int Count() { return _items.Count + _map.Count; } }\n"
             : "public sealed class Holder { private readonly List<int> _items = []; private readonly Dictionary<int, int> _map = []; public int Count() { return _items.Count + _map.Count; } }\n";
-        using var project = new ShadowTestProject(Types + holder + "public static class C { " + member + " }\n");
+        using var project = await ShadowTestProject.CreateAsync(Types + holder + "public static class C { " + member + " }\n");
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));

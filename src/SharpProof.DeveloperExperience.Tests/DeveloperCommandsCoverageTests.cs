@@ -18,7 +18,7 @@ internal sealed class DeveloperCommandsCoverageTests
     [TestCase(true)]
     public async Task NamedExplainLoadsValidatedEvidenceWithDefaultOrExplicitCompanionPaths(bool explicitPaths)
     {
-        using var fixture = new StoredEvidenceFixture();
+        using var fixture = await StoredEvidenceFixture.CreateAsync();
         var arguments = new List<string> { "explain", "--claim", fixture.Response.Manifest.Claims[0].ClaimId, "--result", fixture.ResultPath };
         if (explicitPaths)
         {
@@ -39,7 +39,7 @@ internal sealed class DeveloperCommandsCoverageTests
     [Test]
     public async Task NamedExplainRejectsAnAbsentClaimWithoutRenderingAnUnrelatedReport()
     {
-        using var fixture = new StoredEvidenceFixture();
+        using var fixture = await StoredEvidenceFixture.CreateAsync();
         var run = await RunAsync("explain", "--result", fixture.ResultPath, "--claim", "claim:absent");
         Assert.That(run.ExitCode, Is.EqualTo(2));
         Assert.That(run.Output, Is.Empty);
@@ -50,7 +50,7 @@ internal sealed class DeveloperCommandsCoverageTests
     [TestCase(true)]
     public async Task IdenticalEvidenceHasNoRegressionsWithEitherExitPolicy(bool failOnRegression)
     {
-        using var fixture = new StoredEvidenceFixture();
+        using var fixture = await StoredEvidenceFixture.CreateAsync();
         var arguments = new List<string> { "compare", "--baseline", fixture.ResultPath, "--current", fixture.ResultPath };
         if (failOnRegression)
         { arguments.Add("--fail-on-regression"); }
@@ -64,9 +64,9 @@ internal sealed class DeveloperCommandsCoverageTests
     [TestCase(true, 1)]
     public async Task LostProofIsReportedAndFailsOnlyWhenRequested(bool failOnRegression, int exitCode)
     {
-        using var baseline = new StoredEvidenceFixture();
-        using var current = new StoredEvidenceFixture();
-        SetProven(baseline);
+        using var baseline = await StoredEvidenceFixture.CreateAsync();
+        using var current = await StoredEvidenceFixture.CreateAsync();
+        await SetProvenAsync(baseline);
         var run = await CompareAsync(baseline, current, failOnRegression);
         Assert.That(run.ExitCode, Is.EqualTo(exitCode), run.Error);
         Assert.That(run.Error, Is.Empty);
@@ -77,9 +77,9 @@ internal sealed class DeveloperCommandsCoverageTests
     [Test]
     public async Task NewlyEstablishedProofIsAnImprovementUnderTheRegressionExitPolicy()
     {
-        using var baseline = new StoredEvidenceFixture();
-        using var current = new StoredEvidenceFixture();
-        SetProven(current);
+        using var baseline = await StoredEvidenceFixture.CreateAsync();
+        using var current = await StoredEvidenceFixture.CreateAsync();
+        await SetProvenAsync(current);
         var run = await CompareAsync(baseline, current, failOnRegression: true);
         Assert.That(run.ExitCode, Is.Zero, run.Error);
         Assert.That(run.Error, Is.Empty);
@@ -92,12 +92,12 @@ internal sealed class DeveloperCommandsCoverageTests
     public async Task DifferentPolicyCannotAppearAsAnUnchangedVerificationRun(string policy)
     {
         ArgumentNullException.ThrowIfNull(policy);
-        using var baseline = new StoredEvidenceFixture();
-        using var current = new StoredEvidenceFixture();
+        using var baseline = await StoredEvidenceFixture.CreateAsync();
+        using var current = await StoredEvidenceFixture.CreateAsync();
         current.Request = policy == "verification"
             ? current.Request with { VerifyPolicy = WorkerVerifyPolicy.RequireProven }
             : current.Request with { AssumptionPolicy = WorkerAssumptionPolicy.Error };
-        current.Save();
+        await current.SaveAsync();
         var run = await CompareAsync(baseline, current);
         Assert.That(run.ExitCode, Is.EqualTo(2));
         Assert.That(run.Output, Is.Empty);
@@ -111,8 +111,8 @@ internal sealed class DeveloperCommandsCoverageTests
     public async Task ComparisonRequiresTheSameRecordedAssemblyAndFramework(string difference)
     {
         ArgumentNullException.ThrowIfNull(difference);
-        using var baseline = new StoredEvidenceFixture();
-        using var current = new StoredEvidenceFixture();
+        using var baseline = await StoredEvidenceFixture.CreateAsync();
+        using var current = await StoredEvidenceFixture.CreateAsync();
         var target = difference.StartsWith("missing-", StringComparison.Ordinal) ? baseline : current;
         var snapshot = target.Artifact.Compilation;
         target.Artifact = target.Artifact with
@@ -125,7 +125,7 @@ internal sealed class DeveloperCommandsCoverageTests
                 _ => snapshot with { TargetFramework = " " }
             }
         };
-        target.Save();
+        await target.SaveAsync();
         var run = await CompareAsync(baseline, current);
         Assert.That(run.ExitCode, Is.EqualTo(2));
         Assert.That(run.Output, Is.Empty);
@@ -136,12 +136,12 @@ internal sealed class DeveloperCommandsCoverageTests
     [TestCase(true)]
     public async Task DifferentSpecificationAuthorityCannotBeComparedAsTheSameRun(bool catalog)
     {
-        using var baseline = new StoredEvidenceFixture();
-        using var current = new StoredEvidenceFixture();
+        using var baseline = await StoredEvidenceFixture.CreateAsync();
+        using var current = await StoredEvidenceFixture.CreateAsync();
         current.Artifact = catalog
             ? current.Artifact with { SpecificationPackCatalogSha256 = new string('a', 64) }
             : current.Artifact with { SpecificationPackIds = ["dotnet.scalar"] };
-        current.Save();
+        await current.SaveAsync();
         var run = await CompareAsync(baseline, current);
         Assert.That(run.ExitCode, Is.EqualTo(2));
         Assert.That(run.Output, Is.Empty);
@@ -157,8 +157,8 @@ internal sealed class DeveloperCommandsCoverageTests
     public async Task DifferentResourceBudgetsRemainComparableAndAreDisclosed(string budget)
     {
         ArgumentNullException.ThrowIfNull(budget);
-        using var baseline = new StoredEvidenceFixture();
-        using var current = new StoredEvidenceFixture();
+        using var baseline = await StoredEvidenceFixture.CreateAsync();
+        using var current = await StoredEvidenceFixture.CreateAsync();
         var budgets = current.Request.Budgets;
         switch (budget)
         {
@@ -175,7 +175,7 @@ internal sealed class DeveloperCommandsCoverageTests
                 budgets.ProjectWallTimeMilliseconds++;
                 break;
             case "parallelism":
-                budgets.MaxParallelism = 1;
+                budgets.MaxParallelism++;
                 break;
             case "expression-depth":
                 budgets.MaximumExpressionDepth++;
@@ -184,7 +184,7 @@ internal sealed class DeveloperCommandsCoverageTests
             default:
                 throw new AssertionException("Unknown fixture budget.");
         }
-        current.Save();
+        await current.SaveAsync();
         var run = await CompareAsync(baseline, current, failOnRegression: true);
         Assert.That(run.ExitCode, Is.Zero, run.Error);
         Assert.That(run.Error, Is.Empty);
@@ -195,8 +195,8 @@ internal sealed class DeveloperCommandsCoverageTests
     [Test]
     public async Task DifferentWorkerVersionRemainsComparableAndIsDisclosed()
     {
-        using var baseline = new StoredEvidenceFixture();
-        using var current = new StoredEvidenceFixture();
+        using var baseline = await StoredEvidenceFixture.CreateAsync();
+        using var current = await StoredEvidenceFixture.CreateAsync();
         current.Response = current.Response with
         {
             Summary = current.Response.Summary with
@@ -204,7 +204,7 @@ internal sealed class DeveloperCommandsCoverageTests
                 Versions = current.Response.Summary.Versions with { WorkerVersion = "next-worker" }
             }
         };
-        current.Save();
+        await current.SaveAsync();
         var run = await CompareAsync(baseline, current, failOnRegression: true);
         Assert.That(run.ExitCode, Is.Zero, run.Error);
         Assert.That(run.Error, Is.Empty);
@@ -215,7 +215,7 @@ internal sealed class DeveloperCommandsCoverageTests
     [Test]
     public async Task UnknownEvidenceCannotBeExportedAsARegressionTest()
     {
-        using var fixture = new StoredEvidenceFixture();
+        using var fixture = await StoredEvidenceFixture.CreateAsync();
         var consumer = Path.Combine(fixture.Root, "Consumer");
         Directory.CreateDirectory(consumer);
         var project = Path.Combine(consumer, "Consumer.csproj");
@@ -238,8 +238,8 @@ internal sealed class DeveloperCommandsCoverageTests
     public async Task RecordedScalarRefutationExportsThroughValidatedTransportOnlyWhileSourceStillMatches(bool changeSource, string format)
     {
         ArgumentNullException.ThrowIfNull(format);
-        using var export = new NUnitExportCoverageTests.ExportFixture();
-        using var recorded = new StoredEvidenceFixture(includeMetadata: false);
+        using var export = await NUnitExportCoverageTests.ExportFixture.CreateAsync();
+        using var recorded = await StoredEvidenceFixture.CreateAsync(includeMetadata: false);
         var span = export.Claim.Location;
         var line = export.Compilation.SyntaxTrees.Single().GetLineSpan(new TextSpan(span.Start, span.Length)).StartLinePosition;
         var claim = export.Claim with { Location = span with { Line = line.Line + 1, Column = line.Character + 1 } };
@@ -273,7 +273,7 @@ internal sealed class DeveloperCommandsCoverageTests
                 Reason = WorkerCallableCoverageReason.None
             }]
         };
-        recorded.Save();
+        await recorded.SaveAsync();
         var admitted = recorded.Load();
         Assert.That(admitted.Response.ClaimResults[0].Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted));
         Assert.That(admitted.Artifact.Compilation.SyntaxTrees[0].Path, Is.EqualTo(export.SourcePath));
@@ -340,8 +340,8 @@ internal sealed class DeveloperCommandsCoverageTests
     public async Task EveryEvidenceCommandRejectsResponseProvenanceMismatchBeforeRenderingOrExport(string command)
     {
         ArgumentNullException.ThrowIfNull(command);
-        using var fixture = new StoredEvidenceFixture();
-        fixture.WriteResponse(fixture.Response with { RequestHash = new string('a', 64) });
+        using var fixture = await StoredEvidenceFixture.CreateAsync();
+        await fixture.WriteResponseAsync(fixture.Response with { RequestHash = new string('a', 64) });
         var destination = Path.Combine(fixture.Root, "Regression");
         var run = command switch
         {
@@ -359,7 +359,7 @@ internal sealed class DeveloperCommandsCoverageTests
     [Test]
     public async Task NamedExplainRejectsCompilerArtifactTamperingEvenWhenJsonRemainsWellFormed()
     {
-        using var fixture = new StoredEvidenceFixture();
+        using var fixture = await StoredEvidenceFixture.CreateAsync();
         await File.AppendAllTextAsync(fixture.ManifestPath, "\n ", TestContext.CurrentContext.CancellationToken);
         var run = await RunAsync("explain", "--result", fixture.ResultPath);
         Assert.That(run.ExitCode, Is.EqualTo(2));
@@ -373,7 +373,7 @@ internal sealed class DeveloperCommandsCoverageTests
     public async Task NamedExplainReportsMalformedOrAbsentStoredResultsAsEvidenceFailures(string json)
     {
         ArgumentNullException.ThrowIfNull(json);
-        using var fixture = new StoredEvidenceFixture();
+        using var fixture = await StoredEvidenceFixture.CreateAsync();
         await File.WriteAllTextAsync(fixture.ResultPath, json, TestContext.CurrentContext.CancellationToken);
         var run = await RunAsync("explain", "--result", fixture.ResultPath);
         Assert.That(run.ExitCode, Is.EqualTo(2));
@@ -381,7 +381,7 @@ internal sealed class DeveloperCommandsCoverageTests
         Assert.That(run.Error, Does.StartWith("SharpProof: "));
     }
 
-    private static void SetProven(StoredEvidenceFixture fixture)
+    private static async Task SetProvenAsync(StoredEvidenceFixture fixture)
     {
         ArgumentNullException.ThrowIfNull(fixture);
         fixture.Response = fixture.Response with
@@ -398,7 +398,7 @@ internal sealed class DeveloperCommandsCoverageTests
                 Reason = WorkerCallableCoverageReason.None
             }]
         };
-        fixture.Save();
+        await fixture.SaveAsync();
     }
 
     private static Task<CommandRun> CompareAsync(StoredEvidenceFixture baseline, StoredEvidenceFixture current, bool failOnRegression = false)

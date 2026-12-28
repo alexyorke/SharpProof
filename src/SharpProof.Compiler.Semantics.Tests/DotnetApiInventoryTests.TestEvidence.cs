@@ -10,7 +10,7 @@ public sealed partial class DotnetApiInventoryTests
 {
     private static readonly string IntrinsicEvidenceTest = typeof(DotnetApiInventoryTests).FullName + "." + nameof(PinnedFrameworkApiSupportEvidenceIsRecorded);
     private static readonly ImmutableArray<(string? Left, string? Right)> EqualityEdges = [("same", "same"), ("left", "right"), ("", ""), (null, null), (null, "value"), ("value", null), ("a\0b", "a\0b"), ("\u00e9", "e")];
-    private static void WriteIntrinsicTestEvidence(string root, CSharpCompilation compilation, ImmutableArray<DotnetApiInventory.Row> inventory)
+    private static async Task WriteIntrinsicTestEvidenceAsync(string root, CSharpCompilation compilation, ImmutableArray<DotnetApiInventory.Row> inventory)
     {
         global::System.ArgumentNullException.ThrowIfNull(root);
         global::System.ArgumentNullException.ThrowIfNull(compilation);
@@ -186,7 +186,7 @@ public sealed partial class DotnetApiInventoryTests
             };
             return instance.HasValue ? ApiTestEvidence.Run(row.Id, "IntrinsicSemantics", IntrinsicEvidenceTest, "equal, unequal, empty, null receiver/argument, embedded null, ordinal Unicode; compiled lowering and IR evaluation versus runtime", () => CheckEqualityIntrinsic(compilation, instance.Value, false), () => CheckEqualityIntrinsic(compilation, instance.Value, true)) : new ApiTestEvidence.Row(row.Id, "IntrinsicSemantics", IntrinsicEvidenceTest, "", "missing", "No behavioral probe registered for this intrinsic.");
         }).ToImmutableArray();
-        ApiTestEvidence.Write(root, "intrinsic-test-evidence", rows);
+        await ApiTestEvidence.WriteAsync(root, "intrinsic-test-evidence", rows);
         Assert.That(rows, Is.Not.Empty);
         Assert.That(rows.Where(row => row.Status != "passed").Select(row => row.Api + ": " + row.Detail), Is.Empty, "Every inventoried intrinsic needs passing behavioral evidence; see intrinsic-test-evidence.md.");
     }

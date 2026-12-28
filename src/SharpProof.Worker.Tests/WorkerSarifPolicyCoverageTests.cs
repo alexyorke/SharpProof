@@ -9,14 +9,14 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task SarifRejectsInvalidRequestPolicyWithoutChangingWorkerEvidence()
     {
-        using var project = TestProject.Create("""
+        using var project = await TestProject.CreateAsync("""
             using SharpProof.Attributes;
             public static class Subject {
                 [AllowedCapabilities(SharpProofCapability.None)]
                 public static int Target(int value) { decimal? d = value; d++; return value; }
             }
             """);
-        var request = project.CreateRequest(cacheEnabled: false);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         { request = request with { VerifyPolicy = WorkerVerifyPolicy.WarnOnUnknown }; }
         using var worker = SharpProofWorker.Create(request.Budgets);
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);

@@ -85,7 +85,7 @@ internal sealed class NativeMutationBoundaryTests
                 }
             }
             """;
-        using var project = new ShadowTestProject(source);
+        using var project = await ShadowTestProject.CreateAsync(source);
         using var worker = SharpProofWorker.Create(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.Errors, Is.Empty);
@@ -104,7 +104,7 @@ internal sealed class NativeMutationBoundaryTests
     public async Task ReferenceElementStoresAreRefutedOnlyForTheCallersArrays(string method, bool refuted)
     {
         System.ArgumentNullException.ThrowIfNull(method);
-        using var project = new ShadowTestProject("using SharpProof.Attributes; public static class C { [EnforcePure] " + method + " }");
+        using var project = await ShadowTestProject.CreateAsync("using SharpProof.Attributes; public static class C { [EnforcePure] " + method + " }");
         using var worker = SharpProofWorker.Create(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.Errors, Is.Empty);
@@ -122,7 +122,7 @@ internal sealed class NativeMutationBoundaryTests
     {
         System.ArgumentNullException.ThrowIfNull(element);
         System.ArgumentNullException.ThrowIfNull(initializer);
-        using var project = new ShadowTestProject("using SharpProof.Attributes; public static class C { " +
+        using var project = await ShadowTestProject.CreateAsync("using SharpProof.Attributes; public static class C { " +
             "public static int Target() { Contract.Ensures(Contract.Result<int>() == 1); " + element +
             "[] values = " + initializer + "; return values.Length; } }");
         using var worker = SharpProofWorker.Create(project.Request.Budgets);

@@ -47,9 +47,9 @@ internal sealed class LargeAssemblyEntryInitializationTests
         }
         if (moduleInitializer)
         { source.Append("public static class Startup { [System.Runtime.CompilerServices.ModuleInitializer] public static void Run() { } }"); }
-        using var project = WorkerTests.TestProject.Create(source.ToString());
+        using var project = await WorkerTests.TestProject.CreateAsync(source.ToString());
         project.UseNetCoreReferencePack();
-        var request = project.CreateRequest(cacheEnabled: false, targetFramework: "net9.0");
+        var request = await project.CreateRequestAsync(cacheEnabled: false, targetFramework: "net9.0");
         using var worker = SharpProofWorker.Create(request.Budgets);
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
         Assert.That(response.Errors.Select(static error => error.Code + ": " + error.Message), Is.Empty);

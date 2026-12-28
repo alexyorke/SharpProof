@@ -20,7 +20,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     public async Task VerifierLaunchPreservesPercentCharactersInPaths()
     {
         RequireContainerWorker();
-        using var project = ConsumerProject.CreateWithPercentPath(
+        using var project = await ConsumerProject.CreateWithPercentPathAsync(
             IdentitySource, [("TargetFrameworks", "netstandard2.0")]);
         var requestPath = project.VerifyOutputPath(
             "netstandard2.0",
@@ -47,7 +47,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     public async Task LongLocalPublicationPathsWorkInTheContainer()
     {
         RequireContainerWorker();
-        using var project = ConsumerProject.CreateConfigured(
+        using var project = await ConsumerProject.CreateConfiguredAsync(
             IdentitySource, [("TargetFrameworks", "netstandard2.0")]);
         var segment = new string('l', 48);
         var publicationDirectory = Path.Combine(
@@ -93,7 +93,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     public async Task LongProjectDirectoryWorksInTheContainer()
     {
         RequireContainerWorker();
-        using var project = ConsumerProject.CreateWithLongPath(IdentitySource);
+        using var project = await ConsumerProject.CreateWithLongPathAsync(IdentitySource);
         Assert.That(project.Root.Length, Is.GreaterThan(239));
 
         var restore = await project.RestoreAsync([]);
@@ -116,7 +116,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     public async Task PublicationStagesAFullSetBeforeCommittingLongSarifBasename()
     {
         RequireContainerWorker();
-        using var project = ConsumerProject.CreateConfigured(
+        using var project = await ConsumerProject.CreateConfiguredAsync(
             IdentitySource, [("TargetFrameworks", "netstandard2.0")]);
         var publicationDirectory = Directory.CreateDirectory(
             Path.Combine(project.Root, "long-basename-publication"));
@@ -167,7 +167,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     public async Task VerificationPublishesCompilerManifestPerTargetFramework()
     {
         RequireContainerWorker();
-        using var project = ConsumerProject.Create(IdentitySource);
+        using var project = await ConsumerProject.CreateAsync(IdentitySource);
 
         var build = await BuildOkAsync(project.BuildAsync(verify: true, []));
         Assert.That(File.Exists(project.CompilerManifestPath), Is.True);
@@ -203,7 +203,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     public async Task NetStandardLibraryWithUnusedUsingUnderWarningsAsErrorsVerifies()
     {
         RequireContainerWorker();
-        using var project = ConsumerProject.CreateConfigured(
+        using var project = await ConsumerProject.CreateConfiguredAsync(
             "using System.Text;" + Environment.NewLine + IdentitySource,
             [
                 ("TargetFramework", "netstandard2.0"),
@@ -234,7 +234,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     public async Task WhitespaceCacheDirectoryUsesFrameworkScopedDefault()
     {
         RequireContainerWorker();
-        using var project = ConsumerProject.Create(IdentitySource);
+        using var project = await ConsumerProject.CreateAsync(IdentitySource);
         var build = await BuildOkAsync(project.BuildAsync(
             verify: true, [("SharpProofVerifyCacheDirectory", " ")]));
 
@@ -250,7 +250,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     public async Task MultiTargetVerificationPublishesOneBoundTriplePerFramework()
     {
         RequireContainerWorker();
-        using var project = ConsumerProject.CreateConfigured(
+        using var project = await ConsumerProject.CreateConfiguredAsync(
             IdentitySource, [("TargetFrameworks", "net8.0;net9.0")]);
 
         var build = await BuildOkAsync(project.BuildAsync(verify: true, []));
@@ -279,7 +279,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     public async Task MultiTargetConfiguredPublicationTripleIsFrameworkScoped()
     {
         RequireContainerWorker();
-        using var project = ConsumerProject.CreateConfigured(
+        using var project = await ConsumerProject.CreateConfiguredAsync(
             IdentitySource, [("TargetFrameworks", "net8.0;net9.0"), ("SharpProofVerifyRequestFile", "evidence/request.json"), ("SharpProofVerifyResultFile", "evidence/result.json"), ("SharpProofCompilerManifestFile", "evidence/compiler-manifest.json")]);
 
         var build = await BuildOkAsync(project.BuildAsync(verify: true, []));
@@ -307,7 +307,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     public async Task MultiTargetConfiguredSarifIsFrameworkScoped()
     {
         RequireContainerWorker();
-        using var project = ConsumerProject.CreateConfigured(
+        using var project = await ConsumerProject.CreateConfiguredAsync(
             IdentitySource, [("TargetFrameworks", "net8.0;net9.0"), ("SharpProofVerifySarifFile", "evidence/result.sarif")]);
 
         var build = await BuildOkAsync(project.BuildAsync(verify: true, []));
@@ -329,7 +329,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     public async Task ThreeTargetAbsoluteSarifSurvivesInitialIncrementalAndCleanBuilds()
     {
         RequireContainerWorker();
-        using var project = ConsumerProject.CreateConfigured(
+        using var project = await ConsumerProject.CreateConfiguredAsync(
             IdentitySource, [("TargetFrameworks", "net9.0;net8.0;netstandard2.0")]);
         var configured = Path.Combine(
             project.Root,
@@ -382,7 +382,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     public async Task MissingCompilerManifestFailsBeforeWorkerLaunch()
     {
         RequireContainerWorker();
-        using var project = ConsumerProject.Create(IdentitySource);
+        using var project = await ConsumerProject.CreateAsync(IdentitySource);
         var baseline = await BuildOkAsync(project.BuildAsync(verify: false, []));
 
         var build = await project.RunVerificationTargetAsync([]);
@@ -404,7 +404,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     public async Task PrepublicationFailuresInvalidatePriorStableResult()
     {
         RequireContainerWorker();
-        using var project = ConsumerProject.Create(IdentitySource);
+        using var project = await ConsumerProject.CreateAsync(IdentitySource);
         var sarifPath = project.VerifyOutputPath(
             "net8.0", "stale-result.sarif");
         var baseline = await BuildOkAsync(project.BuildAsync(
@@ -467,7 +467,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
         ];
         foreach (var collision in collisions)
         {
-            using var project = ConsumerProject.Create(IdentitySource);
+            using var project = await ConsumerProject.CreateAsync(IdentitySource);
             var compilerOutput = project.CompilerOutputPath(collision.OutputKind);
             var properties = ImmutableArray.CreateBuilder<(string Name, string Value)>();
             properties.Add((collision.PublicationProperty, compilerOutput));
@@ -493,7 +493,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
                 $"{collision.PublicationProperty} -> {collision.OutputKind}");
         }
 
-        using var incremental = ConsumerProject.Create(IdentitySource);
+        using var incremental = await ConsumerProject.CreateAsync(IdentitySource);
         var baseline = await BuildOkAsync(incremental.BuildAsync(verify: true, []));
         var targetPath = incremental.CompilerOutputPath("target");
         var targetBytes = (await File.ReadAllBytesAsync(targetPath)).ToImmutableArray();
@@ -514,7 +514,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     {
         System.ArgumentNullException.ThrowIfNull(outputKind);
         RequireContainerWorker();
-        using var project = ConsumerProject.CreateConfigured(
+        using var project = await ConsumerProject.CreateConfiguredAsync(
             ExecutableIdentitySource, [("OutputType", "Exe"), ("UseAppHost", "true")]);
         var compilerOutput = project.CompilerOutputPath(outputKind);
 

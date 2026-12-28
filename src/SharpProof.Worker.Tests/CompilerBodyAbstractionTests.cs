@@ -37,7 +37,7 @@ public sealed class CompilerBodyAbstractionTests
                 throw null!;
             } }
             """ : Source;
-        using var project = new ShadowTestProject(source);
+        using var project = await ShadowTestProject.CreateAsync(source);
         var preparation = project.Snapshot.Callables.Single();
         Assert.That(preparation.Total, Is.Not.Null);
         Assert.That(preparation.Total!.IsBodyAbstraction, Is.True);
@@ -118,12 +118,12 @@ public sealed class CompilerBodyAbstractionTests
     [TestCase("object")]
     [TestCase("string")]
     [TestCase("int[]")]
-    public void UnknownBodyCannotPreserveUnmodeledHeapObservations(string type)
+    public async Task UnknownBodyCannotPreserveUnmodeledHeapObservations(string type)
     {
         // A reference passes through an opaque call exactly; no body
         // abstraction is needed to preserve its heap.
         System.ArgumentNullException.ThrowIfNull(type);
-        using var project = new ShadowTestProject($$"""
+        using var project = await ShadowTestProject.CreateAsync($$"""
             using SharpProof.Attributes;
             public static class Subject { public static {{type}} Target({{type}} x) {
                 Contract.Ensures(true); System.Console.WriteLine(x); return x;
@@ -138,7 +138,7 @@ public sealed class CompilerBodyAbstractionTests
     public async Task OnlyCapturedEmptyInitializersPermitExactIlReplay(string initialization)
     {
         System.ArgumentNullException.ThrowIfNull(initialization);
-        using var metadata = new MetadataTestSubject($$"""
+        using var metadata = await MetadataTestSubject.CreateAsync($$"""
             public static class Library {
                 private static int Value;
                 static Library() { {{initialization}} }
@@ -152,7 +152,7 @@ public sealed class CompilerBodyAbstractionTests
                 return Library.Target(x);
             } }
             """);
-        using var project = new ShadowTestProject(metadata.CreateArtifact());
+        using var project = await ShadowTestProject.CreateAsync(metadata.CreateArtifact());
         var checkBuilder = ImmutableDictionary.CreateBuilder<string, TotalCallableClaimCheck>(StringComparer.Ordinal);
         await TotalCallableVerifier.VerifyAsync(project.Snapshot.Callables.Single(), project.Request.Budgets,
             check => { System.ArgumentNullException.ThrowIfNull(check); checkBuilder[check.ClaimId] = check; }, TestContext.CurrentContext.CancellationToken);

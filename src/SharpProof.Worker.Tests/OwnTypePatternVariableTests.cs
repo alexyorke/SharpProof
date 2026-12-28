@@ -33,7 +33,7 @@ public sealed class OwnTypePatternVariableTests
         ArgumentNullException.ThrowIfNull(parameter);
         ArgumentNullException.ThrowIfNull(ensured);
         ArgumentNullException.ThrowIfNull(body);
-        using var project = new ShadowTestProject("using SharpProof.Attributes;\npublic sealed class C { public static int M(" + parameter +
+        using var project = await ShadowTestProject.CreateAsync("using SharpProof.Attributes;\npublic sealed class C { public static int M(" + parameter +
             ") { Contract.Ensures(" + ensured + "); " + body + " } }\n");
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);

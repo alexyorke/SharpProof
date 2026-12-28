@@ -36,7 +36,7 @@ public sealed class LockTypeStatementTests
             TestMetadataReferences.WithSharpProof,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
         TestCompilation.AssertNoErrors(compilation);
-        using var project = new ShadowTestProject(CompilerManifestArtifactProducer.Create(compilation, "/project", "net9.0",
+        using var project = await ShadowTestProject.CreateAsync(CompilerManifestArtifactProducer.Create(compilation, "/project", "net9.0",
             WorkerFeatureSet.All, new ClaimManifestBuilder(compilation).Build(), WorkerBudgets.DefaultMaximumExpressionDepth,
             TestContext.CurrentContext.CancellationToken));
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);

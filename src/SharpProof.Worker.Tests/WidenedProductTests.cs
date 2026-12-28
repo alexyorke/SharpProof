@@ -20,7 +20,7 @@ public sealed class WidenedProductTests
     {
         System.ArgumentNullException.ThrowIfNull(range);
         System.ArgumentNullException.ThrowIfNull(offset);
-        using var project = new ShadowTestProject("""
+        using var project = await ShadowTestProject.CreateAsync("""
             using SharpProof.Attributes;
             public static class TickArithmetic {
                 private const long TicksPerDay = 864000000000L;

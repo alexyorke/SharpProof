@@ -10,7 +10,7 @@ internal sealed class WorkerVcStringLiteralIdentityControlTests
     [TestCase(false, WorkerClaimOutcome.Refuted)]
     public async Task WidenedLiteralKeepsItsAlias(bool contractResult, WorkerClaimOutcome expected)
     {
-        using var project = new ShadowTestProject("using SharpProof.Attributes; public static class Subject { " +
+        using var project = await ShadowTestProject.CreateAsync("using SharpProof.Attributes; public static class Subject { " +
             "public static bool Target() { Contract.Ensures(Contract.Result<bool>() == " +
             (contractResult ? "true" : "false") + "); object first = \"text\"; object second = first; " +
             "var unrelated = new int[1]; return first == second; } }", cacheEnabled: false);

@@ -604,12 +604,12 @@ public sealed class FixedChecksumNormalWorkerEntryTests
             Assert.That(budgets.MethodWallTimeMilliseconds, Is.EqualTo(10_000));
             Assert.That(budgets.ProjectWallTimeMilliseconds, Is.EqualTo(300_000));
             Assert.That(budgets.MaxParallelism, Is.EqualTo(1));
-            using var project = WorkerTests.TestProject.Create(Source);
+            using var project = await WorkerTests.TestProject.CreateAsync(Source);
             Assert.That(await File.ReadAllTextAsync(project.SourcePaths.Single(), TestContext.CurrentContext.CancellationToken), Is.EqualTo(Source));
             var controlCompilation = TestCompilation.CreateExact("FixedChecksumNativeEntryOptions", [("Subject.cs", Source)]);
             var parseOptions = (CSharpParseOptions)controlCompilation.SyntaxTrees.Single().Options;
             var compilationOptions = (CSharpCompilationOptions)controlCompilation.Options;
-            var ownedCompilation = project.CreateCompilation(parseOptions, compilationOptions);
+            var ownedCompilation = await project.CreateCompilationAsync(parseOptions, compilationOptions);
             TestCompilation.AssertNoErrors(ownedCompilation);
             using var image = new MemoryStream();
             var emitted = ownedCompilation.Emit(image);
@@ -618,7 +618,7 @@ public sealed class FixedChecksumNormalWorkerEntryTests
             await File.WriteAllBytesAsync(Path.Combine(output, "owned-image.dll"), image.GetBuffer().AsMemory(0, checked((int)image.Length)));
             await File.WriteAllTextAsync(Path.Combine(output, "source.cs"), Source, new UTF8Encoding(false));
             evidence["compilationEnvironment"] = "Owned TestProject filtered references and temp document paths, not the original full-TPA artifact identity";
-            var request = project.CreateRequest(cacheEnabled: false, parseOptions: parseOptions,
+            var request = await project.CreateRequestAsync(cacheEnabled: false, parseOptions: parseOptions,
                 compilationOptions: compilationOptions, targetFramework: "net9.0");
             Assert.That(request.Cache.Enabled, Is.False);
             Assert.That(JsonSerializer.Serialize(request.Budgets), Is.EqualTo(JsonSerializer.Serialize(budgets)));

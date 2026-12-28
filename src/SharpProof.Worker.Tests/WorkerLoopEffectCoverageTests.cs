@@ -16,7 +16,7 @@ internal sealed partial class WorkerTests
             ? "[EffectContract(SharpProofEffect.Allocates, Complete = true)]"
             : "[AllowedCapabilities(SharpProofCapability.None)]";
         var guard = reached ? "i == 0" : "i < 0";
-        using var project = TestProject.Create($$"""
+        using var project = await TestProject.CreateAsync($$"""
             using SharpProof.Attributes;
             public static class Subject {
                 {{annotation}}
@@ -30,7 +30,7 @@ internal sealed partial class WorkerTests
                 }
             }
             """);
-        var request = project.CreateRequest(cacheEnabled: false);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         using var worker = SharpProofWorker.Create(request.Budgets);
 
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);

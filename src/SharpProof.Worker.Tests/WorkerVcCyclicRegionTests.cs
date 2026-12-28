@@ -67,7 +67,7 @@ public sealed class WorkerVcCyclicRegionTests
     [TestCase(true)]
     public async Task GuardedRethrowKeepsItsNormalCompletionAndConcreteRefutation(bool feasibility)
     {
-        using var project = new ShadowTestProject(GuardedRethrowSource);
+        using var project = await ShadowTestProject.CreateAsync(GuardedRethrowSource);
         Assert.That(PassiveCallableVcBuilder.TryBuild(PassiveCallableArtifactAdapter.Enroll(project.Snapshot.Callables.Single())!, out var plan, out var reason, cancellationToken: TestContext.CurrentContext.CancellationToken), Is.True, reason.ToString());
         using var solver = new PassiveCallableSolver(plan!);
         if (feasibility)
@@ -79,7 +79,7 @@ public sealed class WorkerVcCyclicRegionTests
     [Test]
     public async Task CyclicFinallyCapturedReturnRefutesUsingOriginalPostState()
     {
-        using var project = new ShadowTestProject(CapturedLoopSource);
+        using var project = await ShadowTestProject.CreateAsync(CapturedLoopSource);
         var preparation = project.Snapshot.Callables.Single();
         var candidate = PassiveCallableArtifactAdapter.Enroll(preparation)!;
         Assert.That(PassiveCallableVcBuilder.TryBuild(candidate, out var plan, out var reason, cancellationToken: TestContext.CurrentContext.CancellationToken), Is.True, reason.ToString());
@@ -101,7 +101,7 @@ public sealed class WorkerVcCyclicRegionTests
     [TestCase(true)]
     public async Task PrologueAssumeKeepsConditionalProofAndVacuityOutsideCyclicBody(bool contradictory)
     {
-        using var project = new ShadowTestProject(contradictory ? ConditionalLoopSource.Replace("Contract.Assume(x == 0)", "Contract.Assume(false)", StringComparison.Ordinal) : ConditionalLoopSource);
+        using var project = await ShadowTestProject.CreateAsync(contradictory ? ConditionalLoopSource.Replace("Contract.Assume(x == 0)", "Contract.Assume(false)", StringComparison.Ordinal) : ConditionalLoopSource);
         Assert.That(PassiveCallableVcBuilder.TryBuild(PassiveCallableArtifactAdapter.Enroll(project.Snapshot.Callables.Single())!, out var plan, out var reason, cancellationToken: TestContext.CurrentContext.CancellationToken), Is.True, reason.ToString());
         using var solver = new PassiveCallableSolver(plan!);
         var feasibility = await solver.VerifyFeasibilityAsync(cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -124,7 +124,7 @@ public sealed class WorkerVcCyclicRegionTests
     [Test]
     public async Task ExceptionLoopBeyondExactSearchKeepsSoundProofAndCompletedUnknown()
     {
-        using var project = new ShadowTestProject(CaughtLoopSource.Replace("i < 2", "i < 8", StringComparison.Ordinal));
+        using var project = await ShadowTestProject.CreateAsync(CaughtLoopSource.Replace("i < 2", "i < 8", StringComparison.Ordinal));
         Assert.That(PassiveCallableVcBuilder.TryBuild(PassiveCallableArtifactAdapter.Enroll(project.Snapshot.Callables.Single())!, out var plan, out var reason, cancellationToken: TestContext.CurrentContext.CancellationToken), Is.True, reason.ToString());
         using var solver = new PassiveCallableSolver(plan!);
         Assert.That((await solver.VerifyFeasibilityAsync(cancellationToken: TestContext.CurrentContext.CancellationToken)).Kind, Is.EqualTo(PassiveCallableFeasibilityKind.Unknown));
@@ -178,7 +178,7 @@ public sealed class WorkerVcCyclicRegionTests
     [TestCase(true)]
     public async Task SourceCyclicRegionUsesOwnedReplayForProofAndRefutation(bool repeated)
     {
-        using var project = new ShadowTestProject(repeated ? RepeatedFilterSource : CaughtLoopSource, cacheEnabled: true);
+        using var project = await ShadowTestProject.CreateAsync(repeated ? RepeatedFilterSource : CaughtLoopSource, cacheEnabled: true);
         var preparation = project.Snapshot.Callables.Single();
         Assert.That(preparation.Total, Is.Not.Null);
         Assert.That(PassiveCallableVcBuilder.TryBuild(PassiveCallableArtifactAdapter.Enroll(preparation)!, out var plan, out var reason, cancellationToken: TestContext.CurrentContext.CancellationToken),
@@ -221,7 +221,7 @@ public sealed class WorkerVcCyclicRegionTests
     [Test]
     public async Task RepeatedFilterAbstractionAndExactSearchKeepSeparateAuthority()
     {
-        using var project = new ShadowTestProject(RepeatedFilterSource);
+        using var project = await ShadowTestProject.CreateAsync(RepeatedFilterSource);
         var candidate = PassiveCallableArtifactAdapter.Enroll(project.Snapshot.Callables.Single())!;
         Assert.That(PassiveCallableVcBuilder.TryBuild(candidate, out var plan, out var reason, cancellationToken: TestContext.CurrentContext.CancellationToken), Is.True, reason.ToString());
         using var session = new CallableSolverSession(candidate.Factory, new IrSmtBackendOptions(WorkerBudgets.DefaultQueryRlimit));
@@ -237,7 +237,7 @@ public sealed class WorkerVcCyclicRegionTests
     [Test]
     public async Task HistoricalRepeatedFilterHasConcreteOriginalRefutationAndCache()
     {
-        using var project = new ShadowTestProject(GoldenTest.Load("worker", "vc-shadow-exception-search").Source, cacheEnabled: true);
+        using var project = await ShadowTestProject.CreateAsync((await GoldenTest.LoadAsync("worker", "vc-shadow-exception-search")).Source, cacheEnabled: true);
         var preparation = project.Snapshot.Callables.Single(callable => callable.Entry.CallableId.Contains("IRepeatedFilterClosed", StringComparison.Ordinal));
         Assert.That(preparation.Total, Is.Not.Null);
         var candidate = PassiveCallableArtifactAdapter.Enroll(preparation)!;

@@ -73,7 +73,7 @@ public sealed class TotalClaimResultTests
             "bounded-search" => WorkerVcLoopTests.BeyondSearchSource.Replace("Contract.Ensures(Contract.Result<int>() == x);", "", StringComparison.Ordinal),
             _ => WorkerVcCheckedArithmeticTests.UnsafeClauseSource
         };
-        using var project = new ShadowTestProject(source);
+        using var project = await ShadowTestProject.CreateAsync(source);
         var checks = await Checks(project);
         var result = CallableClaimResultAssembler.FromTotal(project.Snapshot.Callables.Single(), checks.Values.Single());
         if (scenario is "full-ulong" or "empty-string")
@@ -119,7 +119,7 @@ public sealed class TotalClaimResultTests
     public async Task MalformedProjectionCannotPublishRefutation(string fault)
     {
         System.ArgumentNullException.ThrowIfNull(fault);
-        using var project = new ShadowTestProject(CompilerTotalCallableArtifactTests.DiamondSource);
+        using var project = await ShadowTestProject.CreateAsync(CompilerTotalCallableArtifactTests.DiamondSource);
         var checks = await Checks(project);
         var check = checks.Values.Single(item => !item.Evidence.EntryModel.IsEmpty);
         var total = project.Snapshot.Callables.Single().Total!;
@@ -141,7 +141,7 @@ public sealed class TotalClaimResultTests
     public async Task IncompletePublicationCannotPublishAProof(string fault)
     {
         System.ArgumentNullException.ThrowIfNull(fault);
-        using var project = new ShadowTestProject(ShadowTestProject.IdentitySource);
+        using var project = await ShadowTestProject.CreateAsync(ShadowTestProject.IdentitySource);
         var check = (await Checks(project)).Values.Single();
         var malformed = fault switch
         {
@@ -157,7 +157,7 @@ public sealed class TotalClaimResultTests
     [Test]
     public async Task ForeignClaimCannotBeProjectedIntoAnotherCallable()
     {
-        using var project = new ShadowTestProject(ShadowTestProject.IdentitySource);
+        using var project = await ShadowTestProject.CreateAsync(ShadowTestProject.IdentitySource);
         var check = (await Checks(project)).Values.Single();
         Assert.Throws<ArgumentException>(new Action(() => CallableClaimResultAssembler.FromTotal(
             project.Snapshot.Callables.Single(), check with { ClaimId = "foreign" })));

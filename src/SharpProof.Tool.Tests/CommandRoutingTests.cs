@@ -96,6 +96,7 @@ public sealed class CommandRoutingTests
     public async Task InitRoutesPreviewAndExplicitApplyIntoOneJsonDocument(bool apply)
     {
         using var project = new CommandProjectFixture();
+        await File.WriteAllTextAsync(project.ProjectPath, CommandProjectFixture.Source, TestContext.CurrentContext.CancellationToken);
         var arguments = new List<string> { "init", "--format", "json", "--project", project.ProjectPath };
         if (apply)
         { arguments.Add("--apply"); }
@@ -130,6 +131,7 @@ public sealed class CommandRoutingTests
     public async Task InitDefaultTextAndExplicitTextAreIdenticalPreviews()
     {
         using var project = new CommandProjectFixture();
+        await File.WriteAllTextAsync(project.ProjectPath, CommandProjectFixture.Source, TestContext.CurrentContext.CancellationToken);
         using var first = new StringWriter(CultureInfo.InvariantCulture);
         using var second = new StringWriter(CultureInfo.InvariantCulture);
         using var error = new StringWriter(CultureInfo.InvariantCulture);
@@ -164,6 +166,7 @@ public sealed class CommandRoutingTests
     public async Task InitCancellationPreventsAnyPreviewOrMutation()
     {
         using var project = new CommandProjectFixture();
+        await File.WriteAllTextAsync(project.ProjectPath, CommandProjectFixture.Source, TestContext.CurrentContext.CancellationToken);
         using var cancellation = new CancellationTokenSource();
         await cancellation.CancelAsync();
         using var output = new StringWriter(CultureInfo.InvariantCulture);
@@ -191,7 +194,6 @@ public sealed class CommandRoutingTests
         {
             Directory.CreateDirectory(Root);
             ProjectPath = Path.Combine(Root, "Consumer.csproj");
-            File.WriteAllText(ProjectPath, Source);
         }
 
         public void Dispose()

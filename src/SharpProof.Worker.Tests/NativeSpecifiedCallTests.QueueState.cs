@@ -103,9 +103,9 @@ internal sealed partial class NativeSpecifiedCallTests
     public async Task QueueOpenGenericSourceHelpersPreserveStorage(string constraint, WorkerClaimOutcome expected)
     {
         ArgumentNullException.ThrowIfNull(constraint);
-        using var project = WorkerTests.TestProject.Create("using SharpProof.Attributes; public static class C { public static int Target<T>(T first, T second) " + constraint + " { Contract.Ensures(Contract.Result<int>() == 0); var data = new System.Collections.Generic.Queue<T>(); Move<T>(data, first); Move<T>(data, second); return data.Count; } static U Move<U>(System.Collections.Generic.Queue<U> data, U item) { data.Enqueue(item); return data.Dequeue(); } }");
+        using var project = await WorkerTests.TestProject.CreateAsync("using SharpProof.Attributes; public static class C { public static int Target<T>(T first, T second) " + constraint + " { Contract.Ensures(Contract.Result<int>() == 0); var data = new System.Collections.Generic.Queue<T>(); Move<T>(data, first); Move<T>(data, second); return data.Count; } static U Move<U>(System.Collections.Generic.Queue<U> data, U item) { data.Enqueue(item); return data.Dequeue(); } }");
         project.UseNetCoreReferencePack();
-        var request = project.CreateRequest(cacheEnabled: false, targetFramework: "net9.0");
+        var request = await project.CreateRequestAsync(cacheEnabled: false, targetFramework: "net9.0");
         using var worker = SharpProofWorker.Create(request.Budgets);
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
         Assert.That(response.Errors, Is.Empty);

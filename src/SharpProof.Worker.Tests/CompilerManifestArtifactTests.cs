@@ -30,12 +30,12 @@ public sealed class CompilerManifestArtifactTests
         """;
 
     [Test]
-    public void ProjectPublicationBindsACopyWithoutRewritingProducerCompilation()
+    public async Task ProjectPublicationBindsACopyWithoutRewritingProducerCompilation()
     {
         var artifact = CreateContractArtifact();
         var compilation = artifact.Compilation;
         var directory = compilation.ProjectDirectory;
-        using var project = new ShadowTestProject(artifact);
+        using var project = await ShadowTestProject.CreateAsync(artifact);
         var bytes = Encoding.UTF8.GetBytes(CompilerManifestArtifactJson.SerializeProducerValidated(
             project.Artifact, cancellationToken: TestContext.CurrentContext.CancellationToken)).ToImmutableArray();
 

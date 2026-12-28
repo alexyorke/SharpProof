@@ -39,11 +39,11 @@ internal sealed partial class NativeSpecifiedCallTests
     public async Task GenericScalarEscapingWritesCannotPreserveAStaleValue(string body)
     {
         ArgumentNullException.ThrowIfNull(body);
-        using var project = WorkerTests.TestProject.Create("using SharpProof.Attributes; public static class C { public static int Target(int value, int replacement) { " +
+        using var project = await WorkerTests.TestProject.CreateAsync("using SharpProof.Attributes; public static class C { public static int Target(int value, int replacement) { " +
             "Contract.Requires(value != replacement); Contract.Ensures(Contract.Result<int>() == value); return Replace<int>(value, replacement); " +
             "static T Replace<T>(T first, T second) { " + body + " } } }");
         project.UseNetCoreReferencePack();
-        var request = project.CreateRequest(cacheEnabled: false, targetFramework: "net9.0");
+        var request = await project.CreateRequestAsync(cacheEnabled: false, targetFramework: "net9.0");
         using var worker = SharpProofWorker.Create(request.Budgets);
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
         Assert.That(response.Errors, Is.Empty);

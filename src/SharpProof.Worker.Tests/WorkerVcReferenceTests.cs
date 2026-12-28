@@ -34,7 +34,7 @@ public sealed class WorkerVcReferenceTests
                 private static int Length(string value) { return value.Length; }
             }
             """;
-        using var project = new ShadowTestProject(source, cacheEnabled: true);
+        using var project = await ShadowTestProject.CreateAsync(source, cacheEnabled: true);
         var target = project.Snapshot.Callables.Single(callable => callable.Entry.CallableId.Contains("Subject.Target", StringComparison.Ordinal));
         Assert.That(target.Total, Is.Not.Null);
         var candidate = PassiveCallableArtifactAdapter.Enroll(target)!;
@@ -96,7 +96,7 @@ public sealed class WorkerVcReferenceTests
     {
         System.ArgumentNullException.ThrowIfNull(predicate);
         System.ArgumentNullException.ThrowIfNull(type);
-        using var project = new ShadowTestProject($$"""
+        using var project = await ShadowTestProject.CreateAsync($$"""
             using SharpProof.Attributes;
             public static class Subject {
                 public static {{type}} Target({{type}} x) {
@@ -139,7 +139,7 @@ public sealed class WorkerVcReferenceTests
     {
         System.ArgumentNullException.ThrowIfNull(constant);
         System.ArgumentNullException.ThrowIfNull(type);
-        using var project = new ShadowTestProject($$"""
+        using var project = await ShadowTestProject.CreateAsync($$"""
             using SharpProof.Attributes;
             public static class Subject {
                 public static {{type}} Target({{type}}[] x) {
@@ -176,7 +176,7 @@ public sealed class WorkerVcReferenceTests
     public async Task ArrayReadFaultsPreserveArgumentEffectsFilterSelectionAndCapturedReturn(string requires, int expected)
     {
         System.ArgumentNullException.ThrowIfNull(requires);
-        using var project = new ShadowTestProject($$"""
+        using var project = await ShadowTestProject.CreateAsync($$"""
             using SharpProof.Attributes;
             public static class Subject {
                 public static int Target(int[] x, uint index) {
@@ -292,7 +292,7 @@ public sealed class WorkerVcReferenceTests
     public async Task FreshJaggedLocalReturnPreservesAllocationAndLength(string body)
     {
         System.ArgumentNullException.ThrowIfNull(body);
-        using var project = new ShadowTestProject("using SharpProof.Attributes; public static class Subject { " +
+        using var project = await ShadowTestProject.CreateAsync("using SharpProof.Attributes; public static class Subject { " +
             "public static byte[][] Target(byte[] row, int n) { Contract.Requires(n >= 0 && n < 16); " +
             "Contract.Ensures(Contract.Result<byte[][]>() != null && Contract.Result<byte[][]>().Length == n); " + body + " } }");
         var candidate = PassiveCallableArtifactAdapter.Enroll(project.Snapshot.Callables.Single());

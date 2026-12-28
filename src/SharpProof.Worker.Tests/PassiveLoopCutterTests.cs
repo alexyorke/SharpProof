@@ -372,7 +372,7 @@ internal sealed class PassiveLoopCutterTests
     [Test]
     public async Task NestedSharedStorageNeverProvesTheEntryValueIsUnchanged()
     {
-        using var project = new ShadowTestProject("""
+        using var project = await ShadowTestProject.CreateAsync("""
             using SharpProof.Attributes;
             public static class Subject { public static int Target(int x) {
                 Contract.Requires(x == 0); Contract.Ensures(Contract.Result<int>() == Contract.Old(x));
@@ -389,7 +389,7 @@ internal sealed class PassiveLoopCutterTests
     [Test]
     public async Task LegalPrologueFilterOutsideLoopKeepsUsedConditionalProvenance()
     {
-        using var project = new ShadowTestProject("""
+        using var project = await ShadowTestProject.CreateAsync("""
             using SharpProof.Attributes;
             public static class Subject { public static int Target(int x, int y) {
                 Contract.Assume(y > 0); Contract.Ensures(Contract.Result<int>() > 0);

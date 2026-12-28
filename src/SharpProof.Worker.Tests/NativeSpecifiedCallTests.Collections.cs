@@ -47,10 +47,10 @@ internal sealed partial class NativeSpecifiedCallTests
     public async Task CountGettersProveNonnegativeResults(string type)
     {
         System.ArgumentNullException.ThrowIfNull(type);
-        using var project = WorkerTests.TestProject.Create("using SharpProof.Attributes; public static class C { public static int Target(" +
+        using var project = await WorkerTests.TestProject.CreateAsync("using SharpProof.Attributes; public static class C { public static int Target(" +
             type + " value) { Contract.Requires(value != null); Contract.Ensures(Contract.Result<int>() >= 0); return value.Count; } }");
         project.UseNetCoreReferencePack();
-        var request = project.CreateRequest(cacheEnabled: false, targetFramework: "net9.0");
+        var request = await project.CreateRequestAsync(cacheEnabled: false, targetFramework: "net9.0");
         using var worker = SharpProofWorker.Create(request.Budgets);
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
         Assert.That(response.Errors.Select(error => error.Code + ": " + error.Message), Is.Empty);

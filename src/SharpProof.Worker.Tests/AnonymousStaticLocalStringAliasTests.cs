@@ -14,7 +14,7 @@ public sealed class AnonymousStaticLocalStringAliasTests
         const string source = "using SharpProof.Attributes; public static class C { public static string M(string n,System.Action<System.Action> hook) { " +
             "Contract.Requires(n==\"aaaa\"); Contract.Ensures(Contract.Result<string>()==\"aaaa\"); " +
             "System.Action callback=()=>{static void Local(){} Local();}; hook(callback); return n; } }";
-        using var project = new ShadowTestProject(source);
+        using var project = await ShadowTestProject.CreateAsync(source);
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));

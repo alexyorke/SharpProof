@@ -143,7 +143,7 @@ internal sealed class CommandPresentationFormattingTests
     [TestCase(WorkerClaimOutcome.Unknown)]
     public async Task ExplainPreservesRecordedOutcomeReasonIdentityAndLocation(WorkerClaimOutcome outcome)
     {
-        using var fixture = new StoredEvidenceFixture();
+        using var fixture = await StoredEvidenceFixture.CreateAsync();
         var response = fixture.Response;
         if (outcome != WorkerClaimOutcome.Unknown)
         {
@@ -188,7 +188,7 @@ internal sealed class CommandPresentationFormattingTests
     [Test]
     public async Task ExplainCarriesVacuityAssumptionsAndEffectWitnessLocations()
     {
-        using var fixture = new StoredEvidenceFixture(includeMetadata: false);
+        using var fixture = await StoredEvidenceFixture.CreateAsync(includeMetadata: false);
         var response = fixture.Response;
         response.ClaimResults = [response.ClaimResults[0] with
         {
@@ -224,9 +224,9 @@ internal sealed class CommandPresentationFormattingTests
     // version, and records where the clause came from: a source clause has no extra row, one read
     // from metadata, declared by the caller or exported by another project each add their own.
     [Test]
-    public void ExplainNamesTheCalleeAndWhereItsClauseCameFrom()
+    public async Task ExplainNamesTheCalleeAndWhereItsClauseCameFrom()
     {
-        using var fixture = new StoredEvidenceFixture();
+        using var fixture = await StoredEvidenceFixture.CreateAsync();
         var response = fixture.Response;
         var source = response.Manifest.Claims[0] with
         {
@@ -258,9 +258,9 @@ internal sealed class CommandPresentationFormattingTests
     }
 
     [Test]
-    public void ClaimFilterKeepsItsCallableAndRunErrorsWithoutOtherClaimRows()
+    public async Task ClaimFilterKeepsItsCallableAndRunErrorsWithoutOtherClaimRows()
     {
-        using var fixture = new StoredEvidenceFixture();
+        using var fixture = await StoredEvidenceFixture.CreateAsync();
         var response = fixture.Response;
         response.Manifest.Claims = [response.Manifest.Claims[0], response.Manifest.Claims[0] with { ClaimId = "other", CallableId = "M:Other.Run" }];
         response.Manifest.Callables = [response.Manifest.Callables[0], response.Manifest.Callables[0] with { CallableId = "M:Other.Run", ClaimIds = ["other"] }];
@@ -367,7 +367,7 @@ internal sealed class CommandPresentationFormattingTests
         try
         {
             CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("ar-SA");
-            using var fixture = new StoredEvidenceFixture();
+            using var fixture = await StoredEvidenceFixture.CreateAsync();
             var response = fixture.Response with { Summary = fixture.Response.Summary with { ElapsedMilliseconds = 1234 } };
             var presentation = CommandPresentation.CreateExplain(response, null, 0, "Retained\n");
             using var json = JsonDocument.Parse(await RenderAsync(presentation, CommandOutputFormat.Json));

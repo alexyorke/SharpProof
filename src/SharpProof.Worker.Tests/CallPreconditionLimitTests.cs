@@ -109,7 +109,7 @@ public sealed class CallPreconditionLimitTests
     public async Task TimedOutCallClaimsDoNotFailRequireProven()
     {
         const int groups = 2;
-        using var project = new ShadowTestProject(SlowCalls(groups));
+        using var project = await ShadowTestProject.CreateAsync(SlowCalls(groups));
         var budgets = new WorkerBudgets
         {
             MethodWallTimeMilliseconds = 2000,

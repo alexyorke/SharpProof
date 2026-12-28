@@ -22,10 +22,10 @@ public sealed class MetadataInvocationBindingInvariantTests
     [TestCase("Library.Target(value, 7)", ArgumentKind.Explicit)]
     [TestCase("Library.Target(right: 7, left: value)", ArgumentKind.Explicit)]
     [TestCase("Library.Target(value)", ArgumentKind.DefaultValue)]
-    public void EmittedMetadataCallsPreserveMatchedBodiesAndParameterOrdinals(string call, ArgumentKind secondKind)
+    public async Task EmittedMetadataCallsPreserveMatchedBodiesAndParameterOrdinals(string call, ArgumentKind secondKind)
     {
         System.ArgumentNullException.ThrowIfNull(call);
-        using var subject = CreateSubject(call);
+        using var subject = await CreateSubjectAsync(call);
         var invocation = Invocation(subject.Compilation);
         Assert.That(invocation.Instance, Is.Null);
         Assert.That(invocation.TargetMethod.IsStatic, Is.True);
@@ -63,9 +63,9 @@ public sealed class MetadataInvocationBindingInvariantTests
     }
 
     [Test]
-    public void UnknownNamedArgumentRemainsCompilerRecoveryBeforeMetadataInlining()
+    public async Task UnknownNamedArgumentRemainsCompilerRecoveryBeforeMetadataInlining()
     {
-        using var subject = CreateSubject("Library.Target(value)");
+        using var subject = await CreateSubjectAsync("Library.Target(value)");
         var tree = CSharpSyntaxTree.ParseText(
             "public static class Recovery { public static int Target(int value) => Library.Target(value, missing: 7); }",
             new CSharpParseOptions(LanguageVersion.CSharp12), "invalid-named.cs");
@@ -91,10 +91,10 @@ public sealed class MetadataInvocationBindingInvariantTests
         Assert.That(lowering.Abstentions, Is.Not.Empty);
     }
 
-    private static MetadataTestSubject CreateSubject(string call)
+    private static Task<MetadataTestSubject> CreateSubjectAsync(string call)
     {
         System.ArgumentNullException.ThrowIfNull(call);
-        return new MetadataTestSubject(
+        return MetadataTestSubject.CreateAsync(
             "public static class Library { public static int Target(int left, int right = 7) => left - right; }",
             "using SharpProof.Attributes; public static class Subject { public static int Target(int value) { Contract.Ensures(true); return " + call + "; } }");
     }

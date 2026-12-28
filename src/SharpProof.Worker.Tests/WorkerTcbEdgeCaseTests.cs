@@ -28,7 +28,7 @@ internal sealed class WorkerTcbEdgeCaseTests
         BackendFailureReason backendReason,
         WorkerClaimReason expectedReason)
     {
-        using var project = new ShadowTestProject(NativeTrivialSource);
+        using var project = await ShadowTestProject.CreateAsync(NativeTrivialSource);
         var results = await VerifyNativeClaimsAsync(project.Snapshot.Callables.Single(),
             new FixedBackend(BackendCheckResult.Unknown(backendReason)), new WorkerBudgets());
         Assert.That(results, Has.Length.EqualTo(1));
@@ -110,7 +110,7 @@ internal sealed class WorkerTcbEdgeCaseTests
     [Test]
     public async Task MissingPreparedBodyFailsClosedBeforeBackendInvocation()
     {
-        using var project = new ShadowTestProject(NativeTrivialSource);
+        using var project = await ShadowTestProject.CreateAsync(NativeTrivialSource);
         var target = project.Snapshot.Callables.Single() with { Total = null };
         var backend = new ThrowingBackend("Missing typed body reached the backend.");
         var results = await VerifyNativeClaimsAsync(target, backend, new WorkerBudgets());
@@ -121,7 +121,7 @@ internal sealed class WorkerTcbEdgeCaseTests
     [Test]
     public async Task DeepPreconditionFailsClosedBeforeBackendInvocation()
     {
-        using var project = new ShadowTestProject("""
+        using var project = await ShadowTestProject.CreateAsync("""
             using SharpProof.Attributes;
             public static class Subject {
                 public static int Target(int value) {
@@ -146,7 +146,7 @@ internal sealed class WorkerTcbEdgeCaseTests
     [Test]
     public async Task ResourceCounterCrossingMethodLimitDiscardsBackendOutcome()
     {
-        using var project = new ShadowTestProject(NativeTrivialSource);
+        using var project = await ShadowTestProject.CreateAsync(NativeTrivialSource);
         long consumed = 0;
         var backend = new ResourceConsumingBackend(() => consumed = 11,
             BackendCheckResult.Unsatisfiable([]));
@@ -160,7 +160,7 @@ internal sealed class WorkerTcbEdgeCaseTests
     [TestCase(false)]
     public async Task SemanticPreconditionContradictionIsExplicitVacuityEvidence(bool fullCallable)
     {
-        using var project = new ShadowTestProject("""
+        using var project = await ShadowTestProject.CreateAsync("""
             using SharpProof.Attributes;
             public static class Subject {
                 public static int Target(int value) {
@@ -189,7 +189,7 @@ internal sealed class WorkerTcbEdgeCaseTests
     [Test]
     public async Task ResultSourceDomainCannotCreatePreconditionVacuity()
     {
-        using var project = new ShadowTestProject("""
+        using var project = await ShadowTestProject.CreateAsync("""
             using SharpProof.Attributes;
             public static class Subject {
                 public static byte Target() { Contract.Ensures(false); return byte.MaxValue; }
@@ -204,7 +204,7 @@ internal sealed class WorkerTcbEdgeCaseTests
     [TestCase(true)]
     public async Task UserAssumeCreatesNormalCompletionVacuity(bool hasPrecondition)
     {
-        using var project = new ShadowTestProject($$"""
+        using var project = await ShadowTestProject.CreateAsync($$"""
             using SharpProof.Attributes;
             public static class Subject {
                 public static int Target(int value) {
@@ -225,7 +225,7 @@ internal sealed class WorkerTcbEdgeCaseTests
     [TestCase(false, WorkerClaimOutcome.Refuted)]
     public async Task SatisfiablePreconditionPreservesPostconditionVerdict(bool postcondition, WorkerClaimOutcome expectedOutcome)
     {
-        using var project = new ShadowTestProject($$"""
+        using var project = await ShadowTestProject.CreateAsync($$"""
             using SharpProof.Attributes;
             public static class Subject {
                 public static int Target(int value) {
@@ -253,7 +253,7 @@ internal sealed class WorkerTcbEdgeCaseTests
     [Test]
     public async Task AbstractBodyCannotBypassANormalCompletionTimeout()
     {
-        using var project = new ShadowTestProject(AbstractWithTwoPostconditions);
+        using var project = await ShadowTestProject.CreateAsync(AbstractWithTwoPostconditions);
         var backend = new ScriptedBackend([
             BackendCheckResult.Satisfiable(new BackendModel([])),
             BackendCheckResult.Unknown(BackendFailureReason.Timeout),
@@ -267,7 +267,7 @@ internal sealed class WorkerTcbEdgeCaseTests
     [Test]
     public async Task InterruptedSolverIsNotReusedForTheNextPostcondition()
     {
-        using var project = new ShadowTestProject(AbstractWithTwoPostconditions);
+        using var project = await ShadowTestProject.CreateAsync(AbstractWithTwoPostconditions);
         var backend = new ScriptedBackend([
             BackendCheckResult.Satisfiable(new BackendModel([])),
             BackendCheckResult.Unknown(BackendFailureReason.UnsupportedEncoding),
@@ -281,7 +281,7 @@ internal sealed class WorkerTcbEdgeCaseTests
     [Test]
     public async Task FatalSiblingClaimCannotHideATimedOutBackendFromRetirement()
     {
-        using var project = new ShadowTestProject(AbstractWithTwoPostconditions);
+        using var project = await ShadowTestProject.CreateAsync(AbstractWithTwoPostconditions);
         var backend = new ScriptedBackend([
             BackendCheckResult.Satisfiable(new BackendModel([])),
             BackendCheckResult.Unknown(BackendFailureReason.UnsupportedEncoding),
@@ -301,7 +301,7 @@ internal sealed class WorkerTcbEdgeCaseTests
     [Test]
     public async Task UnknownPreconditionSatisfiabilityCannotBecomeVacuousProof()
     {
-        using var project = new ShadowTestProject("""
+        using var project = await ShadowTestProject.CreateAsync("""
             using SharpProof.Attributes;
             public static class Subject {
                 public static int Target(int value) {
@@ -325,7 +325,7 @@ internal sealed class WorkerTcbEdgeCaseTests
     [TestCase(true, true, WorkerVacuityKind.None)]
     public async Task NormalCompletionVacuityMatchesModeledPath(bool nonzero, bool assumeCompletion, WorkerVacuityKind expectedVacuity)
     {
-        using var project = new ShadowTestProject(DivisionSource(nonzero, assumeCompletion));
+        using var project = await ShadowTestProject.CreateAsync(DivisionSource(nonzero, assumeCompletion));
         var result = await VerifyNativeSourceAsync(project);
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven));
         Assert.That(result.Vacuity, Is.EqualTo(expectedVacuity));
@@ -334,7 +334,7 @@ internal sealed class WorkerTcbEdgeCaseTests
     [Test]
     public async Task UnknownNormalCompletionSatisfiabilityCannotBecomeProof()
     {
-        using var project = new ShadowTestProject(DivisionSource(nonzero: true, assumeCompletion: false));
+        using var project = await ShadowTestProject.CreateAsync(DivisionSource(nonzero: true, assumeCompletion: false));
         using var backend = new UnknownNormalCompletionBackend();
         var results = await VerifyNativeClaimsAsync(project.Snapshot.Callables.Single(), backend, project.Request.Budgets);
         Assert.That(backend.CallCount, Is.EqualTo(2));

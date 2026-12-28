@@ -86,7 +86,7 @@ internal sealed class ClosedClassIdentityTests
     private static async Task<WorkerClaimOutcome> Verify(string source)
     {
         ArgumentNullException.ThrowIfNull(source);
-        using var project = new ShadowTestProject(source);
+        using var project = await ShadowTestProject.CreateAsync(source);
         using var worker = SharpProofWorker.Create(project.Request.Budgets);
         var result = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(result.Errors, Is.Empty);

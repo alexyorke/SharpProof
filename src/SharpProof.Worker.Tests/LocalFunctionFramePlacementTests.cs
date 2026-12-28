@@ -13,7 +13,7 @@ public sealed class LocalFunctionFramePlacementTests
     {
         System.ArgumentNullException.ThrowIfNull(body);
         var source = "using System.Linq; using SharpProof.Attributes; public static class C { [ZeroAllocations] public static int M(int n) { " + body + " } }";
-        using var project = new ShadowTestProject(source);
+        using var project = await ShadowTestProject.CreateAsync(source);
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));

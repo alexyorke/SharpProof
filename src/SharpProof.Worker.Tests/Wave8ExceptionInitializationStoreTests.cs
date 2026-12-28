@@ -37,7 +37,7 @@ internal sealed class Wave8ExceptionInitializationStoreTests
         { Assert.That(native.Outcome, Is.TypeOf<ProvenOutcome>()); }
         else
         { Assert.That(native.Outcome, Is.Null); }
-        using var project = new ShadowTestProject(artifact);
+        using var project = await ShadowTestProject.CreateAsync(artifact);
         artifact = project.Artifact;
         using var worker = SharpProofWorker.Create(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);

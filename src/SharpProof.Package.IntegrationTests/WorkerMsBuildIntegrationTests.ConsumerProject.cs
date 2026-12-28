@@ -172,15 +172,14 @@ public sealed partial class WorkerMsBuildIntegrationTests
             return Path.Combine(InvocationRunsDirectory, invocationId);
         }
 
-        internal string CreateInvocationRunRoot(string invocationId)
+        internal async Task<string> CreateInvocationRunRootAsync(string invocationId)
         {
             System.ArgumentNullException.ThrowIfNull(invocationId);
             var path = InvocationRunRoot(invocationId);
             Directory.CreateDirectory(path);
-            File.WriteAllText(
+            await File.WriteAllTextAsync(
                 Path.Combine(path, "owned-state.txt"),
-                "owned",
-                new System.Text.UTF8Encoding(false));
+                "owned", TestContext.CurrentContext.CancellationToken);
             return path;
         }
 
@@ -208,15 +207,15 @@ public sealed partial class WorkerMsBuildIntegrationTests
             };
         }
 
-        internal static ConsumerProject Create(
+        internal static Task<ConsumerProject> CreateAsync(
             string source,
             bool useSpaces = false)
         {
             System.ArgumentNullException.ThrowIfNull(source);
-            return CreateCore(source, useSpaces, []);
+            return CreateCoreAsync(source, useSpaces, []);
         }
 
-        internal static ConsumerProject CreateConfigured(
+        internal static Task<ConsumerProject> CreateConfiguredAsync(
             string source,
             ImmutableArray<(string Name, string Value)> properties)
         {
@@ -225,10 +224,10 @@ public sealed partial class WorkerMsBuildIntegrationTests
                 throw new System.ArgumentException("Array must be initialized.", nameof(properties));
             }
             System.ArgumentNullException.ThrowIfNull(source);
-            return CreateCore(source, useSpaces: false, properties);
+            return CreateCoreAsync(source, useSpaces: false, properties);
         }
 
-        internal static ConsumerProject CreateWithPercentPath(
+        internal static Task<ConsumerProject> CreateWithPercentPathAsync(
             string source,
             ImmutableArray<(string Name, string Value)> properties)
         {
@@ -237,7 +236,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
                 throw new System.ArgumentException("Array must be initialized.", nameof(properties));
             }
             System.ArgumentNullException.ThrowIfNull(source);
-            return CreateCore(
+            return CreateCoreAsync(
                 source,
                 useSpaces: false,
                 properties,
@@ -245,19 +244,19 @@ public sealed partial class WorkerMsBuildIntegrationTests
         }
 
         // The consumer references a plain SDK library project in Library/.
-        internal static ConsumerProject CreateWithLibrary(string source, string librarySource)
+        internal static async Task<ConsumerProject> CreateWithLibraryAsync(string source, string librarySource)
         {
             System.ArgumentNullException.ThrowIfNull(source);
             System.ArgumentNullException.ThrowIfNull(librarySource);
-            var project = CreateCore(source, useSpaces: false, [], items: """
+            var project = await CreateCoreAsync(source, useSpaces: false, [], items: """
                     <Compile Remove="Library/**" />
                     <ProjectReference Include="Library/Library.csproj" />
                 """);
             try
             {
                 var library = Directory.CreateDirectory(Path.Combine(project._root, "Library")).FullName;
-                File.WriteAllText(Path.Combine(library, "Library.cs"), librarySource, new System.Text.UTF8Encoding(false));
-                File.WriteAllText(Path.Combine(library, "Library.csproj"), $"""
+                await File.WriteAllTextAsync(Path.Combine(library, "Library.cs"), librarySource, TestContext.CurrentContext.CancellationToken);
+                await File.WriteAllTextAsync(Path.Combine(library, "Library.csproj"), $"""
                     <Project Sdk="Microsoft.NET.Sdk">
                       <PropertyGroup>
                         <TargetFramework>net8.0</TargetFramework>
@@ -270,7 +269,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
                         </Reference>
                       </ItemGroup>
                     </Project>
-                    """, new System.Text.UTF8Encoding(false));
+                    """, TestContext.CurrentContext.CancellationToken);
                 return project;
             }
             catch
@@ -283,13 +282,13 @@ public sealed partial class WorkerMsBuildIntegrationTests
         // The consumer references a verified library project in Library/,
         // which exports the Requires of its callables. The consumer verifies
         // with require-proven; the library only verifies, advisory.
-        internal static ConsumerProject CreateWithVerifiedLibrary(string source, string librarySource,
+        internal static async Task<ConsumerProject> CreateWithVerifiedLibraryAsync(string source, string librarySource,
             string libraryFrameworks = "net8.0")
         {
             System.ArgumentNullException.ThrowIfNull(source);
             System.ArgumentNullException.ThrowIfNull(librarySource);
             System.ArgumentNullException.ThrowIfNull(libraryFrameworks);
-            var project = CreateCore(source, useSpaces: false,
+            var project = await CreateCoreAsync(source, useSpaces: false,
                 [("SharpProofVerify", "true"), ("SharpProofVerifyPolicy", "require-proven")], items: """
                     <Compile Remove="Library/**" />
                     <ProjectReference Include="Library/Library.csproj" />
@@ -297,12 +296,11 @@ public sealed partial class WorkerMsBuildIntegrationTests
             try
             {
                 var library = Directory.CreateDirectory(Path.Combine(project._root, "Library")).FullName;
-                project.WriteLibrarySource(librarySource);
+                await project.WriteLibrarySourceAsync(librarySource);
                 ImmutableArray<(string Name, string Value)> properties = libraryFrameworks.Contains(';', StringComparison.Ordinal)
                     ? [("SharpProofVerify", "true"), ("TargetFrameworks", libraryFrameworks)]
                     : [("SharpProofVerify", "true"), ("TargetFramework", libraryFrameworks)];
-                File.WriteAllText(Path.Combine(library, "Library.csproj"), CreateProjectXml(properties),
-                    new System.Text.UTF8Encoding(false));
+                await File.WriteAllTextAsync(Path.Combine(library, "Library.csproj"), CreateProjectXml(properties), TestContext.CurrentContext.CancellationToken);
                 return project;
             }
             catch
@@ -312,10 +310,10 @@ public sealed partial class WorkerMsBuildIntegrationTests
             }
         }
 
-        internal void WriteLibrarySource(string source)
+        internal Task WriteLibrarySourceAsync(string source)
         {
             System.ArgumentNullException.ThrowIfNull(source);
-            File.WriteAllText(Path.Combine(_root, "Library", "Library.cs"), source, new System.Text.UTF8Encoding(false));
+            return File.WriteAllTextAsync(Path.Combine(_root, "Library", "Library.cs"), source, TestContext.CurrentContext.CancellationToken);
         }
 
         // Builds every target framework of the library on its own.
@@ -330,11 +328,11 @@ public sealed partial class WorkerMsBuildIntegrationTests
             return Path.Combine(_root, "Library", "obj", "Release", framework, "SharpProof", "contracts-export.json");
         }
 
-        internal static ConsumerProject CreateWithLongPath(string source)
+        internal static Task<ConsumerProject> CreateWithLongPathAsync(string source)
         {
             System.ArgumentNullException.ThrowIfNull(source);
             var segment = new string('l', 48);
-            return CreateCore(
+            return CreateCoreAsync(
                 source,
                 useSpaces: false,
                 [("TargetFrameworks", "netstandard2.0")],
@@ -347,7 +345,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
                     segment + "5"));
         }
 
-        private static ConsumerProject CreateCore(
+        private static async Task<ConsumerProject> CreateCoreAsync(
             string source,
             bool useSpaces,
             ImmutableArray<(string Name, string Value)> properties,
@@ -373,14 +371,12 @@ public sealed partial class WorkerMsBuildIntegrationTests
                 File.Copy(
                     Path.Combine(template.Repository, "global.json"),
                     Path.Combine(root, "global.json"));
-                File.WriteAllText(
+                await File.WriteAllTextAsync(
                     Path.Combine(root, "Subject.cs"),
-                    source,
-                    new System.Text.UTF8Encoding(false));
-                File.WriteAllText(
+                    source, TestContext.CurrentContext.CancellationToken);
+                await File.WriteAllTextAsync(
                     Path.Combine(root, "Consumer.csproj"),
-                    CreateProjectXml(properties, items),
-                    new System.Text.UTF8Encoding(false));
+                    CreateProjectXml(properties, items), TestContext.CurrentContext.CancellationToken);
                 return new ConsumerProject(temporary);
             }
             catch
@@ -507,12 +503,15 @@ public sealed partial class WorkerMsBuildIntegrationTests
                 properties);
         }
 
-        internal string CopyCompilerManifestForInvocation()
+        internal async Task<string> CopyCompilerManifestForInvocationAsync()
         {
             var invocationManifest =
                 CompilerManifestPath + "." + Guid.NewGuid().ToString("N") +
                 ".invocation";
-            File.Copy(CompilerManifestPath, invocationManifest);
+            await using var source = File.OpenRead(CompilerManifestPath);
+            await using var destination = new FileStream(invocationManifest, FileMode.CreateNew, FileAccess.Write,
+                FileShare.None, 4096, FileOptions.Asynchronous);
+            await source.CopyToAsync(destination, TestContext.CurrentContext.CancellationToken);
             return invocationManifest;
         }
 

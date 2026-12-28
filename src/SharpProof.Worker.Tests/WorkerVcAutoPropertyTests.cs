@@ -146,8 +146,8 @@ public sealed class WorkerVcAutoPropertyTests
     [OneTimeSetUp]
     public async Task Verify()
     {
-        using var project = WorkerTests.TestProject.Create(Source);
-        var request = project.CreateRequest(cacheEnabled: false);
+        using var project = await WorkerTests.TestProject.CreateAsync(Source);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         using var worker = SharpProofWorker.Create(request.Budgets);
         s_response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
         Assert.That(s_response.Errors, Is.Empty);
@@ -216,7 +216,7 @@ public sealed class WorkerVcAutoPropertyTests
             source.Append("() => 0;");
         }
         source.Append('}');
-        using var project = new ShadowTestProject(source.ToString());
+        using var project = await ShadowTestProject.CreateAsync(source.ToString());
         using var worker = SharpProofWorker.Create(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.Errors, Is.Empty);
@@ -230,10 +230,10 @@ public sealed class WorkerVcAutoPropertyTests
     [TestCase(".Depth(")]
     [TestCase(".KeepAfterScale(")]
     [TestCase(".MakeKeyed(")]
-    public void UnknownCallKeepsItsPrecondition(string method)
+    public async Task UnknownCallKeepsItsPrecondition(string method)
     {
         System.ArgumentNullException.ThrowIfNull(method);
-        using var project = new ShadowTestProject(Source);
+        using var project = await ShadowTestProject.CreateAsync(Source);
         var caller = project.Snapshot.Callables.Single(callable => callable.Entry.CallableId.Contains(method, StringComparison.Ordinal));
         Assert.That(caller.Total, Is.Not.Null);
         Assert.That(caller.Total!.CallPreconditions, Is.Not.Empty);

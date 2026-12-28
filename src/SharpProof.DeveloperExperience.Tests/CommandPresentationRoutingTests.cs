@@ -15,7 +15,7 @@ internal sealed class CommandPresentationRoutingTests
     public async Task NamedExplainFormatsShareTheSameValidatedOutcome(string format)
     {
         ArgumentNullException.ThrowIfNull(format);
-        using var fixture = new StoredEvidenceFixture();
+        using var fixture = await StoredEvidenceFixture.CreateAsync();
         using var output = new StringWriter(CultureInfo.InvariantCulture);
         using var error = new StringWriter(CultureInfo.InvariantCulture);
         Assert.That(await ToolApplication.RunAsync(["explain", "--format", format, "--result", fixture.ResultPath],
@@ -49,13 +49,13 @@ internal sealed class CommandPresentationRoutingTests
     public async Task FormattedComparisonKeepsRegressionReportingSeparateFromEnforcement(string format, bool enforce, int exitCode)
     {
         ArgumentNullException.ThrowIfNull(format);
-        using var baseline = new StoredEvidenceFixture();
-        using var current = new StoredEvidenceFixture();
+        using var baseline = await StoredEvidenceFixture.CreateAsync();
+        using var current = await StoredEvidenceFixture.CreateAsync();
         var assumption = new WorkerAssumptionEvidence { Id = "new-user-assumption", Kind = WorkerAssumptionKind.UserAssume };
         current.Artifact.Manifest.Callables[0].Assumptions = [assumption];
         current.Response.CallableResults[0].Assumptions = [assumption];
         current.Response.ClaimResults[0].Assumptions = [assumption];
-        current.Save();
+        await current.SaveAsync();
         _ = current.Load();
         var arguments = new List<string>
         {
@@ -88,8 +88,8 @@ internal sealed class CommandPresentationRoutingTests
     public async Task IncompatibleEvidenceDoesNotPublishPartialComparisonNotes(string format)
     {
         ArgumentNullException.ThrowIfNull(format);
-        using var baseline = new StoredEvidenceFixture();
-        using var current = new StoredEvidenceFixture();
+        using var baseline = await StoredEvidenceFixture.CreateAsync();
+        using var current = await StoredEvidenceFixture.CreateAsync();
         current.Request.Budgets.QueryRlimit++;
         current.Response = current.Response with
         {
@@ -98,7 +98,7 @@ internal sealed class CommandPresentationRoutingTests
                 Versions = current.Response.Summary.Versions with { ApiSpecContentSha256 = new string('a', 64), WorkerVersion = "other-worker" }
             }
         };
-        current.Save();
+        await current.SaveAsync();
         using var output = new StringWriter(CultureInfo.InvariantCulture);
         using var error = new StringWriter(CultureInfo.InvariantCulture);
         Assert.That(await ToolApplication.RunAsync(["compare", "--baseline", baseline.ResultPath, "--current", current.ResultPath,
@@ -110,7 +110,7 @@ internal sealed class CommandPresentationRoutingTests
     [Test]
     public async Task ExplicitTextPreservesTheDefaultNamedExplainBytes()
     {
-        using var fixture = new StoredEvidenceFixture();
+        using var fixture = await StoredEvidenceFixture.CreateAsync();
         using var original = new StringWriter(CultureInfo.InvariantCulture);
         using var formatted = new StringWriter(CultureInfo.InvariantCulture);
         using var error = new StringWriter(CultureInfo.InvariantCulture);

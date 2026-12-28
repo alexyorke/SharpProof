@@ -206,7 +206,7 @@ public sealed class InterpolatedStringTests
     {
         System.ArgumentNullException.ThrowIfNull(member);
         System.ArgumentNullException.ThrowIfNull(declarations);
-        using var project = new ShadowTestProject(Types + "public static class C { " + member + " }\n" + declarations);
+        using var project = await ShadowTestProject.CreateAsync(Types + "public static class C { " + member + " }\n" + declarations);
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));

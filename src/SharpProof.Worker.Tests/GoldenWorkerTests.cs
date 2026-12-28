@@ -28,7 +28,7 @@ public sealed class GoldenWorkerTests
     public async Task WorkerOutcomesMatchGolden(string caseName)
     {
         System.ArgumentNullException.ThrowIfNull(caseName);
-        var fixture = GoldenTest.Load("worker", caseName);
+        var fixture = await GoldenTest.LoadAsync("worker", caseName);
         const string prefix = "// golden-scenario: ";
         var first = fixture.Source.Split('\n')[0];
         Assert.That(first, Does.StartWith(prefix));
@@ -59,7 +59,7 @@ public sealed class GoldenWorkerTests
             : scenario == "model-boolean" ? await BooleanModels()
             : scenario.StartsWith("model-", StringComparison.Ordinal) ? await TypedModel(scenario)
             : scenario.StartsWith("replay-", StringComparison.Ordinal) ? await Replay(scenario) : await Verify(fixture, scenario);
-        GoldenTest.Compare(fixture, actual);
+        await GoldenTest.CompareAsync(fixture, actual);
     }
 
     private static async Task<string> MixedSnapshotOwners()
@@ -185,7 +185,7 @@ public sealed class GoldenWorkerTests
     private static async Task<string> CallPreconditionClaims(string source)
     {
         System.ArgumentNullException.ThrowIfNull(source);
-        using var project = new ShadowTestProject(source);
+        using var project = await ShadowTestProject.CreateAsync(source);
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         var output = new StringBuilder();
@@ -209,7 +209,7 @@ public sealed class GoldenWorkerTests
     private static async Task<string> TotalClaimResults(string source)
     {
         System.ArgumentNullException.ThrowIfNull(source);
-        using var project = new ShadowTestProject(source);
+        using var project = await ShadowTestProject.CreateAsync(source);
         var claimBuilder = ImmutableDictionary.CreateBuilder<string, WorkerClaimResult>(StringComparer.Ordinal);
         foreach (var preparation in project.Snapshot.Callables)
         {
@@ -338,7 +338,7 @@ public sealed class GoldenWorkerTests
     private static async Task<string> NativeMeterBoundary(string source)
     {
         System.ArgumentNullException.ThrowIfNull(source);
-        using var project = new ShadowTestProject(source);
+        using var project = await ShadowTestProject.CreateAsync(source);
         var preparation = project.Snapshot.Callables.Single();
         Assert.That(PassiveCallableVcBuilder.TryBuild(PassiveCallableArtifactAdapter.Enroll(preparation)!, out var plan, out var reason, cancellationToken: TestContext.CurrentContext.CancellationToken), Is.True, reason.ToString());
         long entryCost;
@@ -378,7 +378,7 @@ public sealed class GoldenWorkerTests
     private static async Task<string> NativeCompletedBoundary(string source)
     {
         System.ArgumentNullException.ThrowIfNull(source);
-        using var project = new ShadowTestProject(source);
+        using var project = await ShadowTestProject.CreateAsync(source);
         ContainerNativeLibrary.InstallZ3ResolverRequired(typeof(Microsoft.Z3.Context).Assembly);
         using var backend = new NativeCallableBackend(new IrSmtBackendOptions(project.Request.Budgets.QueryRlimit));
         using var worker = new SharpProofWorker(backend);
@@ -408,14 +408,14 @@ public sealed class GoldenWorkerTests
     private static async Task<string> NativeVc(string source)
     {
         System.ArgumentNullException.ThrowIfNull(source);
-        using var project = new ShadowTestProject(source, cacheEnabled: true);
+        using var project = await ShadowTestProject.CreateAsync(source, cacheEnabled: true);
         return await NativeVc(project);
     }
 
     private static async Task<string> NativeVc(CompilerManifestArtifact artifact)
     {
         System.ArgumentNullException.ThrowIfNull(artifact);
-        using var project = new ShadowTestProject(artifact, cacheEnabled: true);
+        using var project = await ShadowTestProject.CreateAsync(artifact, cacheEnabled: true);
         artifact = project.Artifact;
         return await NativeVc(project);
     }
@@ -427,7 +427,7 @@ public sealed class GoldenWorkerTests
         const string boundaryMarker = "// golden-library:";
         var boundary = source.IndexOf(boundaryMarker, StringComparison.Ordinal);
         Assert.That(boundary, Is.GreaterThan(0));
-        using var subject = new MetadataTestSubject(source[(boundary + boundaryMarker.Length)..], source[..boundary],
+        using var subject = await MetadataTestSubject.CreateAsync(source[(boundary + boundaryMarker.Length)..], source[..boundary],
             includeSharpProofReference: true);
         var references = CompilerCompilationCapture.CaptureReferences(subject.Compilation.References,
             CompilerCompilationCapture.ReferenceCaptureLimits.Default, TestContext.CurrentContext.CancellationToken);
@@ -507,7 +507,7 @@ public sealed class GoldenWorkerTests
         const string marker = "// metadata-library";
         var boundary = source.IndexOf(marker, StringComparison.Ordinal);
         Assert.That(boundary, Is.GreaterThan(0));
-        using var subject = new MetadataTestSubject(source[(boundary + marker.Length)..], source[..boundary]);
+        using var subject = await MetadataTestSubject.CreateAsync(source[(boundary + marker.Length)..], source[..boundary]);
         return await render(subject.CreateArtifact());
     }
 
@@ -720,14 +720,14 @@ public sealed class GoldenWorkerTests
         System.ArgumentNullException.ThrowIfNull(source);
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(source);
         var output = new StringBuilder(await TotalArtifact(artifact));
-        using var project = new ShadowTestProject(NativeAliasingBoundaryTests.DistinctSealedSource);
+        using var project = await ShadowTestProject.CreateAsync(NativeAliasingBoundaryTests.DistinctSealedSource);
         var total = project.Snapshot.Callables.Single().Total!;
         output.AppendLine("disjoint-entry-pairs: " + string.Join(",", total.DisjointInputs.Select(pair => pair.Left + ":" + pair.Right)));
         using var worker = SharpProofWorker.Create(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.Errors, Is.Empty);
         output.AppendLine("distinct-sealed-identity: " + response.ClaimResults.Single().Outcome);
-        using var fields = new ShadowTestProject(NativeAliasingBoundaryTests.DistinctSealedFieldSource);
+        using var fields = await ShadowTestProject.CreateAsync(NativeAliasingBoundaryTests.DistinctSealedFieldSource);
         var fieldArtifact = CompilerTotalCallableArtifactCodec.Encode(fields.Snapshot.Callables.Single().Total)!;
         output.AppendLine("closed-sealed-field-types: " + fieldArtifact.Graph.Types.Count(type => type.ClosedSealedReference));
         using var fieldWorker = SharpProofWorker.Create(fields.Request.Budgets);

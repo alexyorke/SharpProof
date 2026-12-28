@@ -28,7 +28,7 @@ internal sealed class LateFieldFreshnessBoundaryTests
             Assert.That(target.Invoke(null, new[] { box }), Is.False);
         }
         finally { context.Unload(); }
-        using var project = new ShadowTestProject("using SharpProof.Attributes; " + declarations +
+        using var project = await ShadowTestProject.CreateAsync("using SharpProof.Attributes; " + declarations +
             "public static bool Target(Box box) { Contract.Requires(box != null); " +
             "Contract.Ensures(Contract.Result<bool>() == " + (expectedResult ? "true" : "false") + "); " + body + " } }",
             cacheEnabled: false);

@@ -72,11 +72,11 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task ArrayTryCastReadsAndStoresAgreeWithClrAtNullAndBounds()
     {
-        using var project = WorkerTests.TestProject.Create("public static class C { public static int Target(int[] values, int index, int replacement) { " +
+        using var project = await WorkerTests.TestProject.CreateAsync("public static class C { public static int Target(int[] values, int index, int replacement) { " +
             "var list = values as System.Collections.Generic.IList<int>; var collection = values as System.Collections.Generic.ICollection<int>; " +
             "list[index] = replacement; return list[index] + collection.Count; } }");
         project.UseNetCoreReferencePack();
-        var compilation = project.CreateCompilation();
+        var compilation = await project.CreateCompilationAsync();
         var tree = compilation.SyntaxTrees.Single();
         var model = compilation.GetSemanticModel(tree);
         var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();

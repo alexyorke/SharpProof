@@ -138,11 +138,11 @@ public sealed partial class PackageLayoutSmokeTests
             s_sharedPackageCache.Dispose();
         }
 
-        internal void WriteConsumer(string version, string packageId)
+        internal async Task WriteConsumerAsync(string version, string packageId)
         {
             System.ArgumentNullException.ThrowIfNull(packageId);
             System.ArgumentNullException.ThrowIfNull(version);
-            WriteAnalyzerConsumer(
+            await WriteAnalyzerConsumerAsync(
                 version,
                 packageId,
                 """
@@ -163,13 +163,13 @@ public sealed partial class PackageLayoutSmokeTests
 ]);
         }
 
-        internal void WritePassingVerifierConsumer(
+        internal async Task WritePassingVerifierConsumerAsync(
             string version,
             string packageId)
         {
             System.ArgumentNullException.ThrowIfNull(packageId);
             System.ArgumentNullException.ThrowIfNull(version);
-            WriteAnalyzerConsumer(
+            await WriteAnalyzerConsumerAsync(
                 version,
                 packageId,
                 """
@@ -189,12 +189,12 @@ public sealed partial class PackageLayoutSmokeTests
 ]);
         }
 
-        internal void WriteRuntimeAssetIsolationConsumer(string version)
+        internal async Task WriteRuntimeAssetIsolationConsumerAsync(string version)
         {
             System.ArgumentNullException.ThrowIfNull(version);
-            WriteSource("public static class Subject { public static int Value => 1; }");
+            await WriteSourceAsync("public static class Subject { public static int Value => 1; }");
             var escapedVersion = SecurityElement.Escape(version);
-            WriteUtf8(
+            await WriteUtf8Async(
                 ConsumerProject,
                 $"""
                 <Project Sdk="Microsoft.NET.Sdk">
@@ -223,10 +223,10 @@ public sealed partial class PackageLayoutSmokeTests
                 """);
         }
 
-        internal void WriteEffectReplayVerifierConsumer(string version)
+        internal async Task WriteEffectReplayVerifierConsumerAsync(string version)
         {
             System.ArgumentNullException.ThrowIfNull(version);
-            WriteAnalyzerConsumer(
+            await WriteAnalyzerConsumerAsync(
                 version,
                 PackagedProductFeed.VerifierPackageId,
                 """
@@ -323,13 +323,13 @@ public sealed partial class PackageLayoutSmokeTests
                 overwrite: true);
         }
 
-        internal void WriteFrameworkConsumer(
+        internal async Task WriteFrameworkConsumerAsync(
             string version,
             string targetFramework)
         {
             System.ArgumentNullException.ThrowIfNull(targetFramework);
             System.ArgumentNullException.ThrowIfNull(version);
-            WriteSource(
+            await WriteSourceAsync(
                 """
                 using SharpProof.Attributes;
 
@@ -348,7 +348,7 @@ public sealed partial class PackageLayoutSmokeTests
                                       PrivateAssets="all" />
                   """
                 : string.Empty;
-            WriteUtf8(
+            await WriteUtf8Async(
                 ConsumerProject,
                 $"""
                 <Project Sdk="Microsoft.NET.Sdk">
@@ -370,7 +370,7 @@ public sealed partial class PackageLayoutSmokeTests
                 """);
         }
 
-        internal void WriteSourceConsumerEvaluationProject(
+        internal async Task WriteSourceConsumerEvaluationProjectAsync(
             ImmutableArray<(string Name, string Value)> properties)
         {
             if (properties.IsDefault)
@@ -384,7 +384,7 @@ public sealed partial class PackageLayoutSmokeTests
             var consumerProps = SecurityElement.Escape(Path.Combine(
                 TestRepository.FindRoot(),
                 "src/SharpProof.Package/build/SharpProof.ConsumerContract.props"));
-            WriteUtf8(
+            await WriteUtf8Async(
                 ConsumerProject,
                 $"""
                 <Project Sdk="Microsoft.NET.Sdk">
@@ -397,12 +397,12 @@ public sealed partial class PackageLayoutSmokeTests
                 """);
         }
 
-        internal void WriteLinkedMappedVerifierConsumer(string version)
+        internal async Task WriteLinkedMappedVerifierConsumerAsync(string version)
         {
             System.ArgumentNullException.ThrowIfNull(version);
             Directory.CreateDirectory(
                 Path.GetDirectoryName(LinkedSourcePath)!);
-            WriteUtf8(
+            await WriteUtf8Async(
                 LinkedSourcePath,
                 """
                 using SharpProof.Attributes;
@@ -420,7 +420,7 @@ public sealed partial class PackageLayoutSmokeTests
             var escapedVersion = SecurityElement.Escape(version);
             var escapedSource =
                 SecurityElement.Escape(LinkedSourcePath);
-            WriteUtf8(
+            await WriteUtf8Async(
                 ConsumerProject,
                 $"""
                 <Project Sdk="Microsoft.NET.Sdk">
@@ -443,7 +443,7 @@ public sealed partial class PackageLayoutSmokeTests
                 """);
         }
 
-        internal void WriteAnalyzerConsumer(
+        internal async Task WriteAnalyzerConsumerAsync(
             string version,
             string packageId,
             string source,
@@ -456,8 +456,8 @@ public sealed partial class PackageLayoutSmokeTests
             System.ArgumentNullException.ThrowIfNull(packageId);
             System.ArgumentNullException.ThrowIfNull(source);
             System.ArgumentNullException.ThrowIfNull(version);
-            WriteSource(source);
-            WriteUtf8(
+            await WriteSourceAsync(source);
+            await WriteUtf8Async(
                 Path.Combine(ConsumerDirectory, ".globalconfig"),
                 string.Join(
                     "\n",
@@ -468,7 +468,7 @@ public sealed partial class PackageLayoutSmokeTests
             var escapedVersion = SecurityElement.Escape(version);
             var escapedPackageId = SecurityElement.Escape(packageId);
             var escapedFeatures = SecurityElement.Escape(features);
-            WriteUtf8(
+            await WriteUtf8Async(
                 ConsumerProject,
                 $"""
                 <Project Sdk="Microsoft.NET.Sdk">
@@ -487,18 +487,18 @@ public sealed partial class PackageLayoutSmokeTests
                 """);
         }
 
-        internal void WriteSource(string source)
+        internal async Task WriteSourceAsync(string source)
         {
             System.ArgumentNullException.ThrowIfNull(source);
-            WriteUtf8(
+            await WriteUtf8Async(
                 Path.Combine(ConsumerDirectory, "Subject.cs"),
                 source);
         }
 
-        internal void WriteCompilerProbeConsumer(string version)
+        internal async Task WriteCompilerProbeConsumerAsync(string version)
         {
             System.ArgumentNullException.ThrowIfNull(version);
-            WriteSource(
+            await WriteSourceAsync(
                 """
                 extern alias probealias;
                 public static class HandwrittenProbe {
@@ -512,13 +512,13 @@ public sealed partial class PackageLayoutSmokeTests
                 #endif
                 }
                 """);
-            WriteProbeInput("first-input");
+            await WriteProbeInputAsync("first-input");
             var escapedVersion = SecurityElement.Escape(version);
             var escapedProbe = SecurityElement.Escape(
                 ProductBuildOutputs.CompilerProbeAssemblyPath());
             var escapedAlias = SecurityElement.Escape(
                 typeof(Assert).Assembly.Location);
-            WriteUtf8(
+            await WriteUtf8Async(
                 ConsumerProject,
                 $"""
                 <Project Sdk="Microsoft.NET.Sdk">
@@ -558,10 +558,10 @@ public sealed partial class PackageLayoutSmokeTests
                 """);
         }
 
-        internal void WriteProbeInput(string value)
+        internal async Task WriteProbeInputAsync(string value)
         {
             System.ArgumentNullException.ThrowIfNull(value);
-            WriteUtf8(
+            await WriteUtf8Async(
                 ProbeInputPath,
                 value + "\n");
         }
@@ -569,13 +569,6 @@ public sealed partial class PackageLayoutSmokeTests
         public void Dispose()
         {
             _temporary.Dispose();
-        }
-
-        private static void WriteUtf8(string path, string contents)
-        {
-            System.ArgumentNullException.ThrowIfNull(contents);
-            System.ArgumentNullException.ThrowIfNull(path);
-            File.WriteAllText(path, contents, new UTF8Encoding(false));
         }
     }
 

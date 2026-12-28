@@ -23,7 +23,7 @@ internal sealed class WorkerVcDefaultFieldTests
             " } public static class Subject { public static int Target() { " +
             "var cell = new Cell(); " + body + " } }";
         AssertRuntimeResult(runtimeSource, runtimeResult);
-        using var project = new ShadowTestProject(source, cacheEnabled: false);
+        using var project = await ShadowTestProject.CreateAsync(source, cacheEnabled: false);
         using var worker = SharpProofWorker.Create(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.Errors, Is.Empty);

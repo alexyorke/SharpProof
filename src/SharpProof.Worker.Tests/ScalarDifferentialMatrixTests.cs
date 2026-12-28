@@ -21,7 +21,7 @@ public sealed class ScalarDifferentialMatrixTests
     [Test]
     public async Task ShortCircuitedRefCallDoesNotInvalidateProof()
     {
-        using var project = DifferentialProject.Create("""
+        using var project = await DifferentialProject.CreateAsync("""
             using SharpProof.Attributes;
             public static class ScalarDifferentialSubject {
                 private static bool Mutate(ref int value) { value = 1; return true; }
@@ -31,8 +31,8 @@ public sealed class ScalarDifferentialMatrixTests
                 }
             }
             """);
-        var request = project.CreateRequest();
-        using var runtime = project.EmitRuntimeAssembly();
+        var request = await project.CreateRequestAsync();
+        using var runtime = await project.EmitRuntimeAssemblyAsync();
         var method = RequireRuntimeMethod(RequireRuntimeSubject(runtime.Assembly), "Target");
         Assert.That(method.Invoke(null, [0]), Is.EqualTo(0));
         using var worker = SharpProofWorker.Create(request.Budgets);
@@ -53,7 +53,7 @@ public sealed class ScalarDifferentialMatrixTests
     public async Task BooleanArmsExecuteOnlyWhenSelected(string condition, bool callRuns)
     {
         System.ArgumentNullException.ThrowIfNull(condition);
-        using var project = DifferentialProject.Create($$"""
+        using var project = await DifferentialProject.CreateAsync($$"""
             using SharpProof.Attributes;
             public static class ScalarDifferentialSubject {
                 private static bool Mutate(ref int value) { value = 1; return true; }
@@ -64,8 +64,8 @@ public sealed class ScalarDifferentialMatrixTests
                 }
             }
             """);
-        var request = project.CreateRequest();
-        using var runtime = project.EmitRuntimeAssembly();
+        var request = await project.CreateRequestAsync();
+        using var runtime = await project.EmitRuntimeAssemblyAsync();
         var method = RequireRuntimeMethod(RequireRuntimeSubject(runtime.Assembly), "Target");
         Assert.That(method.Invoke(null, [0]), Is.EqualTo(callRuns ? 1 : 0));
         using var worker = SharpProofWorker.Create(request.Budgets);
@@ -82,9 +82,9 @@ public sealed class ScalarDifferentialMatrixTests
     [TestCase(null, "right")]
     [TestCase("left", "right")]
     [TestCase("a\0b", "\ud83d\ude00")]
-    public void StringConcatAgreesWithCompiledRuntime(string? left, string? right)
+    public async Task StringConcatAgreesWithCompiledRuntime(string? left, string? right)
     {
-        using var project = DifferentialProject.Create("""
+        using var project = await DifferentialProject.CreateAsync("""
             #nullable enable
             using SharpProof.Attributes;
             public static class ScalarDifferentialSubject {
@@ -92,7 +92,7 @@ public sealed class ScalarDifferentialMatrixTests
                 public static string Target(string? left, string? right) { return string.Concat(left, right); }
             }
             """);
-        project.CreateRequest();
+        await project.CreateRequestAsync();
         var total = project.FindCallable("Target").Total;
         Assert.That(total, Is.Not.Null);
         Assert.That(total!.IsBodyAbstraction, Is.False);
@@ -106,7 +106,7 @@ public sealed class ScalarDifferentialMatrixTests
                 item => item.Value));
         Assert.That(execution.ConsumedApproximation, Is.False);
         Assert.That(execution.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
-        using var runtime = project.EmitRuntimeAssembly();
+        using var runtime = await project.EmitRuntimeAssemblyAsync();
         var method = RequireRuntimeMethod(RequireRuntimeSubject(runtime.Assembly), "Target");
         Assert.That(execution.ReturnValue!.Kind, Is.EqualTo(IrValueKind.String));
         var runtimeValue = (string)method.Invoke(null, [left, right])!;
@@ -129,10 +129,10 @@ public sealed class ScalarDifferentialMatrixTests
     [TestCase("bool")]
     [TestCase("string")]
     [TestCase("object")]
-    public void EmptyArrayFacetsAndIdentityAgreeWithCompiledRuntime(string elementType)
+    public async Task EmptyArrayFacetsAndIdentityAgreeWithCompiledRuntime(string elementType)
     {
         System.ArgumentNullException.ThrowIfNull(elementType);
-        using var project = DifferentialProject.Create($$"""
+        using var project = await DifferentialProject.CreateAsync($$"""
             using System;
             using SharpProof.Attributes;
             public static class ScalarDifferentialSubject {
@@ -144,7 +144,7 @@ public sealed class ScalarDifferentialMatrixTests
                 }
             }
             """);
-        project.CreateRequest();
+        await project.CreateRequestAsync();
         var total = project.FindCallable("Target").Total;
         Assert.That(total, Is.Not.Null);
         Assert.That(total!.IsBodyAbstraction, Is.False);
@@ -157,7 +157,7 @@ public sealed class ScalarDifferentialMatrixTests
         var execution = interpreter.Execute(total.Program, entries, 10000, new IrProgramReplayOptions(_ => null));
         Assert.That(execution.ConsumedApproximation, Is.False);
         Assert.That(execution.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
-        using var runtime = project.EmitRuntimeAssembly();
+        using var runtime = await project.EmitRuntimeAssemblyAsync();
         var method = RequireRuntimeMethod(RequireRuntimeSubject(runtime.Assembly), "Target");
         Assert.That(execution.ReturnValue!.Integer, Is.EqualTo((int)method.Invoke(null, [0])!));
         Assert.That(execution.ReturnValue.Integer, Is.EqualTo(1));
@@ -167,11 +167,11 @@ public sealed class ScalarDifferentialMatrixTests
     [TestCase(true, false)]
     [TestCase(false, true)]
     [TestCase(true, true)]
-    public void CalleeContractArgumentExecutionAgreesAcrossCompiledRuntimeAndNativeIr(bool emitted, bool caught)
+    public async Task CalleeContractArgumentExecutionAgreesAcrossCompiledRuntimeAndNativeIr(bool emitted, bool caught)
     {
         var directive = emitted ? "#define SHARPPROOF_CONTRACTS" : "#undef SHARPPROOF_CONTRACTS";
         var body = caught ? "try { return Helper(value); } catch (DivideByZeroException) { return 7; }" : "return Helper(value);";
-        using var project = DifferentialProject.Create($$"""
+        using var project = await DifferentialProject.CreateAsync($$"""
             {{directive}}
             using System;
             using SharpProof.Attributes;
@@ -181,7 +181,7 @@ public sealed class ScalarDifferentialMatrixTests
                 public static int Target(int value) { {{body}} }
             }
             """);
-        project.CreateRequest();
+        await project.CreateRequestAsync();
         var total = project.FindCallable("Target").Total;
         Assert.That(total, Is.Not.Null);
         Assert.That(total!.IsBodyAbstraction, Is.False);
@@ -192,7 +192,7 @@ public sealed class ScalarDifferentialMatrixTests
                 parameter => parameter.Entry,
                 parameter => ((parameter.Entry.IsDefault || parameter.Current.IsDefault || parameter.Old.IsDefault) ? throw new System.ArgumentException("Value must be initialized.", nameof(parameter)) : (factory.CreateIntegerValue(factory.GetVariableInfo(parameter.Entry).Type, 0L)))));
         Assert.That(execution.ConsumedApproximation, Is.False);
-        using var runtime = project.EmitRuntimeAssembly();
+        using var runtime = await project.EmitRuntimeAssemblyAsync();
         var method = RequireRuntimeMethod(RequireRuntimeSubject(runtime.Assembly), "Target");
         object? value = null;
         Exception? exception = null;
@@ -370,8 +370,8 @@ public sealed class ScalarDifferentialMatrixTests
     [Test]
     public async Task SupportedScalarMatrixAgreesAcrossRuntimeIrAndSmt()
     {
-        using var project = DifferentialProject.Create(CreateSource());
-        var request = project.CreateRequest();
+        using var project = await DifferentialProject.CreateAsync(CreateSource());
+        var request = await project.CreateRequestAsync();
         using var worker = SharpProofWorker.Create(request.Budgets);
 
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -433,7 +433,7 @@ public sealed class ScalarDifferentialMatrixTests
                 item.MethodName);
         }
 
-        using var runtime = project.EmitRuntimeAssembly();
+        using var runtime = await project.EmitRuntimeAssemblyAsync();
         var subject = RequireRuntimeSubject(runtime.Assembly);
         foreach (var item in SupportedCases)
         {
@@ -498,9 +498,9 @@ public sealed class ScalarDifferentialMatrixTests
     [Test]
     public async Task CatalogApprovedWideningsAgreeAcrossRuntimeIrAndSmt()
     {
-        using var project = DifferentialProject.Create(
+        using var project = await DifferentialProject.CreateAsync(
             CreateWideningSource());
-        var request = project.CreateRequest();
+        var request = await project.CreateRequestAsync();
         using var worker = SharpProofWorker.Create(request.Budgets);
 
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -526,7 +526,7 @@ public sealed class ScalarDifferentialMatrixTests
                 Is.All.EqualTo(WorkerCallableCoverage.Complete));
         }
 
-        using var runtime = project.EmitRuntimeAssembly();
+        using var runtime = await project.EmitRuntimeAssemblyAsync();
         var subject = RequireRuntimeSubject(runtime.Assembly);
         foreach (var item in WideningCases)
         {
@@ -555,9 +555,9 @@ public sealed class ScalarDifferentialMatrixTests
     [Test]
     public async Task CheckedLongArithmeticAgreesAcrossRuntimeIrAndSmt()
     {
-        using var project = DifferentialProject.Create(
+        using var project = await DifferentialProject.CreateAsync(
             CreateArithmeticSource());
-        var request = project.CreateRequest();
+        var request = await project.CreateRequestAsync();
         using var worker = SharpProofWorker.Create(request.Budgets);
 
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -583,7 +583,7 @@ public sealed class ScalarDifferentialMatrixTests
                 Is.All.EqualTo(WorkerCallableCoverage.Complete));
         }
 
-        using var runtime = project.EmitRuntimeAssembly();
+        using var runtime = await project.EmitRuntimeAssemblyAsync();
         var subject = RequireRuntimeSubject(runtime.Assembly);
         foreach (var item in ArithmeticCases)
         {
@@ -651,10 +651,10 @@ public sealed class ScalarDifferentialMatrixTests
     [Test]
     public async Task WidthSensitiveConversionsAreProvenWithTypedSemantics()
     {
-        using var project = DifferentialProject.Create(
+        using var project = await DifferentialProject.CreateAsync(
             CreateUnsupportedConversionSource());
-        var request = project.CreateRequest();
-        using var runtime = project.EmitRuntimeAssembly();
+        var request = await project.CreateRequestAsync();
+        using var runtime = await project.EmitRuntimeAssemblyAsync();
         var subject = RequireRuntimeSubject(runtime.Assembly);
         using var worker = SharpProofWorker.Create(request.Budgets);
 
@@ -1128,7 +1128,7 @@ public sealed class ScalarDifferentialMatrixTests
             get;
         }
 
-        internal static DifferentialProject Create(string source)
+        internal static async Task<DifferentialProject> CreateAsync(string source)
         {
             System.ArgumentNullException.ThrowIfNull(source);
             var temporary = TempDirectory.CreateOwned(
@@ -1140,10 +1140,7 @@ public sealed class ScalarDifferentialMatrixTests
                 var sourcePath = Path.Combine(
                     temporary.FullName,
                     "Subject.cs");
-                File.WriteAllText(
-                    sourcePath,
-                    source,
-                    new System.Text.UTF8Encoding(false));
+                await File.WriteAllTextAsync(sourcePath, source, TestContext.CurrentContext.CancellationToken);
                 return new DifferentialProject(temporary);
             }
             catch
@@ -1153,9 +1150,9 @@ public sealed class ScalarDifferentialMatrixTests
             }
         }
 
-        internal WorkerVerifyRequest CreateRequest()
+        internal async Task<WorkerVerifyRequest> CreateRequestAsync()
         {
-            var compilation = CreateCompilation();
+            var compilation = await CreateCompilationAsync();
             var discovery = new ClaimManifestBuilder(compilation).Build();
             var artifact = CompilerManifestArtifactProducer.Create(
                 compilation,
@@ -1173,7 +1170,7 @@ public sealed class ScalarDifferentialMatrixTests
             var artifactPath = Path.Combine(
                 DirectoryPath,
                 "compiler-manifest.json");
-            File.WriteAllBytes(artifactPath, bytes.AsSpan());
+            await File.WriteAllBytesAsync(artifactPath, bytes.AsMemory(), TestContext.CurrentContext.CancellationToken);
             return new WorkerVerifyRequest
             {
                 CompilerManifest = new WorkerFileReference
@@ -1198,9 +1195,9 @@ public sealed class ScalarDifferentialMatrixTests
                     StringComparison.Ordinal));
         }
 
-        internal RuntimeAssembly EmitRuntimeAssembly()
+        internal async Task<RuntimeAssembly> EmitRuntimeAssemblyAsync()
         {
-            var compilation = CreateCompilation();
+            var compilation = await CreateCompilationAsync();
             using var image = new MemoryStream();
             var emit = compilation.Emit(image);
             Assert.That(
@@ -1226,7 +1223,7 @@ public sealed class ScalarDifferentialMatrixTests
             _temporary.Dispose();
         }
 
-        private CSharpCompilation CreateCompilation()
+        private async Task<CSharpCompilation> CreateCompilationAsync()
         {
             if (_compilation is not null)
             {
@@ -1236,7 +1233,7 @@ public sealed class ScalarDifferentialMatrixTests
                 LanguageVersion.CSharp12);
             var syntaxTree = CSharpSyntaxTree.ParseText(
                 SourceText.From(
-                    File.ReadAllText(_sourcePath),
+                    await File.ReadAllTextAsync(_sourcePath, TestContext.CurrentContext.CancellationToken),
                     System.Text.Encoding.UTF8,
                     SourceHashAlgorithm.Sha256),
                 parseOptions,

@@ -170,9 +170,9 @@ public sealed class AsyncMethodTests
     }
 
     [Test]
-    public void DynamicHandlerWithAPreconditionIsNotLowered()
+    public async Task DynamicHandlerWithAPreconditionIsNotLowered()
     {
-        using var project = new ShadowTestProject(Types + """
+        using var project = await ShadowTestProject.CreateAsync(Types + """
             public sealed class C
             {
                 [EnforcePure] public async Task M(object input) { await When((dynamic)input); }
@@ -198,9 +198,9 @@ public sealed class AsyncMethodTests
     }
 
     [Test]
-    public void DynamicCommandWithAGenericPreconditionIsNotLowered()
+    public async Task DynamicCommandWithAGenericPreconditionIsNotLowered()
     {
-        using var project = new ShadowTestProject(Types + """
+        using var project = await ShadowTestProject.CreateAsync(Types + """
             public interface ICommand<T> { }
             public static class Commands
             {
@@ -295,7 +295,7 @@ public sealed class AsyncMethodTests
     {
         System.ArgumentNullException.ThrowIfNull(member);
         var owner = structReceiver ? "struct" : "sealed class";
-        using var project = new ShadowTestProject(Types + "\npublic " + owner + " C { " + member + " }\n");
+        using var project = await ShadowTestProject.CreateAsync(Types + "\npublic " + owner + " C { " + member + " }\n");
         if (requireTotal)
         { Assert.That(project.Snapshot.Callables.Single(callable => callable.Entry.CallableId.Contains("C.M", StringComparison.Ordinal)).Total, Is.Not.Null); }
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);

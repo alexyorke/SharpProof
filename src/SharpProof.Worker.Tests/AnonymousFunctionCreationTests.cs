@@ -249,7 +249,7 @@ public sealed class AnonymousFunctionCreationTests
     private static async Task<WorkerClaimResult> ResultAsync(string source)
     {
         System.ArgumentNullException.ThrowIfNull(source);
-        using var project = new ShadowTestProject(Types + source + "\n");
+        using var project = await ShadowTestProject.CreateAsync(Types + source + "\n");
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));

@@ -341,7 +341,7 @@ public sealed class UnexpandedSourceCalleeTests
 
     [TestCase("Read(out int x, int i)", "x = 1;", "Read", 0)]
     [TestCase("Read<T>(out T x, int i)", "x = default;", "Read<int>", 1)]
-    public void ExtensionBlockPreconditionsRequireARepresentableCall(string signature, string body, string call, int uncheckedCount)
+    public async Task ExtensionBlockPreconditionsRequireARepresentableCall(string signature, string body, string call, int uncheckedCount)
     {
         ArgumentNullException.ThrowIfNull(signature);
         ArgumentNullException.ThrowIfNull(body);
@@ -362,7 +362,7 @@ public sealed class UnexpandedSourceCalleeTests
             Microsoft.CodeAnalysis.CSharp.LanguageVersion.Preview);
         TestCompilation.AssertNoErrors(compilation);
         var discovery = new ClaimManifestBuilder(compilation).Build();
-        using var project = new ShadowTestProject(CompilerManifestArtifactProducer.Create(compilation, "/project", "net10.0",
+        using var project = await ShadowTestProject.CreateAsync(CompilerManifestArtifactProducer.Create(compilation, "/project", "net10.0",
             WorkerFeatureSet.All, discovery, WorkerBudgets.DefaultMaximumExpressionDepth, TestContext.CurrentContext.CancellationToken));
         Assert.That(project.Artifact.Manifest.UncheckedCallSites, Is.EqualTo(uncheckedCount));
         Assert.That(project.Artifact.Manifest.Claims.Count(static claim => claim.Kind == WorkerClaimKind.CallPrecondition),
@@ -390,7 +390,7 @@ public sealed class UnexpandedSourceCalleeTests
             Microsoft.CodeAnalysis.CSharp.LanguageVersion.Preview);
         TestCompilation.AssertNoErrors(compilation);
         var discovery = new ClaimManifestBuilder(compilation).Build();
-        using var project = new ShadowTestProject(CompilerManifestArtifactProducer.Create(compilation, "/project", "net10.0",
+        using var project = await ShadowTestProject.CreateAsync(CompilerManifestArtifactProducer.Create(compilation, "/project", "net10.0",
             WorkerFeatureSet.All, discovery, WorkerBudgets.DefaultMaximumExpressionDepth, TestContext.CurrentContext.CancellationToken));
         var claim = await VerifyAsync(project);
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
@@ -442,7 +442,7 @@ public sealed class UnexpandedSourceCalleeTests
     {
         ArgumentNullException.ThrowIfNull(call);
         ArgumentNullException.ThrowIfNull(outcome);
-        using var project = new ShadowTestProject("using SharpProof.Attributes; public static class Subject { " +
+        using var project = await ShadowTestProject.CreateAsync("using SharpProof.Attributes; public static class Subject { " +
             "public ref struct State { public int N; } " +
             "static void CheckState(ref State s, int x, int y) { Contract.Requires(x > 0); s.N = y; } " +
             "public static bool Caller(ref State state) { Contract.Ensures(Contract.Result<bool>()); int i = 0; " + call + "; return true; } }");
@@ -716,7 +716,7 @@ public sealed class UnexpandedSourceCalleeTests
             Microsoft.CodeAnalysis.CSharp.LanguageVersion.CSharp13);
         TestCompilation.AssertNoErrors(compilation);
         var discovery = new ClaimManifestBuilder(compilation).Build();
-        using var project = new ShadowTestProject(CompilerManifestArtifactProducer.Create(compilation, "/project", "net9.0",
+        using var project = await ShadowTestProject.CreateAsync(CompilerManifestArtifactProducer.Create(compilation, "/project", "net9.0",
             WorkerFeatureSet.All, discovery, WorkerBudgets.DefaultMaximumExpressionDepth, TestContext.CurrentContext.CancellationToken));
         var claim = await VerifyAsync(project);
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
@@ -1059,7 +1059,7 @@ public sealed class UnexpandedSourceCalleeTests
     {
         ArgumentNullException.ThrowIfNull(call);
         ArgumentNullException.ThrowIfNull(outcome);
-        using var project = new ShadowTestProject("using SharpProof.Attributes; public static partial class Subject { " +
+        using var project = await ShadowTestProject.CreateAsync("using SharpProof.Attributes; public static partial class Subject { " +
             "private static partial int Check(int value = 0); " +
             "private static partial int Check(int actual) { Contract.Requires(actual > 0); return actual; } " +
             "static T[] ArrayResult<T>(int n) { Contract.Requires(n > 0); return null!; } " +
@@ -1106,7 +1106,7 @@ public sealed class UnexpandedSourceCalleeTests
     {
         System.ArgumentNullException.ThrowIfNull(call);
         System.ArgumentNullException.ThrowIfNull(outcome);
-        using var project = new ShadowTestProject("using SharpProof.Attributes; public static class Subject { " +
+        using var project = await ShadowTestProject.CreateAsync("using SharpProof.Attributes; public static class Subject { " +
             "public readonly struct S<T> { public int Read(int x) { Contract.Requires(x > 0); return x; } } " +
             "[System.Runtime.InteropServices.DllImport(\"unused\")] static extern int Imported([Positive] int x); " +
             "public static partial class Native { public static partial int Declared([Positive] int x); public static partial int Implemented(int x); } " +
@@ -1177,7 +1177,7 @@ public sealed class UnexpandedSourceCalleeTests
             Microsoft.CodeAnalysis.CSharp.LanguageVersion.CSharp13);
         TestCompilation.AssertNoErrors(compilation);
         var discovery = new ClaimManifestBuilder(compilation).Build();
-        using var project = new ShadowTestProject(CompilerManifestArtifactProducer.Create(compilation, "/project", "net10.0",
+        using var project = await ShadowTestProject.CreateAsync(CompilerManifestArtifactProducer.Create(compilation, "/project", "net10.0",
             WorkerFeatureSet.All, discovery, WorkerBudgets.DefaultMaximumExpressionDepth, TestContext.CurrentContext.CancellationToken));
         var claim = await VerifyAsync(project);
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
@@ -1192,7 +1192,7 @@ public sealed class UnexpandedSourceCalleeTests
 
     private static async Task<WorkerClaimResult> VerifyAsync(string subject)
     {
-        using var project = new ShadowTestProject("using SharpProof.Attributes; " + subject);
+        using var project = await ShadowTestProject.CreateAsync("using SharpProof.Attributes; " + subject);
         return await VerifyAsync(project);
     }
 

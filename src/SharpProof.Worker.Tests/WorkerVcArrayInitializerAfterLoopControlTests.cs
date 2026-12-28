@@ -38,7 +38,7 @@ internal sealed class WorkerVcArrayInitializerAfterLoopControlTests
             Assert.That(type.GetMethod("Target")!.Invoke(null, null), Is.EqualTo(actual));
         }
         finally { context.Unload(); }
-        using var project = new ShadowTestProject("using SharpProof.Attributes; public static class Subject { " +
+        using var project = await ShadowTestProject.CreateAsync("using SharpProof.Attributes; public static class Subject { " +
             "public static int Target() { Contract.Ensures(Contract.Result<int>() == " + claimed + "); " + body + " } }",
             cacheEnabled: false);
         using var worker = SharpProofWorker.Create(project.Request.Budgets);

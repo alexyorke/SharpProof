@@ -16,7 +16,7 @@ public sealed class WorkerVcSourceCallTests
     [Test]
     public async Task ElidedConditionalSourceCallDoesNotProveExecutedArgument()
     {
-        using var project = new ShadowTestProject("""
+        using var project = await ShadowTestProject.CreateAsync("""
             using SharpProof.Attributes;
             public static class Subject {
                 public static int Target(int x) {
@@ -114,7 +114,7 @@ public sealed class WorkerVcSourceCallTests
         var source = transitive ? FilterUnwindSource.Replace("return Callee(x);", "return Forward(x);", StringComparison.Ordinal)
             .Replace("private static int Callee", "private static int Forward(int value) { return Callee(value); } private static int Callee", StringComparison.Ordinal)
             : FilterUnwindSource;
-        using var project = new ShadowTestProject(source, cacheEnabled: true);
+        using var project = await ShadowTestProject.CreateAsync(source, cacheEnabled: true);
         var target = project.Snapshot.Callables.Single(callable => callable.Entry.CallableId.Contains("Target", StringComparison.Ordinal));
         Assert.That(target.Total, Is.Not.Null);
         var candidate = PassiveCallableArtifactAdapter.Enroll(target)!;
@@ -142,11 +142,11 @@ public sealed class WorkerVcSourceCallTests
     }
 
     [Test]
-    public void AsyncVoidRootDoesNotEmitSynchronousTotalEvidence()
+    public async Task AsyncVoidRootDoesNotEmitSynchronousTotalEvidence()
     {
         // Do not invoke this async-void method in the test process: its exception
         // is posted to the synchronization context after the call returns.
-        using var project = new ShadowTestProject("""
+        using var project = await ShadowTestProject.CreateAsync("""
             using SharpProof.Attributes;
             public static class Subject { public static async void Target(int x) {
                 Contract.Ensures(false); throw null!;
@@ -158,7 +158,7 @@ public sealed class WorkerVcSourceCallTests
     [Test]
     public async Task OrdinaryConditionalVoidReturnProvesItsActualCurrentState()
     {
-        using var project = new ShadowTestProject("""
+        using var project = await ShadowTestProject.CreateAsync("""
             using SharpProof.Attributes;
             public static class Subject { public static void Target(int x) {
                 Contract.Requires(x == 0); Contract.Ensures(x == 1);
@@ -178,7 +178,7 @@ public sealed class WorkerVcSourceCallTests
     [TestCase(true)]
     public async Task SourceCallUsesOwnedFramesForNativeProofRefutationAndCache(bool capture)
     {
-        using var project = new ShadowTestProject(capture ? ArgumentCaptureSource : ScalarCallSource, cacheEnabled: true);
+        using var project = await ShadowTestProject.CreateAsync(capture ? ArgumentCaptureSource : ScalarCallSource, cacheEnabled: true);
         var target = project.Snapshot.Callables.Single(callable => callable.Entry.CallableId.Contains("Target", StringComparison.Ordinal));
         Assert.That(target.Total, Is.Not.Null);
         var candidate = PassiveCallableArtifactAdapter.Enroll(target)!;
@@ -212,7 +212,7 @@ public sealed class WorkerVcSourceCallTests
     [Test]
     public async Task CalleeRequiresIsNotAnUnprovenEntryPremise()
     {
-        using var project = new ShadowTestProject("""
+        using var project = await ShadowTestProject.CreateAsync("""
             using SharpProof.Attributes;
             public static class Subject {
                 public static int Target(int x) {
@@ -234,7 +234,7 @@ public sealed class WorkerVcSourceCallTests
     public async Task InternalFrameRolesInLoopsAndFullUlongDefaultsPreserveOriginalReplay(string source, ulong expected)
     {
         System.ArgumentNullException.ThrowIfNull(source);
-        using var project = new ShadowTestProject(source, cacheEnabled: true);
+        using var project = await ShadowTestProject.CreateAsync(source, cacheEnabled: true);
         var target = project.Snapshot.Callables.Single(callable => callable.Entry.CallableId.Contains("Target", StringComparison.Ordinal));
         var candidate = PassiveCallableArtifactAdapter.Enroll(target)!;
         Assert.That(candidate, Is.Not.Null);
@@ -280,7 +280,7 @@ public sealed class WorkerVcSourceCallTests
         var callee = asynchronous ? "private static async void Callee(int value) { throw null!; }"
             : "private static int Callee(int value) { Contract.Assume(value == 0); return value + 1; }";
         var call = asynchronous ? "Callee(x); return x;" : "return Callee(x);";
-        using var project = new ShadowTestProject("using SharpProof.Attributes; public static class Subject { public static int Target(int x) { Contract.Ensures(false); " + call + " } " + callee + " }");
+        using var project = await ShadowTestProject.CreateAsync("using SharpProof.Attributes; public static class Subject { public static int Target(int x) { Contract.Ensures(false); " + call + " } " + callee + " }");
         var target = project.Snapshot.Callables.Single(callable => callable.Entry.CallableId.Contains("Target", StringComparison.Ordinal));
         // Both caller bodies lower. Only the synchronous call is replayable.
         Assert.That(target.Total!.IsBodyAbstraction, Is.False);

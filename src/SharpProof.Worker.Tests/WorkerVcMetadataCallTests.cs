@@ -127,9 +127,9 @@ public sealed class WorkerVcMetadataCallTests
     // A nested expanded call splits the caller's block before the next argument stops the outer call being
     // expanded. Nothing may then be lowered into the block that was split.
     [Test]
-    public void AnArgumentThatStopsAnExpansionAfterTheBlockSplitDoesNotCrash()
+    public async Task AnArgumentThatStopsAnExpansionAfterTheBlockSplitDoesNotCrash()
     {
-        using var subject = new MetadataTestSubject(LibrarySource, """
+        using var subject = await MetadataTestSubject.CreateAsync(LibrarySource, """
             using SharpProof.Attributes;
             public static class Subject {
                 public static int Target(int x) {
@@ -154,9 +154,9 @@ public sealed class WorkerVcMetadataCallTests
         System.ArgumentNullException.ThrowIfNull(expected);
         System.ArgumentNullException.ThrowIfNull(input);
         System.ArgumentNullException.ThrowIfNull(source);
-        using var subject = new MetadataTestSubject(LibrarySource, source);
+        using var subject = await MetadataTestSubject.CreateAsync(LibrarySource, source);
         Assert.That(subject.InvokeRoot(input), Is.EqualTo(expected));
-        using var project = new ShadowTestProject(subject.CreateArtifact(), cacheEnabled: true);
+        using var project = await ShadowTestProject.CreateAsync(subject.CreateArtifact(), cacheEnabled: true);
         var target = project.Snapshot.Callables.Single(callable => callable.Entry.CallableId.Contains("Subject.Target", StringComparison.Ordinal));
         Assert.That(target.Total, Is.Not.Null);
         var candidate = PassiveCallableArtifactAdapter.Enroll(target)!;

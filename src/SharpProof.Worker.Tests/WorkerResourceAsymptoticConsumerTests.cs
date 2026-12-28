@@ -9,10 +9,10 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task CheckedExpectedCostsReachCacheAndSarifAndRejectMalformedRecords()
     {
-        using var project = TestProject.Create("using SharpProof.Attributes; public static class Subject { " +
+        using var project = await TestProject.CreateAsync("using SharpProof.Attributes; public static class Subject { " +
             "[ResourceUpperBound(ResourceMetric.AllocatedElements,0,nameof(n),7)] public static void Target(int n,[ResourceBooleanInput(1,3)] bool selected) { " +
             "for(int i=0;i<n;i++) { if(selected) {var a=new int[7];} else {var b=new int[2];} } } }");
-        var request = project.CreateRequest(cacheEnabled: true);
+        var request = await project.CreateRequestAsync(cacheEnabled: true);
         using var worker = SharpProofWorker.Create(request.Budgets);
         var first = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
         var second = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -111,10 +111,10 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task CheckedAccountingReachesValidatedCacheAndSarifAndRejectsMalformedRecords()
     {
-        using var project = TestProject.Create("using SharpProof.Attributes; public static class Subject { " +
+        using var project = await TestProject.CreateAsync("using SharpProof.Attributes; public static class Subject { " +
             "[ResourceUpperBound(ResourceMetric.LoopBodyEntries,0,nameof(n),2)] public static void Target(int n,bool flush) { " +
             "int credit=0; for(int i=0;i<n;i++) { credit++; if(flush) { while(credit>0) {credit--;} } } } }");
-        var request = project.CreateRequest(cacheEnabled: true);
+        var request = await project.CreateRequestAsync(cacheEnabled: true);
         using var worker = SharpProofWorker.Create(request.Budgets);
         var first = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
         var second = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -198,10 +198,10 @@ internal sealed partial class WorkerTests
     public async Task NativeLowerGrowthReachesValidatedCacheAndSarifWithoutInventingTightness(bool dependent)
     {
         var inner = dependent ? "i" : "n";
-        using var project = TestProject.Create("using SharpProof.Attributes; public static class Subject { " +
+        using var project = await TestProject.CreateAsync("using SharpProof.Attributes; public static class Subject { " +
             "[ResourceUpperBound(ResourceMetric.LoopBodyEntries,long.MaxValue)] public static void Target(int n) { " +
             "for(int i=0;i<n;i++) { for(int j=0;j<" + inner + ";j++) {} } } }");
-        var request = project.CreateRequest(cacheEnabled: true);
+        var request = await project.CreateRequestAsync(cacheEnabled: true);
         using var worker = SharpProofWorker.Create(request.Budgets);
         var first = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
         var second = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -226,8 +226,8 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task NativeLowerGrowthProtocolRejectsContradictoryAndRecursiveRecords()
     {
-        using var project = TestProject.Create(AsymptoticConsumerSource(0));
-        var request = project.CreateRequest(cacheEnabled: false);
+        using var project = await TestProject.CreateAsync(AsymptoticConsumerSource(0));
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         using var worker = SharpProofWorker.Create(request.Budgets);
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
         AssertClaimVerdict(response, WorkerClaimOutcome.Proven);
@@ -317,8 +317,8 @@ internal sealed partial class WorkerTests
     public async Task NativeAsymptoticUpperEvidenceReachesValidatedCacheAndSarif(int kind, string expected)
     {
         ArgumentNullException.ThrowIfNull(expected);
-        using var project = TestProject.Create(AsymptoticConsumerSource(kind));
-        var request = project.CreateRequest(cacheEnabled: true);
+        using var project = await TestProject.CreateAsync(AsymptoticConsumerSource(kind));
+        var request = await project.CreateRequestAsync(cacheEnabled: true);
         using var worker = SharpProofWorker.Create(request.Budgets);
         var first = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
         var second = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -341,8 +341,8 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task NativeGrowthProtocolRejectsMalformedAndContradictoryKnownRecords()
     {
-        using var project = TestProject.Create(AsymptoticConsumerSource(0));
-        var request = project.CreateRequest(cacheEnabled: false);
+        using var project = await TestProject.CreateAsync(AsymptoticConsumerSource(0));
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         using var worker = SharpProofWorker.Create(request.Budgets);
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
         AssertClaimVerdict(response, WorkerClaimOutcome.Proven);
@@ -428,8 +428,8 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task NativeUnknownGrowthKeepsNumericProofAndRejectsPartialOrders()
     {
-        using var project = TestProject.Create("using SharpProof.Attributes; public static class C { [ResourceUpperBound(ResourceMetric.LoopBodyEntries,long.MaxValue)] public static void Target(int n,int m) { for(int i=0;i<n;i++) {} for(int j=0;j<m;j++) {} } }");
-        var request = project.CreateRequest(cacheEnabled: true);
+        using var project = await TestProject.CreateAsync("using SharpProof.Attributes; public static class C { [ResourceUpperBound(ResourceMetric.LoopBodyEntries,long.MaxValue)] public static void Target(int n,int m) { for(int i=0;i<n;i++) {} for(int j=0;j<m;j++) {} } }");
+        var request = await project.CreateRequestAsync(cacheEnabled: true);
         using var worker = SharpProofWorker.Create(request.Budgets);
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
         AssertClaimVerdict(response, WorkerClaimOutcome.Proven);

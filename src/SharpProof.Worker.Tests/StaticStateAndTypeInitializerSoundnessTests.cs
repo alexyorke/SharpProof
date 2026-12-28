@@ -119,7 +119,7 @@ public sealed class StaticStateAndTypeInitializerSoundnessTests
 
     private static async Task<WorkerClaimResult> VerifyAsync(string member)
     {
-        using var project = new ShadowTestProject(SharedTypes +
+        using var project = await ShadowTestProject.CreateAsync(SharedTypes +
             "\npublic static class Subject { public static int Positive(int x) { Contract.Requires(x > 0); return x; } " + member + " }\n");
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);

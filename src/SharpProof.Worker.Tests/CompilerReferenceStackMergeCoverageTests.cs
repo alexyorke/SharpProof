@@ -14,7 +14,7 @@ public sealed class CompilerReferenceStackMergeCoverageTests
 
     [TestCase("int")]
     [TestCase("uint")]
-    public void RealConditionalCallWidensTheZeroStackSubsetAtItsJoin(string valueType)
+    public async Task RealConditionalCallWidensTheZeroStackSubsetAtItsJoin(string valueType)
     {
         System.ArgumentNullException.ThrowIfNull(valueType);
         var library = "public static class Library { public static " + valueType +
@@ -22,7 +22,7 @@ public sealed class CompilerReferenceStackMergeCoverageTests
             valueType + " Check(" + valueType + " value) => value; }";
         var source = "public static class Subject { public static " + valueType +
             " Target(bool choose, " + valueType + " value) => Library.Target(choose, value); }";
-        using var subject = new MetadataTestSubject(library, source);
+        using var subject = await MetadataTestSubject.CreateAsync(library, source);
         var method = subject.Compilation.GetTypeByMetadataName("Library")!.GetMembers("Target").OfType<IMethodSymbol>().Single();
         var provider = new CompilerTotalIlBodyProvider(subject.Compilation, null);
         var session = new TotalSourceCallSession(subject.Compilation, null, provider.Resolve, TestContext.CurrentContext.CancellationToken);
@@ -46,7 +46,7 @@ public sealed class CompilerReferenceStackMergeCoverageTests
     [TestCase("object", "object", "object", true)]
     [TestCase("string", "string", "string", true)]
     [TestCase("object", "string", "object", false)]
-    public void SharedCallJoinPreservesReferenceAdmission(string firstType, string secondType,
+    public async Task SharedCallJoinPreservesReferenceAdmission(string firstType, string secondType,
         string checkType, bool admitted)
     {
         System.ArgumentNullException.ThrowIfNull(checkType);
@@ -65,7 +65,7 @@ public sealed class CompilerReferenceStackMergeCoverageTests
                     => Library.Target(choose, first, second);
             }
             """;
-        using var subject = new MetadataTestSubject(librarySource, rootSource);
+        using var subject = await MetadataTestSubject.CreateAsync(librarySource, rootSource);
         var method = subject.Compilation.GetTypeByMetadataName("Library")!.GetMembers("Target")
             .OfType<IMethodSymbol>().Single();
         var provider = new CompilerTotalIlBodyProvider(subject.Compilation, null);

@@ -8,7 +8,7 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task AllNamedCapabilitiesAllowAnUnspecifiedLibraryCall()
     {
-        using var project = TestProject.Create("""
+        using var project = await TestProject.CreateAsync("""
             using System.Linq;
             using SharpProof.Attributes;
             public static class Subject {
@@ -23,7 +23,7 @@ internal sealed partial class WorkerTests
                 public static void Caller() { Enumerable.Empty<int>(); }
             }
             """);
-        var request = project.CreateRequest(cacheEnabled: false);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         using var worker = SharpProofWorker.Create(request.Budgets);
 
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);

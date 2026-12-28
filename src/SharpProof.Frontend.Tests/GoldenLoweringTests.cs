@@ -20,23 +20,23 @@ public sealed class GoldenLoweringTests
     }
 
     [TestCaseSource(nameof(Cases))]
-    public void ProgramLoweringMatchesGolden(string caseName)
+    public async Task ProgramLoweringMatchesGolden(string caseName)
     {
         ArgumentNullException.ThrowIfNull(caseName);
-        CompareLowering(caseName, reformat: false);
+        await CompareLoweringAsync(caseName, reformat: false);
     }
 
     [TestCaseSource(nameof(Cases))]
-    public void ProgramLoweringMatchesGoldenAfterFormatting(string caseName)
+    public async Task ProgramLoweringMatchesGoldenAfterFormatting(string caseName)
     {
         ArgumentNullException.ThrowIfNull(caseName);
-        CompareLowering(caseName, reformat: true);
+        await CompareLoweringAsync(caseName, reformat: true);
     }
 
-    private static void CompareLowering(string caseName, bool reformat)
+    private static async Task CompareLoweringAsync(string caseName, bool reformat)
     {
         System.ArgumentNullException.ThrowIfNull(caseName);
-        var fixture = GoldenTest.Load("lowering", caseName);
+        var fixture = await GoldenTest.LoadAsync("lowering", caseName);
         var sourceText = reformat
             ? "\n// Relocated and reformatted fixture.\n" + CSharpSyntaxTree.ParseText(fixture.Source,
                 new CSharpParseOptions(LanguageVersion.CSharp12))
@@ -172,7 +172,7 @@ public sealed class GoldenLoweringTests
                     $"call-observation: {clause.CalleeIdentity} clause={clause.ClauseOrdinal} value={observation.Value} approximation={observation.Approximation}");
             }
         }
-        GoldenTest.Compare(fixture, output.ToString());
+        await GoldenTest.CompareAsync(fixture, output.ToString());
 
         TotalScalarCallModel? FrameworkModel(IMethodSymbol target)
         {

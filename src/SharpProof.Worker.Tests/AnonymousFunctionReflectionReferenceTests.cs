@@ -13,7 +13,7 @@ public sealed class AnonymousFunctionReflectionReferenceTests
     {
         const string source = "using SharpProof.Attributes; public static class C { public static object M(object input, System.Action<System.Action> hook) { " +
             "Contract.Ensures(Contract.Result<object>() == input); object x = input; System.Action a = () => System.GC.KeepAlive(x); hook(a); return x; } }";
-        using var project = new ShadowTestProject(source);
+        using var project = await ShadowTestProject.CreateAsync(source);
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
@@ -33,7 +33,7 @@ public sealed class AnonymousFunctionReflectionReferenceTests
         var source = (primary ? "public sealed class C(int value) { public object M(" : "public static class C { public static object M(") +
             "object input, System.Action<System.Action> hook) { Contract.Ensures(Contract.Result<object>() == input); object x = input; System.Action a = " +
             callback + "; hook(a); return x; } }";
-        using var project = new ShadowTestProject("using SharpProof.Attributes; " + source);
+        using var project = await ShadowTestProject.CreateAsync("using SharpProof.Attributes; " + source);
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));

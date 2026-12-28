@@ -89,7 +89,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     [Test]
     public async Task ManualConsumerImportsFollowSplitPackageOrder()
     {
-        using var project = ConsumerProject.Create(IdentitySource);
+        using var project = await ConsumerProject.CreateAsync(IdentitySource);
         var document = XDocument.Parse(await File.ReadAllTextAsync(project.ProjectPath, TestContext.CurrentContext.CancellationToken));
         var elements = document.Root?.Elements().ToImmutableArray() ??
             throw new InvalidDataException(
@@ -109,7 +109,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     [Test]
     public async Task VerificationIsOffByDefaultAndDuringDesignTimeBuilds()
     {
-        using var project = ConsumerProject.Create(IdentitySource);
+        using var project = await ConsumerProject.CreateAsync(IdentitySource);
         var projectDirectory = Path.GetDirectoryName(project.ProjectPath)!;
         var normal = await BuildOkAsync(project.BuildAsync(
             verify: null, [            (
@@ -129,7 +129,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     [Test]
     public async Task GlobalStrictProfileMustMatchMsBuildVerifierProfile()
     {
-        using var project = ConsumerProject.Create(IdentitySource);
+        using var project = await ConsumerProject.CreateAsync(IdentitySource);
         await File.WriteAllTextAsync(
             Path.Combine(project.Root, ".globalconfig"),
             """
@@ -162,7 +162,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     {
         System.ArgumentNullException.ThrowIfNull(profile);
         RequireContainerWorker();
-        using var project = ConsumerProject.Create(IdentitySource);
+        using var project = await ConsumerProject.CreateAsync(IdentitySource);
         var verified = await BuildOkAsync(project.BuildAsync(verify: true, []));
         Assert.That(File.Exists(project.ResultPath), Is.True);
 
@@ -176,7 +176,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     {
         System.ArgumentNullException.ThrowIfNull(property);
         RequireContainerWorker();
-        using var project = ConsumerProject.Create(IdentitySource);
+        using var project = await ConsumerProject.CreateAsync(IdentitySource);
         var foreign = Path.Combine(
             Path.GetDirectoryName(project.ProjectPath)!,
             "foreign-runtime");
@@ -206,7 +206,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
         var value = property == "_SharpProofTestToolsDirectory"
             ? foreign
             : Path.Combine(foreign, "foreign.dll");
-        using var project = ConsumerProject.CreateConfigured(
+        using var project = await ConsumerProject.CreateConfiguredAsync(
             IdentitySource, [(property, value)]);
 
         var build = await project.BuildAsync(verify: true, []);
@@ -225,7 +225,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     public async Task RemovedPackagePathOverridesAreRejected(string property)
     {
         System.ArgumentNullException.ThrowIfNull(property);
-        using var project = ConsumerProject.CreateConfigured(
+        using var project = await ConsumerProject.CreateConfiguredAsync(
             IdentitySource, [(property, "legacy-path-override")]);
 
         var build = await project.BuildAsync(verify: null, []);
@@ -243,7 +243,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
         var collectorDirectory = Path.Combine(
             Path.GetTempPath(),
             "absolute-collector");
-        using var project = ConsumerProject.CreateConfigured(
+        using var project = await ConsumerProject.CreateConfiguredAsync(
             IdentitySource, [("_SharpProofTestAnalyzerDirectory", analyzerDirectory), ("_SharpProofTestCollectorDirectory", collectorDirectory), ("_SharpProofTestCompilerCollectorPath", " ")]);
 
         var properties = await project.EvaluatePropertiesAsync(
@@ -275,7 +275,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     [Test]
     public async Task NonBuildingEvaluationPreservesPublishedVerificationFiles()
     {
-        using var project = ConsumerProject.Create(IdentitySource);
+        using var project = await ConsumerProject.CreateAsync(IdentitySource);
         var sarifPath = project.VerifyOutputPath("net8.0", "result.sarif");
         Directory.CreateDirectory(Path.GetDirectoryName(project.ResultPath)!);
         var request = ImmutableArray.Create<byte>(1, 2, 3);
@@ -303,7 +303,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     public async Task OptInBuildUsesFinalCompilerArtifact()
     {
         RequireContainerWorker();
-        using var project = ConsumerProject.Create(IdentitySource);
+        using var project = await ConsumerProject.CreateAsync(IdentitySource);
         var sarifPath = project.VerifyOutputPath("net8.0", "result.sarif");
         var build = await BuildOkAsync(project.BuildAsync(
             verify: true, [("SharpProofVerifySarifFile", sarifPath)]));
@@ -398,7 +398,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     public async Task InheritedStartupHookCannotRunInsideWorker()
     {
         RequireContainerWorker();
-        using var project = ConsumerProject.Create(IdentitySource);
+        using var project = await ConsumerProject.CreateAsync(IdentitySource);
         using var temporary = new TempDirectory("sharp-worker-hook-");
         var hookDirectory = Path.Combine(
             temporary.FullName,
@@ -447,7 +447,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     public async Task RelationalSpecificationPackIsExplicitAndPackaged()
     {
         RequireContainerWorker();
-        using var project = ConsumerProject.Create(
+        using var project = await ConsumerProject.CreateAsync(
             """
             using System;
             using SharpProof.Attributes;

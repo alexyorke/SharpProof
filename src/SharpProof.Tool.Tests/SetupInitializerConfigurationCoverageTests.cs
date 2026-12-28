@@ -19,7 +19,7 @@ public sealed class SetupInitializerConfigurationCoverageTests
             return;
         }
 
-        using var fixture = new ConfigurationFixture();
+        using var fixture = await ConfigurationFixture.CreateAsync();
         await fixture.WriteAsync("nuget.config", "<configuration />");
         await AssertRejectedAsync<InvalidOperationException>(fixture, "Multiple NuGet configuration files");
     }
@@ -27,7 +27,7 @@ public sealed class SetupInitializerConfigurationCoverageTests
     [Test]
     public async Task ExplicitlyDisabledPreviewSourceIsNotSilentlyEnabled()
     {
-        using var fixture = new ConfigurationFixture();
+        using var fixture = await ConfigurationFixture.CreateAsync();
         await fixture.WriteAsync("NuGet.Config", """
             <configuration>
               <packageSources><add key="nuget.org" value="https://api.nuget.org/v3/index.json" /></packageSources>
@@ -40,7 +40,7 @@ public sealed class SetupInitializerConfigurationCoverageTests
     [Test]
     public async Task CompetingRootAndConfigToolManifestsLeaveTheWholePlanUnwritten()
     {
-        using var fixture = new ConfigurationFixture();
+        using var fixture = await ConfigurationFixture.CreateAsync();
         await fixture.WriteAsync("dotnet-tools.json", ConfigurationFixture.EmptyManifest);
         await AssertRejectedAsync<InvalidOperationException>(fixture, "Multiple tool manifests");
     }
@@ -48,7 +48,7 @@ public sealed class SetupInitializerConfigurationCoverageTests
     [Test]
     public async Task RootToolManifestIsUpdatedInPlaceWithoutCreatingALocalManifest()
     {
-        using var fixture = new ConfigurationFixture();
+        using var fixture = await ConfigurationFixture.CreateAsync();
         File.Delete(Path.Combine(fixture.Root, ".config", "dotnet-tools.json"));
         await fixture.WriteAsync("dotnet-tools.json", """
             {"version":1,"isRoot":false,"tools":{"company.tool":{"version":"2.0.0","commands":["company"]}}}
@@ -64,7 +64,7 @@ public sealed class SetupInitializerConfigurationCoverageTests
     [Test]
     public async Task MalformedManifestIsReportedAsInvalidEvidenceBeforeAnyWrites()
     {
-        using var fixture = new ConfigurationFixture();
+        using var fixture = await ConfigurationFixture.CreateAsync();
         await fixture.WriteAsync(".config/dotnet-tools.json", "{ invalid JSON");
         await AssertRejectedAsync<InvalidDataException>(fixture, "well-formed JSON");
     }
@@ -75,7 +75,7 @@ public sealed class SetupInitializerConfigurationCoverageTests
     public async Task UnsupportedManifestSchemasAreNotReplaced(string manifest)
     {
         ArgumentException.ThrowIfNullOrEmpty(manifest);
-        using var fixture = new ConfigurationFixture();
+        using var fixture = await ConfigurationFixture.CreateAsync();
         await fixture.WriteAsync(".config/dotnet-tools.json", manifest);
         await AssertRejectedAsync<InvalidOperationException>(fixture, "version-1 .NET tool manifest");
     }
@@ -83,7 +83,7 @@ public sealed class SetupInitializerConfigurationCoverageTests
     [Test]
     public async Task CaseDuplicateSharpProofToolEntriesRequireManualResolution()
     {
-        using var fixture = new ConfigurationFixture();
+        using var fixture = await ConfigurationFixture.CreateAsync();
         var entry = new { version = SetupInitializer.PackageVersion, commands = ImmutableArray.Create("dotnet-sharpproof") };
         var tools = new Dictionary<string, object>(StringComparer.Ordinal)
         {
@@ -99,7 +99,7 @@ public sealed class SetupInitializerConfigurationCoverageTests
     public async Task RepeatedNugetSectionsArePreservedForManualReview(string section)
     {
         ArgumentException.ThrowIfNullOrEmpty(section);
-        using var fixture = new ConfigurationFixture();
+        using var fixture = await ConfigurationFixture.CreateAsync();
         var config = new XDocument(new XElement("configuration", new XElement(section), new XElement(section)));
         await fixture.WriteAsync("NuGet.Config", config.ToString());
         await AssertRejectedAsync<InvalidOperationException>(fixture, "Repeated NuGet configuration sections");
@@ -110,7 +110,7 @@ public sealed class SetupInitializerConfigurationCoverageTests
     public async Task CaseDuplicatePreviewSourceEntriesAreNotMerged(string kind)
     {
         ArgumentException.ThrowIfNullOrEmpty(kind);
-        using var fixture = new ConfigurationFixture();
+        using var fixture = await ConfigurationFixture.CreateAsync();
         var entries = kind == "sources"
             ? new XElement("packageSources",
                 new XElement("add", new XAttribute("key", "nuget.org"), new XAttribute("value", "https://api.nuget.org/v3/index.json")),
@@ -125,7 +125,7 @@ public sealed class SetupInitializerConfigurationCoverageTests
     [TestCase(true)]
     public async Task CentralManagementActivationMustBeAnExplicitBoolean(bool inCentralFile)
     {
-        using var fixture = new ConfigurationFixture();
+        using var fixture = await ConfigurationFixture.CreateAsync();
         const string property = "<PropertyGroup><ManagePackageVersionsCentrally>$(UseCentralVersions)</ManagePackageVersionsCentrally></PropertyGroup>";
         await fixture.WriteAsync(inCentralFile ? "Directory.Packages.props" : "Consumer.csproj",
             inCentralFile ? "<Project>" + property + "</Project>" : "<Project Sdk=\"Microsoft.NET.Sdk\">" + property + "</Project>");
@@ -135,7 +135,7 @@ public sealed class SetupInitializerConfigurationCoverageTests
     [Test]
     public async Task CentralVersionFileWithoutActivationDoesNotImplyPolicy()
     {
-        using var fixture = new ConfigurationFixture();
+        using var fixture = await ConfigurationFixture.CreateAsync();
         await fixture.WriteAsync("Directory.Packages.props", "<Project><ItemGroup><PackageVersion Include=\"Company.Library\" Version=\"2.0.0\" /></ItemGroup></Project>");
         await AssertRejectedAsync<InvalidOperationException>(fixture, "Central package version activation is ambiguous");
     }
@@ -143,7 +143,7 @@ public sealed class SetupInitializerConfigurationCoverageTests
     [Test]
     public async Task ExplicitProjectCentralManagementCreatesPinnedCentralVersions()
     {
-        using var fixture = new ConfigurationFixture();
+        using var fixture = await ConfigurationFixture.CreateAsync();
         var project = new XDocument(new XElement("Project", new XAttribute("Sdk", "Microsoft.NET.Sdk"),
             new XElement("PropertyGroup", new XElement("TargetFramework", "net10.0"), new XElement("ManagePackageVersionsCentrally", "true")),
             new XElement("ItemGroup",
@@ -172,7 +172,7 @@ public sealed class SetupInitializerConfigurationCoverageTests
     public async Task AmbiguousPackageVersionMetadataIsNotNormalizedSilently(string kind)
     {
         ArgumentException.ThrowIfNullOrEmpty(kind);
-        using var fixture = new ConfigurationFixture();
+        using var fixture = await ConfigurationFixture.CreateAsync();
         var reference = new XElement("PackageReference", new XAttribute("Include", "SharpProof"), new XElement("Version", SetupInitializer.PackageVersion));
         switch (kind)
         {
@@ -194,7 +194,7 @@ public sealed class SetupInitializerConfigurationCoverageTests
     [Test]
     public async Task ExistingEditorAssetPolicyIsNotOverwrittenToMakeInitializationPass()
     {
-        using var fixture = new ConfigurationFixture();
+        using var fixture = await ConfigurationFixture.CreateAsync();
         var project = new XDocument(new XElement("Project", new XAttribute("Sdk", "Microsoft.NET.Sdk"), new XElement("ItemGroup",
             new XElement("PackageReference", new XAttribute("Include", "SharpProof.CodeFixes"), new XAttribute("Version", SetupInitializer.PackageVersion), new XAttribute("PrivateAssets", "none")))));
         await fixture.WriteAsync("Consumer.csproj", project.ToString());
@@ -204,7 +204,7 @@ public sealed class SetupInitializerConfigurationCoverageTests
     [Test]
     public async Task ExistingCentralFacadeVersionIsNotOverwritten()
     {
-        using var fixture = new ConfigurationFixture();
+        using var fixture = await ConfigurationFixture.CreateAsync();
         await fixture.WriteAsync("Directory.Packages.props", "<Project><PropertyGroup><ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally></PropertyGroup><ItemGroup><PackageVersion Include=\"SharpProof\" Version=\"0.0.0-conflict\" /></ItemGroup></Project>");
         await AssertRejectedAsync<InvalidOperationException>(fixture, "Existing package metadata conflicts");
     }
@@ -220,7 +220,7 @@ public sealed class SetupInitializerConfigurationCoverageTests
         ArgumentException.ThrowIfNullOrEmpty(name);
         ArgumentNullException.ThrowIfNull(value);
         ArgumentException.ThrowIfNullOrEmpty(message);
-        using var fixture = new ConfigurationFixture();
+        using var fixture = await ConfigurationFixture.CreateAsync();
         var reference = new XElement("PackageReference", new XAttribute("Include", "SharpProof"));
         reference.Add(asElement ? (object)new XElement(name, value) : new XAttribute(name, value));
         await fixture.WriteAsync("Consumer.csproj", new XDocument(new XElement("Project",
@@ -232,7 +232,7 @@ public sealed class SetupInitializerConfigurationCoverageTests
     [TestCase(true)]
     public async Task CaseDuplicateVersionMetadataRequiresManualResolution(bool secondAsElement)
     {
-        using var fixture = new ConfigurationFixture();
+        using var fixture = await ConfigurationFixture.CreateAsync();
         var reference = new XElement("PackageReference", new XAttribute("Include", "SharpProof"),
             new XAttribute("Version", SetupInitializer.PackageVersion));
         reference.Add(secondAsElement ? (object)new XElement("version", "0.0.0-conflict") : new XAttribute("version", "0.0.0-conflict"));
@@ -245,7 +245,7 @@ public sealed class SetupInitializerConfigurationCoverageTests
     [TestCase(true)]
     public async Task CentralManagementRemovesCompatibleVersionMetadataRegardlessOfCasing(bool asElement)
     {
-        using var fixture = new ConfigurationFixture();
+        using var fixture = await ConfigurationFixture.CreateAsync();
         var reference = new XElement("PackageReference", new XAttribute("Include", "SharpProof"));
         reference.Add(asElement ? (object)new XElement("version", SetupInitializer.PackageVersion) : new XAttribute("version", SetupInitializer.PackageVersion));
         await fixture.WriteAsync("Consumer.csproj", new XDocument(new XElement("Project",
@@ -260,9 +260,9 @@ public sealed class SetupInitializerConfigurationCoverageTests
             (attribute ?? throw new ArgumentNullException(nameof(attribute))).Name.LocalName.Equals("Version", StringComparison.OrdinalIgnoreCase)), Is.False);
         Assert.That(facade.Elements().Any(static element =>
             (element ?? throw new ArgumentNullException(nameof(element))).Name.LocalName.Equals("Version", StringComparison.OrdinalIgnoreCase)), Is.False);
-        var before = fixture.Snapshot();
+        var before = await fixture.SnapshotAsync();
         _ = await fixture.InitializeAsync();
-        Assert.That(fixture.Snapshot(), Is.EqualTo(before));
+        Assert.That(await fixture.SnapshotAsync(), Is.EqualTo(before));
     }
 
     [TestCase("packagereference")]
@@ -270,7 +270,7 @@ public sealed class SetupInitializerConfigurationCoverageTests
     public async Task CaseVariantPackageReferencesAreUpdatedInPlace(string itemName)
     {
         ArgumentException.ThrowIfNullOrEmpty(itemName);
-        using var fixture = new ConfigurationFixture();
+        using var fixture = await ConfigurationFixture.CreateAsync();
         var reference = new XElement(itemName, new XAttribute("Include", "SharpProof"),
             new XAttribute("Version", SetupInitializer.PackageVersion));
         await fixture.WriteAsync("Consumer.csproj", new XDocument(new XElement("Project",
@@ -290,7 +290,7 @@ public sealed class SetupInitializerConfigurationCoverageTests
     public async Task CaseVariantPackageReferencesCannotHideConflictingVersions(string package)
     {
         ArgumentException.ThrowIfNullOrEmpty(package);
-        using var fixture = new ConfigurationFixture();
+        using var fixture = await ConfigurationFixture.CreateAsync();
         await fixture.WriteAsync("Consumer.csproj", new XDocument(new XElement("Project",
             new XAttribute("Sdk", "Microsoft.NET.Sdk"), new XElement("ItemGroup",
                 new XElement("packagereference", new XAttribute("Include", package), new XAttribute("Version", "0.0.0-conflict"))))).ToString());
@@ -304,7 +304,7 @@ public sealed class SetupInitializerConfigurationCoverageTests
     public async Task CaseVariantCentralPackageVersionsCannotHideConflicts(string package)
     {
         ArgumentException.ThrowIfNullOrEmpty(package);
-        using var fixture = new ConfigurationFixture();
+        using var fixture = await ConfigurationFixture.CreateAsync();
         await fixture.WriteAsync("Directory.Packages.props", new XDocument(new XElement("Project",
             new XElement("PropertyGroup", new XElement("ManagePackageVersionsCentrally", "true")),
             new XElement("ItemGroup", new XElement("packageversion", new XAttribute("Include", package),
@@ -317,7 +317,7 @@ public sealed class SetupInitializerConfigurationCoverageTests
     public async Task InheritedCaseVariantPackageItemsRequireManualInitialization(string itemName)
     {
         ArgumentException.ThrowIfNullOrEmpty(itemName);
-        using var fixture = new ConfigurationFixture();
+        using var fixture = await ConfigurationFixture.CreateAsync();
         await fixture.WriteAsync("Directory.Build.props", new XDocument(new XElement("Project",
             new XElement("ItemGroup", new XElement(itemName, new XAttribute("Include", "SharpProof"),
                 new XAttribute("Version", SetupInitializer.PackageVersion))))).ToString());
@@ -336,7 +336,7 @@ public sealed class SetupInitializerConfigurationCoverageTests
         ArgumentException.ThrowIfNullOrEmpty(itemName);
         ArgumentException.ThrowIfNullOrEmpty(operation);
         ArgumentException.ThrowIfNullOrEmpty(packages);
-        using var fixture = new ConfigurationFixture();
+        using var fixture = await ConfigurationFixture.CreateAsync();
         await fixture.WriteAsync("Directory.Build.targets", new XDocument(new XElement("Project",
             new XElement("ItemGroup", new XElement(itemName, new XAttribute(operation, packages),
                 new XAttribute("Version", "0.0.0-conflict"))))).ToString());
@@ -348,7 +348,7 @@ public sealed class SetupInitializerConfigurationCoverageTests
     public async Task UnrelatedInheritedPackageMutationsRemainSupported(string operation)
     {
         ArgumentException.ThrowIfNullOrEmpty(operation);
-        using var fixture = new ConfigurationFixture();
+        using var fixture = await ConfigurationFixture.CreateAsync();
         await fixture.WriteAsync("Directory.Build.targets", new XDocument(new XElement("Project",
             new XElement("ItemGroup", new XElement("PackageReference", new XAttribute(operation, "Company.Other"))))).ToString());
         var result = await fixture.InitializeAsync();
@@ -360,7 +360,7 @@ public sealed class SetupInitializerConfigurationCoverageTests
     public async Task InheritedCentralActivationCasingCannotBypassTheGuard(string propertyName)
     {
         ArgumentException.ThrowIfNullOrEmpty(propertyName);
-        using var fixture = new ConfigurationFixture();
+        using var fixture = await ConfigurationFixture.CreateAsync();
         await fixture.WriteAsync("Directory.Build.props", new XDocument(new XElement("Project",
             new XElement("PropertyGroup", new XElement(propertyName, "true")))).ToString());
         await AssertRejectedAsync<InvalidOperationException>(fixture, "Inherited SharpProof configuration");
@@ -370,10 +370,10 @@ public sealed class SetupInitializerConfigurationCoverageTests
     {
         ArgumentNullException.ThrowIfNull(fixture);
         ArgumentException.ThrowIfNullOrEmpty(message);
-        var before = fixture.Snapshot();
+        var before = await fixture.SnapshotAsync();
         await Assert.ThatAsync(async () => _ = await fixture.InitializeAsync(),
             Throws.TypeOf<TException>().With.Message.Contains(message));
-        Assert.That(fixture.Snapshot(), Is.EqualTo(before));
+        Assert.That(await fixture.SnapshotAsync(), Is.EqualTo(before));
         Assert.That(Directory.Exists(Path.Combine(fixture.Root, "obj")), Is.False);
         Assert.That(Directory.GetFiles(fixture.Root, ".sharpproof-init-*", SearchOption.AllDirectories), Is.Empty);
     }
@@ -383,7 +383,7 @@ public sealed class SetupInitializerConfigurationCoverageTests
     [Platform("Linux")]
     public async Task InitializationPreservesColdRestoreFromAnInheritedFeed(bool userLevel)
     {
-        using var fixture = new ConfigurationFixture();
+        using var fixture = await ConfigurationFixture.CreateAsync();
         var feed = Path.Combine(fixture.Root, "feed");
         var package = Path.Combine(fixture.Root, "package");
         Directory.CreateDirectory(feed);
@@ -422,7 +422,7 @@ public sealed class SetupInitializerConfigurationCoverageTests
     [Test]
     public async Task InitializationDoesNotBroadenInheritedPackageMappings()
     {
-        using var fixture = new ConfigurationFixture();
+        using var fixture = await ConfigurationFixture.CreateAsync();
         await fixture.WriteAsync("NuGet.Config", "<configuration><packageSources><clear/><add key=\"Company\" value=\"https://packages.example.test/v3/index.json\" /></packageSources><packageSourceMapping><packageSource key=\"Company\"><package pattern=\"Company.*\" /></packageSource></packageSourceMapping></configuration>");
         await fixture.WriteAsync("app/NuGet.Config", "<configuration />");
         await fixture.WriteAsync("app/Consumer.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\" />");
@@ -449,7 +449,7 @@ public sealed class SetupInitializerConfigurationCoverageTests
     public async Task IncompatibleCorePackagePinsAreRejectedBeforeAnyWrites(string package, bool central)
     {
         ArgumentException.ThrowIfNullOrEmpty(package);
-        using var fixture = new ConfigurationFixture();
+        using var fixture = await ConfigurationFixture.CreateAsync();
         if (central)
         {
             await fixture.WriteAsync("Directory.Packages.props", "<Project><PropertyGroup><ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally></PropertyGroup><ItemGroup><PackageVersion Include=\"" + package + "\" Version=\"0.9.0\" /></ItemGroup></Project>");
@@ -465,7 +465,7 @@ public sealed class SetupInitializerConfigurationCoverageTests
     [TestCase(true)]
     public async Task InheritedMappingsForClearedOrDisabledSourcesDoNotConflict(bool disabled)
     {
-        using var fixture = new ConfigurationFixture();
+        using var fixture = await ConfigurationFixture.CreateAsync();
         const string parent = "<configuration><packageSources><add key=\"Company\" value=\"https://packages.example.test/v3/index.json\" /></packageSources><packageSourceMapping><packageSource key=\"Company\"><package pattern=\"SharpProof.*\" /></packageSource></packageSourceMapping></configuration>";
         await fixture.WriteAsync("NuGet.Config", parent);
         var sources = disabled
@@ -482,7 +482,7 @@ public sealed class SetupInitializerConfigurationCoverageTests
     [Test]
     public async Task WildcardMappingStillGetsAnExplicitSharpProofEntry()
     {
-        using var fixture = new ConfigurationFixture();
+        using var fixture = await ConfigurationFixture.CreateAsync();
         await fixture.WriteAsync("app/NuGet.Config", "<configuration><packageSources><clear/><add key=\"nuget.org\" value=\"https://api.nuget.org/v3/index.json\" />" +
             "<add key=\"Company\" value=\"https://packages.example.test/v3/index.json\" /></packageSources><packageSourceMapping>" +
             "<packageSource key=\"nuget.org\"><package pattern=\"*\" /></packageSource><packageSource key=\"Company\"><package pattern=\"Sharp*\" /></packageSource>" +
@@ -498,7 +498,7 @@ public sealed class SetupInitializerConfigurationCoverageTests
     [Test]
     public async Task LocalFeedMappingSurvivesRepeatedPreviewAndApply()
     {
-        using var fixture = new ConfigurationFixture();
+        using var fixture = await ConfigurationFixture.CreateAsync();
         var feed = Directory.CreateDirectory(Path.Combine(fixture.Root, "feed")).FullName;
         await fixture.WriteAsync("NuGet.Config", """
             <configuration>
@@ -508,7 +508,7 @@ public sealed class SetupInitializerConfigurationCoverageTests
             """);
         var token = TestContext.CurrentContext.CancellationToken;
         _ = await SetupInitializer.InitializeAsync(fixture.ProjectPath, "portable", true, null, feed, token);
-        var applied = fixture.Snapshot();
+        var applied = await fixture.SnapshotAsync();
         var mapping = XDocument.Parse(await File.ReadAllTextAsync(Path.Combine(fixture.Root, "NuGet.Config"), TestContext.CurrentContext.CancellationToken)).Descendants("packageSource")
             .Single(static source => (string?)source.Attribute("key") == "SharpProofLocal");
         Assert.That((string?)mapping.Elements("package").Single().Attribute("pattern"), Is.EqualTo("SharpProof*"));
@@ -520,7 +520,7 @@ public sealed class SetupInitializerConfigurationCoverageTests
             Assert.That(file.Changed, Is.False, file.Path);
             Assert.That(file.Written, Is.False, file.Path);
         }
-        Assert.That(fixture.Snapshot(), Is.EqualTo(applied));
+        Assert.That(await fixture.SnapshotAsync(), Is.EqualTo(applied));
         // Without --local-feed the same mapping is still a conflict.
         await AssertRejectedAsync<InvalidOperationException>(fixture, "already mapped");
     }
@@ -529,7 +529,7 @@ public sealed class SetupInitializerConfigurationCoverageTests
     [TestCase(false)]
     public async Task ConflictingInheritedLocalFeedsAreRejectedBeforeWrites(bool disabled)
     {
-        using var fixture = new ConfigurationFixture();
+        using var fixture = await ConfigurationFixture.CreateAsync();
         var feed = Directory.CreateDirectory(Path.Combine(fixture.Root, "feed")).FullName;
         var source = disabled ? feed : Directory.CreateDirectory(Path.Combine(fixture.Root, "other")).FullName;
         var config = new XElement("configuration",
@@ -539,32 +539,32 @@ public sealed class SetupInitializerConfigurationCoverageTests
         await fixture.WriteAsync("app/NuGet.Config", "<configuration />");
         await fixture.WriteAsync("app/Consumer.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\" />");
         var project = Path.Combine(fixture.Root, "app/Consumer.csproj");
-        var before = fixture.Snapshot();
+        var before = await fixture.SnapshotAsync();
         await Assert.ThatAsync(async () =>
             _ = await SetupInitializer.InitializeAsync(project, "portable", true, null, feed, TestContext.CurrentContext.CancellationToken),
             Throws.TypeOf<InvalidOperationException>().With.Message.Contains(disabled ? "explicitly disabled" : "different location"));
-        Assert.That(fixture.Snapshot(), Is.EqualTo(before));
+        Assert.That(await fixture.SnapshotAsync(), Is.EqualTo(before));
     }
 
     [Test]
     public async Task ActiveInheritedSharpProofMappingsStillRejectBeforeWrites()
     {
-        using var fixture = new ConfigurationFixture();
+        using var fixture = await ConfigurationFixture.CreateAsync();
         await fixture.WriteAsync("NuGet.Config", "<configuration><packageSources><add key=\"Company\" value=\"https://packages.example.test/v3/index.json\" /></packageSources><packageSourceMapping><packageSource key=\"Company\"><package pattern=\"SharpProof.*\" /></packageSource></packageSourceMapping></configuration>");
         await fixture.WriteAsync("app/NuGet.Config", "<configuration />");
         var project = Path.Combine(fixture.Root, "app/Consumer.csproj");
         await fixture.WriteAsync("app/Consumer.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\" />");
-        var before = fixture.Snapshot();
+        var before = await fixture.SnapshotAsync();
         await Assert.ThatAsync(async () =>
             _ = await SetupInitializer.InitializeAsync(project, "portable", true, null, TestContext.CurrentContext.CancellationToken),
             Throws.TypeOf<InvalidOperationException>().With.Message.Contains("already mapped"));
-        Assert.That(fixture.Snapshot(), Is.EqualTo(before));
+        Assert.That(await fixture.SnapshotAsync(), Is.EqualTo(before));
     }
 
     [Test]
     public async Task InheritedAuthenticationConfigurationIsNotCopiedOrRewritten()
     {
-        using var fixture = new ConfigurationFixture();
+        using var fixture = await ConfigurationFixture.CreateAsync();
         // An environment reference supplies no credential and makes no request.
         const string inherited = "<configuration><packageSources><add key=\"nuget.org\" value=\"https://api.nuget.org/v3/index.json\" /></packageSources><packageSourceCredentials><nuget.org><add key=\"Username\" value=\"fixture\" /><add key=\"ClearTextPassword\" value=\"%SHARPPROOF_TEST_PASSWORD_REFERENCE%\" /></nuget.org></packageSourceCredentials></configuration>";
         await fixture.WriteAsync("NuGet.Config", inherited);
@@ -583,7 +583,7 @@ public sealed class SetupInitializerConfigurationCoverageTests
     public async Task MatchingExplicitCorePackagePinsRemainSupported(string package, bool central)
     {
         ArgumentException.ThrowIfNullOrEmpty(package);
-        using var fixture = new ConfigurationFixture();
+        using var fixture = await ConfigurationFixture.CreateAsync();
         if (central)
         {
             await fixture.WriteAsync("Directory.Packages.props", "<Project><PropertyGroup><ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally></PropertyGroup><ItemGroup><PackageVersion Include=\"" + package + "\" Version=\"" + SetupInitializer.PackageVersion + "\" /></ItemGroup></Project>");
@@ -614,7 +614,7 @@ public sealed class SetupInitializerConfigurationCoverageTests
     public async Task MissingCentralCorePackageVersionsRejectBeforeWrites(string package)
     {
         ArgumentException.ThrowIfNullOrEmpty(package);
-        using var fixture = new ConfigurationFixture();
+        using var fixture = await ConfigurationFixture.CreateAsync();
         await fixture.WriteAsync("Directory.Packages.props", "<Project><PropertyGroup><ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally></PropertyGroup></Project>");
         await fixture.WriteAsync("Consumer.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\"><ItemGroup><PackageReference Include=\"" + package + "\" /></ItemGroup></Project>");
         await AssertRejectedAsync<InvalidOperationException>(fixture, "explicit matching central version");
@@ -623,12 +623,12 @@ public sealed class SetupInitializerConfigurationCoverageTests
     [Test]
     public async Task AdditionalUserSettingsAreMergedWithoutReadingUnrelatedFiles()
     {
-        using var fixture = new ConfigurationFixture();
+        using var fixture = await ConfigurationFixture.CreateAsync();
         await fixture.WriteAsync("user/NuGet.Config", "<configuration />");
         await fixture.WriteAsync("user/config/company.config", "<configuration><packageSources><add key=\"Company\" value=\"https://packages.example.test/v3/index.json\" /></packageSources></configuration>");
         await fixture.WriteAsync("user/config/ignored.txt", "not configuration");
         await fixture.WriteAsync("user/config/NuGet.Config", "not configuration");
-        var before = fixture.Snapshot();
+        var before = await fixture.SnapshotAsync();
         using var context = new NuGet.Configuration.SettingsLoadingContext();
         var files = new SetupInitializerFiles(TestContext.CurrentContext.CancellationToken);
         var settings = SetupInitializerConfiguration.LoadFeedSettings(files, fixture.Root, Path.Combine(fixture.Root, "user"), context);
@@ -638,7 +638,7 @@ public sealed class SetupInitializerConfigurationCoverageTests
             return source.Name == "Company";
         });
         Assert.That(company.Source, Is.EqualTo("https://packages.example.test/v3/index.json"));
-        Assert.That(fixture.Snapshot(), Is.EqualTo(before));
+        Assert.That(await fixture.SnapshotAsync(), Is.EqualTo(before));
     }
 
     [Test]
@@ -646,46 +646,46 @@ public sealed class SetupInitializerConfigurationCoverageTests
     {
         if (!OperatingSystem.IsLinux())
         { Assert.Ignore("Case-distinct NuGet files require the canonical Linux filesystem."); return; }
-        using var fixture = new ConfigurationFixture();
+        using var fixture = await ConfigurationFixture.CreateAsync();
         await fixture.WriteAsync("nuget.config", "<configuration />");
         await fixture.WriteAsync("app/NuGet.Config", "<configuration />");
         await fixture.WriteAsync("app/Consumer.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\" />");
-        var before = fixture.Snapshot();
+        var before = await fixture.SnapshotAsync();
         await Assert.ThatAsync(async () =>
             _ = await SetupInitializer.InitializeAsync(Path.Combine(fixture.Root, "app/Consumer.csproj"), "portable", true, null, TestContext.CurrentContext.CancellationToken),
             Throws.TypeOf<InvalidOperationException>().With.Message.Contains("Multiple NuGet configuration files"));
-        Assert.That(fixture.Snapshot(), Is.EqualTo(before));
+        Assert.That(await fixture.SnapshotAsync(), Is.EqualTo(before));
     }
 
     [Test]
     public async Task InvalidInheritedNugetSettingsRejectBeforeWrites()
     {
-        using var fixture = new ConfigurationFixture();
+        using var fixture = await ConfigurationFixture.CreateAsync();
         await fixture.WriteAsync("NuGet.Config", "<configuration><packageSources><add key=\"Company\" /></packageSources></configuration>");
         await fixture.WriteAsync("app/NuGet.Config", "<configuration />");
         await fixture.WriteAsync("app/Consumer.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\" />");
-        var before = fixture.Snapshot();
+        var before = await fixture.SnapshotAsync();
         await Assert.ThatAsync(async () =>
             _ = await SetupInitializer.InitializeAsync(Path.Combine(fixture.Root, "app/Consumer.csproj"), "portable", true, null, TestContext.CurrentContext.CancellationToken),
             Throws.TypeOf<InvalidDataException>().With.Message.Contains("Inherited NuGet configuration is invalid"));
-        Assert.That(fixture.Snapshot(), Is.EqualTo(before));
+        Assert.That(await fixture.SnapshotAsync(), Is.EqualTo(before));
     }
 
     [TestCase(false)]
     [TestCase(true)]
     public async Task ConflictingInheritedPreviewSourcesRejectBeforeWrites(bool disabled)
     {
-        using var fixture = new ConfigurationFixture();
+        using var fixture = await ConfigurationFixture.CreateAsync();
         var address = disabled ? "https://api.nuget.org/v3/index.json" : "https://other.example.test/v3/index.json";
         var disabledSettings = disabled ? "<disabledPackageSources><add key=\"nuget.org\" value=\"true\" /></disabledPackageSources>" : string.Empty;
         await fixture.WriteAsync("NuGet.Config", "<configuration><packageSources><add key=\"nuget.org\" value=\"" + address + "\" /></packageSources>" + disabledSettings + "</configuration>");
         await fixture.WriteAsync("app/NuGet.Config", "<configuration />");
         await fixture.WriteAsync("app/Consumer.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\" />");
-        var before = fixture.Snapshot();
+        var before = await fixture.SnapshotAsync();
         await Assert.ThatAsync(async () =>
             _ = await SetupInitializer.InitializeAsync(Path.Combine(fixture.Root, "app/Consumer.csproj"), "portable", true, null, TestContext.CurrentContext.CancellationToken),
             Throws.TypeOf<InvalidOperationException>().With.Message.Contains(disabled ? "explicitly disabled" : "different location"));
-        Assert.That(fixture.Snapshot(), Is.EqualTo(before));
+        Assert.That(await fixture.SnapshotAsync(), Is.EqualTo(before));
     }
 
     private sealed class ConfigurationFixture : IDisposable
@@ -694,12 +694,27 @@ public sealed class SetupInitializerConfigurationCoverageTests
         internal string Root { get; } = Path.Combine(Path.GetTempPath(), "sharpproof-init-configuration-" + Guid.NewGuid().ToString("N"));
         internal string ProjectPath => Path.Combine(Root, "Consumer.csproj");
 
-        internal ConfigurationFixture()
+        private ConfigurationFixture()
         {
             Directory.CreateDirectory(Path.Combine(Root, ".config"));
-            File.WriteAllText(ProjectPath, "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup><Target Name=\"MustNotRun\" BeforeTargets=\"Restore;Build\"><Error Text=\"must-not-run\" /></Target></Project>", new UTF8Encoding(false));
-            File.WriteAllText(Path.Combine(Root, "NuGet.Config"), "<configuration />", new UTF8Encoding(false));
-            File.WriteAllText(Path.Combine(Root, ".config", "dotnet-tools.json"), EmptyManifest, new UTF8Encoding(false));
+        }
+
+        internal static async Task<ConfigurationFixture> CreateAsync()
+        {
+            var fixture = new ConfigurationFixture();
+            try
+            {
+                var token = TestContext.CurrentContext.CancellationToken;
+                await File.WriteAllTextAsync(fixture.ProjectPath, "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup><Target Name=\"MustNotRun\" BeforeTargets=\"Restore;Build\"><Error Text=\"must-not-run\" /></Target></Project>", token);
+                await File.WriteAllTextAsync(Path.Combine(fixture.Root, "NuGet.Config"), "<configuration />", token);
+                await File.WriteAllTextAsync(Path.Combine(fixture.Root, ".config", "dotnet-tools.json"), EmptyManifest, token);
+                return fixture;
+            }
+            catch
+            {
+                fixture.Dispose();
+                throw;
+            }
         }
 
         internal Task<SetupInitializationResult> InitializeAsync()
@@ -716,14 +731,15 @@ public sealed class SetupInitializerConfigurationCoverageTests
             await File.WriteAllTextAsync(path, content, new UTF8Encoding(false), TestContext.CurrentContext.CancellationToken);
         }
 
-        internal Dictionary<string, string> Snapshot()
+        internal async Task<Dictionary<string, string>> SnapshotAsync()
         {
-            return Directory.EnumerateFileSystemEntries(Root, "*", SearchOption.AllDirectories).ToDictionary(static path =>
-                path ?? throw new ArgumentNullException(nameof(path)), static path =>
+            var token = TestContext.CurrentContext.CancellationToken;
+            var entries = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var path in Directory.EnumerateFileSystemEntries(Root, "*", SearchOption.AllDirectories))
             {
-                ArgumentNullException.ThrowIfNull(path);
-                return Directory.Exists(path) ? "directory" : Convert.ToBase64String(File.ReadAllBytes(path));
-            }, StringComparer.Ordinal);
+                entries.Add(path, Directory.Exists(path) ? "directory" : Convert.ToBase64String(await File.ReadAllBytesAsync(path, token)));
+            }
+            return entries;
         }
 
         public void Dispose()

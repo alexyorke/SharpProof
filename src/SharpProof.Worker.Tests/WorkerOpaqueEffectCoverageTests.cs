@@ -18,7 +18,7 @@ internal sealed partial class WorkerTests
         System.ArgumentNullException.ThrowIfNull(capability);
         System.ArgumentNullException.ThrowIfNull(effect);
         var deterministic = effect == "UsesNondeterminism" ? "false" : "true";
-        using var project = TestProject.Create($$"""
+        using var project = await TestProject.CreateAsync($$"""
             using SharpProof.Attributes;
             public class Subject {
                 [EffectContract(
@@ -44,7 +44,7 @@ internal sealed partial class WorkerTests
                 public static extern void Invoke();
             }
             """);
-        var request = project.CreateRequest(cacheEnabled: false);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         using var worker = SharpProofWorker.Create(request.Budgets);
 
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);

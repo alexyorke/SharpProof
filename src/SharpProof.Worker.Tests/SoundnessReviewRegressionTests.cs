@@ -224,9 +224,9 @@ internal sealed class SoundnessReviewRegressionTests
     private static async Task<WorkerClaimResult> VerifyWithFrameworkAsync(string source)
     {
         System.ArgumentNullException.ThrowIfNull(source);
-        using var project = WorkerTests.TestProject.Create(Usings + source);
+        using var project = await WorkerTests.TestProject.CreateAsync(Usings + source);
         project.UseNetCoreReferencePack();
-        var request = project.CreateRequest(cacheEnabled: false, targetFramework: "net9.0");
+        var request = await project.CreateRequestAsync(cacheEnabled: false, targetFramework: "net9.0");
         using var worker = SharpProofWorker.Create(request.Budgets);
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
         Assert.That(response.Errors, Is.Empty);
@@ -236,7 +236,7 @@ internal sealed class SoundnessReviewRegressionTests
     private static async Task<WorkerClaimResult> VerifyAsync(string source)
     {
         System.ArgumentNullException.ThrowIfNull(source);
-        using var project = new ShadowTestProject(Usings + source, cacheEnabled: false);
+        using var project = await ShadowTestProject.CreateAsync(Usings + source, cacheEnabled: false);
         using var worker = SharpProofWorker.Create(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.Errors, Is.Empty);

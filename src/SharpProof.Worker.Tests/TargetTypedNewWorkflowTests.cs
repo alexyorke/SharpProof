@@ -35,7 +35,7 @@ public sealed class TargetTypedNewWorkflowTests
     private static async Task<(WorkerClaimOutcome Outcome, string Reason)> Verify(string body, int result)
     {
         System.ArgumentNullException.ThrowIfNull(body);
-        using var project = new ShadowTestProject("using SharpProof.Attributes; public static class Subject { " +
+        using var project = await ShadowTestProject.CreateAsync("using SharpProof.Attributes; public static class Subject { " +
             "public sealed class Box { public int Value; public Box(int value) { Contract.Requires(value > 0); Value = value; } } " +
             "private static int Read(Box box) => box.Value; " +
             "public static int Target() { Contract.Ensures(Contract.Result<int>() == " + result + "); " + body + " } }",

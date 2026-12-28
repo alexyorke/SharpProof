@@ -70,7 +70,7 @@ public sealed class TypedMetadataCallTests
     [TestCase("bool", "uint", "value > 2147483647U", uint.MaxValue, true)]
     [TestCase("int", "int", "value > 0 ? value + 2 : value - 2", -3, -5)]
     [TestCase("uint", "uint", "value > 2147483647U ? value - 1U : value + 1U", uint.MaxValue, uint.MaxValue - 1U)]
-    public void CompiledMetadataScalarMatchesOwnedOriginal(string resultType, string parameterType,
+    public async Task CompiledMetadataScalarMatchesOwnedOriginal(string resultType, string parameterType,
         string expression, object input, object expected)
     {
         System.ArgumentNullException.ThrowIfNull(expected);
@@ -78,7 +78,7 @@ public sealed class TypedMetadataCallTests
         System.ArgumentNullException.ThrowIfNull(input);
         System.ArgumentNullException.ThrowIfNull(parameterType);
         System.ArgumentNullException.ThrowIfNull(resultType);
-        using var subject = new MetadataTestSubject(
+        using var subject = await MetadataTestSubject.CreateAsync(
             $"public static class Library {{ public static {resultType} Target({parameterType} value) {{ return {expression}; }} }}",
             $$"""
             #undef SHARPPROOF_CONTRACTS
@@ -112,9 +112,9 @@ public sealed class TypedMetadataCallTests
     }
 
     [Test]
-    public void CompiledMetadataDependencyHasExactOwnedOriginal()
+    public async Task CompiledMetadataDependencyHasExactOwnedOriginal()
     {
-        using var subject = new MetadataTestSubject(
+        using var subject = await MetadataTestSubject.CreateAsync(
             "public static class Library { public static int Target(int value) { return Again(value); } private static int Again(int value) { return checked(value + 1); } }",
             """
             #undef SHARPPROOF_CONTRACTS
@@ -136,9 +136,9 @@ public sealed class TypedMetadataCallTests
     }
 
     [Test]
-    public void ModuleInitializerRemainsAbstract()
+    public async Task ModuleInitializerRemainsAbstract()
     {
-        using var subject = new MetadataTestSubject("""
+        using var subject = await MetadataTestSubject.CreateAsync("""
             public static class Boot {
                 public static int State;
                 [System.Runtime.CompilerServices.ModuleInitializer] public static void Initialize() { State = 5; }
@@ -181,17 +181,17 @@ public sealed class TypedMetadataCallTests
     [TestCase("branch")]
     [TestCase("opcode")]
     [TestCase("locals")]
-    public void MalformedImplementationBodyCannotSupplyConcreteEvidence(string mutation)
+    public async Task MalformedImplementationBodyCannotSupplyConcreteEvidence(string mutation)
     {
         System.ArgumentNullException.ThrowIfNull(mutation);
         var library = mutation == "locals"
             ? "public static class Library { public static int Target(int value) { int result = 0; for (int i = 0; i < value; i++) result += i; return result; } }"
             : "public static class Library { public static int Target(int value) { return value; } }";
-        using var subject = new MetadataTestSubject(library, """
+        using var subject = await MetadataTestSubject.CreateAsync(library, """
             using SharpProof.Attributes;
             public static class Subject { public static int Target(int x) { Contract.Ensures(true); return Library.Target(x); } }
             """);
-        subject.MutateImage((bytes, header, il) =>
+        await subject.MutateImageAsync((bytes, header, il) =>
         {
             if (il < 0)
             { throw new System.ArgumentException("Value must be initialized.", nameof(il)); }
@@ -222,9 +222,9 @@ public sealed class TypedMetadataCallTests
     }
 
     [Test]
-    public void CapturedImageMismatchClosesAndOwnedDecodedBytesRemainImmutable()
+    public async Task CapturedImageMismatchClosesAndOwnedDecodedBytesRemainImmutable()
     {
-        using var subject = new MetadataTestSubject("public static class Library { public static int Target(int value) { return value; } }", """
+        using var subject = await MetadataTestSubject.CreateAsync("public static class Library { public static int Target(int value) { return value; } }", """
             using SharpProof.Attributes;
             public static class Subject { public static int Target(int x) { Contract.Ensures(true); return Library.Target(x); } }
             """);
@@ -235,7 +235,7 @@ public sealed class TypedMetadataCallTests
         var owned = provider.Resolve(method, TestContext.CurrentContext.CancellationToken)!;
         Assert.That(owned, Is.Not.Null);
         Assert.That(owned.ImageSha256, Is.EqualTo(WorkerProtocolJson.ComputeSha256(subject.Image)));
-        subject.MutateImage((bytes, _, il) => { System.ArgumentNullException.ThrowIfNull(bytes); if ((uint)il >= (uint)bytes.Length) { throw new ArgumentOutOfRangeException(nameof(il)); } bytes[il] = 0x26; });
+        await subject.MutateImageAsync((bytes, _, il) => { System.ArgumentNullException.ThrowIfNull(bytes); if ((uint)il >= (uint)bytes.Length) { throw new ArgumentOutOfRangeException(nameof(il)); } bytes[il] = 0x26; });
         Assert.That(provider.Resolve(method, TestContext.CurrentContext.CancellationToken), Is.SameAs(owned));
         Assert.That(owned.Instructions[0].Code, Is.EqualTo("Ldarg"));
         Assert.That(new CompilerTotalIlBodyProvider(subject.Compilation, captured).Resolve(method, TestContext.CurrentContext.CancellationToken), Is.Null);
@@ -244,11 +244,11 @@ public sealed class TypedMetadataCallTests
     [TestCase("static Library() { }")]
     [TestCase("public static int State = Initialize(); private static int Initialize() { return 1; }")]
     [TestCase("")]
-    public void TypeInitializationAndDependencyAdmissionIsExplicit(string initialization)
+    public async Task TypeInitializationAndDependencyAdmissionIsExplicit(string initialization)
     {
         System.ArgumentNullException.ThrowIfNull(initialization);
         var body = string.IsNullOrEmpty(initialization) ? "return System.Math.Abs(value);" : "return value;";
-        using var subject = new MetadataTestSubject($"public static class Library {{ {initialization} public static int Target(int value) {{ {body} }} }}", """
+        using var subject = await MetadataTestSubject.CreateAsync($"public static class Library {{ {initialization} public static int Target(int value) {{ {body} }} }}", """
             using SharpProof.Attributes;
             public static class Subject { public static int Target(int x) { Contract.Ensures(true); return Library.Target(x); } }
             """);
@@ -257,9 +257,9 @@ public sealed class TypedMetadataCallTests
     }
 
     [Test]
-    public void MetadataExceptionRegionsRemainAbstract()
+    public async Task MetadataExceptionRegionsRemainAbstract()
     {
-        using var subject = new MetadataTestSubject("""
+        using var subject = await MetadataTestSubject.CreateAsync("""
             public static class Library { public static int Target(int value) {
                 try { return 10 / value; } catch (System.DivideByZeroException) { return 1; }
             } }
@@ -304,10 +304,10 @@ public sealed class TypedMetadataCallTests
     [TestCase("public static int Target(int value, __arglist) { return value; }")]
     [TestCase("[System.Runtime.InteropServices.UnmanagedCallersOnly] public static int Target(int value) { return value; }")]
     [TestCase("[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.Synchronized)] public static int Target(int value) { return value; }")]
-    public void UnsupportedCallingConventionsAndSynchronizationStayClosed(string declaration)
+    public async Task UnsupportedCallingConventionsAndSynchronizationStayClosed(string declaration)
     {
         System.ArgumentNullException.ThrowIfNull(declaration);
-        using var subject = new MetadataTestSubject("public static class Library { " + declaration + " }", """
+        using var subject = await MetadataTestSubject.CreateAsync("public static class Library { " + declaration + " }", """
             using SharpProof.Attributes;
             public static class Subject { public static int Target(int x) { Contract.Ensures(true); return x; } }
             """);
@@ -320,9 +320,9 @@ public sealed class TypedMetadataCallTests
 
     [TestCase(Platform.AnyCpu)]
     [TestCase(Platform.X64)]
-    public void CanonicalManagedImagePlatformsAreAdmitted(Platform platform)
+    public async Task CanonicalManagedImagePlatformsAreAdmitted(Platform platform)
     {
-        using var subject = new MetadataTestSubject("public static class Library { public static int Target(int value) { return value; } }", """
+        using var subject = await MetadataTestSubject.CreateAsync("public static class Library { public static int Target(int value) { return value; } }", """
             using SharpProof.Attributes;
             public static class Subject { public static int Target(int x) { Contract.Ensures(true); return Library.Target(x); } }
             """, platform);
@@ -334,14 +334,14 @@ public sealed class TypedMetadataCallTests
     [TestCase("native")]
     [TestCase("arm64")]
     [TestCase("amd64-pe32")]
-    public void IncompatibleImplementationImageCannotSupplyConcreteEvidence(string mutation)
+    public async Task IncompatibleImplementationImageCannotSupplyConcreteEvidence(string mutation)
     {
         System.ArgumentNullException.ThrowIfNull(mutation);
-        using var subject = new MetadataTestSubject("public static class Library { public static int Target(int value) { return value; } }", """
+        using var subject = await MetadataTestSubject.CreateAsync("public static class Library { public static int Target(int value) { return value; } }", """
             using SharpProof.Attributes;
             public static class Subject { public static int Target(int x) { Contract.Ensures(true); return Library.Target(x); } }
             """);
-        subject.MutateImage((bytes, _, _) =>
+        await subject.MutateImageAsync((bytes, _, _) =>
         {
             System.ArgumentNullException.ThrowIfNull(bytes, nameof(bytes));
             using var pe = new PEReader(new MemoryStream(bytes, writable: false));
@@ -361,21 +361,21 @@ public sealed class TypedMetadataCallTests
     }
 
     [Test]
-    public void SourceAndMetadataFramesShareOneConstructionLimit()
+    public async Task SourceAndMetadataFramesShareOneConstructionLimit()
     {
         var steps = string.Concat(Enumerable.Repeat("value++;", 50));
         var library = $"public static class Library {{ public static int Target(int value) {{ {steps} return value; }} }}";
-        using var single = new MetadataTestSubject(library, """
+        using var single = await MetadataTestSubject.CreateAsync(library, """
             using SharpProof.Attributes;
             public static class Subject { public static int Target(int x) { Contract.Ensures(true); return Library.Target(x); } }
             """);
         Assert.That(single.CreateArtifact().Callables.Single().Total, Is.Not.Null, "The IL frame fits on its own.");
         var sourceSteps = string.Concat(Enumerable.Repeat("value++;", 1000));
-        using var sourceOnly = new MetadataTestSubject(library, $$"""
+        using var sourceOnly = await MetadataTestSubject.CreateAsync(library, $$"""
             using SharpProof.Attributes;
             public static class Subject { public static int Target(int value) { Contract.Ensures(true); {{sourceSteps}} return value; } }
             """);
-        using var combined = new MetadataTestSubject(library, $$"""
+        using var combined = await MetadataTestSubject.CreateAsync(library, $$"""
             using SharpProof.Attributes;
             public static class Subject { public static int Target(int value) { Contract.Ensures(true); {{sourceSteps}} return Library.Target(value); } }
             """);
@@ -386,7 +386,7 @@ public sealed class TypedMetadataCallTests
 
 internal sealed class MetadataTestSubject : IDisposable
 {
-    private readonly TempDirectory _directory = new("sharpproof-typed-il-");
+    private readonly TempDirectory _directory;
     private readonly AssemblyLoadContext _runtime = new("sharpproof-typed-il-oracle", isCollectible: true);
     internal CSharpCompilation LibraryCompilation { get; }
     internal CSharpCompilation Compilation { get; }
@@ -395,22 +395,41 @@ internal sealed class MetadataTestSubject : IDisposable
     internal ImmutableArray<byte> Image { get; }
     internal MethodInfo RootMethod { get; }
 
-    internal MetadataTestSubject(string librarySource, string source, Platform platform = Platform.AnyCpu,
-        bool includeSharpProofReference = false)
+    internal static async Task<MetadataTestSubject> CreateAsync(string librarySource, string source,
+        Platform platform = Platform.AnyCpu, bool includeSharpProofReference = false)
     {
-        System.ArgumentNullException.ThrowIfNull(librarySource);
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(librarySource);
+        ArgumentNullException.ThrowIfNull(source);
+        var implementation = TestCompilation.Create("TypedIlLibrary", librarySource, includeSharpProofReference: includeSharpProofReference)
+            .WithAssemblyName("TypedIlLibrary")
+            .WithOptions(TestCompilation.CreateOptions(OutputKind.DynamicallyLinkedLibrary).WithOptimizationLevel(OptimizationLevel.Release).WithDeterministic(true).WithPlatform(platform));
+        using var stream = new MemoryStream();
+        var emitted = implementation.Emit(stream);
+        Assert.That(emitted.Success, Is.True, string.Join("\n", emitted.Diagnostics));
+        var image = ImmutableArray.Create<byte>(stream.GetBuffer().AsSpan(0, checked((int)stream.Length)));
+        var directory = new TempDirectory("sharpproof-typed-il-");
         try
         {
-            var implementation = LibraryCompilation = TestCompilation.Create("TypedIlLibrary", librarySource, includeSharpProofReference: includeSharpProofReference)
-                .WithAssemblyName("TypedIlLibrary")
-                .WithOptions(TestCompilation.CreateOptions(OutputKind.DynamicallyLinkedLibrary).WithOptimizationLevel(OptimizationLevel.Release).WithDeterministic(true).WithPlatform(platform));
-            using var stream = new MemoryStream();
-            var emitted = implementation.Emit(stream);
-            Assert.That(emitted.Success, Is.True, string.Join("\n", emitted.Diagnostics));
-            Image = ImmutableArray.Create<byte>(stream.GetBuffer().AsSpan(0, checked((int)stream.Length)));
-            ImagePath = Path.Combine(_directory.FullName, "implementation.dll");
-            File.WriteAllBytes(ImagePath, Image.AsSpan());
+            var path = Path.Combine(directory.FullName, "implementation.dll");
+            await File.WriteAllBytesAsync(path, image.AsMemory(), TestContext.CurrentContext.CancellationToken);
+            return new MetadataTestSubject(directory, implementation, source, path, image);
+        }
+        catch
+        {
+            directory.Dispose();
+            throw;
+        }
+    }
+
+    private MetadataTestSubject(TempDirectory directory, CSharpCompilation implementation, string source,
+        string path, ImmutableArray<byte> image)
+    {
+        _directory = directory;
+        LibraryCompilation = implementation;
+        Image = image;
+        ImagePath = path;
+        try
+        {
             using var runtimeImage = new MemoryStream(Image.ToArray(), writable: false);
             var assembly = _runtime.LoadFromStream(runtimeImage);
             Method = assembly.GetType("Library")!.GetMethod("Target")!;
@@ -426,7 +445,7 @@ internal sealed class MetadataTestSubject : IDisposable
             RootMethod = _runtime.LoadFromStream(root).GetType("Subject")!.GetMethod("Target")!;
         }
         catch
-        { Dispose(); throw; }
+        { _runtime.Unload(); throw; }
     }
 
     internal object? Invoke(/* SPINT001: all values valid - Null inputs are part of the differential matrix. */ object? input)
@@ -452,7 +471,7 @@ internal sealed class MetadataTestSubject : IDisposable
         catch (TargetInvocationException exception) { return exception.InnerException; }
     }
 
-    internal void MutateImage(Action<byte[], int, int> mutation)
+    internal Task MutateImageAsync(Action<byte[], int, int> mutation)
     {
         System.ArgumentNullException.ThrowIfNull(mutation);
         var bytes = Image.ToArray();
@@ -465,7 +484,7 @@ internal sealed class MetadataTestSubject : IDisposable
         }
         var il = header + ((bytes[header] & 3) == 2 ? 1 : (bytes[header + 1] >> 4) * 4);
         mutation(bytes, header, il);
-        File.WriteAllBytes(ImagePath, bytes);
+        return File.WriteAllBytesAsync(ImagePath, bytes, TestContext.CurrentContext.CancellationToken);
     }
 
     public void Dispose()

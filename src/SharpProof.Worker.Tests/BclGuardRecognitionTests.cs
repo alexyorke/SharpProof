@@ -91,7 +91,7 @@ public sealed class BclGuardRecognitionTests
     private static async Task<WorkerClaimResult> VerifyPostconditionAsync(string method)
     {
         var source = "using SharpProof.Attributes; public static class C { " + method + " }";
-        using var project = new ShadowTestProject(source);
+        using var project = await ShadowTestProject.CreateAsync(source);
         var callable = project.Snapshot.Callables.Single();
         if (callable.Total == null)
         {

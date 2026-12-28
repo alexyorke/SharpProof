@@ -197,9 +197,9 @@ public sealed class CompilerIlByteParserTests
     }
 
     [Test]
-    public void GenuineCompiledStringLiteralExercisesTheProviderSharedFailureReturn()
+    public async Task GenuineCompiledStringLiteralExercisesTheProviderSharedFailureReturn()
     {
-        using var subject = new MetadataTestSubject(
+        using var subject = await MetadataTestSubject.CreateAsync(
             "public static class Library { public static int Target(int value) => \"prefix\".IndexOf((char)value); }",
             "public static class Subject { public static int Target(int value) => Library.Target(value); }");
         var method = (IMethodSymbol)subject.Compilation.GetTypeByMetadataName("Library")!.GetMembers("Target").Single();

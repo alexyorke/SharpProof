@@ -126,7 +126,7 @@ internal sealed class WorkerVcLoopTests
             _ => ("long", "x == long.MaxValue", "do { unchecked { x++; } } while (x > 0L); return x;")
         };
         var falseGoal = kind == "zero-trip" ? "Contract.Result<int>() == 0" : $"Contract.Result<{type}>() == Contract.Old(x)";
-        using var project = new ShadowTestProject($$"""
+        using var project = await ShadowTestProject.CreateAsync($$"""
             using SharpProof.Attributes;
             public static class Subject { public static {{type}} Target({{type}} x) {
                 Contract.Requires({{requirement}});
@@ -173,7 +173,7 @@ internal sealed class WorkerVcLoopTests
     [Test]
     public async Task FiniteReturnBeyondSearchCannotProveFalseOrInventVacuity()
     {
-        using var project = new ShadowTestProject(BeyondSearchSource);
+        using var project = await ShadowTestProject.CreateAsync(BeyondSearchSource);
         var preparation = project.Snapshot.Callables.Single();
         Assert.That(PassiveCallableVcBuilder.TryBuild(PassiveCallableArtifactAdapter.Enroll(preparation)!, out var plan, out var failure, cancellationToken: TestContext.CurrentContext.CancellationToken), Is.True, failure.ToString());
         using var solver = new PassiveCallableSolver(plan!);
@@ -195,7 +195,7 @@ internal sealed class WorkerVcLoopTests
         System.ArgumentNullException.ThrowIfNull(kind);
         var prologue = kind == "assume" ? "Contract.Assume(false);" : kind == "entry" ? "Contract.Requires(x > 0); Contract.Requires(x < 0);" : "";
         var body = kind == "infinite" ? "while (true) { x++; }" : "while (x < 3) x++; return x;";
-        using var project = new ShadowTestProject($$"""
+        using var project = await ShadowTestProject.CreateAsync($$"""
             using SharpProof.Attributes;
             public static class Subject { public static int Target(int x) {
                 {{prologue}} Contract.Ensures(false); {{body}}
@@ -212,7 +212,7 @@ internal sealed class WorkerVcLoopTests
     [Test]
     public async Task ActualSourceLoopProvesCutAndRefutesOnlyOriginalReplay()
     {
-        using var project = new ShadowTestProject(LoopSource);
+        using var project = await ShadowTestProject.CreateAsync(LoopSource);
         var preparation = project.Snapshot.Callables.Single();
         Assert.That(preparation.Total, Is.Not.Null);
         Assert.That(PassiveCallableVcBuilder.TryBuild(PassiveCallableArtifactAdapter.Enroll(preparation)!, out var plan, out var failure, cancellationToken: TestContext.CurrentContext.CancellationToken), Is.True, failure.ToString());

@@ -11,40 +11,40 @@ public sealed class SetupInitializerCoverageTests
     [TestCase(true)]
     public async Task InvalidProjectTargetsDoNotWriteSetupFiles(bool existingNonProject)
     {
-        using var fixture = new CoverageFixture();
+        using var fixture = await CoverageFixture.CreateAsync();
         var path = Path.Combine(fixture.Root, existingNonProject ? "notes.txt" : "missing.csproj");
         if (existingNonProject)
         { await File.WriteAllTextAsync(path, "unrelated text", TestContext.CurrentContext.CancellationToken); }
-        var before = fixture.Snapshot();
+        var before = await fixture.SnapshotAsync();
         await Assert.ThatAsync(async () => _ = await SetupInitializer.InitializeAsync(
             path, "portable", true, null, TestContext.CurrentContext.CancellationToken),
             Throws.TypeOf<ArgumentException>());
-        Assert.That(fixture.Snapshot(), Is.EqualTo(before));
+        Assert.That(await fixture.SnapshotAsync(), Is.EqualTo(before));
     }
 
     [Test]
     public async Task MultipleComposeFilesRequireAnExplicitManualResolution()
     {
-        using var fixture = new CoverageFixture();
+        using var fixture = await CoverageFixture.CreateAsync();
         await fixture.WriteAsync("compose.yaml", SetupInitializerContainer.Compose(Image));
         await fixture.WriteAsync("docker-compose.yml", SetupInitializerContainer.Compose(Image));
-        var before = fixture.Snapshot();
+        var before = await fixture.SnapshotAsync();
         await Assert.ThatAsync(async () => _ = await fixture.InitializeAsync("container", Image),
             Throws.TypeOf<InvalidOperationException>());
-        Assert.That(fixture.Snapshot(), Is.EqualTo(before));
+        Assert.That(await fixture.SnapshotAsync(), Is.EqualTo(before));
     }
 
     [Test]
     public async Task ContainerOutputIsolationDoesNotShadowInheritedBuildSettings()
     {
-        using var fixture = new CoverageFixture();
+        using var fixture = await CoverageFixture.CreateAsync();
         await fixture.WriteAsync("Directory.Build.props", "<Project><PropertyGroup><UnrelatedSetting>preserve-me</UnrelatedSetting></PropertyGroup></Project>");
         await fixture.WriteAsync("src/app/Nested.csproj", Project);
-        var before = fixture.Snapshot();
+        var before = await fixture.SnapshotAsync();
         await Assert.ThatAsync(async () => _ = await SetupInitializer.InitializeAsync(
             Path.Combine(fixture.Root, "src", "app", "Nested.csproj"), "container", true, Image, TestContext.CurrentContext.CancellationToken),
             Throws.TypeOf<InvalidOperationException>());
-        Assert.That(fixture.Snapshot(), Is.EqualTo(before));
+        Assert.That(await fixture.SnapshotAsync(), Is.EqualTo(before));
     }
 
     [TestCase("tab")]
@@ -55,7 +55,7 @@ public sealed class SetupInitializerCoverageTests
     public async Task UnsupportedComposeFeaturesCannotBeClaimedAsQualifiedIsolation(string feature)
     {
         ArgumentNullException.ThrowIfNull(feature);
-        using var fixture = new CoverageFixture();
+        using var fixture = await CoverageFixture.CreateAsync();
         var compose = SetupInitializerContainer.Compose(Image);
         compose = feature switch
         {
@@ -67,27 +67,27 @@ public sealed class SetupInitializerCoverageTests
             _ => throw new AssertionException("Unknown compose feature.")
         };
         await fixture.WriteAsync("compose.yaml", compose);
-        var before = fixture.Snapshot();
+        var before = await fixture.SnapshotAsync();
         await Assert.ThatAsync(async () => _ = await fixture.InitializeAsync("container", null),
             Throws.TypeOf<InvalidOperationException>());
-        Assert.That(fixture.Snapshot(), Is.EqualTo(before));
+        Assert.That(await fixture.SnapshotAsync(), Is.EqualTo(before));
     }
 
     [Test]
     public async Task ExistingOutputPathsArePreservedInsteadOfSilentlyRedirected()
     {
-        using var fixture = new CoverageFixture();
+        using var fixture = await CoverageFixture.CreateAsync();
         await fixture.WriteAsync("Directory.Build.props", "<Project><PropertyGroup><BaseOutputPath>custom-output/</BaseOutputPath></PropertyGroup></Project>");
-        var before = fixture.Snapshot();
+        var before = await fixture.SnapshotAsync();
         await Assert.ThatAsync(async () => _ = await fixture.InitializeAsync("container", Image),
             Throws.TypeOf<InvalidOperationException>());
-        Assert.That(fixture.Snapshot(), Is.EqualTo(before));
+        Assert.That(await fixture.SnapshotAsync(), Is.EqualTo(before));
     }
 
     [Test]
     public async Task ProjectEncodingAndCrLfConventionsSurviveApplyAndReapply()
     {
-        using var fixture = new CoverageFixture();
+        using var fixture = await CoverageFixture.CreateAsync();
         const string project = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r\n<Project Sdk=\"Microsoft.NET.Sdk\">\r\n  <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>\r\n</Project>\r\n";
         await File.WriteAllTextAsync(fixture.ProjectPath, project, new UTF8Encoding(true), TestContext.CurrentContext.CancellationToken);
         _ = await fixture.InitializeAsync("portable", null);
@@ -103,14 +103,14 @@ public sealed class SetupInitializerCoverageTests
     }
 
     [Test]
-    public void ContradictoryFilePlansCannotModifyTheOriginalTarget()
+    public async Task ContradictoryFilePlansCannotModifyTheOriginalTarget()
     {
-        using var fixture = new CoverageFixture();
-        var before = fixture.Snapshot();
+        using var fixture = await CoverageFixture.CreateAsync();
+        var before = await fixture.SnapshotAsync();
         var plan = new SetupInitializerFiles(TestContext.CurrentContext.CancellationToken);
         plan.Add(fixture.ProjectPath, "first planned change");
         Assert.Throws<InvalidOperationException>(new Action(() => plan.Add(fixture.ProjectPath, "second planned change")));
-        Assert.That(fixture.Snapshot(), Is.EqualTo(before));
+        Assert.That(await fixture.SnapshotAsync(), Is.EqualTo(before));
     }
 
     [Test]
@@ -118,7 +118,7 @@ public sealed class SetupInitializerCoverageTests
     {
         if (!OperatingSystem.IsLinux())
         { Assert.Ignore("Symbolic-link safety runs in the canonical Linux container."); return; }
-        using var fixture = new CoverageFixture();
+        using var fixture = await CoverageFixture.CreateAsync();
         await fixture.WriteAsync("original.config", "<configuration />");
         var original = Path.Combine(fixture.Root, "original.config");
         var link = Path.Combine(fixture.Root, "NuGet.Config");
@@ -135,7 +135,7 @@ public sealed class SetupInitializerCoverageTests
     {
         if (!OperatingSystem.IsLinux())
         { Assert.Ignore("Symbolic-link safety runs in the canonical Linux container."); return; }
-        using var fixture = new CoverageFixture();
+        using var fixture = await CoverageFixture.CreateAsync();
         await fixture.WriteAsync("real/Linked.csproj", Project);
         var originalDirectory = Path.Combine(fixture.Root, "real");
         var linkedDirectory = Path.Combine(fixture.Root, "linked");
@@ -150,12 +150,12 @@ public sealed class SetupInitializerCoverageTests
     [Test]
     public async Task AFileAtTheManifestDirectoryPathBlocksTheWholePlan()
     {
-        using var fixture = new CoverageFixture();
+        using var fixture = await CoverageFixture.CreateAsync();
         await fixture.WriteAsync(".config", "preserve this file");
-        var before = fixture.Snapshot();
+        var before = await fixture.SnapshotAsync();
         await Assert.ThatAsync(async () => _ = await fixture.InitializeAsync("portable", null),
             Throws.TypeOf<InvalidOperationException>());
-        Assert.That(fixture.Snapshot(), Is.EqualTo(before));
+        Assert.That(await fixture.SnapshotAsync(), Is.EqualTo(before));
     }
 
     [TestCase("<configuration />")]
@@ -164,12 +164,12 @@ public sealed class SetupInitializerCoverageTests
     public async Task UnsupportedOrMalformedProjectXmlFailsWithoutPartialSetup(string project)
     {
         ArgumentNullException.ThrowIfNull(project);
-        using var fixture = new CoverageFixture();
+        using var fixture = await CoverageFixture.CreateAsync();
         await File.WriteAllTextAsync(fixture.ProjectPath, project, TestContext.CurrentContext.CancellationToken);
-        var before = fixture.Snapshot();
+        var before = await fixture.SnapshotAsync();
         await Assert.ThatAsync(async () => _ = await fixture.InitializeAsync("portable", null),
             Throws.TypeOf<InvalidDataException>());
-        Assert.That(fixture.Snapshot(), Is.EqualTo(before));
+        Assert.That(await fixture.SnapshotAsync(), Is.EqualTo(before));
     }
 
     [TestCase("1.0.0-preview.1", "1.0.0-preview.1")]
@@ -206,10 +206,25 @@ public sealed class SetupInitializerCoverageTests
         internal string Root { get; } = Path.Combine(Path.GetTempPath(), "sharpproof-init-coverage-" + Guid.NewGuid().ToString("N"));
         internal string ProjectPath => Path.Combine(Root, "Consumer.csproj");
 
-        internal CoverageFixture()
+        private CoverageFixture()
         {
             Directory.CreateDirectory(Root);
-            File.WriteAllText(ProjectPath, Project);
+        }
+
+        internal static async Task<CoverageFixture> CreateAsync()
+        {
+            var fixture = new CoverageFixture();
+            try
+            {
+                var token = TestContext.CurrentContext.CancellationToken;
+                await File.WriteAllTextAsync(fixture.ProjectPath, Project, token);
+                return fixture;
+            }
+            catch
+            {
+                fixture.Dispose();
+                throw;
+            }
         }
 
         internal Task<SetupInitializationResult> InitializeAsync(string verification, string? image)
@@ -227,17 +242,15 @@ public sealed class SetupInitializerCoverageTests
             await File.WriteAllTextAsync(path, content, TestContext.CurrentContext.CancellationToken);
         }
 
-        internal Dictionary<string, string> Snapshot()
+        internal async Task<Dictionary<string, string>> SnapshotAsync()
         {
-            return Directory.EnumerateFileSystemEntries(Root, "*", SearchOption.AllDirectories).ToDictionary(static path =>
+            var token = TestContext.CurrentContext.CancellationToken;
+            var entries = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var path in Directory.EnumerateFileSystemEntries(Root, "*", SearchOption.AllDirectories))
             {
-                ArgumentNullException.ThrowIfNull(path);
-                return path;
-            }, static path =>
-            {
-                ArgumentNullException.ThrowIfNull(path);
-                return Directory.Exists(path) ? "directory" : File.ReadAllText(path);
-            }, StringComparer.Ordinal);
+                entries.Add(path, Directory.Exists(path) ? "directory" : await File.ReadAllTextAsync(path, token));
+            }
+            return entries;
         }
 
         public void Dispose()

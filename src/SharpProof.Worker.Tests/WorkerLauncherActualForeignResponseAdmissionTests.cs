@@ -12,18 +12,18 @@ internal sealed partial class WorkerTests
     {
         const string firstSource = "using SharpProof.Attributes; public static class FirstSubject { public static int Target(int value) { Contract.Ensures(Contract.Result<int>() == value); return value; } }";
         const string otherSource = "using SharpProof.Attributes; public static class OtherSubject { public static int Target(int value) { Contract.Ensures(Contract.Result<int>() == value); return value; } }";
-        using var first = TestProject.Create(firstSource);
-        using var other = TestProject.Create(otherSource);
+        using var first = await TestProject.CreateAsync(firstSource);
+        using var other = await TestProject.CreateAsync(otherSource);
         foreach (var project in ImmutableArray.Create(first, other))
         {
-            var compilation = project.CreateCompilation();
+            var compilation = await project.CreateCompilationAsync();
             TestCompilation.AssertNoErrors(compilation);
             using var image = new MemoryStream();
             var emitted = compilation.Emit(image);
             Assert.That(emitted.Success, Is.True, string.Join("\n", emitted.Diagnostics));
         }
-        var request = first.CreateRequest(cacheEnabled: false);
-        var otherRequest = other.CreateRequest(cacheEnabled: false);
+        var request = await first.CreateRequestAsync(cacheEnabled: false);
+        var otherRequest = await other.CreateRequestAsync(cacheEnabled: false);
         var originalRequestJson = WorkerProtocolJson.SerializeRequest(request);
         var originalManifestPath = request.CompilerManifest.Path;
         var artifactBytes = (await File.ReadAllBytesAsync(originalManifestPath)).ToImmutableArray();

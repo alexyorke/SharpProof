@@ -17,7 +17,7 @@ public sealed class ProjectDoctorTests
     {
         ArgumentNullException.ThrowIfNull(profile);
         ArgumentNullException.ThrowIfNull(verify);
-        using var fixture = new DoctorFixture();
+        using var fixture = await DoctorFixture.CreateAsync();
         fixture.Properties["SharpProofProfile"] = profile;
         fixture.Properties["SharpProofVerify"] = verify;
         Assert.That(await fixture.RunAsync(null), Is.Zero, fixture.Output.ToString());
@@ -37,7 +37,7 @@ public sealed class ProjectDoctorTests
         ArgumentNullException.ThrowIfNull(profile);
         ArgumentNullException.ThrowIfNull(verify);
         ArgumentNullException.ThrowIfNull(expected);
-        using var fixture = new DoctorFixture();
+        using var fixture = await DoctorFixture.CreateAsync();
         fixture.Properties["SharpProofProfile"] = profile;
         fixture.Properties["SharpProofVerify"] = verify;
         Assert.That(await fixture.RunAsync("portable"), Is.EqualTo(1));
@@ -55,7 +55,7 @@ public sealed class ProjectDoctorTests
         ArgumentNullException.ThrowIfNull(profile);
         ArgumentNullException.ThrowIfNull(verify);
         ArgumentNullException.ThrowIfNull(sdk);
-        using var fixture = new DoctorFixture();
+        using var fixture = await DoctorFixture.CreateAsync();
         fixture.Properties["SharpProofProfile"] = profile;
         fixture.Properties["SharpProofVerify"] = verify;
         fixture.Properties["NETCoreSdkVersion"] = sdk;
@@ -67,7 +67,7 @@ public sealed class ProjectDoctorTests
     public async Task ReservedContractSymbolRejectsWhitespaceAndCommaSeparators(string constants)
     {
         ArgumentNullException.ThrowIfNull(constants);
-        using var fixture = new DoctorFixture();
+        using var fixture = await DoctorFixture.CreateAsync();
         fixture.Properties["DefineConstants"] = constants;
         Assert.That(await fixture.RunAsync("portable"), Is.EqualTo(1));
         Assert.That(fixture.Output.ToString(), Does.Contain("FAIL Static contract configuration"));
@@ -77,7 +77,7 @@ public sealed class ProjectDoctorTests
     [TestCase(true)]
     public async Task ResolvedGraphRequiresEveryPackageAndOneVersion(bool mismatch)
     {
-        using var fixture = new DoctorFixture();
+        using var fixture = await DoctorFixture.CreateAsync();
         if (mismatch)
         {
             fixture.Libraries.Remove("SharpProof.Verifier/1.2.3");
@@ -87,7 +87,7 @@ public sealed class ProjectDoctorTests
         {
             fixture.Libraries.Remove("SharpProof.Attributes/1.2.3");
         }
-        fixture.WriteAssets();
+        await fixture.WriteAssetsAsync();
         Assert.That(await fixture.RunAsync("portable"), Is.EqualTo(1));
         Assert.That(fixture.Output.ToString(), Does.Contain("FAIL Resolved package compatibility"));
     }
@@ -95,7 +95,7 @@ public sealed class ProjectDoctorTests
     [Test]
     public async Task ContainerModeRequiresVerificationToBeActive()
     {
-        using var fixture = new DoctorFixture();
+        using var fixture = await DoctorFixture.CreateAsync();
         Assert.That(await fixture.RunAsync("container"), Is.EqualTo(1));
         Assert.That(fixture.Output.ToString(), Does.Contain("FAIL Verification activation"));
     }
@@ -103,7 +103,7 @@ public sealed class ProjectDoctorTests
     [Test]
     public async Task MalformedDigestCannotTriggerImageInspection()
     {
-        using var fixture = new DoctorFixture();
+        using var fixture = await DoctorFixture.CreateAsync();
         fixture.Properties["SharpProofVerify"] = "true";
         fixture.Image = "ghcr.io/alexyorke/sharpproof@sha256:";
         Assert.That(await fixture.RunAsync("container"), Is.EqualTo(1));
@@ -118,7 +118,7 @@ public sealed class ProjectDoctorTests
     {
         ArgumentNullException.ThrowIfNull(version);
         ArgumentNullException.ThrowIfNull(architecture);
-        using var fixture = new DoctorFixture();
+        using var fixture = await DoctorFixture.CreateAsync();
         fixture.Properties["SharpProofVerify"] = "true";
         fixture.ImageVersion = version;
         fixture.ImageArchitecture = architecture;
@@ -130,7 +130,7 @@ public sealed class ProjectDoctorTests
     [Test]
     public async Task MissingPackageEvidenceCannotMatchNullImageVersion()
     {
-        using var fixture = new DoctorFixture();
+        using var fixture = await DoctorFixture.CreateAsync();
         fixture.Properties["SharpProofVerify"] = "true";
         fixture.ImageVersion = null;
         File.Delete(fixture.Properties["ProjectAssetsFile"]);
@@ -141,7 +141,7 @@ public sealed class ProjectDoctorTests
     [Test]
     public async Task ContainerMarkerDoesNotClaimContractQualification()
     {
-        using var fixture = new DoctorFixture();
+        using var fixture = await DoctorFixture.CreateAsync();
         fixture.Properties["SharpProofVerify"] = "true";
         Assert.That(await fixture.RunAsync("container", containerMarkerAvailable: true), Is.Zero, fixture.Output.ToString());
         Assert.That(fixture.Output.ToString(), Does.Contain("WARN Container marker available").And.Not.Contain("PASS Canonical container"));
@@ -186,7 +186,7 @@ public sealed class ProjectDoctorTests
     {
         if (!OperatingSystem.IsLinux())
         { Assert.Ignore("The process workflow runs in the canonical Linux container."); }
-        using var fixture = new DoctorFixture();
+        using var fixture = await DoctorFixture.CreateAsync();
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.CurrentContext.CancellationToken);
         cancellation.CancelAfter(TimeSpan.FromSeconds(1));
         await Assert.ThatAsync(async () =>
@@ -211,7 +211,7 @@ public sealed class ProjectDoctorTests
     public async Task FeatureSelectionFollowsTheConsumerContract(string features, int expected)
     {
         ArgumentNullException.ThrowIfNull(features);
-        using var fixture = new DoctorFixture();
+        using var fixture = await DoctorFixture.CreateAsync();
         fixture.Properties["SharpProofFeatures"] = features;
         Assert.That(await fixture.RunAsync("portable"), Is.EqualTo(expected), fixture.Output.ToString());
     }
@@ -223,7 +223,7 @@ public sealed class ProjectDoctorTests
     public async Task ActiveVerificationValidatesPolicyWithoutInvokingNativeCode(string policy, int expected)
     {
         ArgumentNullException.ThrowIfNull(policy);
-        using var fixture = new DoctorFixture();
+        using var fixture = await DoctorFixture.CreateAsync();
         fixture.Properties["SharpProofVerify"] = "true";
         fixture.Properties["SharpProofVerifyPolicy"] = policy;
         Assert.That(await fixture.RunAsync(null), Is.EqualTo(expected), fixture.Output.ToString());
@@ -238,7 +238,7 @@ public sealed class ProjectDoctorTests
     public async Task ActiveVerificationValidatesAssumptionPolicy(string policy, int expected)
     {
         ArgumentNullException.ThrowIfNull(policy);
-        using var fixture = new DoctorFixture();
+        using var fixture = await DoctorFixture.CreateAsync();
         fixture.Properties["SharpProofVerify"] = "true";
         fixture.Properties["SharpProofAssumptionPolicy"] = policy;
         Assert.That(await fixture.RunAsync(null), Is.EqualTo(expected), fixture.Output.ToString());
@@ -250,7 +250,7 @@ public sealed class ProjectDoctorTests
     [Test]
     public async Task InactiveVerificationDoesNotRejectAnUnusedAssumptionPolicy()
     {
-        using var fixture = new DoctorFixture();
+        using var fixture = await DoctorFixture.CreateAsync();
         fixture.Properties["SharpProofAssumptionPolicy"] = "unused";
         Assert.That(await fixture.RunAsync(null), Is.Zero, fixture.Output.ToString());
         Assert.That(fixture.Output.ToString(), Does.Not.Contain("Assumption policy"));
@@ -259,7 +259,7 @@ public sealed class ProjectDoctorTests
     [Test]
     public async Task DisabledProfileDoesNotRequireAnAnalyzerSdkOrNativeHost()
     {
-        using var fixture = new DoctorFixture();
+        using var fixture = await DoctorFixture.CreateAsync();
         fixture.Properties["SharpProofProfile"] = " OFF ";
         fixture.Properties["SharpProofVerify"] = "true";
         fixture.Properties["NETCoreSdkVersion"] = "not-an-sdk-version";
@@ -271,7 +271,7 @@ public sealed class ProjectDoctorTests
     [Test]
     public async Task DisabledProfileCannotActivateContainerProof()
     {
-        using var fixture = new DoctorFixture();
+        using var fixture = await DoctorFixture.CreateAsync();
         fixture.Properties["SharpProofProfile"] = "off";
         fixture.Properties["SharpProofVerify"] = "true";
         Assert.That(await fixture.RunAsync("container"), Is.EqualTo(1));
@@ -281,7 +281,7 @@ public sealed class ProjectDoctorTests
     [Test]
     public async Task MalformedSdkVersionFailsTheCompilerCheck()
     {
-        using var fixture = new DoctorFixture();
+        using var fixture = await DoctorFixture.CreateAsync();
         fixture.Properties["NETCoreSdkVersion"] = "not-an-sdk-version";
         Assert.That(await fixture.RunAsync("portable"), Is.EqualTo(1));
         Assert.That(fixture.Output.ToString(), Does.Contain("FAIL Compiler SDK"));
@@ -290,18 +290,18 @@ public sealed class ProjectDoctorTests
     [Test]
     public async Task CompatibilityVerifierReferenceCanSupplyItsTransitiveAttributes()
     {
-        using var fixture = new DoctorFixture();
+        using var fixture = await DoctorFixture.CreateAsync();
         fixture.ReferenceIds.Clear();
         fixture.ReferenceIds.Add("SharpProof.Verifier");
         fixture.Libraries.Remove("SharpProof/1.2.3");
-        fixture.WriteAssets();
+        await fixture.WriteAssetsAsync();
         Assert.That(await fixture.RunAsync("portable"), Is.Zero, fixture.Output.ToString());
     }
 
     [Test]
     public async Task AttributesAloneDoNotClaimAnalyzerInstallation()
     {
-        using var fixture = new DoctorFixture();
+        using var fixture = await DoctorFixture.CreateAsync();
         fixture.ReferenceIds.Clear();
         fixture.ReferenceIds.Add("SharpProof.Attributes");
         Assert.That(await fixture.RunAsync("portable"), Is.EqualTo(1));
@@ -313,9 +313,9 @@ public sealed class ProjectDoctorTests
     public async Task DirectFacadeRequiresItsOwnAndVerifierRestoreEvidence(string removed)
     {
         ArgumentNullException.ThrowIfNull(removed);
-        using var fixture = new DoctorFixture();
+        using var fixture = await DoctorFixture.CreateAsync();
         fixture.Libraries.Remove(removed);
-        fixture.WriteAssets();
+        await fixture.WriteAssetsAsync();
         Assert.That(await fixture.RunAsync("portable"), Is.EqualTo(1));
         Assert.That(fixture.Output.ToString(), Does.Contain("FAIL Resolved package compatibility"));
     }
@@ -323,7 +323,7 @@ public sealed class ProjectDoctorTests
     [Test]
     public async Task GraphIgnoresUnrelatedAndProjectLibrariesAndMatchesPackageIdsWithoutCase()
     {
-        using var fixture = new DoctorFixture();
+        using var fixture = await DoctorFixture.CreateAsync();
         fixture.Libraries.Clear();
         fixture.Libraries.Add("sharpproof/1.2.3", new { type = "package" });
         fixture.Libraries.Add("sharpproof.attributes/1.2.3", new { type = "package" });
@@ -331,19 +331,19 @@ public sealed class ProjectDoctorTests
         fixture.Libraries.Add("SharpProof.Verifier/9.9.9", new { type = "project" });
         fixture.Libraries.Add("Unrelated/2.0.0", new { type = "package" });
         fixture.Libraries.Add("NoVersionSeparator", new { type = "project" });
-        fixture.WriteAssets();
+        await fixture.WriteAssetsAsync();
         Assert.That(await fixture.RunAsync("portable"), Is.Zero, fixture.Output.ToString());
     }
 
     [Test]
     public async Task BlankResolvedVersionIsNotCompatibleEvidence()
     {
-        using var fixture = new DoctorFixture();
+        using var fixture = await DoctorFixture.CreateAsync();
         fixture.Libraries.Clear();
         fixture.Libraries.Add("SharpProof/", new { type = "package" });
         fixture.Libraries.Add("SharpProof.Attributes/", new { type = "package" });
         fixture.Libraries.Add("SharpProof.Verifier/", new { type = "package" });
-        fixture.WriteAssets();
+        await fixture.WriteAssetsAsync();
         Assert.That(await fixture.RunAsync("portable"), Is.EqualTo(1));
         Assert.That(fixture.Output.ToString(), Does.Contain("FAIL Resolved package compatibility"));
     }
@@ -351,7 +351,7 @@ public sealed class ProjectDoctorTests
     [Test]
     public async Task OuterBuildUsesTheReferencesOfEveryInnerFramework()
     {
-        using var fixture = new DoctorFixture();
+        using var fixture = await DoctorFixture.CreateAsync();
         fixture.Properties["TargetFramework"] = string.Empty;
         fixture.Properties["TargetFrameworks"] = "net9.0;net10.0";
         fixture.ReferenceIds.Clear();
@@ -374,7 +374,7 @@ public sealed class ProjectDoctorTests
     [Test]
     public async Task RelativeAssetsAreResolvedFromTheProjectAndMultitargetingRemainsAWarning()
     {
-        using var fixture = new DoctorFixture();
+        using var fixture = await DoctorFixture.CreateAsync();
         fixture.Properties["ProjectAssetsFile"] = "project.assets.json";
         fixture.Properties["TargetFrameworks"] = "net9.0;net10.0";
         Assert.That(await fixture.RunAsync("portable"), Is.Zero, fixture.Output.ToString());
@@ -384,7 +384,7 @@ public sealed class ProjectDoctorTests
     [Test]
     public async Task NullOptionalPropertyValuesRemainEmptyInsteadOfCrashing()
     {
-        using var fixture = new DoctorFixture();
+        using var fixture = await DoctorFixture.CreateAsync();
         var evaluation = JsonNode.Parse(fixture.EvaluationJson)!.AsObject();
         evaluation["Properties"]!["DefineConstants"] = null;
         evaluation["Properties"]!["TargetFrameworks"] = null;
@@ -395,7 +395,7 @@ public sealed class ProjectDoctorTests
     [Test]
     public async Task EvaluationFailureDoesNotParseOrRevealItsDiagnosticOutput()
     {
-        using var fixture = new DoctorFixture();
+        using var fixture = await DoctorFixture.CreateAsync();
         fixture.Responses.Add("msbuild", (1, "synthetic-private-evaluation-detail"));
         Assert.That(await fixture.RunAsync("portable"), Is.EqualTo(1));
         Assert.That(fixture.Output.ToString(), Does.Contain("FAIL Project evaluation").And.Not.Contain("synthetic-private"));
@@ -407,7 +407,7 @@ public sealed class ProjectDoctorTests
     public async Task InvalidEvaluatedMetadataReportsAnInspectionFailure(string metadata)
     {
         ArgumentNullException.ThrowIfNull(metadata);
-        using var fixture = new DoctorFixture();
+        using var fixture = await DoctorFixture.CreateAsync();
         fixture.Responses.Add("msbuild", (0, metadata));
         Assert.That(await fixture.RunAsync("portable"), Is.EqualTo(1));
         Assert.That(fixture.Output.ToString(), Does.Contain("FAIL Setup inspection"));
@@ -419,7 +419,7 @@ public sealed class ProjectDoctorTests
     public async Task InvalidRestoreMetadataReportsAnInspectionFailure(string metadata)
     {
         ArgumentNullException.ThrowIfNull(metadata);
-        using var fixture = new DoctorFixture();
+        using var fixture = await DoctorFixture.CreateAsync();
         await File.WriteAllTextAsync(fixture.Properties["ProjectAssetsFile"], metadata, TestContext.CurrentContext.CancellationToken);
         Assert.That(await fixture.RunAsync("portable"), Is.EqualTo(1));
         Assert.That(fixture.Output.ToString(), Does.Contain("FAIL Setup inspection"));
@@ -434,7 +434,7 @@ public sealed class ProjectDoctorTests
     public async Task ExpectedInspectionFailuresDoNotExposeExceptionDetails(string kind)
     {
         ArgumentNullException.ThrowIfNull(kind);
-        using var fixture = new DoctorFixture();
+        using var fixture = await DoctorFixture.CreateAsync();
         const string detail = "synthetic-private-runner-detail";
         if (kind == "index")
         {
@@ -466,7 +466,7 @@ public sealed class ProjectDoctorTests
     public async Task DockerMustBeAnAvailableLinuxEngine(int exitCode, string engine)
     {
         ArgumentNullException.ThrowIfNull(engine);
-        using var fixture = new DoctorFixture();
+        using var fixture = await DoctorFixture.CreateAsync();
         fixture.Properties["SharpProofVerify"] = "true";
         fixture.Responses.Add("info", (exitCode, engine));
         Assert.That(await fixture.RunAsync("container"), Is.EqualTo(1));
@@ -476,7 +476,7 @@ public sealed class ProjectDoctorTests
     [Test]
     public async Task FailedComposeConfigurationDoesNotInspectOrPullAnImage()
     {
-        using var fixture = new DoctorFixture();
+        using var fixture = await DoctorFixture.CreateAsync();
         fixture.Properties["SharpProofVerify"] = "true";
         fixture.Responses.Add("compose", (1, "synthetic-private-compose-detail"));
         Assert.That(await fixture.RunAsync("container"), Is.EqualTo(1));
@@ -487,7 +487,7 @@ public sealed class ProjectDoctorTests
     [Test]
     public async Task MissingLocalImageRequiresAnExplicitPullOutsideDoctor()
     {
-        using var fixture = new DoctorFixture();
+        using var fixture = await DoctorFixture.CreateAsync();
         fixture.Properties["SharpProofVerify"] = "true";
         fixture.Responses.Add("image", (1, "synthetic-private-inspect-detail"));
         Assert.That(await fixture.RunAsync("container"), Is.EqualTo(1));
@@ -502,7 +502,7 @@ public sealed class ProjectDoctorTests
     public async Task UnusableComposeServiceNeverTriggersImageInspection(string kind)
     {
         ArgumentNullException.ThrowIfNull(kind);
-        using var fixture = new DoctorFixture();
+        using var fixture = await DoctorFixture.CreateAsync();
         fixture.Properties["SharpProofVerify"] = "true";
         var image = JsonSerializer.Serialize(fixture.Image);
         var metadata = kind switch
@@ -525,7 +525,7 @@ public sealed class ProjectDoctorTests
     public async Task IncompleteOrWrongPlatformImageMetadataCannotPass(string metadata)
     {
         ArgumentNullException.ThrowIfNull(metadata);
-        using var fixture = new DoctorFixture();
+        using var fixture = await DoctorFixture.CreateAsync();
         fixture.Properties["SharpProofVerify"] = "true";
         fixture.Responses.Add("image", (0, metadata));
         Assert.That(await fixture.RunAsync("container"), Is.EqualTo(1));
@@ -559,7 +559,7 @@ public sealed class ProjectDoctorTests
     [Test]
     public async Task ProjectDoctorRejectsInvalidArgumentsBeforeStartingTheRunner()
     {
-        using var fixture = new DoctorFixture();
+        using var fixture = await DoctorFixture.CreateAsync();
         await Assert.ThatAsync(async () => _ = await fixture.RunAsync("unsupported"),
             Throws.TypeOf<ArgumentException>());
         await Assert.ThatAsync(async () => _ = await SetupDoctor.RunAsync(
@@ -591,7 +591,7 @@ public sealed class ProjectDoctorTests
     [Test]
     public async Task AlreadyCanceledProjectDoctorDoesNotInvokeTheRunner()
     {
-        using var fixture = new DoctorFixture();
+        using var fixture = await DoctorFixture.CreateAsync();
         using var cancellation = new CancellationTokenSource();
         cancellation.Cancel();
         await Assert.ThatAsync(async () => _ = await SetupDoctor.RunAsync(
@@ -604,7 +604,7 @@ public sealed class ProjectDoctorTests
     [Test]
     public async Task RunnerCancellationIsNotConvertedToAnInspectionFailure()
     {
-        using var fixture = new DoctorFixture();
+        using var fixture = await DoctorFixture.CreateAsync();
         fixture.RunnerFailure = new OperationCanceledException(TestContext.CurrentContext.CancellationToken);
         await Assert.ThatAsync(async () => _ = await fixture.RunAsync("portable"),
             Throws.TypeOf<OperationCanceledException>());
@@ -642,10 +642,9 @@ public sealed class ProjectDoctorTests
         internal string? ImageVersion { get; set; } = "1.2.3";
         internal string ImageArchitecture { get; set; } = "amd64";
 
-        internal DoctorFixture()
+        private DoctorFixture()
         {
             Directory.CreateDirectory(DirectoryPath);
-            File.WriteAllText(Path.Combine(DirectoryPath, "Consumer.csproj"), "<Project Sdk=\"Microsoft.NET.Sdk\" />");
             Properties.Add("NETCoreSdkVersion", "10.0.405");
             Properties.Add("SharpProofProfile", "advisory");
             Properties.Add("SharpProofFeatures", "all");
@@ -656,12 +655,28 @@ public sealed class ProjectDoctorTests
             Properties.Add("ProjectAssetsFile", Path.Combine(DirectoryPath, "project.assets.json"));
             Properties.Add("TargetFramework", "net10.0");
             Properties.Add("TargetFrameworks", string.Empty);
-            WriteAssets();
         }
 
-        internal void WriteAssets()
+        internal static async Task<DoctorFixture> CreateAsync()
         {
-            File.WriteAllText(Properties["ProjectAssetsFile"], JsonSerializer.Serialize(new { libraries = Libraries }));
+            var fixture = new DoctorFixture();
+            try
+            {
+                await File.WriteAllTextAsync(Path.Combine(fixture.DirectoryPath, "Consumer.csproj"), "<Project Sdk=\"Microsoft.NET.Sdk\" />", TestContext.CurrentContext.CancellationToken);
+                await fixture.WriteAssetsAsync();
+                return fixture;
+            }
+            catch
+            {
+                fixture.Dispose();
+                throw;
+            }
+        }
+
+        internal Task WriteAssetsAsync()
+        {
+            return File.WriteAllTextAsync(Properties["ProjectAssetsFile"],
+                JsonSerializer.Serialize(new { libraries = Libraries }), TestContext.CurrentContext.CancellationToken);
         }
 
         internal Task<int> RunAsync(string? verification, bool containerMarkerAvailable = false)

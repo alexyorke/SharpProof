@@ -306,10 +306,10 @@ public sealed class CompilerTotalCallableArtifactTests
     [TestCase("markers")]
     [TestCase("null-markers")]
     [TestCase("owner")]
-    public void ShadowDecoderRejectsClaimedMetadataAndMalformedMarkers(string mutation)
+    public async Task ShadowDecoderRejectsClaimedMetadataAndMalformedMarkers(string mutation)
     {
         System.ArgumentNullException.ThrowIfNull(mutation);
-        var (ownerId, dto) = CreateShadowBodyArtifact();
+        var (ownerId, dto) = await CreateShadowBodyArtifactAsync();
         switch (mutation)
         {
             case "clauses":
@@ -357,7 +357,7 @@ public sealed class CompilerTotalCallableArtifactTests
     public async Task ShadowDecoderDetachesOwnedGraphFromMutablePayload()
     {
         SharpProof.Host.ContainerNativeLibrary.InstallZ3ResolverRequired(typeof(Microsoft.Z3.Context).Assembly);
-        var (ownerId, dto) = CreateShadowBodyArtifact();
+        var (ownerId, dto) = await CreateShadowBodyArtifactAsync();
         var decoded = CompilerTotalCallableArtifactCodec.DecodeShadowBody(ownerId, dto, TestContext.CurrentContext.CancellationToken);
         var candidate = PassiveCallableArtifactAdapter.EnrollShadow(decoded);
         Assert.That(PassiveCallableVcBuilder.TryBuild(candidate, out var plan, out var reason, cancellationToken: TestContext.CurrentContext.CancellationToken), Is.True, reason.ToString());
@@ -388,9 +388,9 @@ public sealed class CompilerTotalCallableArtifactTests
             CompilerTotalCallableArtifactCodec.DecodeShadowBody(ownerId, dto, TestContext.CurrentContext.CancellationToken)));
     }
 
-    private static (string OwnerId, CompilerTotalCallableArtifact Artifact) CreateShadowBodyArtifact()
+    private static async Task<(string OwnerId, CompilerTotalCallableArtifact Artifact)> CreateShadowBodyArtifactAsync()
     {
-        var artifact = CreateArtifact(GoldenTest.Load("worker", "reachable-call-precondition-artifact").Source);
+        var artifact = CreateArtifact((await GoldenTest.LoadAsync("worker", "reachable-call-precondition-artifact")).Source);
         var callable = artifact.Callables.Single(static owner => owner.Total is { Clauses.Length: 0, CallPreconditions.Length: 2 });
         // A shadow body has no manifest, so it cannot own a claim.
         var total = callable.Total! with { CallPreconditions = [.. callable.Total!.CallPreconditions.Select(static row => row with { ClaimId = null })] };
@@ -541,9 +541,9 @@ public sealed class CompilerTotalCallableArtifactTests
     [TestCase("callee")]
     [TestCase("ordinal")]
     [TestCase("site")]
-    public void CoherentCallPreconditionMutationsAreRejected(string mutation)
+    public async Task CoherentCallPreconditionMutationsAreRejected(string mutation)
     {
-        var artifact = CreateArtifact(GoldenTest.Load("worker", "reachable-call-precondition-artifact").Source);
+        var artifact = CreateArtifact((await GoldenTest.LoadAsync("worker", "reachable-call-precondition-artifact")).Source);
         CompilerManifestArtifactJson.DeserializePrepared(CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken), out var prepared, cancellationToken: TestContext.CurrentContext.CancellationToken);
         var original = prepared.Single(owner => owner.Total?.CallPreconditions.Length == 2).Total!;
         var first = original.CallPreconditions[0];
@@ -580,10 +580,10 @@ public sealed class CompilerTotalCallableArtifactTests
     [TestCase("site")]
     [TestCase("root")]
     [TestCase("abstraction")]
-    public void MalformedCallPreconditionMetadataIsRejected(string mutation)
+    public async Task MalformedCallPreconditionMetadataIsRejected(string mutation)
     {
         System.ArgumentNullException.ThrowIfNull(mutation);
-        var artifact = CreateArtifact(GoldenTest.Load("worker", "reachable-call-precondition-artifact").Source);
+        var artifact = CreateArtifact((await GoldenTest.LoadAsync("worker", "reachable-call-precondition-artifact")).Source);
         CompilerManifestArtifactJson.DeserializePrepared(CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken), out _, cancellationToken: TestContext.CurrentContext.CancellationToken);
         var total = artifact.Callables.Single(callable => callable.Total?.CallPreconditions.Length == 2).Total!;
         var row = total.CallPreconditions[0];

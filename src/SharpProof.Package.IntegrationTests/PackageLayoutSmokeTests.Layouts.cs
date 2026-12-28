@@ -25,7 +25,7 @@ public sealed partial class PackageLayoutSmokeTests
         var feed = await PackagedProductFeed.GetAsync();
 
         VerifyPackageGraph(feed);
-        VerifyPackageLayouts(feed);
+        await VerifyPackageLayoutsAsync(feed);
     }
 
     [Test]
@@ -57,7 +57,7 @@ public sealed partial class PackageLayoutSmokeTests
     {
         var feed = await PackagedProductFeed.GetAsync();
         using var workspace = PackageWorkspace.Create();
-        workspace.WriteRuntimeAssetIsolationConsumer(feed.Version);
+        await workspace.WriteRuntimeAssetIsolationConsumerAsync(feed.Version);
         var restore = await BuildOkAsync(RestoreConsumerAsync(workspace, feed));
 
         var assetsPath = Path.Combine(
@@ -251,7 +251,7 @@ public sealed partial class PackageLayoutSmokeTests
     {
         var feed = await PackagedProductFeed.GetAsync();
         using var workspace = PackageWorkspace.Create();
-        workspace.WriteConsumer(feed.Version, PackagedProductFeed.MainPackageId);
+        await workspace.WriteConsumerAsync(feed.Version, PackagedProductFeed.MainPackageId);
         var restore = await BuildOkAsync(RestoreConsumerAsync(workspace, feed));
 
         var unsupportedCompiler = await RunDotNetAsync(
@@ -415,7 +415,7 @@ public sealed partial class PackageLayoutSmokeTests
             Assert.That(foundRefutedAllocation, Is.True);
         }
 
-        workspace.WritePassingVerifierConsumer(feed.Version, PackagedProductFeed.MainPackageId);
+        await workspace.WritePassingVerifierConsumerAsync(feed.Version, PackagedProductFeed.MainPackageId);
         File.Delete(workspace.ResultPath);
         var strict = await RunDotNetAsync(
             workspace.ConsumerDirectory,
@@ -439,7 +439,7 @@ public sealed partial class PackageLayoutSmokeTests
         var feed = await PackagedProductFeed.GetAsync();
         using var workspace = PackageWorkspace.Create();
         using var nativeCache = new TempDirectory("sharpproof-native-br-cache-");
-        workspace.WritePassingVerifierConsumer(feed.Version, PackagedProductFeed.MainPackageId);
+        await workspace.WritePassingVerifierConsumerAsync(feed.Version, PackagedProductFeed.MainPackageId);
         _ = await BuildOkAsync(RestoreConsumerAsync(workspace, feed));
 
         var startInfo = ProcessRunner.CreateStartInfo(

@@ -141,7 +141,7 @@ public sealed class NullableReceiverOrderTests
     private static async Task<WorkerClaimResult> ResultAsync(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
-        using var project = new ShadowTestProject(Source(member));
+        using var project = await ShadowTestProject.CreateAsync(Source(member));
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete),

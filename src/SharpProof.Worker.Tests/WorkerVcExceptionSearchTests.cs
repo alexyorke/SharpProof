@@ -119,7 +119,7 @@ public sealed class WorkerVcExceptionSearchTests
     public async Task NativeDecodedSearchAndUnwindPreserveProofReplayAndCache(string kind)
     {
         System.ArgumentNullException.ThrowIfNull(kind);
-        using var project = new ShadowTestProject(Source(kind), cacheEnabled: true);
+        using var project = await ShadowTestProject.CreateAsync(Source(kind), cacheEnabled: true);
         var preparation = project.Snapshot.Callables.Single();
         Assert.That(preparation.Total, Is.Not.Null, kind);
         Assert.That(PassiveCallableVcBuilder.TryBuild(PassiveCallableArtifactAdapter.Enroll(preparation)!, out var plan, out var failure, cancellationToken: TestContext.CurrentContext.CancellationToken),
@@ -215,8 +215,8 @@ public sealed class WorkerVcExceptionSearchTests
     [Test]
     public async Task HistoricalNestedFinallyPostStateDiffersFromCapturedReturn()
     {
-        var fixture = GoldenTest.Load("worker", "vc-shadow-regions");
-        using var project = new ShadowTestProject(fixture.Source, cacheEnabled: true);
+        var fixture = await GoldenTest.LoadAsync("worker", "vc-shadow-regions");
+        using var project = await ShadowTestProject.CreateAsync(fixture.Source, cacheEnabled: true);
         var preparation = project.Snapshot.Callables.Single(callable => callable.Entry.CallableId.Contains("GNestedFinallyClosed", StringComparison.Ordinal));
         Assert.That(PassiveCallableVcBuilder.TryBuild(PassiveCallableArtifactAdapter.Enroll(preparation)!, out var plan, out var reason, cancellationToken: TestContext.CurrentContext.CancellationToken), Is.True, reason.ToString());
         using var solver = new PassiveCallableSolver(plan!);
@@ -251,7 +251,7 @@ public sealed class WorkerVcExceptionSearchTests
                 } finally { x = 9; } } finally { x = 11; }
             } }
             """;
-        using var project = new ShadowTestProject(source);
+        using var project = await ShadowTestProject.CreateAsync(source);
         var preparation = project.Snapshot.Callables.Single();
         var total = preparation.Total!;
         Assert.That(total, Is.Not.Null);

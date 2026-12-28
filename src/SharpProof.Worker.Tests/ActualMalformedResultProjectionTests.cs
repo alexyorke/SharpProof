@@ -12,8 +12,8 @@ public sealed class ActualMalformedResultProjectionTests
     [Test]
     public async Task MalformedProjectionUsesActualTargetBindingsAndActualForeignResponseValidation()
     {
-        using var first = CreateProject("FirstSubject", "ActualMalformedProjectionFirst");
-        using var other = CreateProject("OtherSubject", "ActualMalformedProjectionOther");
+        using var first = await CreateProjectAsync("FirstSubject", "ActualMalformedProjectionFirst");
+        using var other = await CreateProjectAsync("OtherSubject", "ActualMalformedProjectionOther");
         using var firstWorker = SharpProofWorker.Create(first.Request.Budgets);
         using var otherWorker = SharpProofWorker.Create(other.Request.Budgets);
         var actual = await firstWorker.VerifyAsync(first.Request, first.Snapshot, TestContext.CurrentContext.CancellationToken);
@@ -73,7 +73,7 @@ public sealed class ActualMalformedResultProjectionTests
         // This exercises the maintained projection API; it does not claim the outer worker guard executed.
     }
 
-    private static ShadowTestProject CreateProject(string typeName, string assemblyName)
+    private static async Task<ShadowTestProject> CreateProjectAsync(string typeName, string assemblyName)
     {
         System.ArgumentNullException.ThrowIfNull(assemblyName);
         System.ArgumentNullException.ThrowIfNull(typeName);
@@ -86,7 +86,7 @@ public sealed class ActualMalformedResultProjectionTests
         Assert.That(emitted.Success, Is.True, string.Join("\n", emitted.Diagnostics));
         var artifact = CompilerManifestArtifactProducer.Create(compilation, "/project", "net9.0", WorkerFeatureSet.All,
             new ClaimManifestBuilder(compilation).Build(), WorkerBudgets.DefaultMaximumExpressionDepth, TestContext.CurrentContext.CancellationToken);
-        var project = new ShadowTestProject(artifact, cacheEnabled: false);
+        var project = await ShadowTestProject.CreateAsync(artifact, cacheEnabled: false);
         artifact = project.Artifact;
         Assert.That(project.Request.Budgets.QueryRlimit, Is.EqualTo(3_000_000));
         Assert.That(project.Request.Budgets.MethodRlimit, Is.EqualTo(20_000_000));

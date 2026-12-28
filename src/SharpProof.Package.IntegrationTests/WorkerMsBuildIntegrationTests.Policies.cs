@@ -20,7 +20,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     public async Task StrictProfileEnablesRequireProvenAndRejectsAssumptionsByDefault()
     {
         RequireContainerWorker();
-        using var project = ConsumerProject.Create(IdentitySource);
+        using var project = await ConsumerProject.CreateAsync(IdentitySource);
         await File.WriteAllTextAsync(
             Path.Combine(project.Root, ".globalconfig"),
             """
@@ -90,7 +90,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
                 "METHOD_SUPPRESSION",
                 scope == "method" ? suppression : string.Empty,
                 StringComparison.Ordinal);
-        using var project = ConsumerProject.Create(source);
+        using var project = await ConsumerProject.CreateAsync(source);
 
         var build = await project.BuildAsync(
             verify: null, [("SharpProofProfile", "strict")]);
@@ -142,7 +142,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     [Test]
     public async Task StrictProfileCannotDisableVerification()
     {
-        using var project = ConsumerProject.Create(IdentitySource);
+        using var project = await ConsumerProject.CreateAsync(IdentitySource);
 
         var build = await project.BuildAsync(
             verify: false, [("SharpProofProfile", "strict")]);
@@ -160,7 +160,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
         bool checkOverflowUnderflow)
     {
         RequireContainerWorker();
-        using var project = ConsumerProject.CreateConfigured(
+        using var project = await ConsumerProject.CreateConfiguredAsync(
             """
             using SharpProof.Attributes;
 
@@ -198,7 +198,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     public async Task UncheckedIntIncrementOverflowProducesReplayedRefutation()
     {
         RequireContainerWorker();
-        using var project = ConsumerProject.CreateConfigured(
+        using var project = await ConsumerProject.CreateConfiguredAsync(
             """
             using SharpProof.Attributes;
 
@@ -232,7 +232,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     public async Task ProjectBodyConfigurationRejectsRetiredMode()
     {
         RequireContainerWorker();
-        using var strict = ConsumerProject.CreateConfigured(
+        using var strict = await ConsumerProject.CreateConfiguredAsync(
             IdentitySource, [("SharpProofProfile", "strict"), ("SharpProofFeatures", "contracts")]);
 
         var strictBuild = await BuildOkAsync(strict.BuildAsync(verify: null, []));
@@ -253,7 +253,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
                 Is.EqualTo(WorkerAssumptionPolicy.Error));
         }
 
-        using var legacy = ConsumerProject.CreateConfigured(
+        using var legacy = await ConsumerProject.CreateConfiguredAsync(
             IdentitySource, [("SharpProofMode", "contracts")]);
         var legacyBuild = await legacy.BuildAsync(verify: true, []);
 
@@ -268,7 +268,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     public async Task UnknownClaimSeverityFollowsVerificationPolicy()
     {
         RequireContainerWorker();
-        using var project = ConsumerProject.Create(
+        using var project = await ConsumerProject.CreateAsync(
             """
             using SharpProof.Attributes;
             public static class Subject {
@@ -282,7 +282,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
         var advisory = await BuildOkAsync(project.BuildAsync(
             verify: true, [("SharpProofVerifyPolicy", "advisory")]));
         Assert.That(advisory.Output, Does.Contain("info SP0047"));
-        var invocationManifest = project.CopyCompilerManifestForInvocation();
+        var invocationManifest = await project.CopyCompilerManifestForInvocationAsync();
 
         var warning = await BuildOkAsync(project.RunVerificationTargetAsync(
 [("_SharpProofCompilerManifestPath", invocationManifest), ("SharpProofVerifyPolicy", "warn-on-unknown")]));
@@ -314,7 +314,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
             "Contract.Ensures(true);\n" +
             "return;\n" +
             "// trailing comment\n";
-        using var project = ConsumerProject.CreateConfigured(
+        using var project = await ConsumerProject.CreateConfiguredAsync(
             source, [("OutputType", "Exe")]);
 
         Assert.That(
@@ -357,7 +357,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     public async Task VerificationPoliciesIgnoreSurroundingWhitespace()
     {
         RequireContainerWorker();
-        using var project = ConsumerProject.Create(IdentitySource);
+        using var project = await ConsumerProject.CreateAsync(IdentitySource);
 
         var build = await BuildOkAsync(project.BuildAsync(
             verify: true, [("SharpProofVerifyPolicy", " Advisory "), ("SharpProofAssumptionPolicy", " Allow ")]));

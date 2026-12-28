@@ -88,7 +88,7 @@ internal sealed class LocalFunctionWorkflowTests
     private static async Task<(WorkerClaimOutcome Outcome, string Reason)> Verify(string body, int result)
     {
         System.ArgumentNullException.ThrowIfNull(body);
-        using var project = new ShadowTestProject("using SharpProof.Attributes; public static class Subject { " +
+        using var project = await ShadowTestProject.CreateAsync("using SharpProof.Attributes; public static class Subject { " +
             "private static int Add(int a, int b) => a + b; " +
             "private static int s_seed; private static int Seed() => s_seed; " +
             "private static int Fall(int n) => n <= 0 ? 0 : Fall(n - 1) + 1; " +

@@ -45,11 +45,11 @@ internal sealed partial class NativeSpecifiedCallTests
     {
         ArgumentNullException.ThrowIfNull(constraints);
         ArgumentNullException.ThrowIfNull(body);
-        using var project = WorkerTests.TestProject.Create("using SharpProof.Attributes; public static class C { " +
+        using var project = await WorkerTests.TestProject.CreateAsync("using SharpProof.Attributes; public static class C { " +
             "public static int Target<T>() " + constraints + " { Contract.Ensures(Contract.Result<int>() == " + result + "); " +
             "var data = new System.Collections.Generic.Dictionary<int, T>(); " + body + " } }");
         project.UseNetCoreReferencePack();
-        var request = project.CreateRequest(cacheEnabled: false, targetFramework: "net9.0");
+        var request = await project.CreateRequestAsync(cacheEnabled: false, targetFramework: "net9.0");
         using var worker = SharpProofWorker.Create(request.Budgets);
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
         Assert.That(response.Errors, Is.Empty);
@@ -67,11 +67,11 @@ internal sealed partial class NativeSpecifiedCallTests
     [TestCase(0, WorkerClaimOutcome.Refuted)]
     public async Task DictionaryOpaqueValueInsertionUpdatesCountWithoutInterpretingTheValue(int result, WorkerClaimOutcome expected)
     {
-        using var project = WorkerTests.TestProject.Create("using SharpProof.Attributes; public static class C { " +
+        using var project = await WorkerTests.TestProject.CreateAsync("using SharpProof.Attributes; public static class C { " +
             "public static int Target<T>(T value) where T : System.IComparable<T> { Contract.Ensures(Contract.Result<int>() == " + result + "); " +
             "var data = new System.Collections.Generic.Dictionary<int, T>(); data.Add(17, value); return data.Count; } }");
         project.UseNetCoreReferencePack();
-        var request = project.CreateRequest(cacheEnabled: false, targetFramework: "net9.0");
+        var request = await project.CreateRequestAsync(cacheEnabled: false, targetFramework: "net9.0");
         using var worker = SharpProofWorker.Create(request.Budgets);
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
         Assert.That(response.Errors, Is.Empty);

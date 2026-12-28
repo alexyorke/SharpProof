@@ -25,7 +25,7 @@ public sealed class NativeMetadataReferenceOwnerTests
     public async Task RealReferenceEntryAndReturnPreserveIdentityAndOwnedRequires(string type, bool isNull, bool guarded)
     {
         System.ArgumentNullException.ThrowIfNull(type);
-        using var subject = new MetadataTestSubject(
+        using var subject = await MetadataTestSubject.CreateAsync(
             $"using SharpProof.Attributes; public static class Library {{ public static {type} Target([NonNull] {type} value) => value; }}",
             $"public static class Subject {{ public static {type} Target({type} value) {{ {(guarded ? "if (value == null) return null;" : "")} return Library.Target(value); }} }}",
             includeSharpProofReference: true);
@@ -73,9 +73,9 @@ public sealed class NativeMetadataReferenceOwnerTests
     }
 
     [Test]
-    public void ReferenceArgumentFaultPreventsCallObservation()
+    public async Task ReferenceArgumentFaultPreventsCallObservation()
     {
-        using var subject = new MetadataTestSubject(
+        using var subject = await MetadataTestSubject.CreateAsync(
             "using SharpProof.Attributes; public static class Library { public static int Target([NonNull] string value) => 7; }",
             "public static class Subject { public static int Target(string value) => Library.Target(value.Length == 0 ? null : value); }",
             includeSharpProofReference: true);
@@ -99,10 +99,10 @@ public sealed class NativeMetadataReferenceOwnerTests
     [TestCase("int[]")]
     [TestCase("dynamic")]
     [TestCase("ValueToken")]
-    public void UnqualifiedReferenceOwnerDomainsRemainExplicitGaps(string type)
+    public async Task UnqualifiedReferenceOwnerDomainsRemainExplicitGaps(string type)
     {
         System.ArgumentNullException.ThrowIfNull(type);
-        using var subject = new MetadataTestSubject(
+        using var subject = await MetadataTestSubject.CreateAsync(
             "using SharpProof.Attributes; public static class Library { public static object Target([NonNull] object value) => value; }",
             $"public struct ValueToken {{ }} public class Subject {{ public static object Target({type} value) => Library.Target(value); }}",
             includeSharpProofReference: true);

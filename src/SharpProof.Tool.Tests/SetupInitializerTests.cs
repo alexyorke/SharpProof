@@ -14,10 +14,10 @@ public sealed class SetupInitializerTests
     public async Task PreviewListsTypedChangesWithoutWritingOrExecutingProjectTargets(string verification)
     {
         ArgumentNullException.ThrowIfNull(verification);
-        using var fixture = new InitFixture();
-        var before = fixture.Snapshot();
+        using var fixture = await InitFixture.CreateAsync();
+        var before = await fixture.SnapshotAsync();
         var result = await fixture.InitializeAsync(verification, false, verification == "container" ? Image : null);
-        Assert.That(fixture.Snapshot(), Is.EqualTo(before));
+        Assert.That(await fixture.SnapshotAsync(), Is.EqualTo(before));
         Assert.That(result.Files, Has.Count.EqualTo(verification == "container" ? 5 : 3));
         Assert.That(result.Files.All(static file => { ArgumentNullException.ThrowIfNull(file); return file.Changed && !file.Written; }), Is.True);
         Assert.That(result.Message, Does.Contain("PREVIEW").And.Contain("Preview only").And.Not.Contain("must-not-run"));
@@ -29,7 +29,7 @@ public sealed class SetupInitializerTests
     [Test]
     public async Task NativeApplySelectsStrictHostVerificationWithoutContainerFiles()
     {
-        using var fixture = new InitFixture();
+        using var fixture = await InitFixture.CreateAsync();
         var result = await fixture.InitializeAsync("native", true, null);
         var project = XDocument.Parse(await File.ReadAllTextAsync(fixture.ProjectPath, TestContext.CurrentContext.CancellationToken));
         Assert.That(project.Descendants("SharpProofProfile").Single().Value, Is.EqualTo("strict"));
@@ -42,7 +42,7 @@ public sealed class SetupInitializerTests
     [Test]
     public async Task PortableApplyPinsFacadePrivateEditorToolAndCredentialFreeFeed()
     {
-        using var fixture = new InitFixture();
+        using var fixture = await InitFixture.CreateAsync();
         var result = await fixture.InitializeAsync("portable", true, null);
         var project = XDocument.Parse(await File.ReadAllTextAsync(fixture.ProjectPath, TestContext.CurrentContext.CancellationToken));
         Assert.That(project.Descendants("SharpProofProfile").Single().Value, Is.EqualTo("advisory"));
@@ -76,11 +76,11 @@ public sealed class SetupInitializerTests
     public async Task RepeatedApplyIsByteStableAndDoesNotRewriteFiles(string verification)
     {
         ArgumentNullException.ThrowIfNull(verification);
-        using var fixture = new InitFixture();
+        using var fixture = await InitFixture.CreateAsync();
         _ = await fixture.InitializeAsync(verification, true, verification == "container" ? Image : null);
-        var before = fixture.Snapshot();
+        var before = await fixture.SnapshotAsync();
         var result = await fixture.InitializeAsync(verification, true, null);
-        Assert.That(fixture.Snapshot(), Is.EqualTo(before));
+        Assert.That(await fixture.SnapshotAsync(), Is.EqualTo(before));
         Assert.That(result.Files.All(static file => { ArgumentNullException.ThrowIfNull(file); return !file.Changed && !file.Written; }), Is.True);
         Assert.That(result.Message, Does.Not.Contain("APPLIED"));
     }
@@ -88,7 +88,7 @@ public sealed class SetupInitializerTests
     [Test]
     public async Task SimpleCentralManagementPinsVersionsWithoutVersionedProjectReferences()
     {
-        using var fixture = new InitFixture();
+        using var fixture = await InitFixture.CreateAsync();
         await fixture.WriteAsync("Directory.Packages.props", "<Project><PropertyGroup><ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally></PropertyGroup><ItemGroup><PackageVersion Include=\"Unrelated\" Version=\"2.3.4\" /></ItemGroup></Project>");
         _ = await fixture.InitializeAsync("portable", true, null);
         var project = XDocument.Parse(await File.ReadAllTextAsync(fixture.ProjectPath, TestContext.CurrentContext.CancellationToken));
@@ -101,15 +101,15 @@ public sealed class SetupInitializerTests
         Assert.That(central.Descendants("PackageVersion"), Is.Not.Empty);
         Assert.That(central.Descendants("PackageVersion").Count(), Is.EqualTo(3));
         Assert.That((string?)central.Descendants("PackageVersion").First().Attribute("Version"), Is.EqualTo("2.3.4"));
-        var before = fixture.Snapshot();
+        var before = await fixture.SnapshotAsync();
         _ = await fixture.InitializeAsync("portable", true, null);
-        Assert.That(fixture.Snapshot(), Is.EqualTo(before));
+        Assert.That(await fixture.SnapshotAsync(), Is.EqualTo(before));
     }
 
     [Test]
     public async Task ExistingUnrelatedXmlAndManifestSettingsSurvive()
     {
-        using var fixture = new InitFixture();
+        using var fixture = await InitFixture.CreateAsync();
         await fixture.WriteAsync("NuGet.Config", "<configuration><!--keep-comment--><packageSources><add key=\"Company\" value=\"https://packages.example.test/v3/index.json\" /></packageSources><config><add key=\"dependencyVersion\" value=\"Highest\" /></config></configuration>");
         await fixture.WriteAsync(".config/dotnet-tools.json", "{\"version\":1,\"isRoot\":false,\"tools\":{\"unrelated.tool\":{\"version\":\"2.0.0\",\"commands\":[\"unrelated\"]}},\"extension\":\"keep-me\"}");
         _ = await fixture.InitializeAsync("portable", true, null);
@@ -130,7 +130,7 @@ public sealed class SetupInitializerTests
     public async Task AmbiguousOrConflictingProjectConfigurationLeavesEveryFileUnchanged(string kind)
     {
         ArgumentNullException.ThrowIfNull(kind);
-        using var fixture = new InitFixture();
+        using var fixture = await InitFixture.CreateAsync();
         var content = kind switch
         {
             "profile" => "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><SharpProofProfile>strict</SharpProofProfile></PropertyGroup></Project>",
@@ -142,10 +142,10 @@ public sealed class SetupInitializerTests
             _ => throw new AssertionException("Unknown fixture.")
         };
         await File.WriteAllTextAsync(fixture.ProjectPath, content, TestContext.CurrentContext.CancellationToken);
-        var before = fixture.Snapshot();
+        var before = await fixture.SnapshotAsync();
         await Assert.ThatAsync(async () => _ = await fixture.InitializeAsync("portable", true, null),
             Throws.TypeOf<InvalidOperationException>());
-        Assert.That(fixture.Snapshot(), Is.EqualTo(before));
+        Assert.That(await fixture.SnapshotAsync(), Is.EqualTo(before));
     }
 
     [TestCase("feed")]
@@ -155,7 +155,7 @@ public sealed class SetupInitializerTests
     public async Task LateConfigurationConflictsFailBeforeProjectOrOtherConfigWrites(string kind)
     {
         ArgumentNullException.ThrowIfNull(kind);
-        using var fixture = new InitFixture();
+        using var fixture = await InitFixture.CreateAsync();
         switch (kind)
         {
             case "feed":
@@ -173,27 +173,27 @@ public sealed class SetupInitializerTests
             default:
                 throw new AssertionException("Unknown fixture.");
         }
-        var before = fixture.Snapshot();
+        var before = await fixture.SnapshotAsync();
         await Assert.ThatAsync(async () => _ = await fixture.InitializeAsync("portable", true, null),
             Throws.TypeOf<InvalidOperationException>());
-        Assert.That(fixture.Snapshot(), Is.EqualTo(before));
+        Assert.That(await fixture.SnapshotAsync(), Is.EqualTo(before));
     }
 
     [Test]
     public async Task DirectoryCollisionFailsWithoutCreatingOtherFiles()
     {
-        using var fixture = new InitFixture();
+        using var fixture = await InitFixture.CreateAsync();
         Directory.CreateDirectory(Path.Combine(fixture.Root, "NuGet.Config"));
-        var before = fixture.Snapshot();
+        var before = await fixture.SnapshotAsync();
         await Assert.ThatAsync(async () => _ = await fixture.InitializeAsync("portable", true, null),
             Throws.TypeOf<InvalidOperationException>());
-        Assert.That(fixture.Snapshot(), Is.EqualTo(before));
+        Assert.That(await fixture.SnapshotAsync(), Is.EqualTo(before));
     }
 
     [Test]
     public async Task ContainerApplyCreatesGuardedIsolatedStarterAndRetainedEvidence()
     {
-        using var fixture = new InitFixture();
+        using var fixture = await InitFixture.CreateAsync();
         _ = await fixture.InitializeAsync("container", true, Image);
         var compose = await File.ReadAllTextAsync(Path.Combine(fixture.Root, "compose.yaml"), TestContext.CurrentContext.CancellationToken);
         Assert.That(compose, Does.Contain(Image).And.Contain("platform: linux/amd64").And.Contain("sharpproof-dotnet:")
@@ -209,7 +209,7 @@ public sealed class SetupInitializerTests
     [Test]
     public async Task CompatibleExistingComposeSuppliesTheImageAndPreservesOtherServices()
     {
-        using var fixture = new InitFixture();
+        using var fixture = await InitFixture.CreateAsync();
         var compose = SetupInitializerContainer.Compose(Image).Replace("volumes:\n  sharpproof-obj:", "  cache:\n    image: unrelated.example.test/cache:1\nvolumes:\n  sharpproof-obj:", StringComparison.Ordinal);
         await fixture.WriteAsync("compose.yaml", compose);
         _ = await fixture.InitializeAsync("container", true, null);
@@ -221,52 +221,52 @@ public sealed class SetupInitializerTests
     [TestCase("ghcr.io/other/sharpproof-preview@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")]
     public async Task MissingOrUnqualifiedContainerPinNeverWrites(string? image)
     {
-        using var fixture = new InitFixture();
-        var before = fixture.Snapshot();
+        using var fixture = await InitFixture.CreateAsync();
+        var before = await fixture.SnapshotAsync();
         await Assert.ThatAsync(async () => _ = await fixture.InitializeAsync("container", true, image),
             Throws.TypeOf<ArgumentException>());
-        Assert.That(fixture.Snapshot(), Is.EqualTo(before));
+        Assert.That(await fixture.SnapshotAsync(), Is.EqualTo(before));
     }
 
     [Test]
     public async Task ConflictingExistingComposeIsNotReplaced()
     {
-        using var fixture = new InitFixture();
+        using var fixture = await InitFixture.CreateAsync();
         await fixture.WriteAsync("compose.yaml", "services:\n  verify:\n    image: arbitrary:latest\n");
-        var before = fixture.Snapshot();
+        var before = await fixture.SnapshotAsync();
         await Assert.ThatAsync(async () => _ = await fixture.InitializeAsync("container", true, Image),
             Throws.TypeOf<InvalidOperationException>());
-        Assert.That(fixture.Snapshot(), Is.EqualTo(before));
+        Assert.That(await fixture.SnapshotAsync(), Is.EqualTo(before));
     }
 
     [Test]
     public async Task ImportingCentralVersionsAreRejectedWithoutWrites()
     {
-        using var fixture = new InitFixture();
+        using var fixture = await InitFixture.CreateAsync();
         await fixture.WriteAsync("Directory.Packages.props", "<Project><Import Project=\"../other.props\" /></Project>");
-        var before = fixture.Snapshot();
+        var before = await fixture.SnapshotAsync();
         await Assert.ThatAsync(async () => _ = await fixture.InitializeAsync("portable", true, null),
             Throws.TypeOf<InvalidOperationException>());
-        Assert.That(fixture.Snapshot(), Is.EqualTo(before));
+        Assert.That(await fixture.SnapshotAsync(), Is.EqualTo(before));
     }
 
     [Test]
     public async Task CancellationPrecedesAnySetupWrites()
     {
-        using var fixture = new InitFixture();
+        using var fixture = await InitFixture.CreateAsync();
         using var cancellation = new CancellationTokenSource();
         cancellation.Cancel();
-        var before = fixture.Snapshot();
+        var before = await fixture.SnapshotAsync();
         await Assert.ThatAsync(async () => _ = await SetupInitializer.InitializeAsync(
             fixture.ProjectPath, "portable", true, null, cancellation.Token),
             Throws.TypeOf<OperationCanceledException>());
-        Assert.That(fixture.Snapshot(), Is.EqualTo(before));
+        Assert.That(await fixture.SnapshotAsync(), Is.EqualTo(before));
     }
 
     [Test]
     public async Task ChangedInputsAreDetectedBeforeThePlanApplies()
     {
-        using var fixture = new InitFixture();
+        using var fixture = await InitFixture.CreateAsync();
         var files = new SetupInitializerFiles(TestContext.CurrentContext.CancellationToken);
         files.Add(fixture.ProjectPath, "planned");
         await File.WriteAllTextAsync(fixture.ProjectPath, "external-edit", TestContext.CurrentContext.CancellationToken);
@@ -278,7 +278,7 @@ public sealed class SetupInitializerTests
     [Test]
     public async Task TextEntrypointReportsPreviewAndRejectsUnsupportedModes()
     {
-        using var fixture = new InitFixture();
+        using var fixture = await InitFixture.CreateAsync();
         using var output = new StringWriter(CultureInfo.InvariantCulture);
         Assert.That(await SetupInitializer.RunAsync(fixture.ProjectPath, "portable", false, null, output, TestContext.CurrentContext.CancellationToken), Is.Zero);
         Assert.That(output.ToString(), Does.Contain("Preview only"));
@@ -303,7 +303,7 @@ public sealed class SetupInitializerTests
     [Test]
     public async Task DoctorInspectsTheWorkspaceComposeFromANestedProjectWithoutRunningTargets()
     {
-        using var fixture = new InitFixture();
+        using var fixture = await InitFixture.CreateAsync();
         _ = await fixture.InitializeAsync("container", true, Image);
         await fixture.WriteAsync("src/app/Nested.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\" />");
         var projectPath = Path.Combine(fixture.Root, "src", "app", "Nested.csproj");
@@ -355,7 +355,7 @@ public sealed class SetupInitializerTests
     [Test]
     public async Task DoctorDoesNotCrossTheNearestRepositoryBoundaryForCompose()
     {
-        using var fixture = new InitFixture();
+        using var fixture = await InitFixture.CreateAsync();
         await fixture.WriteAsync("compose.yaml", SetupInitializerContainer.Compose(Image));
         var directory = Path.Combine(fixture.Root, "inner", "src", "app");
         Directory.CreateDirectory(directory);
@@ -366,7 +366,7 @@ public sealed class SetupInitializerTests
     [Test]
     public async Task DoctorDoesNotAdoptAnUnmarkedAncestorCompose()
     {
-        using var fixture = new InitFixture();
+        using var fixture = await InitFixture.CreateAsync();
         await fixture.WriteAsync("compose.yaml", SetupInitializerContainer.Compose(Image));
         var directory = Path.Combine(fixture.Root, "src", "app");
         Directory.CreateDirectory(directory);
@@ -376,7 +376,7 @@ public sealed class SetupInitializerTests
     [TestCase(true)]
     public async Task FilesCreatedOrEditedDuringStagingArePreservedBeforeAnyCommit(bool existed)
     {
-        using var fixture = new InitFixture();
+        using var fixture = await InitFixture.CreateAsync();
         var target = Path.Combine(fixture.Root, "NuGet.Config");
         if (existed)
         { await fixture.WriteAsync("NuGet.Config", "<configuration />"); }
@@ -399,7 +399,7 @@ public sealed class SetupInitializerTests
     [TestCase(true)]
     public async Task LateVerificationFailureRollsBackEarlierCommits(bool firstExisted)
     {
-        using var fixture = new InitFixture();
+        using var fixture = await InitFixture.CreateAsync();
         var first = firstExisted ? fixture.ProjectPath : Path.Combine(fixture.Root, "created.json");
         var original = firstExisted ? await File.ReadAllBytesAsync(first, TestContext.CurrentContext.CancellationToken) : null;
         var later = Path.Combine(fixture.Root, "NuGet.Config");
@@ -427,7 +427,7 @@ public sealed class SetupInitializerTests
     [Test]
     public async Task CancellationAfterACommitRestoresOriginalFilesWithoutTheCanceledToken()
     {
-        using var fixture = new InitFixture();
+        using var fixture = await InitFixture.CreateAsync();
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.CurrentContext.CancellationToken);
         var original = await File.ReadAllBytesAsync(fixture.ProjectPath, TestContext.CurrentContext.CancellationToken);
         var later = Path.Combine(fixture.Root, "NuGet.Config");
@@ -450,7 +450,7 @@ public sealed class SetupInitializerTests
     [Test]
     public async Task FailureAfterSeveralCommitsRestoresTheWholePlan()
     {
-        using var fixture = new InitFixture();
+        using var fixture = await InitFixture.CreateAsync();
         var original = await File.ReadAllBytesAsync(fixture.ProjectPath, TestContext.CurrentContext.CancellationToken);
         var created = Path.Combine(fixture.Root, "NuGet.Config");
         var plan = new SetupInitializerFiles(TestContext.CurrentContext.CancellationToken);
@@ -473,7 +473,7 @@ public sealed class SetupInitializerTests
     [Test]
     public async Task RollbackPreservesConcurrentEditsAndRetainsTheOriginalRecoveryCopy()
     {
-        using var fixture = new InitFixture();
+        using var fixture = await InitFixture.CreateAsync();
         var original = await File.ReadAllBytesAsync(fixture.ProjectPath, TestContext.CurrentContext.CancellationToken);
         var plan = new SetupInitializerFiles(TestContext.CurrentContext.CancellationToken);
         plan.Add(fixture.ProjectPath, "planned-project-content");
@@ -507,7 +507,7 @@ public sealed class SetupInitializerTests
     public async Task UnreadableConcurrentEditsRetainRecoveryCopiesAndDoNotStopOtherRollbacks(string kind)
     {
         ArgumentException.ThrowIfNullOrEmpty(kind);
-        using var fixture = new InitFixture();
+        using var fixture = await InitFixture.CreateAsync();
         var originalProject = await File.ReadAllBytesAsync(fixture.ProjectPath, TestContext.CurrentContext.CancellationToken);
         var edited = Path.Combine(fixture.Root, "NuGet.Config");
         await fixture.WriteAsync("NuGet.Config", "<configuration />");
@@ -558,7 +558,7 @@ public sealed class SetupInitializerTests
     {
         if (!OperatingSystem.IsLinux())
         { Assert.Ignore("The permission workflow requires the canonical Linux container."); return; }
-        using var fixture = new InitFixture();
+        using var fixture = await InitFixture.CreateAsync();
         // Use valid NuGet metadata; the permission test needs no credentials.
         const string privateConfig = "<configuration><config><add key=\"Company\" value=\"private-settings\" /></config></configuration>";
         await fixture.WriteAsync("NuGet.Config", privateConfig);
@@ -586,12 +586,12 @@ public sealed class SetupInitializerTests
     [Test]
     public async Task InheritedCentralActivationIsRefusedBeforeAnyWrite()
     {
-        using var fixture = new InitFixture();
+        using var fixture = await InitFixture.CreateAsync();
         await fixture.WriteAsync("Directory.Build.props", "<Project><PropertyGroup><ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally></PropertyGroup></Project>");
-        var before = fixture.Snapshot();
+        var before = await fixture.SnapshotAsync();
         await Assert.ThatAsync(async () => _ = await fixture.InitializeAsync("portable", true, null),
             Throws.TypeOf<InvalidOperationException>());
-        Assert.That(fixture.Snapshot(), Is.EqualTo(before));
+        Assert.That(await fixture.SnapshotAsync(), Is.EqualTo(before));
     }
 
     [TestCase("package")]
@@ -599,14 +599,14 @@ public sealed class SetupInitializerTests
     public async Task TargetScopedPackageAndActivationSettingsRequireManualSetup(string kind)
     {
         ArgumentNullException.ThrowIfNull(kind);
-        using var fixture = new InitFixture();
+        using var fixture = await InitFixture.CreateAsync();
         var settings = kind == "package" ? "<ItemGroup><PackageReference Include=\"SharpProof\" Version=\"" + SetupInitializer.PackageVersion + "\" /></ItemGroup>" :
             "<PropertyGroup><SharpProofProfile>advisory</SharpProofProfile></PropertyGroup>";
         await File.WriteAllTextAsync(fixture.ProjectPath, "<Project Sdk=\"Microsoft.NET.Sdk\"><Target Name=\"Late\">" + settings + "</Target></Project>", TestContext.CurrentContext.CancellationToken);
-        var before = fixture.Snapshot();
+        var before = await fixture.SnapshotAsync();
         await Assert.ThatAsync(async () => _ = await fixture.InitializeAsync("portable", true, null),
             Throws.TypeOf<InvalidOperationException>());
-        Assert.That(fixture.Snapshot(), Is.EqualTo(before));
+        Assert.That(await fixture.SnapshotAsync(), Is.EqualTo(before));
     }
 
     [TestCase("    external: true")]
@@ -616,20 +616,20 @@ public sealed class SetupInitializerTests
     public async Task RequiredContainerVolumesRejectExternalBindingsOptionsAndDuplicates(string declaration)
     {
         ArgumentNullException.ThrowIfNull(declaration);
-        using var fixture = new InitFixture();
+        using var fixture = await InitFixture.CreateAsync();
         var compose = SetupInitializerContainer.Compose(Image).Replace("  sharpproof-obj:\n", "  sharpproof-obj:\n" + declaration + "\n", StringComparison.Ordinal);
         await fixture.WriteAsync("compose.yaml", compose);
-        var before = fixture.Snapshot();
+        var before = await fixture.SnapshotAsync();
         await Assert.ThatAsync(async () => _ = await fixture.InitializeAsync("container", true, null),
             Throws.TypeOf<InvalidOperationException>());
-        Assert.That(fixture.Snapshot(), Is.EqualTo(before));
+        Assert.That(await fixture.SnapshotAsync(), Is.EqualTo(before));
     }
     [Test]
     public async Task LinuxNewConfigPublishesReadableWhileExistingPrivateFilesStayPrivate()
     {
         if (!OperatingSystem.IsLinux())
         { Assert.Ignore("The permission workflow requires the canonical Linux container."); return; }
-        using var fixture = new InitFixture();
+        using var fixture = await InitFixture.CreateAsync();
         var privateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
         var publicMode = privateMode | UnixFileMode.GroupRead | UnixFileMode.OtherRead;
         File.SetUnixFileMode(fixture.ProjectPath, privateMode);
@@ -660,10 +660,25 @@ public sealed class SetupInitializerTests
         internal string Root { get; } = Path.Combine(Path.GetTempPath(), "sharpproof-init-" + Guid.NewGuid().ToString("N"));
         internal string ProjectPath => Path.Combine(Root, "Consumer.csproj");
 
-        internal InitFixture()
+        private InitFixture()
         {
             Directory.CreateDirectory(Root);
-            File.WriteAllText(ProjectPath, "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup><Target Name=\"MustNotRun\" BeforeTargets=\"Restore;Build\"><Error Text=\"must-not-run\" /></Target></Project>");
+        }
+
+        internal static async Task<InitFixture> CreateAsync()
+        {
+            var fixture = new InitFixture();
+            try
+            {
+                var token = TestContext.CurrentContext.CancellationToken;
+                await File.WriteAllTextAsync(fixture.ProjectPath, "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup><Target Name=\"MustNotRun\" BeforeTargets=\"Restore;Build\"><Error Text=\"must-not-run\" /></Target></Project>", token);
+                return fixture;
+            }
+            catch
+            {
+                fixture.Dispose();
+                throw;
+            }
         }
 
         internal Task<SetupInitializationResult> InitializeAsync(string verification, bool apply, string? consumerImage)
@@ -681,17 +696,15 @@ public sealed class SetupInitializerTests
             await File.WriteAllTextAsync(path, content, TestContext.CurrentContext.CancellationToken);
         }
 
-        internal Dictionary<string, string> Snapshot()
+        internal async Task<Dictionary<string, string>> SnapshotAsync()
         {
-            return Directory.EnumerateFileSystemEntries(Root, "*", SearchOption.AllDirectories).ToDictionary(static path =>
+            var token = TestContext.CurrentContext.CancellationToken;
+            var entries = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var path in Directory.EnumerateFileSystemEntries(Root, "*", SearchOption.AllDirectories))
             {
-                ArgumentNullException.ThrowIfNull(path);
-                return path;
-            }, static path =>
-            {
-                ArgumentNullException.ThrowIfNull(path);
-                return Directory.Exists(path) ? "directory" : File.ReadAllText(path);
-            }, StringComparer.Ordinal);
+                entries.Add(path, Directory.Exists(path) ? "directory" : await File.ReadAllTextAsync(path, token));
+            }
+            return entries;
         }
 
         public void Dispose()

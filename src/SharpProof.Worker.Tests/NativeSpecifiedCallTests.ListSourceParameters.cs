@@ -51,9 +51,9 @@ internal sealed partial class NativeSpecifiedCallTests
     public async Task ExactListSourceParametersRetainClassConstrainedCallerTypes(string constraint, WorkerClaimOutcome expected)
     {
         ArgumentNullException.ThrowIfNull(constraint);
-        using var project = WorkerTests.TestProject.Create("using SharpProof.Attributes; public static class C { public static int Target<T>(T item) where T : " + constraint + " { Contract.Ensures(Contract.Result<int>() == 1); var data = new System.Collections.Generic.List<T>() { item }; return object.ReferenceEquals(Read<T>(data), item) ? 1 : 0; } static T Read<T>(System.Collections.Generic.IList<T> data) => data[0]; }");
+        using var project = await WorkerTests.TestProject.CreateAsync("using SharpProof.Attributes; public static class C { public static int Target<T>(T item) where T : " + constraint + " { Contract.Ensures(Contract.Result<int>() == 1); var data = new System.Collections.Generic.List<T>() { item }; return object.ReferenceEquals(Read<T>(data), item) ? 1 : 0; } static T Read<T>(System.Collections.Generic.IList<T> data) => data[0]; }");
         project.UseNetCoreReferencePack();
-        var request = project.CreateRequest(cacheEnabled: false, targetFramework: "net9.0");
+        var request = await project.CreateRequestAsync(cacheEnabled: false, targetFramework: "net9.0");
         using var worker = SharpProofWorker.Create(request.Budgets);
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
         Assert.That(response.Errors, Is.Empty);
@@ -63,9 +63,9 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task ExactListSourceParameterContractsUseCallerEntryState()
     {
-        using var project = WorkerTests.TestProject.Create("using SharpProof.Attributes; public static class C { public static int Target() { Contract.Ensures(Contract.Result<int>() == 1731); var data = new System.Collections.Generic.List<int>() { 17 }; return ReadAndSet(data) * 100 + data[0]; } static int ReadAndSet(System.Collections.Generic.IList<int> data) { Contract.Requires(data != null && data.Count == 1); Contract.Ensures(Contract.Result<int>() == Contract.Old(data[0])); var before = data[0]; data[0] = 31; return before; } }");
+        using var project = await WorkerTests.TestProject.CreateAsync("using SharpProof.Attributes; public static class C { public static int Target() { Contract.Ensures(Contract.Result<int>() == 1731); var data = new System.Collections.Generic.List<int>() { 17 }; return ReadAndSet(data) * 100 + data[0]; } static int ReadAndSet(System.Collections.Generic.IList<int> data) { Contract.Requires(data != null && data.Count == 1); Contract.Ensures(Contract.Result<int>() == Contract.Old(data[0])); var before = data[0]; data[0] = 31; return before; } }");
         project.UseNetCoreReferencePack();
-        var request = project.CreateRequest(cacheEnabled: false, targetFramework: "net9.0");
+        var request = await project.CreateRequestAsync(cacheEnabled: false, targetFramework: "net9.0");
         using var worker = SharpProofWorker.Create(request.Budgets);
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
         Assert.That(response.Errors, Is.Empty);

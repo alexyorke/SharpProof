@@ -10,8 +10,8 @@ internal sealed partial class WorkerTests
     [TestCase(int.MaxValue)]
     public async Task SarifPresentationRejectsInvalidRawOutcomeWithoutChangingRealEvidence(int rawOutcome)
     {
-        using var project = TestProject.Create(TautologySource);
-        var request = project.CreateRequest(cacheEnabled: false);
+        using var project = await TestProject.CreateAsync(TautologySource);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         using var worker = SharpProofWorker.Create(request.Budgets);
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
         AssertClaimVerdict(response, WorkerClaimOutcome.Proven);

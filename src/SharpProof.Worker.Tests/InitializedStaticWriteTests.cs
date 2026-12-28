@@ -144,7 +144,7 @@ public sealed class InitializedStaticWriteTests
         TestCompilation.AssertNoErrors(compilation);
         var artifact = SharpProof.CompilerCollector.CompilerManifestArtifactProducer.Create(compilation, "/project", "net9.0", WorkerFeatureSet.All,
             new SharpProof.CompilerCollector.ClaimManifestBuilder(compilation).Build(), WorkerBudgets.DefaultMaximumExpressionDepth, TestContext.CurrentContext.CancellationToken);
-        using var project = new ShadowTestProject(artifact);
+        using var project = await ShadowTestProject.CreateAsync(artifact);
         var result = await ResultAsync(project);
         Assert.That(result.Outcome, Is.AnyOf(WorkerClaimOutcome.Unknown, WorkerClaimOutcome.Refuted), result.Reason.ToString());
     }
@@ -184,7 +184,7 @@ public sealed class InitializedStaticWriteTests
     private static async Task<WorkerClaimResult> ResultAsync(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
-        using var project = new ShadowTestProject(Types + "\npublic static class C { " + member + " }\n");
+        using var project = await ShadowTestProject.CreateAsync(Types + "\npublic static class C { " + member + " }\n");
         return await ResultAsync(project);
     }
 

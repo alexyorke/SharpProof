@@ -136,7 +136,7 @@ public sealed class FloatingPredicateBoundaryAuditTests
             discovery, WorkerBudgets.DefaultMaximumExpressionDepth, TestContext.CurrentContext.CancellationToken);
         Assert.That(artifact.Manifest.Claims, Has.Length.EqualTo(1));
         var hasTotal = artifact.Callables.Single().Total != null;
-        using var project = new ShadowTestProject(artifact, cacheEnabled: false);
+        using var project = await ShadowTestProject.CreateAsync(artifact, cacheEnabled: false);
         artifact = project.Artifact;
         await File.WriteAllTextAsync(Path.Combine(evidence, scenario + ".compiler-artifact.json"),
             CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken));

@@ -31,9 +31,9 @@ public sealed class BulkWorkerApiTests
         """;
 
     [Test]
-    public void PreparedPlanPropertiesAndCallQueriesStayBoundToOwnedCallPreconditions()
+    public async Task PreparedPlanPropertiesAndCallQueriesStayBoundToOwnedCallPreconditions()
     {
-        var candidate = CreatePreparedCallPreconditionCandidate();
+        var candidate = await CreatePreparedCallPreconditionCandidateAsync();
         Assert.That(candidate.CallPreconditions, Is.Not.Empty);
         var plan = BuildPlan(candidate);
         var queries = plan.CallPreconditionQueries(0);
@@ -52,9 +52,9 @@ public sealed class BulkWorkerApiTests
     }
 
     [Test]
-    public void CallPreconditionQueriesRejectNegativeAndPastEndOrdinals()
+    public async Task CallPreconditionQueriesRejectNegativeAndPastEndOrdinals()
     {
-        var plan = BuildPlan(CreatePreparedCallPreconditionCandidate());
+        var plan = BuildPlan(await CreatePreparedCallPreconditionCandidateAsync());
 
         Assert.Throws<ArgumentOutOfRangeException>(new Action(() =>
             plan.CallPreconditionQueries(-1)));
@@ -63,9 +63,9 @@ public sealed class BulkWorkerApiTests
     }
 
     [Test]
-    public void CallPreconditionReplayRejectsNegativeAndPastEndOrdinals()
+    public async Task CallPreconditionReplayRejectsNegativeAndPastEndOrdinals()
     {
-        var plan = BuildPlan(CreatePreparedCallPreconditionCandidate());
+        var plan = BuildPlan(await CreatePreparedCallPreconditionCandidateAsync());
         var missingInputs = ImmutableDictionary<IrVarId, IrValue>.Empty;
 
         Assert.Throws<ArgumentOutOfRangeException>(new Action(() =>
@@ -91,9 +91,9 @@ public sealed class BulkWorkerApiTests
         Assert.That(witness, Is.Null);
     }
 
-    private static PassiveCallableCandidate CreatePreparedCallPreconditionCandidate()
+    private static async Task<PassiveCallableCandidate> CreatePreparedCallPreconditionCandidateAsync()
     {
-        var source = GoldenTest.Load("worker", "reachable-call-precondition-artifact").Source;
+        var source = (await GoldenTest.LoadAsync("worker", "reachable-call-precondition-artifact")).Source;
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(source);
         var json = CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken);
         CompilerManifestArtifactJson.DeserializePrepared(json, out var preparations, cancellationToken: TestContext.CurrentContext.CancellationToken);

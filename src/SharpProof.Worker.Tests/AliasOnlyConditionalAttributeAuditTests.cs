@@ -347,7 +347,7 @@ public sealed class AliasOnlyConditionalAttributeAuditTests
             Producer = producerPe,
             Caller = callerPe
         });
-        using var project = new ShadowTestProject(artifact, cacheEnabled: false);
+        using var project = await ShadowTestProject.CreateAsync(artifact, cacheEnabled: false);
         artifact = project.Artifact;
         var artifactJson = CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken);
         var artifactBytes = Encoding.UTF8.GetBytes(artifactJson).ToImmutableArray();

@@ -35,10 +35,10 @@ public sealed class CompilerReferenceModuleSelectionTests
     }
 
     [Test]
-    public void OneActualModuleKeepsItsReferenceAndMetadata()
+    public async Task OneActualModuleKeepsItsReferenceAndMetadata()
     {
         using var files = new ModuleFiles();
-        var module = files.Add("only.dll", _firstImage);
+        var module = await files.AddAsync("only.dll", _firstImage);
         var selected = CompilerMetadataResolution.SelectReferenceModules([module], TestContext.CurrentContext.CancellationToken);
         Assert.That(selected, Has.Length.EqualTo(1));
         Assert.That(selected.Single(), Is.SameAs(module));
@@ -46,11 +46,11 @@ public sealed class CompilerReferenceModuleSelectionTests
 
     [TestCase(false)]
     [TestCase(true)]
-    public void IdenticalImagesChooseTheSameOrdinalPathRepresentative(bool reverse)
+    public async Task IdenticalImagesChooseTheSameOrdinalPathRepresentative(bool reverse)
     {
         using var files = new ModuleFiles();
-        var first = files.Add("A.dll", _firstImage);
-        var second = files.Add("B.dll", _firstImage);
+        var first = await files.AddAsync("A.dll", _firstImage);
+        var second = await files.AddAsync("B.dll", _firstImage);
         ImmutableArray<CompilerMetadataResolution.ReferenceModule> matches = reverse ? [second, first] : [first, second];
         var selected = CompilerMetadataResolution.SelectReferenceModules(matches, TestContext.CurrentContext.CancellationToken);
         using (Assert.EnterMultipleScope())
@@ -62,12 +62,12 @@ public sealed class CompilerReferenceModuleSelectionTests
     }
 
     [Test]
-    public void DifferentEmittedImagesKeepTwoMatchesForAmbiguityRejection()
+    public async Task DifferentEmittedImagesKeepTwoMatchesForAmbiguityRejection()
     {
         using var files = new ModuleFiles();
-        var first = files.Add("A.dll", _firstImage);
-        var second = files.Add("B.dll", _secondImage);
-        var third = files.Add("C.dll", _firstImage);
+        var first = await files.AddAsync("A.dll", _firstImage);
+        var second = await files.AddAsync("B.dll", _secondImage);
+        var third = await files.AddAsync("C.dll", _firstImage);
         var firstReader = first.Module.GetMetadataReader();
         var secondReader = second.Module.GetMetadataReader();
         using (Assert.EnterMultipleScope())
@@ -88,11 +88,11 @@ public sealed class CompilerReferenceModuleSelectionTests
     }
 
     [Test]
-    public void DisappearingOrdinaryFileKeepsTheResultAmbiguous()
+    public async Task DisappearingOrdinaryFileKeepsTheResultAmbiguous()
     {
         using var files = new ModuleFiles();
-        var first = files.Add("A.dll", _firstImage);
-        var second = files.Add("B.dll", _firstImage);
+        var first = await files.AddAsync("A.dll", _firstImage);
+        var second = await files.AddAsync("B.dll", _firstImage);
         File.Delete(second.Path);
         var selected = CompilerMetadataResolution.SelectReferenceModules([first, second], TestContext.CurrentContext.CancellationToken);
         using (Assert.EnterMultipleScope())
@@ -104,13 +104,13 @@ public sealed class CompilerReferenceModuleSelectionTests
     }
 
     [Test]
-    public void CancellationPropagatesBeforeSelectingDuplicateImages()
+    public async Task CancellationPropagatesBeforeSelectingDuplicateImages()
     {
         using var files = new ModuleFiles();
-        var first = files.Add("A.dll", _firstImage);
-        var second = files.Add("B.dll", _firstImage);
+        var first = await files.AddAsync("A.dll", _firstImage);
+        var second = await files.AddAsync("B.dll", _firstImage);
         using var cancellation = new CancellationTokenSource();
-        cancellation.Cancel();
+        await cancellation.CancelAsync();
         Assert.That((Action)(() => CompilerMetadataResolution.SelectReferenceModules(
             [first, second], cancellation.Token)), Throws.TypeOf<OperationCanceledException>());
     }
@@ -133,13 +133,13 @@ public sealed class CompilerReferenceModuleSelectionTests
             Directory.CreateDirectory(_directory);
         }
 
-        internal CompilerMetadataResolution.ReferenceModule Add(string name, ImmutableArray<byte> image)
+        internal async Task<CompilerMetadataResolution.ReferenceModule> AddAsync(string name, ImmutableArray<byte> image)
         {
             System.ArgumentNullException.ThrowIfNull(name);
             if (image.IsDefault)
             { throw new ArgumentException("Image must be initialized.", nameof(image)); }
             var path = Path.Combine(_directory, name);
-            File.WriteAllBytes(path, image.ToArray());
+            await File.WriteAllBytesAsync(path, image.ToArray(), TestContext.CurrentContext.CancellationToken);
             var reference = MetadataReference.CreateFromFile(path);
             var metadata = (AssemblyMetadata)reference.GetMetadata();
             _metadata.Add(metadata);

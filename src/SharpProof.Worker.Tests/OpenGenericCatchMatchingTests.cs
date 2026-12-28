@@ -139,7 +139,7 @@ public sealed class OpenGenericCatchMatchingTests
         System.ArgumentNullException.ThrowIfNull(call);
         var source = Claim(signature, body, call);
         Assert.That(RunOnClr(source), Is.EqualTo(1));
-        Assert.That(UncertainMatchesAtExactThrows(source), Is.EqualTo(1));
+        Assert.That(await UncertainMatchesAtExactThrowsAsync(source), Is.EqualTo(1));
         await AssertPostconditionAsync(source, Is.Not.EqualTo(WorkerClaimOutcome.Proven));
     }
 
@@ -148,14 +148,14 @@ public sealed class OpenGenericCatchMatchingTests
     [TestCase("Target<T>(int x)", "try { throw new E<T>(); } catch (E<T>) { return 1; }", "Target<int>(0)", 1)]
     [TestCase("Target<T>(int x)", "try { throw new D<T>(); } catch (E<T>) { return 1; }", "Target<int>(0)", 1)]
     [TestCase("Target<T>(int x)", "try { throw new E<T>(); } catch (System.Exception) { return 1; }", "Target<int>(0)", 1)]
-    public void ExactThrowWithAKnownAnswerStaysDefinite(string signature, string body, string call, int expected)
+    public async Task ExactThrowWithAKnownAnswerStaysDefinite(string signature, string body, string call, int expected)
     {
         System.ArgumentNullException.ThrowIfNull(signature);
         System.ArgumentNullException.ThrowIfNull(body);
         System.ArgumentNullException.ThrowIfNull(call);
         var source = Claim(signature, body, call);
         Assert.That(RunOnClr(source), Is.EqualTo(expected));
-        Assert.That(UncertainMatchesAtExactThrows(source), Is.Zero);
+        Assert.That(await UncertainMatchesAtExactThrowsAsync(source), Is.Zero);
     }
 
     // Closed types keep their exact answers: an unrelated handler is excluded,
@@ -208,7 +208,7 @@ public sealed class OpenGenericCatchMatchingTests
     {
         System.ArgumentNullException.ThrowIfNull(source);
         System.ArgumentNullException.ThrowIfNull(expected);
-        using var project = new ShadowTestProject(source);
+        using var project = await ShadowTestProject.CreateAsync(source);
         using var worker = SharpProofWorker.Create(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.Errors, Is.Empty);
@@ -218,10 +218,10 @@ public sealed class OpenGenericCatchMatchingTests
     }
 
     // Counts the approximate handler choices taken at `throw new` sites.
-    private static int UncertainMatchesAtExactThrows(string source)
+    private static async Task<int> UncertainMatchesAtExactThrowsAsync(string source)
     {
         System.ArgumentNullException.ThrowIfNull(source);
-        using var project = new ShadowTestProject(source);
+        using var project = await ShadowTestProject.CreateAsync(source);
         var program = project.Snapshot.Callables.Single(callable => callable.Entry.CallableId.Contains("Subject.Target", StringComparison.Ordinal)).Total!.Program;
         return program.Blocks.SelectMany(block => block.Instructions).OfType<IrHavocInstruction>()
             .Count(havoc => havoc.Origin == IrHavocOrigin.Approximation && ExplicitThrowSites.IsExact(program.Factory, havoc.Operation));

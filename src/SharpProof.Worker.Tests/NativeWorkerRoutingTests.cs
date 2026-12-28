@@ -14,7 +14,7 @@ internal sealed class NativeWorkerRoutingTests
     [TestCase(true)]
     public async Task PublicConstructionUsesTypedProofAndOriginalBodyReplay(bool injectBackend)
     {
-        using var project = new ShadowTestProject("""
+        using var project = await ShadowTestProject.CreateAsync("""
             using SharpProof.Attributes;
             public static class Subject {
                 public static int Target(int value) {
@@ -44,7 +44,7 @@ internal sealed class NativeWorkerRoutingTests
     public async Task NativeConcatModelsItsNonNullResult(string predicate, WorkerClaimOutcome expected)
     {
         System.ArgumentNullException.ThrowIfNull(predicate);
-        using var project = new ShadowTestProject($$"""
+        using var project = await ShadowTestProject.CreateAsync($$"""
             #nullable enable
             using SharpProof.Attributes;
             public static class Subject {
@@ -63,7 +63,7 @@ internal sealed class NativeWorkerRoutingTests
     [Test]
     public async Task NativeConcatPreservesPartialArgumentNormalCompletion()
     {
-        using var project = new ShadowTestProject("""
+        using var project = await ShadowTestProject.CreateAsync("""
             using SharpProof.Attributes;
             public static class Subject {
                 public static string Target(long divisor) {
@@ -81,7 +81,7 @@ internal sealed class NativeWorkerRoutingTests
     [Test]
     public async Task NativeStringContentEqualityRefutesAnyOtherValue()
     {
-        using var project = new ShadowTestProject("""
+        using var project = await ShadowTestProject.CreateAsync("""
             using SharpProof.Attributes;
             public static class Subject {
                 public static string Target(string value) {
@@ -98,7 +98,7 @@ internal sealed class NativeWorkerRoutingTests
     [Test]
     public async Task NativeConcatEvaluatesNamedArgumentsInSourceOrder()
     {
-        using var project = new ShadowTestProject("""
+        using var project = await ShadowTestProject.CreateAsync("""
             using SharpProof.Attributes;
             public static class Subject {
                 public static string Target([InRange(0, 0)] int value) {
@@ -128,7 +128,7 @@ internal sealed class NativeWorkerRoutingTests
     public async Task NativeEmptyArraysHaveExactResultFacets(string elementType)
     {
         System.ArgumentNullException.ThrowIfNull(elementType);
-        using var project = new ShadowTestProject($$"""
+        using var project = await ShadowTestProject.CreateAsync($$"""
             using System;
             using SharpProof.Attributes;
             public static class Subject {
@@ -150,7 +150,7 @@ internal sealed class NativeWorkerRoutingTests
     [Test]
     public async Task NativeEmptyArrayCallsPreserveCachedIdentity()
     {
-        using var project = new ShadowTestProject("""
+        using var project = await ShadowTestProject.CreateAsync("""
             using System;
             using SharpProof.Attributes;
             public static class Subject {
@@ -168,7 +168,7 @@ internal sealed class NativeWorkerRoutingTests
     [Test]
     public async Task NativeEmptyArrayModelRejectsSourceTypesNamedSystemArray()
     {
-        using var project = new ShadowTestProject("""
+        using var project = await ShadowTestProject.CreateAsync("""
             using SharpProof.Attributes;
             namespace System { public static class Array { public static T[] Empty<T>() { return null; } } }
             public static class Subject {
@@ -194,7 +194,7 @@ internal sealed class NativeWorkerRoutingTests
     {
         System.ArgumentNullException.ThrowIfNull(assumption);
         System.ArgumentNullException.ThrowIfNull(predicate);
-        using var project = new ShadowTestProject($$"""
+        using var project = await ShadowTestProject.CreateAsync($$"""
             using SharpProof.Attributes;
             public static class Subject {
                 private static int Helper(int value) {
@@ -217,7 +217,7 @@ internal sealed class NativeWorkerRoutingTests
     [Test]
     public async Task NativeSourceCallsPreserveTheCallersOwnAssumption()
     {
-        using var project = new ShadowTestProject("""
+        using var project = await ShadowTestProject.CreateAsync("""
             using SharpProof.Attributes;
             public static class Subject {
                 private static int Helper(int value) { Contract.Assume(false); return value; }
@@ -241,7 +241,7 @@ internal sealed class NativeWorkerRoutingTests
     public async Task NativeSourceCallsPreserveEmittedContractArguments(bool emitted, WorkerClaimOutcome expected)
     {
         var directive = emitted ? "#define SHARPPROOF_CONTRACTS" : "#undef SHARPPROOF_CONTRACTS";
-        using var project = new ShadowTestProject($$"""
+        using var project = await ShadowTestProject.CreateAsync($$"""
             {{directive}}
             using SharpProof.Attributes;
             public static class Subject {
@@ -262,7 +262,7 @@ internal sealed class NativeWorkerRoutingTests
     public async Task NativeSourceCallsRouteEmittedContractArgumentFaultsToCallerHandlers(bool emitted, WorkerClaimOutcome expected)
     {
         var directive = emitted ? "#define SHARPPROOF_CONTRACTS" : "#undef SHARPPROOF_CONTRACTS";
-        using var project = new ShadowTestProject($$"""
+        using var project = await ShadowTestProject.CreateAsync($$"""
             {{directive}}
             using System;
             using SharpProof.Attributes;
@@ -287,7 +287,7 @@ internal sealed class NativeWorkerRoutingTests
     public async Task NativeMathAbsUsesOnlyNormalCompletion(string predicate, WorkerClaimOutcome expected)
     {
         System.ArgumentNullException.ThrowIfNull(predicate);
-        using var project = new ShadowTestProject($$"""
+        using var project = await ShadowTestProject.CreateAsync($$"""
             using System;
             using SharpProof.Attributes;
             public static class Subject {
@@ -306,7 +306,7 @@ internal sealed class NativeWorkerRoutingTests
     [Test]
     public async Task NativeMathAbsOverflowReachesTheCallerCatch()
     {
-        using var project = new ShadowTestProject("""
+        using var project = await ShadowTestProject.CreateAsync("""
             using System;
             using SharpProof.Attributes;
             public static class Subject {
@@ -327,7 +327,7 @@ internal sealed class NativeWorkerRoutingTests
     [Test]
     public async Task NativeMathAbsDoesNotTrustASourceTypeWithTheFrameworkName()
     {
-        using var project = new ShadowTestProject("""
+        using var project = await ShadowTestProject.CreateAsync("""
             using SharpProof.Attributes;
             namespace System { public static class Math { public static int Abs(int value) => -1; } }
             public static class Subject {
@@ -345,7 +345,7 @@ internal sealed class NativeWorkerRoutingTests
     [Test]
     public async Task NativeFactoryHandlesFullUnsignedDomain()
     {
-        using var project = new ShadowTestProject("""
+        using var project = await ShadowTestProject.CreateAsync("""
             using SharpProof.Attributes;
             public static class Subject {
                 public static ulong Target(ulong value) {
@@ -370,7 +370,7 @@ internal sealed class NativeWorkerRoutingTests
         System.ArgumentNullException.ThrowIfNull(returned);
         var modifier = instance ? "" : "static";
         var receiver = instance ? "Subject receiver, " : "";
-        using var project = new ShadowTestProject($$"""
+        using var project = await ShadowTestProject.CreateAsync($$"""
             using SharpProof.Attributes;
             public {{modifier}} class Subject { public {{modifier}} int Target(int value) { return {{returned}}; } }
             [ContractFor(typeof(Subject))] public static class SubjectContracts {
@@ -409,7 +409,7 @@ internal sealed class NativeWorkerRoutingTests
             using SharpProof.Attributes;
             public static class Subject { [return: {{attribute}}] public static {{type}} Target({{parameters}}) { return {{value}}; } }
             """;
-        using var project = new ShadowTestProject(source);
+        using var project = await ShadowTestProject.CreateAsync(source);
         Assert.That(project.Snapshot.Callables.Single().Total, Is.Not.Null);
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
@@ -424,7 +424,7 @@ internal sealed class NativeWorkerRoutingTests
     {
         System.ArgumentNullException.ThrowIfNull(type);
         var modifier = instance ? "" : "static";
-        using var project = new ShadowTestProject($$"""
+        using var project = await ShadowTestProject.CreateAsync($$"""
             using SharpProof.Attributes;
             public {{modifier}} class Subject {
                 [return: Positive] public {{modifier}} {{type}} Target([InRange(1, 10)] {{type}} value) {
@@ -445,7 +445,7 @@ internal sealed class NativeWorkerRoutingTests
     public async Task ReceiverDependentCompanionClausesRemainUnsupported(string clause)
     {
         System.ArgumentNullException.ThrowIfNull(clause);
-        using var project = new ShadowTestProject($$"""
+        using var project = await ShadowTestProject.CreateAsync($$"""
             using SharpProof.Attributes;
             public class Subject { public int State; public int Target(int value) { return value; } }
             [ContractFor(typeof(Subject))] public static class SubjectContracts {
@@ -465,7 +465,7 @@ internal sealed class NativeWorkerRoutingTests
     [Test]
     public async Task VirtualInstanceBodiesRemainUnsupported()
     {
-        using var project = new ShadowTestProject("""
+        using var project = await ShadowTestProject.CreateAsync("""
             using SharpProof.Attributes;
             public class Subject {
                 public virtual int Target(int value) { Contract.Ensures(Contract.Result<int>() == value); return value; }
@@ -481,12 +481,12 @@ internal sealed class NativeWorkerRoutingTests
     [Test]
     public async Task NativeWorkerRetainsDirectVerifierOutcomesAcrossTheQualifiedUniverse()
     {
-        var cases = WorkerVcShadowSourceGateTests.QualificationCases();
+        var cases = await WorkerVcShadowSourceGateTests.QualificationCasesAsync();
         var posts = 0;
         var known = 0;
         foreach (var sourceCase in cases)
         {
-            using var project = new ShadowTestProject(WorkerVcShadowSourceGateTests.CreateGateArtifact(sourceCase));
+            using var project = await ShadowTestProject.CreateAsync(await WorkerVcShadowSourceGateTests.CreateGateArtifactAsync(sourceCase));
             var expectedBuilder = ImmutableDictionary.CreateBuilder<string, WorkerClaimResult>(StringComparer.Ordinal);
             foreach (var preparation in project.Snapshot.Callables)
             {
@@ -526,7 +526,7 @@ internal sealed class NativeWorkerRoutingTests
     [TestCase(1, true)]
     public async Task NativeWorkerVerifiesTotalCallablesAndReusesValidatedCache(int parallelism, bool cacheEnabled)
     {
-        using var project = new ShadowTestProject("""
+        using var project = await ShadowTestProject.CreateAsync("""
             using SharpProof.Attributes;
             public static class Subject {
                 public static ulong A(ulong value) {
@@ -559,7 +559,7 @@ internal sealed class NativeWorkerRoutingTests
     [Test]
     public async Task EffectOnlyEntryWithoutPreconditionsDoesNotConsumeSolverQueries()
     {
-        using var project = new ShadowTestProject("""
+        using var project = await ShadowTestProject.CreateAsync("""
             using SharpProof.Attributes;
             public static class Subject { [DoesNotThrow] public static void Target() { } }
             """);
@@ -572,7 +572,7 @@ internal sealed class NativeWorkerRoutingTests
     [Test]
     public async Task ContradictoryNativeEntryMakesEffectProofVacuityExplicit()
     {
-        using var project = new ShadowTestProject("""
+        using var project = await ShadowTestProject.CreateAsync("""
             using SharpProof.Attributes;
             public static class Subject { [DoesNotThrow] public static void Target() {
                 Contract.Requires(false);
@@ -592,7 +592,7 @@ internal sealed class NativeWorkerRoutingTests
     [Test]
     public async Task MethodTimeoutRetainsEarlierNativeProofAndMarksOnlyPendingClaim()
     {
-        using var project = new ShadowTestProject(CompilerTotalCallableArtifactTests.DiamondSource);
+        using var project = await ShadowTestProject.CreateAsync(CompilerTotalCallableArtifactTests.DiamondSource);
         project.Request.Budgets.MethodWallTimeMilliseconds = 1500;
         var factory = project.Snapshot.Callables.Single().Total!.Program.Factory;
         using var worker = new SharpProofWorker(() => new StallAfterQueriesBackend(factory, project.Request.Budgets.QueryRlimit));
@@ -615,7 +615,7 @@ internal sealed class NativeWorkerRoutingTests
     [TestCase(false, true)]
     public async Task ProjectInterruptionRetainsEarlierNativeProof(bool projectTimeout, bool separateCallable = false)
     {
-        using var project = new ShadowTestProject(separateCallable ? """
+        using var project = await ShadowTestProject.CreateAsync(separateCallable ? """
             using SharpProof.Attributes;
             public static class Subject {
                 public static int A(int value) { Contract.Ensures(Contract.Result<int>() == value); return value; }
@@ -654,7 +654,7 @@ internal sealed class NativeWorkerRoutingTests
     [Test]
     public async Task ExplicitProjectBoundaryRetainsNativeProofAndClassifiesPendingClaim()
     {
-        using var project = new ShadowTestProject(CompilerTotalCallableArtifactTests.DiamondSource);
+        using var project = await ShadowTestProject.CreateAsync(CompilerTotalCallableArtifactTests.DiamondSource);
         using var boundary = new CancellationTokenSource();
         var target = project.Snapshot.Callables.Single();
         using var backend = new StallAfterQueriesBackend(target.Total!.Program.Factory, project.Request.Budgets.QueryRlimit, boundary.Cancel);

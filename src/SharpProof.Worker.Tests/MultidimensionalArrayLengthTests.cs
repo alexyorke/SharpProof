@@ -47,7 +47,7 @@ internal sealed class MultidimensionalArrayLengthTests
         System.ArgumentNullException.ThrowIfNull(ensures);
         System.ArgumentNullException.ThrowIfNull(requires);
         System.ArgumentNullException.ThrowIfNull(signature);
-        using var project = new ShadowTestProject("using SharpProof.Attributes; public sealed class Box { public int[,] Cells; } " +
+        using var project = await ShadowTestProject.CreateAsync("using SharpProof.Attributes; public sealed class Box { public int[,] Cells; } " +
             "public static class Subject { public static " + signature + " { Contract.Requires(" + requires + "); Contract.Ensures(" +
             ensures + "); " + body + " } }", cacheEnabled: false);
         using var worker = SharpProofWorker.Create(project.Request.Budgets);

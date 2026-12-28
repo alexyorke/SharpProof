@@ -19,14 +19,14 @@ public sealed class GoldenAnalyzerTests
     public async Task DiagnosticsMatchGolden(string caseName)
     {
         System.ArgumentNullException.ThrowIfNull(caseName);
-        var fixture = GoldenTest.Load("analyzer", caseName);
+        var fixture = await GoldenTest.LoadAsync("analyzer", caseName);
         if (fixture.Source.StartsWith("// golden-scenario: core-advisory\n", StringComparison.Ordinal))
         {
-            GoldenTest.Compare(fixture, FormatCoreAdvisory(fixture.Source));
+            await GoldenTest.CompareAsync(fixture, FormatCoreAdvisory(fixture.Source));
             return;
         }
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(fixture.Source, "contracts", ["SP0027"], filePath: caseName + ".cs");
-        GoldenTest.Compare(fixture, FormatDiagnostics(diagnostics));
+        await GoldenTest.CompareAsync(fixture, FormatDiagnostics(diagnostics));
     }
 
     private static string FormatCoreAdvisory(string source)

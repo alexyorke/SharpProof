@@ -86,8 +86,8 @@ internal sealed partial class WorkerTests
     {
         System.ArgumentNullException.ThrowIfNull(marker);
         System.ArgumentNullException.ThrowIfNull(token);
-        using var project = TestProject.Create(TautologySource);
-        var originalRequest = project.CreateRequest(cacheEnabled: false);
+        using var project = await TestProject.CreateAsync(TautologySource);
+        var originalRequest = await project.CreateRequestAsync(cacheEnabled: false);
         var requestPath = Path.Combine(project.DirectoryPath, "terminated-request.json");
         var resultPath = Path.Combine(project.DirectoryPath, "terminated-result.json");
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

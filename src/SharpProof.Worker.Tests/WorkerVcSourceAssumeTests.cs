@@ -23,7 +23,7 @@ internal sealed class WorkerVcSourceAssumeTests
     [Test]
     public async Task SourceAssumeAdmissionRetainsItsManifestAndConditionalEvidence()
     {
-        using var project = new ShadowTestProject(Source);
+        using var project = await ShadowTestProject.CreateAsync(Source);
         var assumption = project.Snapshot.Callables.Single().Entry.Assumptions.Single();
         Assert.That(assumption.Kind, Is.EqualTo(WorkerAssumptionKind.UserAssume));
         var total = project.Snapshot.Callables.Single().Total!;
@@ -64,7 +64,7 @@ internal sealed class WorkerVcSourceAssumeTests
             _ => "Contract.Assume(x == 0 || 10 / x > 0); Contract.Ensures(Contract.Result<int>() == 0 || 10 / Contract.Result<int>() > 0); return x;"
         };
         var signature = kind == "zero-parameters" ? "" : "int x";
-        using var project = new ShadowTestProject($$"""
+        using var project = await ShadowTestProject.CreateAsync($$"""
             using SharpProof.Attributes;
             public static class Subject { public static int Target({{signature}}) { {{body}} } }
             """);
@@ -103,7 +103,7 @@ internal sealed class WorkerVcSourceAssumeTests
     [Test]
     public async Task EntryContradictionDoesNotMarkADeclaredPointAssumptionUsed()
     {
-        using var project = new ShadowTestProject("""
+        using var project = await ShadowTestProject.CreateAsync("""
             using SharpProof.Attributes;
             public static class Subject { public static int Target(int x) {
                 Contract.Requires(x > 0); Contract.Requires(x < 0); Contract.Assume(x == 7);
@@ -132,10 +132,10 @@ internal sealed class WorkerVcSourceAssumeTests
     [TestCase("Contract.Assume(System.Math.Abs(x) > 0); return x;")]
     [TestCase("Contract.Assume(x++ > 0); return x;")]
     [TestCase("Contract.Assume(Contract.Old(x) > 0); return x;")]
-    public void UnsupportedPlacementAndConditionKeepTotalAdmissionClosed(string body)
+    public async Task UnsupportedPlacementAndConditionKeepTotalAdmissionClosed(string body)
     {
         System.ArgumentNullException.ThrowIfNull(body);
-        using var project = new ShadowTestProject($$"""
+        using var project = await ShadowTestProject.CreateAsync($$"""
             using SharpProof.Attributes;
             public static class Subject { public static int Target(int x) { Contract.Ensures(true); {{body}} } }
             """);

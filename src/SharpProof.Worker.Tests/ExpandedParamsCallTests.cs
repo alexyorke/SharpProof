@@ -53,7 +53,7 @@ public sealed class ExpandedParamsCallTests
     {
         var source = Declarations + "public static class C { public static int M(ILog log) { " +
             "Contract.Ensures(Contract.Result<int>() == " + expected.ToString(CultureInfo.InvariantCulture) + "); " + body + " } }";
-        using var project = new ShadowTestProject(source);
+        using var project = await ShadowTestProject.CreateAsync(source);
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));

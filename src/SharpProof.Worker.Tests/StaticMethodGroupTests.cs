@@ -65,7 +65,7 @@ public sealed class StaticMethodGroupTests
     private static async Task<WorkerClaimResult> VerifyAsync(string source)
     {
         ArgumentNullException.ThrowIfNull(source);
-        using var project = new ShadowTestProject("using SharpProof.Attributes; " + source);
+        using var project = await ShadowTestProject.CreateAsync("using SharpProof.Attributes; " + source);
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.Errors, Is.Empty);

@@ -55,7 +55,7 @@ public sealed class ConditionalElisionDeadShadowContinuationTests
             Assert.That(target.Invoke(null, null), Is.EqualTo(emitted ? 1 : 0));
         }
         finally { context.Unload(); }
-        using var project = new ShadowTestProject(source);
+        using var project = await ShadowTestProject.CreateAsync(source);
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.Errors, Is.Empty);
@@ -98,7 +98,7 @@ public sealed class ConditionalElisionDeadShadowContinuationTests
             { Assert.That(target.Invoke(null, [true]), Is.EqualTo(0)); }
         }
         finally { context.Unload(); }
-        using var project = new ShadowTestProject(source);
+        using var project = await ShadowTestProject.CreateAsync(source);
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.Errors, Is.Empty);
@@ -118,7 +118,7 @@ public sealed class ConditionalElisionDeadShadowContinuationTests
         var source = "public static class Subject { public static int Target(int value) { if (" +
             (branchEnabled ? "true" : "false") + ") { Log(value > 0 ? true : false); } return Library.Target(value); } " +
             "[System.Diagnostics.Conditional(\"ABSENT\")] static void Log(bool argument) { } }";
-        using var subject = new MetadataTestSubject(library, source, includeSharpProofReference: true);
+        using var subject = await MetadataTestSubject.CreateAsync(library, source, includeSharpProofReference: true);
         Assert.That(subject.Method.Invoke(null, [17]), Is.EqualTo(18));
         Assert.That(subject.RootMethod.Invoke(null, [17]), Is.EqualTo(18));
 

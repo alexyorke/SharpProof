@@ -29,7 +29,7 @@ public sealed class AsyncReferenceCaptureTests
     {
         ArgumentNullException.ThrowIfNull(body);
         var expected = Enum.Parse<WorkerClaimOutcome>(outcome);
-        using var project = new ShadowTestProject(Types +
+        using var project = await ShadowTestProject.CreateAsync(Types +
             "public static class C { public static int Positive(int x) { Contract.Requires(x > 0); return x; } " +
             "public static async Task<int> Caller(Box box) { " + body + " } }\n");
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);

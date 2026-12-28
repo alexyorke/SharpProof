@@ -83,7 +83,7 @@ public sealed class RefOutSourceCalleeTests
     public async Task FieldAddressEffectsAreVerifiedWithoutAPointeeValue(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
-        using var project = new ShadowTestProject("using SharpProof.Attributes; public sealed class C { " + member + " }");
+        using var project = await ShadowTestProject.CreateAsync("using SharpProof.Attributes; public sealed class C { " + member + " }");
         var target = project.Snapshot.Callables.Single();
         Assert.That(target.Total, Is.Not.Null);
         Assert.That(target.Total!.Result, Is.Null);
@@ -113,7 +113,7 @@ public sealed class RefOutSourceCalleeTests
     [Test]
     public async Task AStructFieldAddressKeepsItsTypeInitializer()
     {
-        using var project = new ShadowTestProject("using SharpProof.Attributes; public struct S { private static int F; " +
+        using var project = await ShadowTestProject.CreateAsync("using SharpProof.Attributes; public struct S { private static int F; " +
             "static S() { throw new System.InvalidOperationException(); } [DoesNotThrow] public static ref readonly int M() => ref F; }");
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
@@ -135,7 +135,7 @@ public sealed class RefOutSourceCalleeTests
     private static async Task<WorkerClaimResult> ResultAsync(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
-        using var project = new ShadowTestProject(Types + "\npublic static class C { " + member + " }\n");
+        using var project = await ShadowTestProject.CreateAsync(Types + "\npublic static class C { " + member + " }\n");
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));

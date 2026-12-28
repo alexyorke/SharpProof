@@ -14,7 +14,7 @@ internal sealed class WorkerVcAllocationIdentityControlTests
         WorkerClaimOutcome expected)
     {
         System.ArgumentNullException.ThrowIfNull(body);
-        using var project = new ShadowTestProject("using SharpProof.Attributes; public static class Subject { " +
+        using var project = await ShadowTestProject.CreateAsync("using SharpProof.Attributes; public static class Subject { " +
             "public static bool Target() { Contract.Ensures(Contract.Result<bool>() == " +
             (contractResult ? "true" : "false") + "); " + body + " } }", cacheEnabled: false);
         using var worker = SharpProofWorker.Create(project.Request.Budgets);
@@ -27,7 +27,7 @@ internal sealed class WorkerVcAllocationIdentityControlTests
     [Test]
     public async Task ConditionalAliasRemainsPossibleAfterAnotherAllocation()
     {
-        using var project = new ShadowTestProject("using SharpProof.Attributes; public static class Subject { " +
+        using var project = await ShadowTestProject.CreateAsync("using SharpProof.Attributes; public static class Subject { " +
             "public static bool Target(bool alias) { Contract.Ensures(Contract.Result<bool>() == alias); " +
             "object first = new int[1]; object second; if (alias) second = first; else second = new bool[1]; " +
             "return first == second; } }", cacheEnabled: false);

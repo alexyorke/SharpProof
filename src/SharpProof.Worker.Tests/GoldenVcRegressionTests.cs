@@ -18,7 +18,7 @@ public sealed class GoldenVcRegressionTests
     public async Task TypedVerificationPreservesRetiredRegression(string caseName)
     {
         System.ArgumentNullException.ThrowIfNull(caseName);
-        var fixture = GoldenTest.Load("vc", caseName);
+        var fixture = await GoldenTest.LoadAsync("vc", caseName);
         var depthLimited = fixture.Source.StartsWith("// vc-depth-limit: 3", StringComparison.Ordinal);
         var entryDepthLimited = fixture.Source.StartsWith("// vc-depth-limit: 1", StringComparison.Ordinal);
         var maximumDepth = entryDepthLimited ? 1 : depthLimited ? 3 : WorkerBudgets.DefaultMaximumExpressionDepth;
@@ -27,7 +27,7 @@ public sealed class GoldenVcRegressionTests
         {
             AssertDiamondJoinArtifact(artifact);
         }
-        using var project = new ShadowTestProject(artifact);
+        using var project = await ShadowTestProject.CreateAsync(artifact);
         artifact = project.Artifact;
         if (depthLimited || entryDepthLimited)
         {
@@ -59,7 +59,7 @@ public sealed class GoldenVcRegressionTests
             claim is null ? throw new System.ArgumentNullException(nameof(claim)) : result is null ? throw new System.ArgumentNullException(nameof(result)) : (claim.CallableId + " " + result.Outcome + "/" + result.Reason + "/" + result.Vacuity +
             " core=[" + string.Join(",", result.ProofCore) + "]" +
             " assumptions=[" + string.Join(",", result.Assumptions.Select(assumption => assumption.Kind + ":" + assumption.Used)) + "]"));
-        GoldenTest.Compare(fixture, string.Join("\n", rows) + "\n");
+        await GoldenTest.CompareAsync(fixture, string.Join("\n", rows) + "\n");
     }
 
     private static void AssertDiamondJoinArtifact(CompilerManifestArtifact artifact)

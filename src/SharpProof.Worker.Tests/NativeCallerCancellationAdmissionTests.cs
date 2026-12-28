@@ -12,7 +12,7 @@ public sealed class NativeCallerCancellationAdmissionTests
     [TestCase(true)]
     public async Task CallerCancellationPrecedesNativeQueriesAndPreservesOwnedClaimRows(bool canceled)
     {
-        using var project = new ShadowTestProject(CompilerTotalCallableArtifactTests.DiamondSource);
+        using var project = await ShadowTestProject.CreateAsync(CompilerTotalCallableArtifactTests.DiamondSource);
         var target = project.Snapshot.Callables.Single();
         var budgets = project.Request.Budgets;
         ContainerNativeLibrary.InstallZ3ResolverRequired(typeof(Microsoft.Z3.Context).Assembly);
@@ -48,7 +48,7 @@ public sealed class NativeCallerCancellationAdmissionTests
     [Test]
     public async Task CallerCancellationInterruptsAnInFlightNativeQueryWithoutCancelingProjectBoundary()
     {
-        using var project = new ShadowTestProject(CompilerTotalCallableArtifactTests.DiamondSource);
+        using var project = await ShadowTestProject.CreateAsync(CompilerTotalCallableArtifactTests.DiamondSource);
         var target = project.Snapshot.Callables.Single();
         var budgets = project.Request.Budgets;
         using var caller = CancellationTokenSource.CreateLinkedTokenSource(TestContext.CurrentContext.CancellationToken);

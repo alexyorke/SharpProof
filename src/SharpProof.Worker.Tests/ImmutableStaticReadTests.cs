@@ -181,7 +181,7 @@ public sealed class ImmutableStaticReadTests
     {
         System.ArgumentNullException.ThrowIfNull(members);
         System.ArgumentNullException.ThrowIfNull(additionalTypes);
-        using var project = new ShadowTestProject(Types + additionalTypes + "\npublic static class C { " + members + " }\n");
+        using var project = await ShadowTestProject.CreateAsync(Types + additionalTypes + "\npublic static class C { " + members + " }\n");
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));

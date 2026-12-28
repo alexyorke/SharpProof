@@ -38,7 +38,7 @@ public sealed class AsyncCallPreconditionTests
     {
         System.ArgumentNullException.ThrowIfNull(caller);
         System.ArgumentNullException.ThrowIfNull(outcome);
-        using var project = new ShadowTestProject(Types + caller + "\n}\n");
+        using var project = await ShadowTestProject.CreateAsync(Types + caller + "\n}\n");
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));

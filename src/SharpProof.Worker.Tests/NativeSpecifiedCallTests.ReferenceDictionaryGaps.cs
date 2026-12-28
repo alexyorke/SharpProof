@@ -119,13 +119,13 @@ internal sealed partial class NativeSpecifiedCallTests
     [TestCase(false, false, WorkerClaimOutcome.Unknown)]
     public async Task ReferenceDictionaryGenericReferenceValuesRequireClassEvidence(bool classConstraint, bool wrongClaim, WorkerClaimOutcome expected)
     {
-        using var project = WorkerTests.TestProject.Create("using SharpProof.Attributes; public static class C { " +
+        using var project = await WorkerTests.TestProject.CreateAsync("using SharpProof.Attributes; public static class C { " +
             "public static T Target<T>(T value, T other) " + (classConstraint ? "where T : class " : "") + "{ " +
             (wrongClaim ? "Contract.Requires(!object.ReferenceEquals(value, other)); " : "") +
             "Contract.Ensures(object.ReferenceEquals(Contract.Result<T>(), " + (wrongClaim ? "other" : "value") + ")); " +
             "var data = new System.Collections.Generic.Dictionary<int, T>(); data.Add(17, value); return data[17]; } }");
         project.UseNetCoreReferencePack();
-        var request = project.CreateRequest(cacheEnabled: false, targetFramework: "net9.0");
+        var request = await project.CreateRequestAsync(cacheEnabled: false, targetFramework: "net9.0");
         using var worker = SharpProofWorker.Create(request.Budgets);
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
         Assert.That(response.Errors, Is.Empty);

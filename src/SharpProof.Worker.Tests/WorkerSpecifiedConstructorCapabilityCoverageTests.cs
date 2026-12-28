@@ -13,9 +13,9 @@ internal sealed partial class WorkerTests
         var capability = synchronizing ? "SharpProofCapability.Synchronization" : "SharpProofCapability.None";
         var resourceMessage = synchronizing && !explicitMessage;
         var construction = resourceMessage ? "new System.InvalidOperationException()" : "new System.InvalidOperationException(\"failed\")";
-        using var project = TestProject.Create("using SharpProof.Attributes; public static class Subject { " +
+        using var project = await TestProject.CreateAsync("using SharpProof.Attributes; public static class Subject { " +
             "[AllowedCapabilities(" + capability + ")] public static void Caller() { " + construction + "; } }");
-        var request = project.CreateRequest(cacheEnabled: false);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         using var worker = SharpProofWorker.Create(request.Budgets);
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
         var result = response.ClaimResults.Single();

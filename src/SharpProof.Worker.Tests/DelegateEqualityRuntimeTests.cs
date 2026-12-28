@@ -23,7 +23,7 @@ public sealed class DelegateEqualityRuntimeTests
     public async Task EqualDelegatesMustNotProveInequality(string kind, string pair)
     {
         var source = "using SharpProof.Attributes; " + Subject(kind, pair, includeContract: true);
-        using var project = new ShadowTestProject(source);
+        using var project = await ShadowTestProject.CreateAsync(source);
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
@@ -40,7 +40,7 @@ public sealed class DelegateEqualityRuntimeTests
     public async Task EqualDelegatesMustNotProveNotEqual(string kind, string pair)
     {
         var source = "using SharpProof.Attributes; " + Subject(kind, pair, includeContract: true, notEqual: true);
-        using var project = new ShadowTestProject(source);
+        using var project = await ShadowTestProject.CreateAsync(source);
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));

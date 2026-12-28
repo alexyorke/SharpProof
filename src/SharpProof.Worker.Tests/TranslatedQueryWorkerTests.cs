@@ -32,7 +32,7 @@ public sealed class TranslatedQueryWorkerTests
                     {{body}};
             }
             """;
-        using var project = new ShadowTestProject(source);
+        using var project = await ShadowTestProject.CreateAsync(source);
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         var details = string.Join("; ", response.ClaimResults.Select(static result => $"{result.ClaimId}:{result.Outcome}:{result.Reason}"));

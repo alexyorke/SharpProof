@@ -61,7 +61,7 @@ internal sealed class Wave8ProtocolEffectWitnessAuditTests
         var source = contract == WorkerEffectContractKind.DoesNotThrow
             ? "using SharpProof.Attributes; public static class Subject { [DoesNotThrow] public static void Target() { throw new System.InvalidOperationException(); } }"
             : "using SharpProof.Attributes; public static class Subject { [ZeroAllocations] public static object Target() { return new object(); } }";
-        using var project = new ShadowTestProject(source);
+        using var project = await ShadowTestProject.CreateAsync(source);
         using var worker = SharpProofWorker.Create(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         var claim = response.ClaimResults.Single();

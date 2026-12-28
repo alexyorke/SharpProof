@@ -13,9 +13,9 @@ internal sealed partial class WorkerTests
     {
         var metric = bytes ? "SourceStackBytes" : "SourceActivationDepth";
         var bound = bytes ? 48 : 2;
-        using var project = TestProject.Create("using SharpProof.Attributes; public static class Subject { " +
+        using var project = await TestProject.CreateAsync("using SharpProof.Attributes; public static class Subject { " +
             $"[ResourceUpperBound(ResourceMetric.{metric},{bound})] public static void Target(int n) {{ Leaf(n); }} private static void Leaf(int n) {{}} }}");
-        var request = project.CreateRequest(cacheEnabled: true);
+        var request = await project.CreateRequestAsync(cacheEnabled: true);
         using var worker = SharpProofWorker.Create(request.Budgets);
         var first = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
         var second = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -37,14 +37,14 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task NativeResourceContractsReachValidatedCacheAndSarifConsumers()
     {
-        using var project = TestProject.Create("""
+        using var project = await TestProject.CreateAsync("""
             using SharpProof.Attributes;
             public static class Subject {
                 [ResourceUpperBound(ResourceMetric.AllocatedElements, 0, "n", 2)]
                 public static void Target(int n) { for(int i=0;i<n;i++) { var a = new int[2]; } }
             }
             """);
-        var request = project.CreateRequest(cacheEnabled: true);
+        var request = await project.CreateRequestAsync(cacheEnabled: true);
         using var worker = SharpProofWorker.Create(request.Budgets);
         var first = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
         var second = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -80,9 +80,9 @@ internal sealed partial class WorkerTests
     {
         var metric = loop ? "LoopBodyEntries" : "AllocatedElements";
         var body = loop ? "for(int i=0;i<3;i++) {}" : "var a=new int[3];";
-        using var project = TestProject.Create("using SharpProof.Attributes; public static class Subject { " +
+        using var project = await TestProject.CreateAsync("using SharpProof.Attributes; public static class Subject { " +
             "[ResourceUpperBound(ResourceMetric." + metric + ", 2)] public static void Target() { " + body + " } }");
-        var request = project.CreateRequest(cacheEnabled: true);
+        var request = await project.CreateRequestAsync(cacheEnabled: true);
         using var worker = SharpProofWorker.Create(request.Budgets);
         var first = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
         var second = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -129,7 +129,7 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task ReviewedResourceMetadataReachesValidatedCacheAndSarifConsumers()
     {
-        using var project = TestProject.Create("""
+        using var project = await TestProject.CreateAsync("""
             using SharpProof.Attributes;
             public static class Subject {
                 [ResourceUpperBound(ResourceMetric.ArrayAllocations, 0)]
@@ -137,7 +137,7 @@ internal sealed partial class WorkerTests
             }
             """);
         project.UseNetCoreReferencePack(8);
-        var request = project.CreateRequest(cacheEnabled: true);
+        var request = await project.CreateRequestAsync(cacheEnabled: true);
         using var worker = SharpProofWorker.Create(request.Budgets);
         var first = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
         var second = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -206,14 +206,14 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task UnknownResourceContractsRejectPartialAndUndefinedEvidence()
     {
-        using var project = TestProject.Create("""
+        using var project = await TestProject.CreateAsync("""
             using SharpProof.Attributes;
             public static class Subject {
                 [ResourceUpperBound(ResourceMetric.LoopBodyEntries, 0, "n", 1)]
                 public static void Target(int n) { for(int i=0;i<n;i+=2) {} }
             }
             """);
-        var request = project.CreateRequest(cacheEnabled: false);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         using var worker = SharpProofWorker.Create(request.Budgets);
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
         AssertClaimVerdict(response, WorkerClaimOutcome.Unknown);
@@ -243,7 +243,7 @@ internal sealed partial class WorkerTests
     {
         var bound = violates ? 80 : 120;
         var expected = violates ? WorkerClaimOutcome.Refuted : WorkerClaimOutcome.Proven;
-        using var project = TestProject.Create($$"""
+        using var project = await TestProject.CreateAsync($$"""
             using SharpProof.Attributes;
             public static class Subject {
                 [ResourceUpperBound(ResourceMetric.AllocatedBytes, {{bound}})]
@@ -253,7 +253,7 @@ internal sealed partial class WorkerTests
         project.UseNetCoreReferencePack(8);
         var options = TestCompilation.CreateOptions(Microsoft.CodeAnalysis.OutputKind.DynamicallyLinkedLibrary)
             .WithPlatform(Microsoft.CodeAnalysis.Platform.X64);
-        var request = project.CreateRequest(cacheEnabled: true, compilationOptions: options);
+        var request = await project.CreateRequestAsync(cacheEnabled: true, compilationOptions: options);
         using var worker = SharpProofWorker.Create(request.Budgets);
         var first = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
         var second = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);

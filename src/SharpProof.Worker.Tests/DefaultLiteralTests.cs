@@ -58,7 +58,7 @@ public sealed class DefaultLiteralTests
 
     private static async Task<WorkerClaimResult> VerifyAsync(string parameters, string body, string members = "")
     {
-        using var project = new ShadowTestProject("using SharpProof.Attributes; " + Types +
+        using var project = await ShadowTestProject.CreateAsync("using SharpProof.Attributes; " + Types +
             "public static class Subject { " + members + "public static bool Target(" + parameters +
             ") { Contract.Ensures(Contract.Result<bool>()); " + body + " } }");
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);

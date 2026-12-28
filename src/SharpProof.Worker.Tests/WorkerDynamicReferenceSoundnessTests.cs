@@ -18,7 +18,7 @@ public sealed class WorkerDynamicReferenceSoundnessTests
             valueType + " value) { ";
         const string body = "return (object)value != (object)cell;";
         AssertRuntimeResult(members + body + " } }", valueType);
-        using var project = new ShadowTestProject("using SharpProof.Attributes; " + members +
+        using var project = await ShadowTestProject.CreateAsync("using SharpProof.Attributes; " + members +
             "Contract.Requires(value != null && value.Length == 1); Contract.Ensures(Contract.Result<bool>()); " +
             body + " } }", cacheEnabled: false);
         using var worker = SharpProofWorker.Create(project.Request.Budgets);

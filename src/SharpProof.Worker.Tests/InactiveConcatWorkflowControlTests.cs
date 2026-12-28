@@ -13,7 +13,7 @@ internal sealed class InactiveConcatWorkflowControlTests
     public async Task SmallActiveAndConditionalConcatenationsRetainExactContent(bool conditional, bool invalid, WorkerClaimOutcome expected)
     {
         var expression = conditional ? "(flag ? a + b + c : a)" : "a + b + c";
-        using var project = new ShadowTestProject("using SharpProof.Attributes; public static class Subject { " +
+        using var project = await ShadowTestProject.CreateAsync("using SharpProof.Attributes; public static class Subject { " +
             "public static string Target(bool flag, string a, string b, string c) { " +
             "Contract.Requires(a == \"a\" && b == \"b\" && c == \"c\"); " +
             "Contract.Ensures(Contract.Result<string>() " + (invalid ? "!=" : "==") + " " + expression + "); " +

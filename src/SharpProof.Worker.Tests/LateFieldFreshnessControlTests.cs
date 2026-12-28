@@ -45,7 +45,7 @@ internal sealed class LateFieldFreshnessControlTests
         System.ArgumentNullException.ThrowIfNull(ensures);
         System.ArgumentNullException.ThrowIfNull(field);
         System.ArgumentNullException.ThrowIfNull(parameters);
-        using var project = new ShadowTestProject("using SharpProof.Attributes; public sealed class Node { } " +
+        using var project = await ShadowTestProject.CreateAsync("using SharpProof.Attributes; public sealed class Node { } " +
             "public sealed class Box { " + field + " } public static class Subject { public static bool Target(Box box" +
             parameters + ") { Contract.Requires(box != null); Contract.Ensures(" + ensures + "); " + body + " } }",
             cacheEnabled: false);

@@ -65,7 +65,7 @@ internal sealed class DeveloperMetadataCoverageTests
                 }
             }
             """;
-        using var project = new ShadowTestProject(source);
+        using var project = await ShadowTestProject.CreateAsync(source);
         var preparation = project.Snapshot.Callables.Single();
         Assert.That(preparation.Total, Is.Not.Null);
         Assert.That(preparation.Total!.IsBodyAbstraction, Is.True);
@@ -124,7 +124,7 @@ internal sealed class DeveloperMetadataCoverageTests
         artifact = artifact with { Callables = [decorated] };
         Assert.That(decorated.Total, Is.SameAs(original.Total));
         Assert.That(decorated.TotalEntry, Is.SameAs(original.TotalEntry));
-        using var project = new ShadowTestProject(artifact);
+        using var project = await ShadowTestProject.CreateAsync(artifact);
         Assert.That(project.Snapshot.Callables.Single().Diagnostic, Is.Not.Null);
         using var worker = SharpProofWorker.Create(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot,

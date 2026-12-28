@@ -81,7 +81,7 @@ internal sealed class CatchReplayTests
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release));
         Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
         var discovery = new ClaimManifestBuilder(compilation).Build();
-        using var project = new ShadowTestProject(CompilerManifestArtifactProducer.Create(compilation, "/project", "net9.0",
+        using var project = await ShadowTestProject.CreateAsync(CompilerManifestArtifactProducer.Create(compilation, "/project", "net9.0",
             WorkerFeatureSet.All, discovery, WorkerBudgets.DefaultMaximumExpressionDepth,
             TestContext.CurrentContext.CancellationToken));
         using var worker = SharpProofWorker.Create(project.Request.Budgets);

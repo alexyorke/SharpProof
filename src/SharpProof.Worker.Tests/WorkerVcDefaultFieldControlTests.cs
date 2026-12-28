@@ -16,7 +16,7 @@ public sealed class WorkerVcDefaultFieldControlTests
     {
         System.ArgumentNullException.ThrowIfNull(body);
         System.ArgumentNullException.ThrowIfNull(members);
-        using var project = new ShadowTestProject("using SharpProof.Attributes; public class Cell { " + members +
+        using var project = await ShadowTestProject.CreateAsync("using SharpProof.Attributes; public class Cell { " + members +
             " } public static class Subject { public static int Target() { " +
             "Contract.Ensures(Contract.Result<int>() == 0); " + body + " } }", cacheEnabled: false);
         using var worker = SharpProofWorker.Create(project.Request.Budgets);
@@ -32,7 +32,7 @@ public sealed class WorkerVcDefaultFieldControlTests
     [Test]
     public async Task FreshDefaultsDoNotConstrainPreexistingObjects()
     {
-        using var project = new ShadowTestProject("using SharpProof.Attributes; public sealed class Cell { public int Value; } " +
+        using var project = await ShadowTestProject.CreateAsync("using SharpProof.Attributes; public sealed class Cell { public int Value; } " +
             "public static class Subject { public static int Target([NonNull] Cell existing) { " +
             "Contract.Ensures(Contract.Result<int>() == 0); var fresh = new Cell(); return existing.Value; } }", cacheEnabled: false);
         using var worker = SharpProofWorker.Create(project.Request.Budgets);

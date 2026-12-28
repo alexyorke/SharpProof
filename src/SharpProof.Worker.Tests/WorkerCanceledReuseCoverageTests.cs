@@ -9,8 +9,8 @@ internal sealed partial class WorkerTests
     [TestCase(true)]
     public async Task CanceledInjectedBackendCannotProduceEvidenceOnReuse(bool requiresOnly)
     {
-        using var project = TestProject.Create(requiresOnly ? RequiresOnlySource : TautologySource);
-        var request = project.CreateRequest(cacheEnabled: true);
+        using var project = await TestProject.CreateAsync(requiresOnly ? RequiresOnlySource : TautologySource);
+        var request = await project.CreateRequestAsync(cacheEnabled: true);
         var backendStarted = new TaskCompletionSource(
             TaskCreationOptions.RunContinuationsAsynchronously);
         using var worker = new SharpProofWorker(

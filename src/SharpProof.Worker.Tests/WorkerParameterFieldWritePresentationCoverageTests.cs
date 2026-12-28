@@ -63,8 +63,8 @@ internal sealed partial class WorkerTests
             Assert.That(native.WriteWitness, Is.EqualTo(write.Operation));
         }
 
-        using var project = TestProject.Create(source);
-        var request = project.CreateRequest(cacheEnabled: false);
+        using var project = await TestProject.CreateAsync(source);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         using var worker = SharpProofWorker.Create(request.Budgets);
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
         var result = AssertClaimVerdict(response, WorkerClaimOutcome.Refuted, WorkerClaimReason.None,

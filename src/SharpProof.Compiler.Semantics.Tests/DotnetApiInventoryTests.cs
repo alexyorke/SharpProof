@@ -7,7 +7,7 @@ namespace SharpProof.Compiler.Semantics.Test;
 public sealed partial class DotnetApiInventoryTests
 {
     [Test]
-    public void PinnedFrameworkApiSupportEvidenceIsRecorded()
+    public async Task PinnedFrameworkApiSupportEvidenceIsRecorded()
     {
         var root = RepositoryRoot.Find(AppContext.BaseDirectory, "SharpProof.slnx", "global.json") ?? throw new InvalidOperationException("Repository root unavailable.");
         var pack = Path.Combine(new DirectoryInfo(RuntimeEnvironment.GetRuntimeDirectory()).Parent!.Parent!.Parent!.FullName, "packs", "Microsoft.NETCore.App.Ref", DotnetApiInventory.PackVersion, "ref", DotnetApiInventory.Framework);
@@ -17,7 +17,7 @@ public sealed partial class DotnetApiInventoryTests
         var compilation = CSharpCompilation.Create("DotnetApiInventory", references: files.Select(path => MetadataReference.CreateFromFile(path)), options: new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         var rows = DotnetApiInventory.Collect(compilation);
         Assert.That(rows.Select(row => row.Key).Distinct(StringComparer.Ordinal).Count(), Is.EqualTo(rows.Length));
-        WriteIntrinsicTestEvidence(root, compilation, rows);
+        await WriteIntrinsicTestEvidenceAsync(root, compilation, rows);
         Assert.That(rows.Single(row => row.Id == "M:System.String.Equals(System.String,System.String)").Evidence, Does.Contain("intrinsic=string-static-equality"));
         Assert.That(rows.Single(row => row.Id == "M:System.String.Equals(System.String)").Evidence, Does.Contain("intrinsic=string-instance-equality"));
         Assert.That(rows.Single(row => row.Id == "M:System.String.Equals(System.String,System.String,System.StringComparison)").Evidence, Is.Empty, "An intrinsic match must not grant support to other overloads.");

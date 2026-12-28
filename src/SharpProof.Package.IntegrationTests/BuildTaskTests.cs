@@ -790,7 +790,7 @@ public sealed class BuildTaskTests
     public async System.Threading.Tasks.Task ActiveVerifierProcessDeadlineStopsItsReadyChildAndPreservesPublication()
     {
         using var directory = new TempDirectory("sharpproof-active-process-deadline-");
-        var fixture = GoldenTest.Load("build-task", "active-cancel-readiness");
+        var fixture = await GoldenTest.LoadAsync("build-task", "active-cancel-readiness");
         var runtime = Path.Combine(directory.FullName, "runtime");
         Directory.CreateDirectory(runtime);
         var helper = await CreateTimedProcessAssemblyAsync(runtime, fixture.Source);
@@ -869,7 +869,7 @@ public sealed class BuildTaskTests
     public async System.Threading.Tasks.Task ActiveVerifierCancellationStopsItsProcess(bool heldPartialPublication)
     {
         using var directory = new TempDirectory("sharpproof-active-cancel-");
-        var fixture = GoldenTest.Load("build-task", "active-cancel-readiness");
+        var fixture = await GoldenTest.LoadAsync("build-task", "active-cancel-readiness");
         if (heldPartialPublication)
         {
             await File.WriteAllTextAsync(Path.Combine(directory.FullName, "hold-partial"), string.Empty);
@@ -914,7 +914,7 @@ public sealed class BuildTaskTests
             }
             if (heldPartialPublication)
             {
-                GoldenTest.Compare(fixture, "publication: closed temporary then atomic rename\n" +
+                await GoldenTest.CompareAsync(fixture, "publication: closed temporary then atomic rename\n" +
                     "held-empty-temporary: " + heldEmptyTemporary +
                     "\npublic-ready-before-release: " + publicReadyBeforeRelease +
                     "\nready-pid-positive: " + (processId > 0) +

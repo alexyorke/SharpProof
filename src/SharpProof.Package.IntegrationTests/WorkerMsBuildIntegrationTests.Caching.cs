@@ -20,7 +20,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     public async Task AssumptionSeverityIncludesUsedEvidence()
     {
         RequireContainerWorker();
-        using var project = ConsumerProject.Create(
+        using var project = await ConsumerProject.CreateAsync(
             """
             using SharpProof.Attributes;
             public static class Subject {
@@ -35,7 +35,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
         var allowed = await BuildOkAsync(project.BuildAsync(
             verify: true, [("SharpProofAssumptionPolicy", "allow")]));
         Assert.That(allowed.Output, Does.Contain("info SP0048"));
-        var invocationManifest = project.CopyCompilerManifestForInvocation();
+        var invocationManifest = await project.CopyCompilerManifestForInvocationAsync();
 
         var warning = await BuildOkAsync(project.RunVerificationTargetAsync(
 [("_SharpProofCompilerManifestPath", invocationManifest), ("SharpProofAssumptionPolicy", "warn")]));
@@ -54,7 +54,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     public async Task EffectsFeatureRetainsContractAssumptionsForEffectClaims()
     {
         RequireContainerWorker();
-        using var project = ConsumerProject.Create(
+        using var project = await ConsumerProject.CreateAsync(
             """
             using SharpProof.Attributes;
             public static class Subject {
@@ -96,7 +96,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     public async Task AssumptionSeverityIncludesDeclaredEvidence()
     {
         RequireContainerWorker();
-        using var trusted = ConsumerProject.Create(
+        using var trusted = await ConsumerProject.CreateAsync(
             """
             using SharpProof.Attributes;
             public static class Subject {
@@ -120,7 +120,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     public async Task IncrementalBuildIsDeterministicAndKeepsResultStable()
     {
         RequireContainerWorker();
-        using var project = ConsumerProject.Create(IdentitySource);
+        using var project = await ConsumerProject.CreateAsync(IdentitySource);
         var first = await BuildOkAsync(project.BuildAsync(verify: true, []));
         var firstJson = await File.ReadAllTextAsync(project.ResultPath);
         var firstWrite = File.GetLastWriteTimeUtc(project.ResultPath);
@@ -179,7 +179,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     public async Task CompilerOptionChangesReuseEquivalentSemanticArtifacts()
     {
         RequireContainerWorker();
-        using var project = ConsumerProject.Create(IdentitySource);
+        using var project = await ConsumerProject.CreateAsync(IdentitySource);
         _ = await BuildOkAsync(project.BuildAsync(verify: true, []));
         var firstRequest = WorkerProtocolJson.DeserializeRequest(
             await File.ReadAllTextAsync(project.RequestPath))!;
@@ -241,7 +241,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
         }
 
         _ = await BuildOkAsync(project.RunVerificationTargetAsync(
-            [("_SharpProofCompilerManifestPath", project.CopyCompilerManifestForInvocation())]));
+            [("_SharpProofCompilerManifestPath", await project.CopyCompilerManifestForInvocationAsync())]));
         var replayRequest = WorkerProtocolJson.DeserializeRequest(
             await File.ReadAllTextAsync(project.RequestPath))!;
         var replayResponse = WorkerProtocolJson.DeserializeResponse(
@@ -262,7 +262,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     [Test]
     public async Task VerificationFailsExplicitlyOnUnsupportedHosts()
     {
-        using var project = ConsumerProject.Create(IdentitySource);
+        using var project = await ConsumerProject.CreateAsync(IdentitySource);
 
         // Simulate a host outside the support matrix.
         var build = await project.BuildAsync(
@@ -678,7 +678,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     public async Task SpacesAndEscapedIdentifiersSurviveTheTargetBoundary()
     {
         RequireContainerWorker();
-        using var project = ConsumerProject.Create(
+        using var project = await ConsumerProject.CreateAsync(
             """
             using SharpProof.Attributes;
             public static class Subject {

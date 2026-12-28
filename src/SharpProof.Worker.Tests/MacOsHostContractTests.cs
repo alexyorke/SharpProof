@@ -68,9 +68,9 @@ public sealed class MacOsHostContractTests
 
     [TestCase(Architecture.Arm64)]
     [TestCase(Architecture.X64)]
-    public void VerifiedPackageClosureResolvesItsAbsoluteNativePathAndDigest(Architecture architecture)
+    public async Task VerifiedPackageClosureResolvesItsAbsoluteNativePathAndDigest(Architecture architecture)
     {
-        using var payload = new Payload(architecture);
+        using var payload = await Payload.CreateAsync(architecture);
         Assert.That(payload.Contract.ResolveZ3LibraryRequired(), Is.EqualTo(payload.NativePath));
         Assert.That(payload.Contract.GetZ3LibrarySha256Required(), Is.EqualTo(payload.NativeDigest));
     }
@@ -88,18 +88,18 @@ public sealed class MacOsHostContractTests
 
     [TestCase(false)]
     [TestCase(true)]
-    public void MissingNativeOrManagedPayloadIsRejected(bool managed)
+    public async Task MissingNativeOrManagedPayloadIsRejected(bool managed)
     {
-        using var payload = new Payload();
+        using var payload = await Payload.CreateAsync();
         File.Delete(managed ? payload.ManagedPath : payload.NativePath);
         var exception = Assert.Throws<InvalidDataException>((Action)(() => payload.Contract.ResolveZ3LibraryRequired()));
         Assert.That(exception!.Message, Does.Contain("payload is missing"));
     }
 
     [Test]
-    public void MissingNativeDirectoryIsRejected()
+    public async Task MissingNativeDirectoryIsRejected()
     {
-        using var payload = new Payload();
+        using var payload = await Payload.CreateAsync();
         Directory.Delete(Path.GetDirectoryName(payload.NativePath)!, recursive: true);
         Assert.Throws<InvalidDataException>((Action)(() => payload.Contract.ResolveZ3LibraryRequired()));
     }
@@ -110,7 +110,7 @@ public sealed class MacOsHostContractTests
     [TestCase(true, true)]
     public async Task ChangedSizeOrDigestOfEitherPayloadIsRejected(bool managed, bool changeSize)
     {
-        using var payload = new Payload();
+        using var payload = await Payload.CreateAsync();
         var path = managed ? payload.ManagedPath : payload.NativePath;
         var bytes = await File.ReadAllBytesAsync(path, TestContext.CurrentContext.CancellationToken);
         if (changeSize)
@@ -131,7 +131,7 @@ public sealed class MacOsHostContractTests
     {
         // Exercise the loading mechanism with a library this Linux host can load.
         // Native macOS consumers separately exercise the pinned Mach-O libraries.
-        using var payload = new Payload(nativeBytes: (await File.ReadAllBytesAsync(ContainerContract.ResolveZ3LibraryRequired(), TestContext.CurrentContext.CancellationToken)).ToImmutableArray());
+        using var payload = await Payload.CreateAsync(nativeBytes: (await File.ReadAllBytesAsync(ContainerContract.ResolveZ3LibraryRequired(), TestContext.CurrentContext.CancellationToken)).ToImmutableArray());
         var handle = payload.Contract.LoadZ3LibraryRequired();
         try
         {
@@ -148,7 +148,7 @@ public sealed class MacOsHostContractTests
     {
         string? loadedPath = null;
         string? nativePath = null;
-        using var payload = new Payload(loadLibrary: path =>
+        using var payload = await Payload.CreateAsync(loadLibrary: path =>
         {
             ArgumentNullException.ThrowIfNull(path);
             loadedPath = path;
@@ -173,20 +173,36 @@ public sealed class MacOsHostContractTests
         internal string NativeDigest { get; }
         internal MacOsHostContract Contract { get; }
 
-        internal Payload(Architecture architecture = Architecture.X64, ImmutableArray<byte>? nativeBytes = null,
+        internal static async Task<Payload> CreateAsync(Architecture architecture = Architecture.X64, ImmutableArray<byte>? nativeBytes = null,
             Func<string, IntPtr>? loadLibrary = null)
         {
             var nativeImage = nativeBytes ?? Encoding.UTF8.GetBytes("native payload").ToImmutableArray();
             if (nativeImage.IsDefault)
             { throw new ArgumentNullException(nameof(nativeBytes)); }
             var managedBytes = Encoding.UTF8.GetBytes("managed payload").ToImmutableArray();
+            var payload = new Payload(architecture, nativeImage, managedBytes, loadLibrary);
+            try
+            {
+                var token = TestContext.CurrentContext.CancellationToken;
+                await File.WriteAllBytesAsync(payload.NativePath, nativeImage.AsMemory(), token);
+                await File.WriteAllBytesAsync(payload.ManagedPath, managedBytes.AsMemory(), token);
+                return payload;
+            }
+            catch
+            {
+                payload.Dispose();
+                throw;
+            }
+        }
+
+        private Payload(Architecture architecture, ImmutableArray<byte> nativeImage, ImmutableArray<byte> managedBytes,
+            Func<string, IntPtr>? loadLibrary)
+        {
             var rid = architecture == Architecture.Arm64 ? "osx-arm64" : "osx-x64";
             NativePath = Path.Combine(root, "tools", "native", rid, "libz3.dylib");
             ManagedPath = Path.Combine(root, "tools", "net10", "Microsoft.Z3.dll");
             Directory.CreateDirectory(Path.GetDirectoryName(NativePath)!);
             Directory.CreateDirectory(Path.GetDirectoryName(ManagedPath)!);
-            File.WriteAllBytes(NativePath, nativeImage.AsSpan());
-            File.WriteAllBytes(ManagedPath, managedBytes.AsSpan());
             NativeDigest = Convert.ToHexStringLower(SHA256.HashData(nativeImage.AsSpan()));
             var pin = new { libraryBytes = nativeImage.Length, librarySha256 = NativeDigest };
             var catalog = JsonSerializer.SerializeToUtf8Bytes(new

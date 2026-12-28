@@ -163,7 +163,7 @@ public sealed class W4CrashesAndExpressionVerificationTests
 
     private static async Task<WorkerClaimResult?> RunAsync(string member)
     {
-        using var project = new ShadowTestProject(SupportingTypes + "\npublic static class C { " + member + " }\n");
+        using var project = await ShadowTestProject.CreateAsync(SupportingTypes + "\npublic static class C { " + member + " }\n");
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete),

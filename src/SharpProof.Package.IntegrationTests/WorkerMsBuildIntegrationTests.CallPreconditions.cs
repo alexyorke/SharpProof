@@ -24,7 +24,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
         System.ArgumentNullException.ThrowIfNull(caller);
         System.ArgumentNullException.ThrowIfNull(expected);
         RequireContainerWorker();
-        using var project = ConsumerProject.Create(CallPreconditionSource(caller));
+        using var project = await ConsumerProject.CreateAsync(CallPreconditionSource(caller));
         var build = await project.BuildAsync(verify: null, [("SharpProofProfile", "strict")]);
         var response = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(project.ResultPath))!;
         using (Assert.EnterMultipleScope())
@@ -40,7 +40,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     public async Task StrictBuildPassesWhenTheCallerSatisfiesItsCallee()
     {
         RequireContainerWorker();
-        using var project = ConsumerProject.Create(CallPreconditionSource("""
+        using var project = await ConsumerProject.CreateAsync(CallPreconditionSource("""
             public static int Caller(int value) { return value > 0 ? F(value) : 0; }
             public static int Forward(int value) { Contract.Requires(value > 0); return F(value); }
             """));
@@ -57,7 +57,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     public async Task StrictBuildChecksClosedAttributesOfAReferencedProject()
     {
         RequireContainerWorker();
-        using var project = ConsumerProject.CreateWithLibrary("""
+        using var project = await ConsumerProject.CreateWithLibraryAsync("""
             public static class Consumer {
                 public static int BadNull() { return Remote.Length(null); }
                 public static int BadRange() { return Remote.Pick(10); }
@@ -108,7 +108,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     public async Task StrictBuildChecksExportedRequiresOfAReferencedProject()
     {
         RequireContainerWorker();
-        using var project = ConsumerProject.CreateWithVerifiedLibrary(ExportingConsumerSource, ExportingLibrarySource);
+        using var project = await ConsumerProject.CreateWithVerifiedLibraryAsync(ExportingConsumerSource, ExportingLibrarySource);
         var build = await project.BuildAsync(verify: null, []);
         var response = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(project.ResultPath))!;
         var outcomes = ExportedOutcomes(response);
@@ -134,7 +134,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     public async Task StaleOrForgedExportLeavesCallsUnchecked()
     {
         RequireContainerWorker();
-        using var project = ConsumerProject.CreateWithVerifiedLibrary(ExportingConsumerSource, ExportingLibrarySource);
+        using var project = await ConsumerProject.CreateWithVerifiedLibraryAsync(ExportingConsumerSource, ExportingLibrarySource);
         _ = await project.BuildAsync(verify: null, []);
         var exportPath = project.LibraryContractsExportPath("net8.0");
         var original = await File.ReadAllTextAsync(exportPath);
@@ -142,7 +142,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
             .Select(static row => row.ExportedBy), Has.Member("Library"));
 
         // A new public member changes the reference image the consumer binds.
-        project.WriteLibrarySource(ExportingLibrarySource.Replace("public static class Remote {",
+        await project.WriteLibrarySourceAsync(ExportingLibrarySource.Replace("public static class Remote {",
             "public static class Remote { public static int Added() => 1;", StringComparison.Ordinal));
         _ = await project.BuildAsync(verify: null, []);
         Assert.That(await File.ReadAllTextAsync(exportPath), Is.Not.EqualTo(original));
@@ -158,7 +158,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
 
         // Restamp the current export with image hashes nothing produced. The
         // consumer binds the reference image, so every stamped image changes.
-        project.WriteLibrarySource(ExportingLibrarySource);
+        await project.WriteLibrarySourceAsync(ExportingLibrarySource);
         _ = await project.BuildAsync(verify: null, []);
         var current = await File.ReadAllTextAsync(exportPath);
         var stamps = System.Text.RegularExpressions.Regex.Matches(current, "\"sha256\":\"[0-9a-f]{64}\"");
@@ -181,7 +181,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     public async Task MultiTargetLibraryExportsPerFramework()
     {
         RequireContainerWorker();
-        using var project = ConsumerProject.CreateWithVerifiedLibrary(ExportingConsumerSource, ExportingLibrarySource,
+        using var project = await ConsumerProject.CreateWithVerifiedLibraryAsync(ExportingConsumerSource, ExportingLibrarySource,
             libraryFrameworks: "net8.0;net10.0");
         var library = await project.BuildLibraryAsync();
         Assert.That(library.ExitCode, Is.Zero, library.Output);
@@ -215,7 +215,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     public async Task RefutationAndHardBoundaryFailuresFailClosed()
     {
         RequireContainerWorker();
-        using var refuted = ConsumerProject.Create(
+        using var refuted = await ConsumerProject.CreateAsync(
             """
             using SharpProof.Attributes;
             public static class Subject {
@@ -238,7 +238,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
             Is.EqualTo(WorkerClaimOutcome.Refuted));
 
         var refutedInvocationManifest =
-            refuted.CopyCompilerManifestForInvocation();
+            await refuted.CopyCompilerManifestForInvocationAsync();
         var repeatedRefutation = await refuted.RunVerificationTargetAsync(
 [("_SharpProofCompilerManifestPath", refutedInvocationManifest)]);
         Assert.That(
@@ -249,7 +249,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
             repeatedRefutation.Output,
             Does.Contain("SP0051"));
 
-        using var timedOut = ConsumerProject.Create(IdentitySource);
+        using var timedOut = await ConsumerProject.CreateAsync(IdentitySource);
         var timedOutBuild = await timedOut.BuildAsync(
             verify: true, [("SharpProofVerifyPolicy", "advisory"), ("SharpProofVerifyMethodWallTimeMilliseconds", "1"), ("SharpProofVerifyProjectWallTimeMilliseconds", "1"), ("SharpProofVerifyTerminationGraceMilliseconds", "1")]);
         Assert.That(File.Exists(timedOut.ResultPath), Is.True, timedOutBuild.Output);
@@ -283,7 +283,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
             }
         }
 
-        using var strictTimeout = ConsumerProject.Create(IdentitySource);
+        using var strictTimeout = await ConsumerProject.CreateAsync(IdentitySource);
         var strictTimeoutBuild = await strictTimeout.BuildAsync(
             verify: true, [("SharpProofVerifyPolicy", "require-proven"), ("SharpProofVerifyMethodWallTimeMilliseconds", "1"), ("SharpProofVerifyProjectWallTimeMilliseconds", "1"), ("SharpProofVerifyTerminationGraceMilliseconds", "1")]);
         Assert.That(strictTimeoutBuild.ExitCode, Is.Not.Zero);

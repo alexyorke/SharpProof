@@ -406,9 +406,9 @@ internal sealed class NativeTaskRuntimePremiseTests
     [TestCase(true)]
     public async Task ActualWorkerPreservesPremiseEvidenceThroughCacheSarifPolicyAndStrictResponseValidation(bool configured)
     {
-        using var project = WorkerTests.TestProject.Create(Source(Attributes("complete"), configured, 1000000));
+        using var project = await WorkerTests.TestProject.CreateAsync(Source(Attributes("complete"), configured, 1000000));
         project.UseNetCoreReferencePack(8);
-        var request = project.CreateRequest(cacheEnabled: true,
+        var request = await project.CreateRequestAsync(cacheEnabled: true,
             compilationOptions: TestCompilation.CreateOptions(OutputKind.DynamicallyLinkedLibrary).WithPlatform(Platform.X64));
         using var worker = SharpProofWorker.Create(request.Budgets);
         var first = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);

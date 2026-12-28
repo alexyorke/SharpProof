@@ -19,7 +19,7 @@ internal sealed class WorkerVcFieldArrayFreshnessTests
             "Contract.Requires(box != null && box.Data != null && box.Data.Length == 1 && box.Data[0] == 7); " +
             "Contract.Ensures(Contract.Result<int>() == " + contractResult + "); " + body + " } }";
         AssertRuntimeResult(prefix + "public static int Target(Box box) { " + body + " } }", runtimeResult);
-        using var project = new ShadowTestProject(source, cacheEnabled: false);
+        using var project = await ShadowTestProject.CreateAsync(source, cacheEnabled: false);
         using var worker = SharpProofWorker.Create(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.Errors, Is.Empty);

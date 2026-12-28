@@ -106,7 +106,7 @@ public sealed class WorkerVcCrossFrameSearchTests
     [Test]
     public async Task ReplacementSearchAbstractionAndBoundedReplayRetainSeparateAuthority()
     {
-        using var project = new ShadowTestProject(ReplacementSource);
+        using var project = await ShadowTestProject.CreateAsync(ReplacementSource);
         var target = project.Snapshot.Callables.Single(callable => callable.Entry.CallableId.Contains("Target", StringComparison.Ordinal));
         var candidate = PassiveCallableArtifactAdapter.Enroll(target)!;
         Assert.That(PassiveCallableVcBuilder.TryBuild(candidate, out var plan, out var reason, cancellationToken: TestContext.CurrentContext.CancellationToken), Is.True, reason.ToString());
@@ -128,7 +128,7 @@ public sealed class WorkerVcCrossFrameSearchTests
     public async Task OwnedSearchAndUnwindProveRefuteReplayAndCache(string source, int expected, int current, bool incomplete)
     {
         System.ArgumentNullException.ThrowIfNull(source);
-        using var project = new ShadowTestProject(source, cacheEnabled: true);
+        using var project = await ShadowTestProject.CreateAsync(source, cacheEnabled: true);
         var target = project.Snapshot.Callables.Single(callable => callable.Entry.CallableId.Contains("Target", StringComparison.Ordinal));
         Assert.That(target.Total, Is.Not.Null);
         var candidate = PassiveCallableArtifactAdapter.Enroll(target)!;

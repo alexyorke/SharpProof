@@ -91,7 +91,7 @@ public sealed class UnknownInitializerCallTests
                 public static void M() { Throws.Run(); Positive(-1); }
             }
             """;
-        using var project = new ShadowTestProject(source);
+        using var project = await ShadowTestProject.CreateAsync(source);
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.ClaimResults.Select(static result => result.Outcome), Does.Not.Contain(WorkerClaimOutcome.Refuted));
@@ -101,7 +101,7 @@ public sealed class UnknownInitializerCallTests
     {
         var source = Declarations + "public static class C { public static int M(Box b) { " +
             "Contract.Requires(b != null); Contract.Ensures(Contract.Result<int>() == 1); " + body + " } }";
-        using var project = new ShadowTestProject(source);
+        using var project = await ShadowTestProject.CreateAsync(source);
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         var claim = response.Manifest.Claims.Single(static claim => claim.CallableId.Contains("C.M", System.StringComparison.Ordinal) &&

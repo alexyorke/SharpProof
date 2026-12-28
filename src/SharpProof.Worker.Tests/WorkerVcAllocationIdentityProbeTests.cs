@@ -29,7 +29,7 @@ internal sealed class WorkerVcAllocationIdentityProbeTests
             Assert.That(assembly.GetType("Subject")!.GetMethod("Target")!.Invoke(null, null), Is.False);
         }
         finally { context.Unload(); }
-        using var project = new ShadowTestProject("using SharpProof.Attributes; " + declaration +
+        using var project = await ShadowTestProject.CreateAsync("using SharpProof.Attributes; " + declaration +
             "Contract.Ensures(Contract.Result<bool>() == " + (expectedResult ? "true" : "false") + "); " + body + " } }",
             cacheEnabled: false);
         using var worker = SharpProofWorker.Create(project.Request.Budgets);

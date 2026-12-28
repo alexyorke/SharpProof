@@ -74,7 +74,7 @@ internal sealed class ArrayCreationMaxLengthTests
     private static async Task<WorkerClaimOutcome> Verify(string declaration)
     {
         System.ArgumentNullException.ThrowIfNull(declaration);
-        using var project = new ShadowTestProject("using SharpProof.Attributes; public static class Subject { [DoesNotThrow] " +
+        using var project = await ShadowTestProject.CreateAsync("using SharpProof.Attributes; public static class Subject { [DoesNotThrow] " +
             declaration + " }", cacheEnabled: false);
         using var worker = SharpProofWorker.Create(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);

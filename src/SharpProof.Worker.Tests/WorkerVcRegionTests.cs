@@ -93,7 +93,7 @@ public sealed class WorkerVcRegionTests
             "assume" => LocalJoinSource.Replace("Contract.Ensures(", "Contract.Assume(d == 2); Contract.Ensures(Contract.Result<int>() == 5); Contract.Ensures(", StringComparison.Ordinal),
             _ => LocalJoinSource
         };
-        using var project = new ShadowTestProject(source);
+        using var project = await ShadowTestProject.CreateAsync(source);
         var preparation = project.Snapshot.Callables.Single();
         Assert.That(preparation.Total, Is.Not.Null);
         Assert.That(PassiveCallableVcBuilder.TryBuild(PassiveCallableArtifactAdapter.Enroll(preparation)!, out var plan, out var failure, cancellationToken: TestContext.CurrentContext.CancellationToken),
@@ -130,7 +130,7 @@ public sealed class WorkerVcRegionTests
             "assume-region" => AssumeRegionSource,
             _ => AllThrowSource
         };
-        using var project = new ShadowTestProject(source);
+        using var project = await ShadowTestProject.CreateAsync(source);
         var preparation = project.Snapshot.Callables.Single();
         var total = preparation.Total!;
         Assert.That(total, Is.Not.Null);

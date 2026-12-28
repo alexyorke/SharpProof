@@ -20,12 +20,12 @@ public sealed class CompilerDriverAdditionalFileContractTests
     private const string Source = "public static class Subject { public static int Value() => 1; }\n";
 
     [Test]
-    public void MissingAdditionalFileReportsCollectorFailureThroughCompilerDriver()
+    public async Task MissingAdditionalFileReportsCollectorFailureThroughCompilerDriver()
     {
-        InTemporaryDirectory(directory =>
+        await InTemporaryDirectoryAsync(async directory =>
         {
             System.ArgumentNullException.ThrowIfNull(directory);
-            var result = RunCompiler(directory, readable: false);
+            var result = await RunCompilerAsync(directory, readable: false);
 
             Assert.That(result.ExitCode, Is.EqualTo(1), result.Output);
             Assert.That(result.Output, Does.Contain("CS2001"));
@@ -39,19 +39,19 @@ public sealed class CompilerDriverAdditionalFileContractTests
     }
 
     [Test]
-    public void ReadableAdditionalFileEmitsCollectorManifestThroughCompilerDriver()
+    public async Task ReadableAdditionalFileEmitsCollectorManifestThroughCompilerDriver()
     {
-        InTemporaryDirectory(directory =>
+        await InTemporaryDirectoryAsync(async directory =>
         {
             System.ArgumentNullException.ThrowIfNull(directory);
-            var result = RunCompiler(directory, readable: true);
+            var result = await RunCompilerAsync(directory, readable: true);
 
             Assert.That(result.ExitCode, Is.Zero, result.Output);
             Assert.That(result.Output, Does.Not.Contain("SP0049"));
             Assert.That(result.Output, Does.Not.Contain("CS2001"));
             Assert.That(result.Output, Does.Not.Contain("AD0001"));
             Assert.That(File.Exists(result.ManifestPath), Is.True, result.Output);
-            using var manifest = JsonDocument.Parse(File.ReadAllText(result.ManifestPath));
+            using var manifest = JsonDocument.Parse(await File.ReadAllTextAsync(result.ManifestPath, TestContext.CurrentContext.CancellationToken));
             var root = manifest.RootElement;
             Assert.That(root.GetProperty("schema").GetString(),
                 Is.EqualTo("SharpProof.CompilerManifest"));
@@ -68,12 +68,12 @@ public sealed class CompilerDriverAdditionalFileContractTests
             var expectedHash = Convert.ToHexStringLower(
                 SHA256.HashData(Encoding.UTF8.GetBytes(AdditionalText)));
             var inputHash = Convert.ToHexStringLower(
-                SHA256.HashData(File.ReadAllBytes(result.AdditionalPath)));
+                SHA256.HashData(await File.ReadAllBytesAsync(result.AdditionalPath, TestContext.CurrentContext.CancellationToken)));
             Assert.That(inputHash, Is.EqualTo(expectedHash));
         });
     }
 
-    private static DriverResult RunCompiler(string directory, bool readable)
+    private static async Task<DriverResult> RunCompilerAsync(string directory, bool readable)
     {
         System.ArgumentNullException.ThrowIfNull(directory);
         var sourcePath = Path.Combine(directory, "Subject.cs");
@@ -84,14 +84,14 @@ public sealed class CompilerDriverAdditionalFileContractTests
         var collectorPath = typeof(FinalCompilationCollectorAnalyzer).Assembly.Location;
         Assert.That(Path.IsPathFullyQualified(collectorPath), Is.True);
         Assert.That(File.Exists(collectorPath), Is.True);
-        File.WriteAllText(sourcePath, Source, new UTF8Encoding(false));
+        await File.WriteAllTextAsync(sourcePath, Source, TestContext.CurrentContext.CancellationToken);
         if (readable)
         {
-            File.WriteAllText(additionalPath, AdditionalText, new UTF8Encoding(false));
+            await File.WriteAllTextAsync(additionalPath, AdditionalText, TestContext.CurrentContext.CancellationToken);
         }
         Assert.That(File.Exists(additionalPath), Is.EqualTo(readable));
 
-        File.WriteAllText(configPath, $"""
+        await File.WriteAllTextAsync(configPath, $"""
             is_global = true
             build_property._SharpProofCompilerManifestPath = {manifestPath}
             build_property._SharpProofCompilationTargetFramework = net9.0
@@ -101,7 +101,7 @@ public sealed class CompilerDriverAdditionalFileContractTests
             build_property.SharpProofFeatures = all
             build_property.SharpProofVerifyPolicy = advisory
             build_property.SharpProofAssumptionPolicy = allow
-            """, new UTF8Encoding(false));
+            """, TestContext.CurrentContext.CancellationToken);
 
         var runtimeDirectory = new DirectoryInfo(RuntimeEnvironment.GetRuntimeDirectory());
         var dotnetDirectory = runtimeDirectory.Parent?.Parent?.Parent;
@@ -159,13 +159,13 @@ public sealed class CompilerDriverAdditionalFileContractTests
         return new DriverResult((int)returned!, compilerOutput, manifestPath, additionalPath);
     }
 
-    private static void InTemporaryDirectory(Action<string> action)
+    private static async Task InTemporaryDirectoryAsync(Func<string, Task> action)
     {
         ArgumentNullException.ThrowIfNull(action);
         var directory = Directory.CreateTempSubdirectory("SharpProofCompilerDriver-");
         try
         {
-            action(directory.FullName);
+            await action(directory.FullName);
         }
         finally
         {

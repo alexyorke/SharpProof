@@ -23,7 +23,7 @@ public sealed class FinalCompilationProbeTests
     public async Task MultiTargetBuildWritesOneIsolatedFinalCompilationPerTargetFramework()
     {
         using var workspace = ProbeWorkspace.Create();
-        workspace.WriteConsumer(
+        await workspace.WriteConsumerAsync(
             targetFrameworks:
                 NetStandardTargetFramework + ";" + NetTargetFramework,
             enableProbe: true);
@@ -109,7 +109,7 @@ public sealed class FinalCompilationProbeTests
         TestRepository.RequireCanonicalContainer();
         var feed = await PackagedProductFeed.GetAsync();
         using var workspace = ProbeWorkspace.Create();
-        workspace.WritePackedConsumer(feed.Version);
+        await workspace.WritePackedConsumerAsync(feed.Version);
         var handwrittenSource =
             (await File.ReadAllBytesAsync(workspace.SubjectPath)).ToImmutableArray();
 
@@ -164,7 +164,7 @@ public sealed class FinalCompilationProbeTests
             Assert.That(noOpResponse.ClaimResults.Single().Outcome, Is.EqualTo(WorkerClaimOutcome.Proven));
         }
 
-        workspace.WriteProbeInput("changed-generator-input");
+        await workspace.WriteProbeInputAsync("changed-generator-input");
         var changed = await workspace.RebuildAsync();
         AssertPackedBuildOutcome(changed);
         var changedOracle = await ProbeArtifact.ReadAsync(
@@ -253,7 +253,7 @@ public sealed class FinalCompilationProbeTests
     {
         var feed = await PackagedProductFeed.GetAsync();
         using var workspace = ProbeWorkspace.Create();
-        workspace.WritePackedConsumer(feed.Version);
+        await workspace.WritePackedConsumerAsync(feed.Version);
 
         var restore = await workspace.RestoreAsync(feed.Source);
         Assert.That(restore.ExitCode, Is.Zero, restore.Output);
@@ -276,8 +276,8 @@ public sealed class FinalCompilationProbeTests
         TestRepository.RequireCanonicalContainer();
         var feed = await PackagedProductFeed.GetAsync();
         using var workspace = ProbeWorkspace.Create();
-        workspace.WritePackedConsumer(feed.Version);
-        workspace.WriteProbeInput("refute:whole-pipeline");
+        await workspace.WritePackedConsumerAsync(feed.Version);
+        await workspace.WriteProbeInputAsync("refute:whole-pipeline");
 
         var restore = await workspace.RestoreAsync(feed.Source);
         Assert.That(restore.ExitCode, Is.Zero, restore.Output);
@@ -324,7 +324,7 @@ public sealed class FinalCompilationProbeTests
         ProbeSuppression suppression)
     {
         using var workspace = ProbeWorkspace.Create();
-        workspace.WriteConsumer(
+        await workspace.WriteConsumerAsync(
             targetFrameworks: NetTargetFramework,
             enableProbe: suppression != ProbeSuppression.MissingControl,
             profile: suppression == ProbeSuppression.ProfileOff
@@ -695,7 +695,7 @@ public sealed class FinalCompilationProbeTests
             s_sharedPackageCache.Dispose();
         }
 
-        internal void WriteConsumer(
+        internal async Task WriteConsumerAsync(
             string targetFrameworks,
             bool enableProbe,
             string profile = "advisory",
@@ -703,7 +703,7 @@ public sealed class FinalCompilationProbeTests
         {
             System.ArgumentNullException.ThrowIfNull(profile);
             System.ArgumentNullException.ThrowIfNull(targetFrameworks);
-            WriteUtf8(
+            await WriteUtf8Async(
                 SubjectPath,
                 """
                 namespace ProbeConsumer;
@@ -711,12 +711,12 @@ public sealed class FinalCompilationProbeTests
                     public static int Identity(int value) => value;
                 }
                 """);
-            WriteUtf8(
+            await WriteUtf8Async(
                 Path.Combine(
                     _root,
                     CompilerProbeContract.AdditionalFileName),
                 "probe-input\n");
-            WriteUtf8(
+            await WriteUtf8Async(
                 ProjectPath,
                 CreateProjectXml(
                     targetFrameworks,
@@ -725,10 +725,10 @@ public sealed class FinalCompilationProbeTests
                     designTimeBuild));
         }
 
-        internal void WritePackedConsumer(string packageVersion)
+        internal async Task WritePackedConsumerAsync(string packageVersion)
         {
             System.ArgumentNullException.ThrowIfNull(packageVersion);
-            WriteUtf8(
+            await WriteUtf8Async(
                 SubjectPath,
                 """
                 namespace ProbeConsumer;
@@ -736,16 +736,16 @@ public sealed class FinalCompilationProbeTests
                     public static int Identity(int value) => value;
                 }
                 """);
-            WriteProbeInput("initial-generator-input");
-            WriteUtf8(
+            await WriteProbeInputAsync("initial-generator-input");
+            await WriteUtf8Async(
                 ProjectPath,
                 CreatePackedProjectXml(packageVersion));
         }
 
-        internal void WriteProbeInput(string value)
+        internal async Task WriteProbeInputAsync(string value)
         {
             System.ArgumentNullException.ThrowIfNull(value);
-            WriteUtf8(
+            await WriteUtf8Async(
                 Path.Combine(
                     _root,
                     CompilerProbeContract.AdditionalFileName),
@@ -818,13 +818,13 @@ public sealed class FinalCompilationProbeTests
             ]);
         }
 
-        internal Task<ProcessResult> RestoreAsync(string packageSource)
+        internal async Task<ProcessResult> RestoreAsync(string packageSource)
         {
             System.ArgumentNullException.ThrowIfNull(packageSource);
-            var nugetConfig = IsolatedPackageFeedConfiguration.Write(
+            var nugetConfig = await IsolatedPackageFeedConfiguration.WriteAsync(
                 _root,
                 packageSource);
-            return RunDotNetAsync([
+            return await RunDotNetAsync([
                 "restore",
                 ProjectPath,
                 "--nologo",
@@ -987,11 +987,11 @@ public sealed class FinalCompilationProbeTests
                 "Failed to escape an MSBuild value.");
         }
 
-        private static void WriteUtf8(string path, string contents)
+        private static Task WriteUtf8Async(string path, string contents)
         {
             System.ArgumentNullException.ThrowIfNull(contents);
             System.ArgumentNullException.ThrowIfNull(path);
-            File.WriteAllText(path, contents, new UTF8Encoding(false));
+            return File.WriteAllTextAsync(path, contents, new UTF8Encoding(false), TestContext.CurrentContext.CancellationToken);
         }
     }
 

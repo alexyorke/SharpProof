@@ -20,14 +20,14 @@ public sealed class MetadataZeroArgumentCallDepthApiTests
 
     [TestCase(8, true)]
     [TestCase(256, false)]
-    public void DistinctEmittedMethodsRespectTheDefaultCallDepth(int methodCount, bool exact)
+    public async Task DistinctEmittedMethodsRespectTheDefaultCallDepth(int methodCount, bool exact)
     {
         var names = Enumerable.Range(0, methodCount).Select(index => index == 0 ? "Target" : "Step" + index).ToImmutableArray();
         var methods = names.Select((name, index) => ((index < 0) ? throw new System.ArgumentException("Value must be initialized.", nameof(index)) : (name is null ? throw new System.ArgumentNullException(nameof(name)) : ("public static void " + name + "() { " +
             (index + 1 == methodCount ? "" : names[index + 1] + "();") + " }"))));
         var library = "public static class Library { " + string.Join(" ", methods) + " }";
         const string source = "public static class Subject { public static int Target() { Library.Target(); return 0; } }";
-        using var subject = new MetadataTestSubject(library, source);
+        using var subject = await MetadataTestSubject.CreateAsync(library, source);
         var owner = subject.Compilation.GetTypeByMetadataName("Library")!;
         var symbols = names.Select(name => owner.GetMembers(name).OfType<IMethodSymbol>().Single()).ToImmutableArray();
         Assert.That(symbols, Has.Length.EqualTo(methodCount));

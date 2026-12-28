@@ -19,7 +19,7 @@ public sealed class NightlyEntryShortCircuitTests
         var requires = hasRequires ? "Contract.Requires(true || x == 0); " : "";
         var source = "using SharpProof.Attributes; public static class C { public static int State; " +
             "[EnforcePure] public static int Target(int x) { " + requires + body + " return 0; } }";
-        using var project = new ShadowTestProject(source);
+        using var project = await ShadowTestProject.CreateAsync(source);
         using var worker = SharpProofWorker.Create(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.Errors, Is.Empty);
@@ -44,7 +44,7 @@ public sealed class NightlyEntryShortCircuitTests
         var source = "using SharpProof.Attributes; public static class C { " +
             "[DoesNotThrow] public static void Target(int x) { " + requires +
             "if (true) throw new System.IO.IOException(); } }";
-        using var project = new ShadowTestProject(source);
+        using var project = await ShadowTestProject.CreateAsync(source);
         using var worker = SharpProofWorker.Create(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.Errors, Is.Empty);
@@ -62,7 +62,7 @@ public sealed class NightlyEntryShortCircuitTests
         var source = "using SharpProof.Attributes; public static class C { " +
             "[ZeroAllocations] public static void Target(int[]? values) { " + requires +
             "throw new System.ArgumentException(\"m\"); } }";
-        using var project = new ShadowTestProject(source);
+        using var project = await ShadowTestProject.CreateAsync(source);
         using var worker = SharpProofWorker.Create(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.Errors, Is.Empty);
@@ -77,7 +77,7 @@ public sealed class NightlyEntryShortCircuitTests
         var source = "using SharpProof.Attributes; public static class C { public static int State; " +
             "[DoesNotThrow] public static void Target(int x) { Contract.Requires(true || x == 0); " +
             body + " } }";
-        using var project = new ShadowTestProject(source);
+        using var project = await ShadowTestProject.CreateAsync(source);
         using var worker = SharpProofWorker.Create(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.Errors, Is.Empty);
@@ -91,7 +91,7 @@ public sealed class NightlyEntryShortCircuitTests
         const string source = "using SharpProof.Attributes; public static class C { " +
             "[DoesNotThrow] public static void Target(int x) { Contract.Requires(false && x == 0); " +
             "throw new System.IO.IOException(); } }";
-        using var project = new ShadowTestProject(source);
+        using var project = await ShadowTestProject.CreateAsync(source);
         using var worker = SharpProofWorker.Create(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.Errors, Is.Empty);
@@ -109,7 +109,7 @@ public sealed class NightlyEntryShortCircuitTests
             "[Conditional(\"TRACE\")] private static void Log(bool value) { } " +
             "[DoesNotThrow] public static void Target(int x) { Log(" + condition + "); " +
             "throw new System.IO.IOException(); } }";
-        using var project = new ShadowTestProject(source);
+        using var project = await ShadowTestProject.CreateAsync(source);
         using var worker = SharpProofWorker.Create(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.Errors, Is.Empty);
@@ -124,7 +124,7 @@ public sealed class NightlyEntryShortCircuitTests
             "public static int State; [Conditional(\"TRACE\")] private static void Log(bool value) { } " +
             "[DoesNotThrow] public static void Target(int x) { try { Log(x == 0 || x == 1); " +
             "throw new System.IO.IOException(); } finally { State++; } } }";
-        using var project = new ShadowTestProject(source);
+        using var project = await ShadowTestProject.CreateAsync(source);
         using var worker = SharpProofWorker.Create(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.Errors, Is.Empty);

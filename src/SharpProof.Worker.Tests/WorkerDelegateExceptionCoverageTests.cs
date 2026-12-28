@@ -11,7 +11,7 @@ internal sealed partial class WorkerTests
         string allowedException, WorkerClaimOutcome expected)
     {
         System.ArgumentNullException.ThrowIfNull(allowedException);
-        using var project = TestProject.Create($$"""
+        using var project = await TestProject.CreateAsync($$"""
             using SharpProof.Attributes;
             public class Receiver { public void Sink() { } }
             public static class Subject {
@@ -21,7 +21,7 @@ internal sealed partial class WorkerTests
                 }
             }
             """);
-        var request = project.CreateRequest(cacheEnabled: false);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         using var worker = SharpProofWorker.Create(request.Budgets);
 
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);

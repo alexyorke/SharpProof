@@ -72,8 +72,8 @@ public sealed class WorkerVcLoopFieldTests
     [OneTimeSetUp]
     public async Task Verify()
     {
-        using var project = WorkerTests.TestProject.Create(Source);
-        var request = project.CreateRequest(cacheEnabled: false);
+        using var project = await WorkerTests.TestProject.CreateAsync(Source);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         // These tests ask whether the loop proofs succeed, not how fast. A
         // loaded CI runner took FillAndAdd past the default 10 s wall clock;
         // the resource limits still bound the search.

@@ -37,7 +37,7 @@ public sealed class NativeMetadataNominalOwnerTests
             "using SharpProof.Attributes; public static class Library { public static void Target([NonNull] object value) { } }" :
             "using SharpProof.Attributes; public static class Library { public static object Target([NonNull] object value) => value; }";
         var body = nominalReturn ? "Library.Target(value); return value;" : "return Library.Target(value);";
-        using var subject = new MetadataTestSubject(library,
+        using var subject = await MetadataTestSubject.CreateAsync(library,
             $"{definition} public static class Subject {{ public static {(nominalReturn ? type : "object")} Target({type} value) {{ {body} }} }}",
             includeSharpProofReference: true);
         var references = CompilerCompilationCapture.CaptureReferences(subject.Compilation.References,
@@ -88,7 +88,7 @@ public sealed class NativeMetadataNominalOwnerTests
     [Test]
     public async Task ObjectWidenedAliasGuardProvesRequiresAndMatchesClr()
     {
-        using var subject = new MetadataTestSubject(
+        using var subject = await MetadataTestSubject.CreateAsync(
             "using SharpProof.Attributes; public static class Library { public static int Target([NonNull] object value) => 7; }",
             """
             public sealed class Token { }
@@ -135,9 +135,9 @@ public sealed class NativeMetadataNominalOwnerTests
     }
 
     [Test]
-    public void NestedMetadataRequiresRetainsExplicitAbstention()
+    public async Task NestedMetadataRequiresRetainsExplicitAbstention()
     {
-        using var subject = new MetadataTestSubject("""
+        using var subject = await MetadataTestSubject.CreateAsync("""
             using SharpProof.Attributes;
             public static class Library {
                 public static int Target(object value) => Leaf(value);

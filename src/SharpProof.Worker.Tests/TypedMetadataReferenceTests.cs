@@ -27,13 +27,13 @@ public sealed class TypedMetadataReferenceTests
     [TestCase("sbyte", "InRange(-129, 128)", "-128", true)]
     [TestCase("ulong", "InRange(-1, 9223372036854775807)", "18446744073709551615", false)]
     [TestCase("ulong", "InRange(-1, 9223372036854775807)", "9223372036854775807", true)]
-    public void MetadataRequiresUseTypedEntryValuesWithoutSourceSyntax(string type, string attribute,
+    public async Task MetadataRequiresUseTypedEntryValuesWithoutSourceSyntax(string type, string attribute,
         string input, bool expected)
     {
         System.ArgumentNullException.ThrowIfNull(attribute);
         System.ArgumentNullException.ThrowIfNull(input);
         System.ArgumentNullException.ThrowIfNull(type);
-        using var subject = new MetadataTestSubject(
+        using var subject = await MetadataTestSubject.CreateAsync(
             $"using SharpProof.Attributes; public static class Library {{ [return: Positive] public static int Target([{attribute}] {type} value) => 1; }}",
             "public static class Subject { public static int Target(int value) => value; }", includeSharpProofReference: true);
         var method = subject.Compilation.GetTypeByMetadataName("Library")!.GetMembers("Target").OfType<IMethodSymbol>().Single();
@@ -63,10 +63,10 @@ public sealed class TypedMetadataReferenceTests
     [TestCase("object", true)]
     [TestCase("string", false)]
     [TestCase("string", true)]
-    public void MetadataRequiresNotNullPreservesReferenceDomain(string type, bool nonnull)
+    public async Task MetadataRequiresNotNullPreservesReferenceDomain(string type, bool nonnull)
     {
         System.ArgumentNullException.ThrowIfNull(type);
-        using var subject = new MetadataTestSubject(
+        using var subject = await MetadataTestSubject.CreateAsync(
             $"using SharpProof.Attributes; public static class Library {{ public static int Target([NonNull] {type} value) => 1; }}",
             "public static class Subject { public static int Target(int value) => value; }", includeSharpProofReference: true);
         var method = subject.Compilation.GetTypeByMetadataName("Library")!.GetMembers("Target").OfType<IMethodSymbol>().Single();
@@ -86,10 +86,10 @@ public sealed class TypedMetadataReferenceTests
     [TestCase("[Positive] int first, [InRange(10, 1)] int second", false, 0)]
     [TestCase("[Positive, InRange(1, 10)] int value", true, 2)]
     [TestCase("[System.Runtime.InteropServices.In] int value", true, 0)]
-    public void MetadataRequiresBindingIsTransactional(string parameters, bool success, int count)
+    public async Task MetadataRequiresBindingIsTransactional(string parameters, bool success, int count)
     {
         System.ArgumentNullException.ThrowIfNull(parameters);
-        using var subject = new MetadataTestSubject(
+        using var subject = await MetadataTestSubject.CreateAsync(
             $"using SharpProof.Attributes; public static class Library {{ public static int Target({parameters}) => 1; }}",
             "public static class Subject { public static int Target(int value) => value; }", includeSharpProofReference: true);
         var method = subject.Compilation.GetTypeByMetadataName("Library")!.GetMembers("Target").OfType<IMethodSymbol>().Single();
@@ -109,9 +109,9 @@ public sealed class TypedMetadataReferenceTests
     }
 
     [Test]
-    public void ConcatenationAllocationIdentityRemainsOutsideNativeObservationProofs()
+    public async Task ConcatenationAllocationIdentityRemainsOutsideNativeObservationProofs()
     {
-        using var subject = new MetadataTestSubject(
+        using var subject = await MetadataTestSubject.CreateAsync(
             "public static class Library { public static bool Target(string first, string second) { return (object)first == (object)second; } }",
             """
             using SharpProof.Attributes;
@@ -146,12 +146,12 @@ public sealed class TypedMetadataReferenceTests
     [TestCase("string", "string", "return value == null ? null : Again(value);")]
     [TestCase("object", "object", "object local = value; if (local != null) local = null; return local;")]
     [TestCase("string", "string", "string local = value; if (local != null) local = null; return local;")]
-    public void ReferenceTransfersMatchCompiledIdentity(string type, string resultType, string body)
+    public async Task ReferenceTransfersMatchCompiledIdentity(string type, string resultType, string body)
     {
         System.ArgumentNullException.ThrowIfNull(body);
         System.ArgumentNullException.ThrowIfNull(resultType);
         System.ArgumentNullException.ThrowIfNull(type);
-        using var subject = new MetadataTestSubject(
+        using var subject = await MetadataTestSubject.CreateAsync(
             $"public static class Library {{ public static {resultType} Target({type} value) {{ {body} }} private static {type} Again({type} value) {{ return value; }} }}",
             $$"""
             #undef SHARPPROOF_CONTRACTS
@@ -217,12 +217,12 @@ public sealed class TypedMetadataReferenceTests
     [TestCase("string", "object", "return value;")]
     [TestCase("object", "string", "return (string)value;")]
     [TestCase("string", "bool", "return value == \"x\";")]
-    public void ReferenceConversionsAndContentCallsRemainClosed(string parameter, string result, string body)
+    public async Task ReferenceConversionsAndContentCallsRemainClosed(string parameter, string result, string body)
     {
         System.ArgumentNullException.ThrowIfNull(body);
         System.ArgumentNullException.ThrowIfNull(parameter);
         System.ArgumentNullException.ThrowIfNull(result);
-        using var subject = new MetadataTestSubject($"public static class Library {{ public static {result} Target({parameter} value) {{ {body} }} }}",
+        using var subject = await MetadataTestSubject.CreateAsync($"public static class Library {{ public static {result} Target({parameter} value) {{ {body} }} }}",
             $"using SharpProof.Attributes; public static class Subject {{ public static {result} Target({parameter} value) {{ Contract.Ensures(true); return Library.Target(value); }} }}");
         var total = subject.CreateArtifact().Callables.Single().Total;
         Assert.That(total == null || CompilerTotalCallableArtifactTests.IsAbstractOrOpaque(total), Is.True);
@@ -237,7 +237,7 @@ public sealed class TypedMetadataReferenceTests
         System.ArgumentNullException.ThrowIfNull(type);
         ContainerNativeLibrary.InstallZ3ResolverRequired(typeof(Microsoft.Z3.Context).Assembly);
         var comparison = equal ? "==" : "!=";
-        using var subject = new MetadataTestSubject(
+        using var subject = await MetadataTestSubject.CreateAsync(
             $"public static class Library {{ public static bool Target({type} value) {{ return Again(value) {comparison} null; }} private static {type} Again({type} value) {{ return value; }} }}",
             $"using SharpProof.Attributes; public static class Subject {{ public static bool Target({type} value) {{ Contract.Ensures(true); return Library.Target(value); }} }}");
         CompilerManifestArtifactJson.DeserializePrepared(CompilerManifestArtifactJson.SerializeProducerValidated(subject.CreateArtifact(), cancellationToken: TestContext.CurrentContext.CancellationToken), out var preparations, cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -265,7 +265,7 @@ public sealed class TypedMetadataReferenceTests
     public async Task StringIdentityComparisonDistinguishesEqualContentAndPreservesNativeReplay()
     {
         ContainerNativeLibrary.InstallZ3ResolverRequired(typeof(Microsoft.Z3.Context).Assembly);
-        using var subject = new MetadataTestSubject(
+        using var subject = await MetadataTestSubject.CreateAsync(
             "public static class Library { public static bool Target(string first, string second) { return (object)first == (object)second; } }",
             "using SharpProof.Attributes; public static class Subject { public static bool Target(string first, string second) { Contract.Ensures(true); return Library.Target(first, second); } }");
         CompilerManifestArtifactJson.DeserializePrepared(CompilerManifestArtifactJson.SerializeProducerValidated(subject.CreateArtifact(), cancellationToken: TestContext.CurrentContext.CancellationToken), out var preparations, cancellationToken: TestContext.CurrentContext.CancellationToken);

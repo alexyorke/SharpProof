@@ -9,7 +9,7 @@ public sealed class PrimitiveArrayAliasBoundaryTests
     [Test]
     public async Task SignedArrayStoreCannotProveUnsignedAliasUnchanged()
     {
-        using var project = new ShadowTestProject("using SharpProof.Attributes; public static class Subject { " +
+        using var project = await ShadowTestProject.CreateAsync("using SharpProof.Attributes; public static class Subject { " +
             "public static uint Target(int[] written, uint[] observed) { " +
             "Contract.Requires(written != null && observed != null && written.Length == 1 && observed.Length == 1 && observed[0] == 0U); " +
             "Contract.Ensures(Contract.Result<uint>() == 0U); written[0] = 1; return observed[0]; } }", cacheEnabled: false);

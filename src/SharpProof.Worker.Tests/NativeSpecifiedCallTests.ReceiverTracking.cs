@@ -82,13 +82,13 @@ internal sealed partial class NativeSpecifiedCallTests
         var declaration = await CorpusSwapDeclaration();
         if (local)
         { declaration = declaration.Replace("public static void Swap<T>(this ", "static void Swap<T>(", StringComparison.Ordinal); }
-        using var project = WorkerTests.TestProject.Create(
+        using var project = await WorkerTests.TestProject.CreateAsync(
             "using System.Collections.Generic; public static class C { " +
             "public static int Target(int[] values, int first, int second, int read) { " +
             (local ? "Swap<int>" : "C.Swap<int>") + "(values, first, second); return values[read]; " +
             (local ? declaration : "") + " } " + (local ? "" : declaration) + " }");
         project.UseNetCoreReferencePack();
-        var compilation = project.CreateCompilation();
+        var compilation = await project.CreateCompilationAsync();
         var tree = compilation.SyntaxTrees.Single();
         var model = compilation.GetSemanticModel(tree);
         var target = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>()

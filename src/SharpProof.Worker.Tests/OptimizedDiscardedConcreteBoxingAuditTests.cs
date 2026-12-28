@@ -190,7 +190,7 @@ public sealed class OptimizedDiscardedConcreteBoxingAuditTests
         Assert.That(artifact.Manifest.Claims, Has.Length.EqualTo(1));
         var callableId = artifact.Manifest.Claims.Single().CallableId;
         var captured = artifact.Callables.Single(callable => callable.CallableId == callableId);
-        using var project = new ShadowTestProject(artifact, cacheEnabled: false);
+        using var project = await ShadowTestProject.CreateAsync(artifact, cacheEnabled: false);
         artifact = project.Artifact;
         await File.WriteAllTextAsync(Path.Combine(evidence, "compiler-artifact.json"),
             CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken));

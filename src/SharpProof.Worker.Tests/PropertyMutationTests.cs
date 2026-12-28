@@ -87,7 +87,7 @@ public sealed class PropertyMutationTests
     private static async Task<WorkerClaimResult> ResultAsync(string member, string container = "public sealed class C { ")
     {
         System.ArgumentNullException.ThrowIfNull(member);
-        using var project = new ShadowTestProject(Types + container + member + " }\n");
+        using var project = await ShadowTestProject.CreateAsync(Types + container + member + " }\n");
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete), string.Join("; ", response.Errors));

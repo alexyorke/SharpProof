@@ -147,6 +147,6 @@ public sealed partial class PackageLayoutSmokeTests
     {
         System.ArgumentNullException.ThrowIfNull(contents);
         System.ArgumentNullException.ThrowIfNull(path);
-        return File.WriteAllTextAsync(path, contents, new UTF8Encoding(false));
+        return File.WriteAllTextAsync(path, contents, new UTF8Encoding(false), TestContext.CurrentContext.CancellationToken);
     }
 }

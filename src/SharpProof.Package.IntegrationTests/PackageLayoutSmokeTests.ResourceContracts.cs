@@ -35,7 +35,7 @@ public sealed partial class PackageLayoutSmokeTests
             ? "[ResourceUpperBound(ResourceMetric.SourceActivationDepth,1,nameof(n),1)] [ResourceUpperBound(ResourceMetric.SourceStackBytes,24,nameof(n),24)]"
             : "[ResourceUpperBound(ResourceMetric.SourceActivationDepth,2)] [ResourceUpperBound(ResourceMetric.SourceStackBytes,48)]";
         var body = recursive ? "if(n<=0) return; Target(n-1);" : "Leaf(n);";
-        workspace.WriteAnalyzerConsumer(feed.Version, PackagedProductFeed.MainPackageId, "using SharpProof.Attributes; public static class Subject { " + attributes +
+        await workspace.WriteAnalyzerConsumerAsync(feed.Version, PackagedProductFeed.MainPackageId, "using SharpProof.Attributes; public static class Subject { " + attributes +
             " public static void Target(int n) { " + body + " } private static void Leaf(int value) {} }", "all", []);
         _ = await BuildOkAsync(RestoreConsumerAsync(workspace, feed));
         var build = await RunDotNetAsync(workspace.ConsumerDirectory, ["build", workspace.ConsumerProject, "-c", "Release", "--no-restore", "--nologo", "-p:SharpProofProfile=strict", "-p:SharpProofVerifySarifFile=" + workspace.SarifPath]);
@@ -57,7 +57,7 @@ public sealed partial class PackageLayoutSmokeTests
     {
         var feed = await PackagedProductFeed.GetAsync();
         using var workspace = PackageWorkspace.Create();
-        workspace.WriteAnalyzerConsumer(feed.Version, PackagedProductFeed.MainPackageId, "using SharpProof.Attributes; using System.Threading.Tasks; public static class Subject { " +
+        await workspace.WriteAnalyzerConsumerAsync(feed.Version, PackagedProductFeed.MainPackageId, "using SharpProof.Attributes; using System.Threading.Tasks; public static class Subject { " +
             "[ResourceUpperBound(ResourceMetric.LoopBodyEntries,100)] public static Task Target(int n) => Task.WhenAll(Task.Run(()=>Child(n)),Task.Run(()=>Child(3))); static void Child(int count) {for(int i=0;i<count;i++){}} }", "all", []);
         _ = await BuildOkAsync(RestoreConsumerAsync(workspace, feed));
         var build = await RunDotNetAsync(workspace.ConsumerDirectory, ["build", workspace.ConsumerProject, "-c", "Release", "--no-restore", "--nologo", "-p:SharpProofProfile=advisory", "-p:SharpProofVerify=true", "-p:SharpProofVerifySarifFile=" + workspace.SarifPath]);
@@ -83,7 +83,7 @@ public sealed partial class PackageLayoutSmokeTests
         var scope = metric == "LoopBodyEntries" ? "joined-isolated-source-callbacks" : "joined-isolated-source-allocation-prefixes";
         var feed = await PackagedProductFeed.GetAsync();
         using var workspace = PackageWorkspace.Create();
-        workspace.WriteAnalyzerConsumer(feed.Version, PackagedProductFeed.MainPackageId, "using SharpProof.Attributes; using System.Threading.Tasks; public static class Subject { " +
+        await workspace.WriteAnalyzerConsumerAsync(feed.Version, PackagedProductFeed.MainPackageId, "using SharpProof.Attributes; using System.Threading.Tasks; public static class Subject { " +
             "[ResourceUpperBound(ResourceMetric." + metric + "," + constant + ",nameof(n)," + coefficient + ")] public static " + (configuredAwait ? "async " : "") +
             "Task Target(int n) => " + (configuredAwait ? "await " : "") + "Task.WhenAll(Task.Run(()=>Child(n)),Task.Run(()=>Child(3)))" +
             (configuredAwait ? ".ConfigureAwait(false)" : "") + "; static void Child(int count) {for(int i=0;i<count;i++){" + (metric == "LoopBodyEntries" ? "" : "var data=new int[2];") + "}} }", "all", []);
@@ -118,7 +118,7 @@ public sealed partial class PackageLayoutSmokeTests
     {
         var feed = await PackagedProductFeed.GetAsync();
         using var workspace = PackageWorkspace.Create();
-        workspace.WriteAnalyzerConsumer(feed.Version, PackagedProductFeed.MainPackageId, "using SharpProof.Attributes; using System.Threading.Tasks; public static class Subject { " +
+        await workspace.WriteAnalyzerConsumerAsync(feed.Version, PackagedProductFeed.MainPackageId, "using SharpProof.Attributes; using System.Threading.Tasks; public static class Subject { " +
             $"[ResourceUpperBound((ResourceMetric){metric},1000)] public static " + (configured ? "async " : "") +
             "Task Target(int n) => " + (configured ? "await " : "") + "Task.WhenAll(Task.Run(()=>Child(n)),Task.Run(()=>Child(3)))" +
             (configured ? ".ConfigureAwait(false)" : "") + "; static void Child(int n) {for(int i=0;i<n;i++){}} }", "all", []);
@@ -151,7 +151,7 @@ public sealed partial class PackageLayoutSmokeTests
     {
         var feed = await PackagedProductFeed.GetAsync();
         using var workspace = PackageWorkspace.Create();
-        workspace.WriteAnalyzerConsumer(feed.Version, PackagedProductFeed.MainPackageId, "using SharpProof.Attributes; using System.Threading.Tasks; public static class Subject { " +
+        await workspace.WriteAnalyzerConsumerAsync(feed.Version, PackagedProductFeed.MainPackageId, "using SharpProof.Attributes; using System.Threading.Tasks; public static class Subject { " +
             "[ResourceUpperBound(ResourceMetric.AllocatedBytes,1000)] public static Task Target(int n) => Task.WhenAll(Task.Run(()=>Child(n)),Task.Run(()=>Child(3))); static void Child(int n) {} }", "all", []);
         _ = await BuildOkAsync(RestoreConsumerAsync(workspace, feed));
         var build = await RunDotNetAsync(workspace.ConsumerDirectory, ["build", workspace.ConsumerProject, "-c", "Release", "--no-restore", "--nologo", "-p:PlatformTarget=x64", "-p:SharpProofProfile=advisory", "-p:SharpProofVerify=true"]);
@@ -174,7 +174,7 @@ public sealed partial class PackageLayoutSmokeTests
         const string deploymentHash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
         const string deploymentEvidence = "package fixture deployment assertion; not measured";
         const string quantityEvidence = "package fixture caller-declared upper bound; not measured";
-        workspace.WriteAnalyzerConsumer(feed.Version, PackagedProductFeed.MainPackageId, $$"""
+        await workspace.WriteAnalyzerConsumerAsync(feed.Version, PackagedProductFeed.MainPackageId, $$"""
             using SharpProof.Attributes;
             using System.Threading.Tasks;
             public static class Subject {
@@ -317,7 +317,7 @@ public sealed partial class PackageLayoutSmokeTests
         var method = !crossBlock ? "public static int[] Target(int n) => new int[n];" : metric == 5
             ? "public static int Target(int n) {var value=new int[n]; return value.Length;}"
             : "public static int[] Target(int n,bool flag) {var value=new int[n]; if(flag) return value; return null;}";
-        workspace.WriteAnalyzerConsumer(feed.Version, PackagedProductFeed.MainPackageId, "using SharpProof.Attributes; public static class Subject { " +
+        await workspace.WriteAnalyzerConsumerAsync(feed.Version, PackagedProductFeed.MainPackageId, "using SharpProof.Attributes; public static class Subject { " +
             $"[ResourceUpperBound((ResourceMetric){metric},31,nameof(n),4)] " + method + " }", "all", []);
         _ = await BuildOkAsync(RestoreConsumerAsync(workspace, feed));
         var strict = await RunDotNetAsync(workspace.ConsumerDirectory, ["build", workspace.ConsumerProject, "-c", "Release", "--no-restore", "--nologo", "-p:PlatformTarget=x64", "-p:SharpProofProfile=strict", "-p:SharpProofVerifySarifFile=" + workspace.SarifPath]);
@@ -370,7 +370,7 @@ public sealed partial class PackageLayoutSmokeTests
                 "[ResourceUpperBound(ResourceMetric.RetainedBytes,128)] public static System.Func<int,System.Func<int>> Target(int value) {var values=new int[2]; return item => () => value+item+values.Length;} }",
             _ => throw new ArgumentOutOfRangeException(nameof(factoryKind))
         };
-        workspace.WriteAnalyzerConsumer(feed.Version, PackagedProductFeed.MainPackageId, source, "all", []);
+        await workspace.WriteAnalyzerConsumerAsync(feed.Version, PackagedProductFeed.MainPackageId, source, "all", []);
         _ = await BuildOkAsync(RestoreConsumerAsync(workspace, feed));
         var strict = await RunDotNetAsync(workspace.ConsumerDirectory, ["build", workspace.ConsumerProject, "-c", "Release", "--no-restore", "--nologo", "-p:PlatformTarget=x64", "-p:SharpProofProfile=strict", "-p:SharpProofVerifySarifFile=" + workspace.SarifPath]);
         Assert.That(strict.ExitCode, Is.Not.Zero, strict.Output);
@@ -406,7 +406,7 @@ public sealed partial class PackageLayoutSmokeTests
         var body = elements
             ? "for(int i=0;i<n;i++) { if(selected) {var a=new int[7];} else {var b=new int[2];} }"
             : "if(selected) { for(int i=0;i<n;i++) {} }";
-        workspace.WriteAnalyzerConsumer(feed.Version, PackagedProductFeed.MainPackageId, "using SharpProof.Attributes; public static class Subject { " +
+        await workspace.WriteAnalyzerConsumerAsync(feed.Version, PackagedProductFeed.MainPackageId, "using SharpProof.Attributes; public static class Subject { " +
             "[ResourceUpperBound(ResourceMetric." + metric + ",0,nameof(n)," + coefficient + ")] public static void Target(int n,[ResourceBooleanInput(1,3)] bool selected) { " + body + " } }", "all", []);
         _ = await BuildOkAsync(RestoreConsumerAsync(workspace, feed));
         var build = await RunDotNetAsync(workspace.ConsumerDirectory, ["build", workspace.ConsumerProject, "-c", "Release", "--no-restore", "--nologo", "-p:SharpProofProfile=strict", "-p:SharpProofVerifySarifFile=" + workspace.SarifPath]);
@@ -437,7 +437,7 @@ public sealed partial class PackageLayoutSmokeTests
         using var workspace = PackageWorkspace.Create();
         var metric = elements ? "AllocatedElements" : "LoopBodyEntries";
         var spending = elements ? "var a=new int[2];" : "";
-        workspace.WriteAnalyzerConsumer(feed.Version, PackagedProductFeed.MainPackageId, "using SharpProof.Attributes; public static class Subject { " +
+        await workspace.WriteAnalyzerConsumerAsync(feed.Version, PackagedProductFeed.MainPackageId, "using SharpProof.Attributes; public static class Subject { " +
             "[ResourceUpperBound(ResourceMetric." + metric + ",0,nameof(n),2)] public static void Target(int n,bool flush) { " +
             "int credit=0; for(int i=0;i<n;i++) { credit++; if(flush) { while(credit>0) { " + spending + " credit--; } } } } }", "all", []);
         _ = await BuildOkAsync(RestoreConsumerAsync(workspace, feed));
@@ -470,7 +470,7 @@ public sealed partial class PackageLayoutSmokeTests
         var body = kind == 2 ? "var a=new int[n];" : "for(int i=0;i<n;i++) { for(int j=0;j<" + inner + ";j++) {} }";
         var expectedLower = kind == 0 ? "Omega(n^2)" : "Omega(n)";
         var expectedTight = kind == 0 ? "Theta(n^2)" : "Theta(n)";
-        workspace.WriteAnalyzerConsumer(feed.Version, PackagedProductFeed.MainPackageId, "using SharpProof.Attributes; public static class Subject { " +
+        await workspace.WriteAnalyzerConsumerAsync(feed.Version, PackagedProductFeed.MainPackageId, "using SharpProof.Attributes; public static class Subject { " +
             "[ResourceUpperBound(ResourceMetric." + metric + ",long.MaxValue)] public static void Target(int n) { " + body + " } }", "all", []);
         _ = await BuildOkAsync(RestoreConsumerAsync(workspace, feed));
         var build = await RunDotNetAsync(workspace.ConsumerDirectory, ["build", workspace.ConsumerProject, "-c", "Release", "--no-restore", "--nologo", "-p:SharpProofProfile=strict", "-p:SharpProofVerifySarifFile=" + workspace.SarifPath]);
@@ -502,7 +502,7 @@ public sealed partial class PackageLayoutSmokeTests
         using var workspace = PackageWorkspace.Create();
         var body = multipleInputs ? "for(int i=0;i<n;i++) {} for(int j=0;j<m;j++) {}" :
             "for(int i=0;i<n;i++) { for(int j=0;j<n;j++) {} }";
-        workspace.WriteAnalyzerConsumer(feed.Version, PackagedProductFeed.MainPackageId,
+        await workspace.WriteAnalyzerConsumerAsync(feed.Version, PackagedProductFeed.MainPackageId,
             "public static class Subject { public static void Target(int n,int m) { " + body + " } }", "all", ["SP0060"]);
         await WriteUtf8Async(Path.Combine(workspace.ConsumerDirectory, ".editorconfig"), "root = true\n[*.cs]\ndotnet_diagnostic.SP0060.severity = warning\n");
         _ = await BuildOkAsync(RestoreConsumerAsync(workspace, feed));
@@ -527,7 +527,7 @@ public sealed partial class PackageLayoutSmokeTests
         { body = "for(int i=0;i<text.Length;i++) {}"; }
         var parameters = kind == 2 ? "string text" : "int n,int m";
         var bound = kind == 2 ? "0," + JsonSerializer.Serialize("text.Length") + ",1" : "long.MaxValue";
-        workspace.WriteAnalyzerConsumer(feed.Version, PackagedProductFeed.MainPackageId, "using SharpProof.Attributes; public static class Subject { [ResourceUpperBound(ResourceMetric.LoopBodyEntries," + bound +
+        await workspace.WriteAnalyzerConsumerAsync(feed.Version, PackagedProductFeed.MainPackageId, "using SharpProof.Attributes; public static class Subject { [ResourceUpperBound(ResourceMetric.LoopBodyEntries," + bound +
             ")] public static void Target(" + parameters + ") { " + body + " } }", "all", []);
         _ = await BuildOkAsync(RestoreConsumerAsync(workspace, feed));
         var build = await RunDotNetAsync(workspace.ConsumerDirectory, ["build", workspace.ConsumerProject, "-c", "Release", "--no-restore", "--nologo", "-p:SharpProofProfile=strict", "-p:SharpProofVerifySarifFile=" + workspace.SarifPath]);
@@ -564,7 +564,7 @@ public sealed partial class PackageLayoutSmokeTests
     {
         var feed = await PackagedProductFeed.GetAsync();
         using var workspace = PackageWorkspace.Create();
-        workspace.WriteAnalyzerConsumer(feed.Version, PackagedProductFeed.MainPackageId, """
+        await workspace.WriteAnalyzerConsumerAsync(feed.Version, PackagedProductFeed.MainPackageId, """
             using SharpProof.Attributes;
             public static class Subject {
                 [ResourceUpperBound(ResourceMetric.LoopBodyEntries, 0, "n", 1)]
@@ -596,7 +596,7 @@ public sealed partial class PackageLayoutSmokeTests
     {
         var feed = await PackagedProductFeed.GetAsync();
         using var workspace = PackageWorkspace.Create();
-        workspace.WriteAnalyzerConsumer(feed.Version, PackagedProductFeed.MainPackageId, """
+        await workspace.WriteAnalyzerConsumerAsync(feed.Version, PackagedProductFeed.MainPackageId, """
             using SharpProof.Attributes;
             public static class Subject {
                 [ResourceUpperBound(ResourceMetric.ArrayAllocations, 1)]
@@ -630,7 +630,7 @@ public sealed partial class PackageLayoutSmokeTests
     {
         var feed = await PackagedProductFeed.GetAsync();
         using var workspace = PackageWorkspace.Create();
-        workspace.WriteAnalyzerConsumer(feed.Version, PackagedProductFeed.MainPackageId, """
+        await workspace.WriteAnalyzerConsumerAsync(feed.Version, PackagedProductFeed.MainPackageId, """
             using SharpProof.Attributes;
             public static class Subject {
                 [ResourceUpperBound(ResourceMetric.LoopBodyEntries, 2)]
@@ -659,7 +659,7 @@ public sealed partial class PackageLayoutSmokeTests
     {
         var feed = await PackagedProductFeed.GetAsync();
         using var workspace = PackageWorkspace.Create();
-        workspace.WriteAnalyzerConsumer(feed.Version, PackagedProductFeed.MainPackageId, """
+        await workspace.WriteAnalyzerConsumerAsync(feed.Version, PackagedProductFeed.MainPackageId, """
             using SharpProof.Attributes;
             public static class Subject {
                 [ResourceUpperBound(ResourceMetric.LoopBodyEntries, 0)]
@@ -703,7 +703,7 @@ public sealed partial class PackageLayoutSmokeTests
         using var workspace = PackageWorkspace.Create();
         int countLimit = violates ? 6 : 7;
         int elementLimit = violates ? 17 : 18;
-        workspace.WriteAnalyzerConsumer(feed.Version, PackagedProductFeed.MainPackageId, $$"""
+        await workspace.WriteAnalyzerConsumerAsync(feed.Version, PackagedProductFeed.MainPackageId, $$"""
             using SharpProof.Attributes;
             public static class Subject {
                 [ResourceUpperBound(ResourceMetric.LoopBodyEntries, {{countLimit}})]
@@ -829,7 +829,7 @@ public sealed partial class PackageLayoutSmokeTests
         var metric = allocationKind switch { 7 or 9 or 12 or 14 or 16 or 17 or 20 or 22 or 26 => "PeakAuxiliaryBytes", 8 or 10 or 11 or 13 or 15 or 18 or 19 or 21 or 23 or 24 or 25 or 27 or 28 or 29 or 30 => "RetainedBytes", _ => "AllocatedBytes" };
         var feed = await PackagedProductFeed.GetAsync();
         using var workspace = PackageWorkspace.Create();
-        workspace.WriteAnalyzerConsumer(feed.Version, PackagedProductFeed.MainPackageId, $$"""
+        await workspace.WriteAnalyzerConsumerAsync(feed.Version, PackagedProductFeed.MainPackageId, $$"""
             using SharpProof.Attributes;
             public static class Subject {
                 [ResourceUpperBound(ResourceMetric.{{metric}}, {{boundLimit}})]

@@ -28,7 +28,7 @@ internal sealed class WorkerVcStringObjectIdentityTests
             Assert.That(type.GetMethod("Target")!.Invoke(null, new object[] { value, other }), Is.EqualTo(runtimeResult));
         }
         finally { context.Unload(); }
-        using var project = new ShadowTestProject("using SharpProof.Attributes; " + prefix +
+        using var project = await ShadowTestProject.CreateAsync("using SharpProof.Attributes; " + prefix +
             "Contract.Requires(value != null && other != null && value == \"x\" && other == \"x\"); " +
             "Contract.Ensures(Contract.Result<bool>() == " + (contractResult ? "true" : "false") + "); " + body + " } }",
             cacheEnabled: false);

@@ -61,7 +61,7 @@ public sealed class UnmodeledStructReadTests
         System.ArgumentNullException.ThrowIfNull(parameters);
         System.ArgumentNullException.ThrowIfNull(attribute);
         System.ArgumentNullException.ThrowIfNull(body);
-        using var project = new ShadowTestProject("using SharpProof.Attributes; " + Types +
+        using var project = await ShadowTestProject.CreateAsync("using SharpProof.Attributes; " + Types +
             "public static class Subject { " + attribute + " public static void Target(" + parameters + ") { " + body + " } }");
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
@@ -80,7 +80,7 @@ public sealed class UnmodeledStructReadTests
     public async Task AWriteThroughThisIsNotMissed(string write)
     {
         System.ArgumentNullException.ThrowIfNull(write);
-        using var project = new ShadowTestProject("using SharpProof.Attributes; " +
+        using var project = await ShadowTestProject.CreateAsync("using SharpProof.Attributes; " +
             "public struct Subject { public int X; public int Y { get; set; } [EnforcePure] public void Target() { var before = X; " +
             write + " } }");
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
@@ -95,7 +95,7 @@ public sealed class UnmodeledStructReadTests
     public async Task AReadAloneKeepsEffectClaims(string subject)
     {
         System.ArgumentNullException.ThrowIfNull(subject);
-        using var project = new ShadowTestProject("using SharpProof.Attributes; " + subject);
+        using var project = await ShadowTestProject.CreateAsync("using SharpProof.Attributes; " + subject);
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         var result = response.ClaimResults.Single();
@@ -110,7 +110,7 @@ public sealed class UnmodeledStructReadTests
     public async Task APreconditionOverItIsUnknown(string body)
     {
         System.ArgumentNullException.ThrowIfNull(body);
-        using var project = new ShadowTestProject("using SharpProof.Attributes; " + Types +
+        using var project = await ShadowTestProject.CreateAsync("using SharpProof.Attributes; " + Types +
             "public static class Subject { " +
             "static void Positive(int x) { Contract.Requires(x > 0); } public static void Caller(Pair p) { " + body + " } }");
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
@@ -123,7 +123,7 @@ public sealed class UnmodeledStructReadTests
 
     private static async Task<WorkerClaimResult> VerifyAsync(string parameters, string body)
     {
-        using var project = new ShadowTestProject("using SharpProof.Attributes; " + Types +
+        using var project = await ShadowTestProject.CreateAsync("using SharpProof.Attributes; " + Types +
             "public static class Subject { public static bool Target(" + parameters +
             ") { Contract.Ensures(Contract.Result<bool>()); " + body + " } }");
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);

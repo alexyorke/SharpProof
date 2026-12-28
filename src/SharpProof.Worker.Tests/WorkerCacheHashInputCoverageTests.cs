@@ -11,8 +11,8 @@ internal sealed partial class WorkerTests
     public async Task CacheReadRejectsAnInvalidHashAndPreservesTheRealCachedResult(string inputHash)
     {
         System.ArgumentNullException.ThrowIfNull(inputHash);
-        using var project = TestProject.Create(RefutationSource);
-        var request = project.CreateRequest(cacheEnabled: true);
+        using var project = await TestProject.CreateAsync(RefutationSource);
+        var request = await project.CreateRequestAsync(cacheEnabled: true);
         using var worker = SharpProofWorker.Create(request.Budgets);
         var original = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
         AssertClaimVerdict(original, WorkerClaimOutcome.Refuted);

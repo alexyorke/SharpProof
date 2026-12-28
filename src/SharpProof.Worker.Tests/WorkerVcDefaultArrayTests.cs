@@ -20,7 +20,7 @@ internal sealed class WorkerVcDefaultArrayTests
             "Contract.Requires(length > 0 && index >= 0 && index < length); " +
             "Contract.Ensures(Contract.Result<" + type + ">() == " + zero + "); " +
             "var values = new " + type + "[length]; return values[index]; } }";
-        using var project = new ShadowTestProject(source, cacheEnabled: false);
+        using var project = await ShadowTestProject.CreateAsync(source, cacheEnabled: false);
         using var worker = SharpProofWorker.Create(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.Errors, Is.Empty);
@@ -38,7 +38,7 @@ internal sealed class WorkerVcDefaultArrayTests
     {
         System.ArgumentNullException.ThrowIfNull(body);
         System.ArgumentNullException.ThrowIfNull(expected);
-        using var project = new ShadowTestProject("using SharpProof.Attributes; public static class Subject { " +
+        using var project = await ShadowTestProject.CreateAsync("using SharpProof.Attributes; public static class Subject { " +
             "public static int Target() { Contract.Ensures(Contract.Result<int>() == " + expected + "); " + body + " } }",
             cacheEnabled: false);
         using var worker = SharpProofWorker.Create(project.Request.Budgets);
@@ -54,7 +54,7 @@ internal sealed class WorkerVcDefaultArrayTests
     public async Task DefaultInitializationSurvivesUnrelatedStores(string body)
     {
         System.ArgumentNullException.ThrowIfNull(body);
-        using var project = new ShadowTestProject("using SharpProof.Attributes; public static class Subject { " +
+        using var project = await ShadowTestProject.CreateAsync("using SharpProof.Attributes; public static class Subject { " +
             "public static int Target(bool flag) { Contract.Ensures(Contract.Result<int>() == 0); " + body + " } }",
             cacheEnabled: false);
         using var worker = SharpProofWorker.Create(project.Request.Budgets);
@@ -67,7 +67,7 @@ internal sealed class WorkerVcDefaultArrayTests
     [Test]
     public async Task FreshInitializationDoesNotConstrainPreexistingArrays()
     {
-        using var project = new ShadowTestProject("using SharpProof.Attributes; public static class Subject { " +
+        using var project = await ShadowTestProject.CreateAsync("using SharpProof.Attributes; public static class Subject { " +
             "public static int Target([NonNull] int[] existing) { Contract.Requires(existing.Length > 0); " +
             "Contract.Ensures(Contract.Result<int>() == 0); var fresh = new int[2]; fresh[0] = 7; return existing[0]; } }",
             cacheEnabled: false);

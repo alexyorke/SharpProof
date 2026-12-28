@@ -55,7 +55,7 @@ public sealed class AutoPropertyValueStoreTests
     [TestCase("[DoesNotThrow] public static void Target<T>(Cell<T> c, T v) { c.Value = v; }")]
     public async Task ItsEffectsRemain(string method)
     {
-        using var project = new ShadowTestProject("using SharpProof.Attributes; " + Types +
+        using var project = await ShadowTestProject.CreateAsync("using SharpProof.Attributes; " + Types +
             "public static class Subject { " + method + " }");
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
@@ -65,7 +65,7 @@ public sealed class AutoPropertyValueStoreTests
 
     private static async Task<WorkerClaimResult> VerifyAsync(string method)
     {
-        using var project = new ShadowTestProject("using SharpProof.Attributes; " + Types +
+        using var project = await ShadowTestProject.CreateAsync("using SharpProof.Attributes; " + Types +
             "public static class Subject { " + method + " }");
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);

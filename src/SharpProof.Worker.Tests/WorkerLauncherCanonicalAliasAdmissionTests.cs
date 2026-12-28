@@ -9,13 +9,13 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task CanonicalDirectoryAliasCannotPublishOverActualPrivateRequest()
     {
-        using var project = TestProject.Create(TautologySource);
-        var compilation = project.CreateCompilation();
+        using var project = await TestProject.CreateAsync(TautologySource);
+        var compilation = await project.CreateCompilationAsync();
         TestCompilation.AssertNoErrors(compilation);
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
         Assert.That(emitted.Success, Is.True, string.Join("\n", emitted.Diagnostics));
-        var sourceRequest = project.CreateRequest(cacheEnabled: false);
+        var sourceRequest = await project.CreateRequestAsync(cacheEnabled: false);
         var privateDirectory = Path.Combine(project.DirectoryPath, "private-inputs");
         var aliasDirectory = Path.Combine(project.DirectoryPath, "private-alias");
         Directory.CreateDirectory(privateDirectory);

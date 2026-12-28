@@ -197,10 +197,10 @@ public sealed class OssAuditDumpReaderTests
         const string sourcePath = "/fixture/Client.cs";
         const string corePath = "/fixture/Core.dll";
         const string aliasPath = "/fixture/Alias.dll";
-        WriteHashed("files", sourcePath, Encoding.UTF8.GetBytes(
+        await WriteHashedAsync("files", sourcePath, Encoding.UTF8.GetBytes(
             "extern alias pkg; public class Client { public pkg::AliasFixture.Widget Value; }"));
-        WriteHashed("refs", corePath, await File.ReadAllBytesAsync(typeof(object).Assembly.Location, TestContext.CurrentContext.CancellationToken));
-        WriteHashed("refs", aliasPath, image.ToArray());
+        await WriteHashedAsync("refs", corePath, await File.ReadAllBytesAsync(typeof(object).Assembly.Location, TestContext.CurrentContext.CancellationToken));
+        await WriteHashedAsync("refs", aliasPath, image.ToArray());
         var dump = new OssAudit.ProjectDump
         {
             AssemblyName = "AliasConsumer",
@@ -216,17 +216,17 @@ public sealed class OssAuditDumpReaderTests
 
         // A later old-format dump uses global references, even when the
         // aliased reference was first in the shared path cache.
-        WriteHashed("files", sourcePath, Encoding.UTF8.GetBytes("public class Client { public AliasFixture.Widget Value; }"));
+        await WriteHashedAsync("files", sourcePath, Encoding.UTF8.GetBytes("public class Client { public AliasFixture.Widget Value; }"));
         dump.ReferenceAliases = [];
         var global = OssAudit.BuildCompilation(directory.FullName, dump, cache);
         Assert.That(global.Compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
 
-        void WriteHashed(string folder, string logicalPath, byte[] bytes)
+        Task WriteHashedAsync(string folder, string logicalPath, byte[] bytes)
         {
             var target = Path.Combine(directory.FullName, folder);
             Directory.CreateDirectory(target);
             var name = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(logicalPath)));
-            File.WriteAllBytes(Path.Combine(target, name), bytes);
+            return File.WriteAllBytesAsync(Path.Combine(target, name), bytes, TestContext.CurrentContext.CancellationToken);
         }
     }
 
@@ -256,16 +256,16 @@ public sealed class OssAuditDumpReaderTests
     // an error the project's own build did not have, and `generated_code`
     // decides which files are classified.
     [Test]
-    public void BuildCompilationAppliesCapturedAnalyzerConfigs()
+    public async Task BuildCompilationAppliesCapturedAnalyzerConfigs()
     {
         using var directory = new TempDirectory("oss-analyzer-config-");
         const string librarySource = "/fixture/Library.cs";
         const string markedSource = "/fixture/Marked/Client.cs";
         const string configPath = "/fixture/.editorconfig";
         const string corePath = "/fixture/Core.dll";
-        WriteHashed("files", librarySource, "[System.Diagnostics.CodeAnalysis.Experimental(\"AUD001\")] public class Preview { }");
-        WriteHashed("files", markedSource, "public class Client { public Preview Value; }");
-        WriteHashed("files", configPath, "root = true\n[*.cs]\ndotnet_diagnostic.AUD001.severity = none\n[Marked/*.cs]\ngenerated_code = true\n");
+        await WriteHashedAsync("files", librarySource, "[System.Diagnostics.CodeAnalysis.Experimental(\"AUD001\")] public class Preview { }");
+        await WriteHashedAsync("files", markedSource, "public class Client { public Preview Value; }");
+        await WriteHashedAsync("files", configPath, "root = true\n[*.cs]\ndotnet_diagnostic.AUD001.severity = none\n[Marked/*.cs]\ngenerated_code = true\n");
         var core = Path.Combine(directory.FullName, "refs");
         Directory.CreateDirectory(core);
         File.Copy(typeof(object).Assembly.Location, Path.Combine(core, Hash(corePath)));
@@ -293,11 +293,11 @@ public sealed class OssAuditDumpReaderTests
             Assert.That(OssAudit.IsGenerated(configured.Compilation, trees[1], token), Is.True);
         }
 
-        void WriteHashed(string folder, string logicalPath, string text)
+        Task WriteHashedAsync(string folder, string logicalPath, string text)
         {
             var target = Path.Combine(directory.FullName, folder);
             Directory.CreateDirectory(target);
-            File.WriteAllText(Path.Combine(target, Hash(logicalPath)), text);
+            return File.WriteAllTextAsync(Path.Combine(target, Hash(logicalPath)), text, TestContext.CurrentContext.CancellationToken);
         }
 
         static string Hash(string logicalPath)

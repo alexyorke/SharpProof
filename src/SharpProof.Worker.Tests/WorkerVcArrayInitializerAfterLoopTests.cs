@@ -17,7 +17,7 @@ public sealed class WorkerVcArrayInitializerAfterLoopTests
         const string members = "";
         var method = "var previous = new int[2]; for (int i = 0; i < 2; i++) previous[i] = 7; var values = " + creation + "; " + body;
         AssertRuntimeResult(members + "public static class Subject { public static int Target() { " + method + " } }", expected);
-        using var project = new ShadowTestProject("using SharpProof.Attributes; " + members +
+        using var project = await ShadowTestProject.CreateAsync("using SharpProof.Attributes; " + members +
             "public static class Subject { public static int Target() { Contract.Ensures(Contract.Result<int>() == " +
             expected + "); " + method + " } }", cacheEnabled: false);
         using var worker = SharpProofWorker.Create(project.Request.Budgets);

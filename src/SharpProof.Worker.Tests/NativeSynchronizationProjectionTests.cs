@@ -66,13 +66,13 @@ public sealed class NativeSynchronizationProjectionTests
     public async Task OwnedSourceHelper(bool loop)
     {
         Install();
-        var fixture = LoadSynchronizationFixture(loop ? "synchronization-projection-helper-loop" : "synchronization-projection-helper");
+        var fixture = await LoadSynchronizationFixtureAsync(loop ? "synchronization-projection-helper-loop" : "synchronization-projection-helper");
         var source = fixture.Source;
         var preparation = Prepare(source);
         var claim = preparation.EffectClaims.Single();
         var result = await NativeEffectSiteVerifier.VerifySynchronizationShadowAsync(preparation, claim.ClaimId, WorkerEffectCapabilitySet.None, new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
         Check(result, "Refuted");
-        GoldenTest.Compare(fixture, "Refuted");
+        await GoldenTest.CompareAsync(fixture, "Refuted");
         Assert.That(preparation.Total!.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrLockInstruction>().Any(instruction => instruction.Operation == result.LockWitness), Is.True);
         Assert.That(preparation.Total.Program.Factory.GetOperationInfo(result.LockWitness!.Value).SourceSpan, Is.Not.Null);
         var candidate = PassiveCallableArtifactAdapter.Enroll(preparation)!;
@@ -93,7 +93,7 @@ public sealed class NativeSynchronizationProjectionTests
     {
         System.ArgumentNullException.ThrowIfNull(mutation);
         Install();
-        var fixture = LoadSynchronizationFixture("synchronization-projection-baseline");
+        var fixture = await LoadSynchronizationFixtureAsync("synchronization-projection-baseline");
         var source = mutation == "other-category" ? fixture.Source.Replace("SharpProofCapability.None", "SharpProofCapability.IO", StringComparison.Ordinal) : fixture.Source;
         var preparation = Prepare(source);
         var claim = preparation.EffectClaims.Single();
@@ -136,7 +136,7 @@ public sealed class NativeSynchronizationProjectionTests
         var result = await NativeEffectSiteVerifier.VerifySynchronizationShadowAsync(preparation, claimId, expectedMask, new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
         Check(result, expected);
         if (mutation == "baseline")
-        { GoldenTest.Compare(fixture, "Proven"); }
+        { await GoldenTest.CompareAsync(fixture, "Proven"); }
     }
     [Test]
     public async Task ExpressionDepthPreflightRejectsDeepRequires()
@@ -166,8 +166,8 @@ public sealed class NativeSynchronizationProjectionTests
         Assert.That(result.Outcome, Is.Null);
     }
 
-    private static GoldenCase LoadSynchronizationFixture(string name)
-    { System.ArgumentNullException.ThrowIfNull(name, nameof(name)); return GoldenTest.Load("worker", name); }
+    private static async Task<GoldenCase> LoadSynchronizationFixtureAsync(string name)
+    { System.ArgumentNullException.ThrowIfNull(name, nameof(name)); return await GoldenTest.LoadAsync("worker", name); }
 
     private static CompilerCallablePreparation Prepare(string source)
     {

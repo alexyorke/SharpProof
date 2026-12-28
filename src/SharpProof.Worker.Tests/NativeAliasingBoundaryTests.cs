@@ -16,7 +16,7 @@ internal sealed class NativeAliasingBoundaryTests
     [Test]
     public async Task DistinctSealedFieldsCannotProduceAnImpossibleAliasRefutation()
     {
-        using var project = new ShadowTestProject(DistinctSealedFieldSource);
+        using var project = await ShadowTestProject.CreateAsync(DistinctSealedFieldSource);
         using var worker = SharpProofWorker.Create(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.Errors, Is.Empty);
@@ -67,11 +67,11 @@ internal sealed class NativeAliasingBoundaryTests
     [TestCase(false, false)]
     [TestCase(true, false)]
     [TestCase(true, true)]
-    public void EntryIdentityIsValidatedBeforeEffectReplay(bool alias, bool nullInputs)
+    public async Task EntryIdentityIsValidatedBeforeEffectReplay(bool alias, bool nullInputs)
     {
         const string source = "using SharpProof.Attributes; public sealed class A { } public sealed class B { } public static class C { " +
             "public static int Target(A a, B b) { Contract.Ensures(Contract.Result<int>() == 1); var allocated = new object(); return 1; } }";
-        using var project = new ShadowTestProject(source);
+        using var project = await ShadowTestProject.CreateAsync(source);
         var candidate = PassiveCallableArtifactAdapter.Enroll(project.Snapshot.Callables.Single())!;
         Assert.That(PassiveCallableVcBuilder.TryBuild(candidate, out var plan, out var reason, cancellationToken: TestContext.CurrentContext.CancellationToken), Is.True, reason.ToString());
         var identity = new object();
@@ -124,7 +124,7 @@ internal sealed class NativeAliasingBoundaryTests
     [Test]
     public async Task DistinctSealedInputsCannotProduceAnImpossibleAliasRefutation()
     {
-        using var project = new ShadowTestProject(DistinctSealedSource);
+        using var project = await ShadowTestProject.CreateAsync(DistinctSealedSource);
         using var worker = SharpProofWorker.Create(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.Errors, Is.Empty);
@@ -420,7 +420,7 @@ internal sealed class NativeAliasingBoundaryTests
     private static async Task<WorkerClaimOutcome> Verify(string source, bool requireDecision = false)
     {
         System.ArgumentNullException.ThrowIfNull(source);
-        using var project = new ShadowTestProject(source);
+        using var project = await ShadowTestProject.CreateAsync(source);
         using var worker = SharpProofWorker.Create(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.Errors, Is.Empty);

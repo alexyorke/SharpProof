@@ -47,7 +47,7 @@ public sealed class WorkspaceExportTests
     public async Task WorkspaceExportAndCapturedInputsRemainUsableAfterRelocationWithSpaces()
     {
         var root = Path.Combine(Path.GetTempPath(), "sharpproof workspace ' spaced-" + Guid.NewGuid().ToString("N"));
-        using var fixture = new NUnitExportCoverageTests.ExportFixture(root: root, projectDirectoryName: "src/app with spaces");
+        using var fixture = await NUnitExportCoverageTests.ExportFixture.CreateAsync(root: root, projectDirectoryName: "src/app with spaces");
         await ConfigureAsync(fixture);
         fixture.OutputPath = Path.Combine(fixture.Root, "tests", "Regression's Case");
         await ExportAsync(fixture, fixture.Root + Path.DirectorySeparatorChar, TestContext.CurrentContext.CancellationToken);
@@ -99,7 +99,7 @@ public sealed class WorkspaceExportTests
     public async Task WorkspaceRequiresTheRecognizedPinnedConsumerAndOutputIsolation(string unsupported)
     {
         ArgumentException.ThrowIfNullOrEmpty(unsupported);
-        using var fixture = new NUnitExportCoverageTests.ExportFixture();
+        using var fixture = await NUnitExportCoverageTests.ExportFixture.CreateAsync();
         await ConfigureAsync(fixture);
         var composePath = Path.Combine(fixture.Root, "compose.yaml");
         var propertiesPath = Path.Combine(fixture.Root, "Directory.Build.props");
@@ -159,7 +159,7 @@ public sealed class WorkspaceExportTests
     [Test]
     public async Task WorkspacePathsMustStayInsideAnExistingRoot()
     {
-        using var fixture = new NUnitExportCoverageTests.ExportFixture();
+        using var fixture = await NUnitExportCoverageTests.ExportFixture.CreateAsync();
         await ConfigureAsync(fixture);
         await Assert.ThatAsync(async () =>
             await ExportAsync(fixture, " ", TestContext.CurrentContext.CancellationToken),
@@ -182,7 +182,7 @@ public sealed class WorkspaceExportTests
     [Test]
     public async Task WorkspaceRejectsSymbolicLinkTraversalAndCapturedSourceOutsideTheRoot()
     {
-        using var fixture = new NUnitExportCoverageTests.ExportFixture();
+        using var fixture = await NUnitExportCoverageTests.ExportFixture.CreateAsync();
         await ConfigureAsync(fixture);
         var link = Path.Combine(fixture.Root, "linked-consumer");
         Directory.CreateSymbolicLink(link, Path.GetDirectoryName(fixture.ProjectPath)!);
@@ -208,7 +208,7 @@ public sealed class WorkspaceExportTests
     [Test]
     public async Task WorkspaceExportStillRejectsUnconfirmedModels()
     {
-        using var fixture = new NUnitExportCoverageTests.ExportFixture();
+        using var fixture = await NUnitExportCoverageTests.ExportFixture.CreateAsync();
         await ConfigureAsync(fixture);
         fixture.Result = fixture.Result with { Outcome = WorkerClaimOutcome.Unknown };
         await Assert.ThatAsync(async () =>
@@ -220,7 +220,7 @@ public sealed class WorkspaceExportTests
     [Test]
     public async Task DistinctRegressionDirectoriesUseDistinctIsolatedBuildPaths()
     {
-        using var fixture = new NUnitExportCoverageTests.ExportFixture(projectDirectoryName: "src/app");
+        using var fixture = await NUnitExportCoverageTests.ExportFixture.CreateAsync(projectDirectoryName: "src/app");
         await ConfigureAsync(fixture);
         var firstOutput = fixture.OutputPath;
         await ExportAsync(fixture, fixture.Root, TestContext.CurrentContext.CancellationToken);

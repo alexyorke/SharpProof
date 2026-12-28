@@ -136,7 +136,7 @@ public sealed class LongConcatenationTests
     {
         var source = "using SharpProof.Attributes; public static class C { public static int M(" + parameters +
             ") { Contract.Ensures(Contract.Result<int>() == 1); " + body + " } }";
-        using var project = new ShadowTestProject(source);
+        using var project = await ShadowTestProject.CreateAsync(source);
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         var claim = response.Manifest.Claims.Single(static claim => claim.Kind == WorkerClaimKind.Postcondition);

@@ -11,9 +11,9 @@ public sealed class MetadataTestSubjectReferenceTests
 
     [TestCase(false)]
     [TestCase(true)]
-    public void LibraryReferencesFollowTheExplicitOption(bool includeSharpProofReference)
+    public async Task LibraryReferencesFollowTheExplicitOption(bool includeSharpProofReference)
     {
-        using var subject = new MetadataTestSubject(
+        using var subject = await MetadataTestSubject.CreateAsync(
             "public static class Library { public static int Target(int value) => value; }", Caller,
             includeSharpProofReference: includeSharpProofReference);
         Assert.That(subject.LibraryCompilation.GetTypeByMetadataName("SharpProof.Attributes.Contract") is not null,
@@ -22,9 +22,9 @@ public sealed class MetadataTestSubjectReferenceTests
     }
 
     [Test]
-    public void OptedInLibraryRetainsGenuineMetadataParameterAttributes()
+    public async Task OptedInLibraryRetainsGenuineMetadataParameterAttributes()
     {
-        using var subject = new MetadataTestSubject(
+        using var subject = await MetadataTestSubject.CreateAsync(
             "using SharpProof.Attributes; public static class Library { public static int Target([Positive] int value) => value; }",
             Caller, includeSharpProofReference: true);
         var method = subject.Compilation.GetTypeByMetadataName("Library")!.GetMembers("Target").OfType<IMethodSymbol>().Single();
@@ -37,9 +37,9 @@ public sealed class MetadataTestSubjectReferenceTests
     }
 
     [Test]
-    public void DefaultReferenceFreeLibraryKeepsLookalikeAttributesLocal()
+    public async Task DefaultReferenceFreeLibraryKeepsLookalikeAttributesLocal()
     {
-        using var subject = new MetadataTestSubject("""
+        using var subject = await MetadataTestSubject.CreateAsync("""
             namespace SharpProof.Attributes {
                 public sealed class PositiveAttribute : System.Attribute { }
             }

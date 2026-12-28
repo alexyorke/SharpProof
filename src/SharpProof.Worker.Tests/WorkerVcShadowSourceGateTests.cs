@@ -11,11 +11,11 @@ namespace SharpProof.Worker.Test;
 [TestFixture]
 public sealed class WorkerVcShadowSourceGateTests
 {
-    internal static readonly ImmutableArray<ShadowSourceCase> Universe =
+    internal static async Task<ImmutableArray<ShadowSourceCase>> LoadUniverseAsync() =>
     [
         new("identity", ShadowTestProject.IdentitySource, [WorkerClaimOutcome.Proven]),
-        new("array-surrogate", GoldenTest.Load("worker", "vc-shadow-array-surrogate").Source, [WorkerClaimOutcome.Proven, WorkerClaimOutcome.Refuted]),
-        new("array-filter-return", GoldenTest.Load("worker", "vc-shadow-array-fault").Source, [WorkerClaimOutcome.Proven, WorkerClaimOutcome.Refuted]),
+        new("array-surrogate", (await GoldenTest.LoadAsync("worker", "vc-shadow-array-surrogate")).Source, [WorkerClaimOutcome.Proven, WorkerClaimOutcome.Refuted]),
+        new("array-filter-return", (await GoldenTest.LoadAsync("worker", "vc-shadow-array-fault")).Source, [WorkerClaimOutcome.Proven, WorkerClaimOutcome.Refuted]),
         new("reference-length", """
             using SharpProof.Attributes;
             public static class Subject {
@@ -176,14 +176,15 @@ public sealed class WorkerVcShadowSourceGateTests
     [Test]
     public async Task DefinedSourceWorkerUniverseAccountsForEveryPostconditionWithoutEmptyExitSuccess()
     {
-        Assert.That(Universe.Select(item => item.Name).Distinct(StringComparer.Ordinal).Count(), Is.EqualTo(Universe.Length));
-        Assert.That(Universe.Length, Is.EqualTo(54));
+        var universe = await LoadUniverseAsync();
+        Assert.That(universe.Select(item => item.Name).Distinct(StringComparer.Ordinal).Count(), Is.EqualTo(universe.Length));
+        Assert.That(universe.Length, Is.EqualTo(SourceCaseCount));
         var resultBuilder = ImmutableArray.CreateBuilder<WorkerClaimResult>();
         var checkBuilder = ImmutableArray.CreateBuilder<TotalCallableClaimCheck>();
         var manifestPostconditions = 0;
-        foreach (var sourceCase in Universe)
+        foreach (var sourceCase in universe)
         {
-            using var project = new ShadowTestProject(CreateGateArtifact(sourceCase));
+            using var project = await ShadowTestProject.CreateAsync(await CreateGateArtifactAsync(sourceCase));
             var sourceCheckBuilder = ImmutableDictionary.CreateBuilder<string, TotalCallableClaimCheck>(StringComparer.Ordinal);
             foreach (var preparation in project.Snapshot.Callables)
             {
@@ -208,13 +209,13 @@ public sealed class WorkerVcShadowSourceGateTests
         Assert.That(results.Count(result => result.Outcome == WorkerClaimOutcome.Unknown), Is.EqualTo(5));
         Assert.That(results.Count(result => result.Outcome == WorkerClaimOutcome.Proven &&
             result.Assumptions.Any(assumption => assumption is null ? throw new System.ArgumentNullException(nameof(assumption)) : (assumption.Kind == WorkerAssumptionKind.UserAssume && assumption.Used))), Is.EqualTo(2));
-        await TestContext.Out.WriteLineAsync($"native source-worker universe: sources={Universe.Length} posts={results.Length} enrolled={checks.Count(check => check.Enrolled)} checked={checks.Count(check => check.Checked)} unknown={results.Count(result => result.Outcome == WorkerClaimOutcome.Unknown)}");
+        await TestContext.Out.WriteLineAsync($"native source-worker universe: sources={universe.Length} posts={results.Length} enrolled={checks.Count(check => check.Enrolled)} checked={checks.Count(check => check.Checked)} unknown={results.Count(result => result.Outcome == WorkerClaimOutcome.Unknown)}");
     }
 
     [Test]
     public async Task NativeEntryQualificationAccountsForEveryCallableInTheSourceAndGoldenUniverse()
     {
-        var cases = QualificationCases();
+        var cases = await QualificationCasesAsync();
         var baseline = await QualificationBaselineAsync("entries", "CallableId");
         var sourceCount = 0;
         var callableCount = 0;
@@ -227,7 +228,7 @@ public sealed class WorkerVcShadowSourceGateTests
         foreach (var sourceCase in cases)
         {
             sourceCount++;
-            using var project = new ShadowTestProject(CreateGateArtifact(sourceCase));
+            using var project = await ShadowTestProject.CreateAsync(await CreateGateArtifactAsync(sourceCase));
             if (project.Snapshot.Callables.IsEmpty)
             { await TestContext.Out.WriteLineAsync($"entry-worker {sourceCase.Name}: callables=0"); }
             foreach (var preparation in project.Snapshot.Callables)
@@ -253,7 +254,7 @@ public sealed class WorkerVcShadowSourceGateTests
             }
         }
         Assert.That(sourceCount, Is.EqualTo(cases.Length));
-        Assert.That(callableCount, Is.GreaterThanOrEqualTo(Universe.Length));
+        Assert.That(callableCount, Is.GreaterThanOrEqualTo(SourceCaseCount));
         Assert.That(nativeKnown + unknownCount, Is.EqualTo(callableCount));
         Assert.That(callableCount, Is.EqualTo(baseline.Count));
         Assert.That(oldKnown, Is.GreaterThan(0));
@@ -264,42 +265,44 @@ public sealed class WorkerVcShadowSourceGateTests
         await TestContext.Out.WriteLineAsync($"entry-worker universe: sources={sourceCount} callables={callableCount} enrolled={enrolledCount} old-known={oldKnown} native-known={nativeKnown} unknown={unknownCount} disagreements={disagreements} degradations={degradations}");
     }
 
-    internal static ImmutableArray<ShadowSourceCase> QualificationCases()
+    private const int SourceCaseCount = 54;
+
+    internal static async Task<ImmutableArray<ShadowSourceCase>> QualificationCasesAsync()
     {
         // Reachable-source, synchronization projection, metadata Requires, call preconditions and direct IR replay
         // cases qualify through dedicated drivers. They are outside the frozen Phase 2 callable
         // authority baseline; retain every original baseline case.
-        var goldenNames = GoldenTest.Cases("worker").Where(name =>
+        var universe = await LoadUniverseAsync();
+        Assert.That(universe, Has.Length.EqualTo(SourceCaseCount));
+        var cases = universe.ToBuilder();
+        foreach (var name in GoldenTest.Cases("worker"))
         {
             System.ArgumentNullException.ThrowIfNull(name);
-            var source = GoldenTest.Load("worker", name).Source;
-            return !source.StartsWith("// golden-scenario: reachable-source\n", StringComparison.Ordinal) &&
-                !source.StartsWith("// golden-scenario: call-precondition-claims\n", StringComparison.Ordinal) &&
-                !source.StartsWith("// golden-scenario: synchronization-projection\n", StringComparison.Ordinal) &&
-                !source.StartsWith("// golden-scenario: typed-il-call-requires\n", StringComparison.Ordinal) &&
-                !source.StartsWith("// golden-scenario: shadow-call-ancestry-tampered-predicate\n", StringComparison.Ordinal) &&
-                !source.StartsWith("// golden-scenario: write-operand-approximation\n", StringComparison.Ordinal) &&
-                !source.StartsWith("// golden-scenario: mixed-snapshot-owners\n", StringComparison.Ordinal);
-        }).ToImmutableArray();
-        Assert.That(goldenNames, Has.Length.EqualTo(64));
-        var cases = Universe.Concat(goldenNames.Select(name =>
-        {
-            System.ArgumentNullException.ThrowIfNull(name);
-            var source = GoldenTest.Load("worker", name).Source;
+            var source = (await GoldenTest.LoadAsync("worker", name)).Source;
+            if (source.StartsWith("// golden-scenario: reachable-source\n", StringComparison.Ordinal) ||
+                source.StartsWith("// golden-scenario: call-precondition-claims\n", StringComparison.Ordinal) ||
+                source.StartsWith("// golden-scenario: synchronization-projection\n", StringComparison.Ordinal) ||
+                source.StartsWith("// golden-scenario: typed-il-call-requires\n", StringComparison.Ordinal) ||
+                source.StartsWith("// golden-scenario: shadow-call-ancestry-tampered-predicate\n", StringComparison.Ordinal) ||
+                source.StartsWith("// golden-scenario: write-operand-approximation\n", StringComparison.Ordinal) ||
+                source.StartsWith("// golden-scenario: mixed-snapshot-owners\n", StringComparison.Ordinal))
+            {
+                continue;
+            }
             const string marker = "// metadata-library";
             var boundary = source.IndexOf(marker, StringComparison.Ordinal);
-            return boundary < 0 ? new ShadowSourceCase("golden:" + name, source, [])
-                : new ShadowSourceCase("golden:" + name, source[..boundary], [], LibrarySource: source[(boundary + marker.Length)..]);
-        })).ToImmutableArray();
-        Assert.That(cases.Select(item => item.Name).Distinct(StringComparer.Ordinal).Count(), Is.EqualTo(cases.Length));
-        Assert.That(Universe, Has.Length.EqualTo(54));
-        return cases;
+            cases.Add(boundary < 0 ? new ShadowSourceCase("golden:" + name, source, [])
+                : new ShadowSourceCase("golden:" + name, source[..boundary], [], LibrarySource: source[(boundary + marker.Length)..]));
+        }
+        Assert.That(cases.Count - universe.Length, Is.EqualTo(64));
+        Assert.That(cases.Select(item => item.Name).Distinct(StringComparer.Ordinal).Count(), Is.EqualTo(cases.Count));
+        return cases.ToImmutable();
     }
 
     [Test]
     public async Task NativePostconditionQualificationRetainsProofsAcrossTheSourceAndGoldenUniverse()
     {
-        var cases = QualificationCases();
+        var cases = await QualificationCasesAsync();
         var baseline = await QualificationBaselineAsync("postconditions", "CallableId");
         var proofLossBuilder = ImmutableArray.CreateBuilder<string>();
         var callableCount = 0;
@@ -312,7 +315,7 @@ public sealed class WorkerVcShadowSourceGateTests
         var disagreements = 0;
         foreach (var sourceCase in cases)
         {
-            using var project = new ShadowTestProject(CreateGateArtifact(sourceCase));
+            using var project = await ShadowTestProject.CreateAsync(await CreateGateArtifactAsync(sourceCase));
             callableCount += project.Snapshot.Callables.Length;
             var checkBuilder = ImmutableDictionary.CreateBuilder<string, TotalCallableClaimCheck>(StringComparer.Ordinal);
             foreach (var preparation in project.Snapshot.Callables)
@@ -385,18 +388,18 @@ public sealed class WorkerVcShadowSourceGateTests
             item => ((item.ValueKind == System.Text.Json.JsonValueKind.Undefined) ? throw new System.ArgumentException("Value must be initialized.", nameof(item)) : (item.Clone())), StringComparer.Ordinal);
     }
 
-    internal static SharpProof.CompilerArtifact.CompilerManifestArtifact CreateGateArtifact(ShadowSourceCase sourceCase)
+    internal static async Task<SharpProof.CompilerArtifact.CompilerManifestArtifact> CreateGateArtifactAsync(ShadowSourceCase sourceCase)
     {
         if (sourceCase.LibrarySource is not { } library)
         { return CompilerTotalCallableArtifactTests.CreateArtifact(sourceCase.Source); }
-        using var metadata = new MetadataTestSubject(library, sourceCase.Source);
+        using var metadata = await MetadataTestSubject.CreateAsync(library, sourceCase.Source);
         return metadata.CreateArtifact();
     }
 
     [Test]
     public async Task EffectOnlyCallableHasExplicitEmptyPostconditionCoverage()
     {
-        using var project = new ShadowTestProject("""
+        using var project = await ShadowTestProject.CreateAsync("""
             using SharpProof.Attributes;
             public static class Subject { [EnforcePure] public static int Target(int x) { return x; } }
             """);

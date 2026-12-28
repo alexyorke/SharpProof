@@ -141,7 +141,7 @@ public sealed class LauncherAndHelperRegressionTests
     [Test]
     public async Task NullTimeoutErrorIsLeftForMalformedResponseValidation()
     {
-        using var project = new ShadowTestProject(ShadowTestProject.IdentitySource);
+        using var project = await ShadowTestProject.CreateAsync(ShadowTestProject.IdentitySource);
         var inputHash = project.Bind().InputHash;
         var versions = Launcher.Program.ExpectedVersions();
         var response = WorkerResultAssembler.CreateIncomplete(inputHash,

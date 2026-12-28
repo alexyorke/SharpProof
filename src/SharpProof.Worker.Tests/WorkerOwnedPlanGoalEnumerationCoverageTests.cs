@@ -66,8 +66,8 @@ internal sealed partial class WorkerTests
         Assert.That(checkedIds, Is.EquivalentTo(preparation.Entry.ClaimIds));
         Assert.That(checkedIds.Distinct().Count(), Is.EqualTo(plan.EnsuresCount));
 
-        using var project = TestProject.Create(source);
-        var request = project.CreateRequest(cacheEnabled: false);
+        using var project = await TestProject.CreateAsync(source);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         using var worker = SharpProofWorker.Create(request.Budgets);
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
         using (Assert.EnterMultipleScope())

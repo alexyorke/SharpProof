@@ -20,7 +20,7 @@ public sealed class WorkerVcCaughtExceptionTests
 
     private static async Task<ImmutableArray<ProofOutcome>> OutcomesAsync(string source, int claims)
     {
-        using var project = new ShadowTestProject(source, cacheEnabled: false);
+        using var project = await ShadowTestProject.CreateAsync(source, cacheEnabled: false);
         var preparation = project.Snapshot.Callables.Single();
         Assert.That(preparation.Total, Is.Not.Null, source);
         Assert.That(PassiveCallableVcBuilder.TryBuild(PassiveCallableArtifactAdapter.Enroll(preparation)!, out var plan, out var failure,

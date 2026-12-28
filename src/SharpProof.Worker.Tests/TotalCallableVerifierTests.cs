@@ -14,7 +14,7 @@ public sealed class TotalCallableVerifierTests
     [TestCase(true)]
     public async Task CallerOwnedBackendSupportsRepeatedNativeVerification(bool entryOnly)
     {
-        using var project = new ShadowTestProject(CompilerTotalCallableArtifactTests.DiamondSource);
+        using var project = await ShadowTestProject.CreateAsync(CompilerTotalCallableArtifactTests.DiamondSource);
         var preparation = project.Snapshot.Callables.Single();
         var budgets = project.Request.Budgets;
         using var backend = new TrackingBackend(entryOnly ? preparation.TotalEntry!.Factory : preparation.Total!.Program.Factory, budgets.QueryRlimit);
@@ -44,7 +44,7 @@ public sealed class TotalCallableVerifierTests
     [Test]
     public async Task SharedMethodBudgetCannotResetBetweenNativeInvocations()
     {
-        using var project = new ShadowTestProject(CompilerTotalCallableArtifactTests.DiamondSource);
+        using var project = await ShadowTestProject.CreateAsync(CompilerTotalCallableArtifactTests.DiamondSource);
         var preparation = project.Snapshot.Callables.Single();
         var budgets = project.Request.Budgets;
         using var backend = new TrackingBackend(preparation.Total!.Program.Factory, budgets.QueryRlimit);
@@ -105,7 +105,7 @@ public sealed class TotalCallableVerifierTests
             """;
         if (scenario == "throw")
         { source = source.Replace("Contract.Requires(x > 0 && x < 0);", "", StringComparison.Ordinal); }
-        using var project = new ShadowTestProject(source);
+        using var project = await ShadowTestProject.CreateAsync(source);
         var preparation = project.Snapshot.Callables.Single();
         CallableEntryFeasibility? entry = null;
         var checkBuilder = ImmutableDictionary.CreateBuilder<string, TotalCallableClaimCheck>(StringComparer.Ordinal);
@@ -127,7 +127,7 @@ public sealed class TotalCallableVerifierTests
     [Test]
     public async Task EntryPublicationSurvivesCancellationBeforeNormalQuery()
     {
-        using var project = new ShadowTestProject(CompilerTotalCallableArtifactTests.DiamondSource);
+        using var project = await ShadowTestProject.CreateAsync(CompilerTotalCallableArtifactTests.DiamondSource);
         using var cancellation = new CancellationTokenSource();
         CallableEntryFeasibility? entry = null;
         var checkBuilder = ImmutableDictionary.CreateBuilder<string, TotalCallableClaimCheck>(StringComparer.Ordinal);
@@ -144,7 +144,7 @@ public sealed class TotalCallableVerifierTests
     [Test]
     public async Task TypedVerificationUsesTheTotalProgram()
     {
-        using var project = new ShadowTestProject("""
+        using var project = await ShadowTestProject.CreateAsync("""
             using SharpProof.Attributes;
             public static class Subject {
                 public static ulong Target(ulong x) {
@@ -172,7 +172,7 @@ public sealed class TotalCallableVerifierTests
     [Test]
     public async Task RefutationPublishesCanonicalTotalEntryValues()
     {
-        using var project = new ShadowTestProject(CompilerTotalCallableArtifactTests.DiamondSource);
+        using var project = await ShadowTestProject.CreateAsync(CompilerTotalCallableArtifactTests.DiamondSource);
         var preparation = project.Snapshot.Callables.Single();
         var checkBuilder = ImmutableDictionary.CreateBuilder<string, TotalCallableClaimCheck>(StringComparer.Ordinal);
         await TotalCallableVerifier.VerifyAsync(preparation, project.Request.Budgets,
@@ -188,7 +188,7 @@ public sealed class TotalCallableVerifierTests
     [Test]
     public async Task CancellationAfterFirstProofPreservesPublishedEvidence()
     {
-        using var project = new ShadowTestProject(CompilerTotalCallableArtifactTests.DiamondSource);
+        using var project = await ShadowTestProject.CreateAsync(CompilerTotalCallableArtifactTests.DiamondSource);
         var checkBuilder = ImmutableDictionary.CreateBuilder<string, TotalCallableClaimCheck>(StringComparer.Ordinal);
         using var cancellation = new CancellationTokenSource();
         await Assert.ThatAsync(async () =>

@@ -75,7 +75,7 @@ public sealed class AnonymousFunctionReferenceForgettingTests
     private static async Task<WorkerClaimResult> ResultAsync(string type, string body, string ensures, string? callee = null)
     {
         var helper = callee == null ? "" : "static " + type + " Callee(Func<Action, int> num, ref int r) { " + callee + " } ";
-        using var project = new ShadowTestProject(Types + "public static class C { " + helper +
+        using var project = await ShadowTestProject.CreateAsync(Types + "public static class C { " + helper +
             "static Box Make(Func<Action, int> num, bool keep) { var box = new Box(); Action a = () => GC.KeepAlive(box); num(a); " +
             "if (keep) { return box; } return new Box(); } " +
             "public static " + type + " M(Func<Action, int> num, Func<Action, Box> get, Box input) { Contract.Ensures(" + ensures + "); " +

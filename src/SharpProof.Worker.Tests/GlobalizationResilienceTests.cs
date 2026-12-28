@@ -186,7 +186,7 @@ public sealed class GlobalizationResilienceTests
             WorkerBudgets.DefaultMaximumExpressionDepth,
             cancellationToken);
 
-        using var project = new ShadowTestProject(artifact, cacheEnabled: false);
+        using var project = await ShadowTestProject.CreateAsync(artifact, cacheEnabled: false);
         var response = await WorkerHost.VerifyAsync(project.Request, cancellationToken, project.Snapshot).ConfigureAwait(false);
         var sarifText = SarifProjection.Serialize(project.Request, response, projectDir);
         using var sarifDocument = JsonDocument.Parse(sarifText);

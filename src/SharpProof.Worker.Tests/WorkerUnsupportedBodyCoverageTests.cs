@@ -15,14 +15,14 @@ internal sealed partial class WorkerTests
             ? "[EffectContract(SharpProofEffect.None, Complete = true)]"
             : "[AllowedCapabilities(SharpProofCapability.None)]";
         var body = decimalBody ? "decimal? d = value; d++; return value;" : "return unchecked(value * 2);";
-        using var project = TestProject.Create($$"""
+        using var project = await TestProject.CreateAsync($$"""
             using SharpProof.Attributes;
             public static class Subject {
                 {{annotation}}
                 public static int Target(int value) { {{body}} }
             }
             """);
-        var request = project.CreateRequest(cacheEnabled: false);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         using var worker = SharpProofWorker.Create(request.Budgets);
 
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);

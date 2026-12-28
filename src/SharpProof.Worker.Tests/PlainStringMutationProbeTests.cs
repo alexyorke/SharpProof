@@ -63,7 +63,7 @@ public sealed class PlainStringMutationProbeTests
         var source = "using SharpProof.Attributes; public static class C { public static int M(string n, System.Func<int> hook) { " +
             "Contract.Requires(n==\"aaaa\"); Contract.Ensures(Contract.Result<int>()==" + expected.ToString(System.Globalization.CultureInfo.InvariantCulture) +
             "); var ignored = hook(); " + read + " } }";
-        using var project = new ShadowTestProject(source);
+        using var project = await ShadowTestProject.CreateAsync(source);
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         var claim = response.Manifest.Claims.Single(static claim => claim.Kind == WorkerClaimKind.Postcondition);
@@ -219,7 +219,7 @@ public sealed class PlainStringMutationProbeTests
     {
         var source = "using SharpProof.Attributes; public static class C { public static " + returnType +
             " M(string n, " + (noStringArgument ? "System.Action" : "System.Action<string>") + " hook) { " + body + " } }";
-        using var project = new ShadowTestProject(source);
+        using var project = await ShadowTestProject.CreateAsync(source);
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));

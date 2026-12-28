@@ -27,14 +27,14 @@ public sealed class WorkerVcDivisionPrecisionTests
     {
         System.ArgumentNullException.ThrowIfNull(kind);
         var source = kind == "constant"
-            ? WorkerVcShadowSourceGateTests.Universe.Single(item => item.Name == "general-division-budget").Source
+            ? (await WorkerVcShadowSourceGateTests.LoadUniverseAsync()).Single(item => item.Name == "general-division-budget").Source
             : VariableSource;
         var trialBuilder = ImmutableArray.CreateBuilder<DivisionTrial>();
         ImmutableArray<string> structure = [];
         for (var trial = 0; trial < 3; trial++)
         {
             var endToEnd = Stopwatch.StartNew();
-            using var project = new ShadowTestProject(source);
+            using var project = await ShadowTestProject.CreateAsync(source);
             var candidate = PassiveCallableArtifactAdapter.Enroll(project.Snapshot.Callables.Single())!;
             Assert.That(PassiveCallableVcBuilder.TryBuild(candidate, out var plan, out _, cancellationToken: TestContext.CurrentContext.CancellationToken), Is.True);
             using var boundary = new CancellationTokenSource(WorkerBudgets.DefaultMethodWallTimeMilliseconds);
@@ -51,7 +51,7 @@ public sealed class WorkerVcDivisionPrecisionTests
                     "goal: " + printer.Print(query.Goal.Predicate)];
             }
             var workerWatch = Stopwatch.StartNew();
-            using var workerProject = new ShadowTestProject(source);
+            using var workerProject = await ShadowTestProject.CreateAsync(source);
             var workerSetupMilliseconds = workerWatch.Elapsed.TotalMilliseconds;
             using var worker = SharpProofWorker.Create(workerProject.Request.Budgets);
             var response = await worker.VerifyAsync(workerProject.Request, workerProject.Snapshot, TestContext.CurrentContext.CancellationToken);
@@ -104,7 +104,7 @@ public sealed class WorkerVcDivisionPrecisionTests
     [Test]
     public async Task CopyBeforePostIncrementKeepsItsValueAcrossADiamond()
     {
-        using var project = new ShadowTestProject("""
+        using var project = await ShadowTestProject.CreateAsync("""
             using SharpProof.Attributes;
             public static class Subject { public static int Target(int x, bool choose) {
                 Contract.Ensures(Contract.Result<int>() == unchecked((choose ? Contract.Old(x) + 1 : Contract.Old(x) - 1) * 2));

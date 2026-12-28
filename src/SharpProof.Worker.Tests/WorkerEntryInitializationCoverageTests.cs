@@ -29,8 +29,8 @@ internal sealed partial class WorkerTests
         Assert.That(target.Total, Is.Not.Null);
         Assert.That(target.Total!.EffectsCompleteAtEntry, Is.EqualTo(readonlyState));
 
-        using var project = TestProject.Create(source);
-        var request = project.CreateRequest(cacheEnabled: false);
+        using var project = await TestProject.CreateAsync(source);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         using var worker = SharpProofWorker.Create(request.Budgets);
 
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);

@@ -23,7 +23,7 @@ public sealed class WorkerVcCapturedParameterTests
 
     private static async Task<ImmutableArray<ProofOutcome>> OutcomesAsync(string source, int claims)
     {
-        using var project = new ShadowTestProject(source, cacheEnabled: false);
+        using var project = await ShadowTestProject.CreateAsync(source, cacheEnabled: false);
         var preparation = project.Snapshot.Callables.Single(callable => callable.Total != null);
         Assert.That(PassiveCallableVcBuilder.TryBuild(PassiveCallableArtifactAdapter.Enroll(preparation)!, out var plan, out var failure,
             cancellationToken: TestContext.CurrentContext.CancellationToken), Is.True, failure.ToString());

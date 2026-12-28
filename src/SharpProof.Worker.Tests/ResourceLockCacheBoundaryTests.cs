@@ -11,8 +11,8 @@ public sealed class ResourceLockCacheBoundaryTests
     public async Task RuntimeResourceWitnessesAreNotReusedAsContextIndependentCacheEntries(bool resource)
     {
         var body = resource ? "_ = new System.ArgumentOutOfRangeException(\"parameter\");" : "lock (new object()) { }";
-        using var project = WorkerTests.TestProject.Create("using SharpProof.Attributes; public static class Subject { [EnforcePure] public static void Target() { " + body + " } }");
-        var request = project.CreateRequest(cacheEnabled: true);
+        using var project = await WorkerTests.TestProject.CreateAsync("using SharpProof.Attributes; public static class Subject { [EnforcePure] public static void Target() { " + body + " } }");
+        var request = await project.CreateRequestAsync(cacheEnabled: true);
         using var worker = SharpProofWorker.Create(request.Budgets);
         var first = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
         var second = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);

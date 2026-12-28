@@ -12,8 +12,8 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task NormallyProducedArtifactWithDifferentCompilerOptionRejectsWithoutChangingProofBudgets()
     {
-        using var project = TestProject.Create(TautologySource);
-        var request = project.CreateRequest(cacheEnabled: false);
+        using var project = await TestProject.CreateAsync(TautologySource);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         var originalReference = request.CompilerManifest;
         var originalDepth = request.Budgets.MaximumExpressionDepth;
         Assert.That(originalDepth, Is.EqualTo(64));
@@ -22,7 +22,7 @@ internal sealed partial class WorkerTests
         AssertClaimVerdict(admitted, WorkerClaimOutcome.Proven);
         Assert.That(WorkerProtocolJson.Validate(admitted).IsValid, Is.True);
 
-        var compilation = project.CreateCompilation();
+        var compilation = await project.CreateCompilationAsync();
         var discovery = new ClaimManifestBuilder(compilation, WorkerFeatureSet.All).Build();
         var differentOptions = CompilerManifestArtifactProducer.Create(compilation,
             project.DirectoryPath, "net8.0", WorkerFeatureSet.All, discovery,

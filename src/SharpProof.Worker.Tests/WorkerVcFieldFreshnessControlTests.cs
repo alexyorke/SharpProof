@@ -15,7 +15,7 @@ public sealed class WorkerVcFieldFreshnessControlTests
     {
         System.ArgumentNullException.ThrowIfNull(body);
         System.ArgumentNullException.ThrowIfNull(requires);
-        using var project = new ShadowTestProject("using SharpProof.Attributes; " +
+        using var project = await ShadowTestProject.CreateAsync("using SharpProof.Attributes; " +
             "public sealed class Cell { public int Value; } public sealed class Box { public int[] Data; public Cell Item; } " +
             "public static class Subject { public static int Target(Box box) { Contract.Requires(" + requires + "); " +
             "Contract.Ensures(Contract.Result<int>() == " + expected + "); " + body + " } }", cacheEnabled: false);

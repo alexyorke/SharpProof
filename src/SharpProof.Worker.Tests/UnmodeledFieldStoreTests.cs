@@ -81,7 +81,7 @@ public sealed class UnmodeledFieldStoreTests
     [Test]
     public async Task AStoreThroughATypeParameterCannotProveAStaleValue()
     {
-        using var project = new ShadowTestProject("using SharpProof.Attributes; " + Types +
+        using var project = await ShadowTestProject.CreateAsync("using SharpProof.Attributes; " + Types +
             "public static class Subject { public static bool Target<T>(Box<T> a, Box<int> b, T v) " +
             "{ Contract.Ensures(Contract.Result<bool>()); b.Value = 1; a.Value = v; return b.Value == 1; } }");
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
@@ -104,7 +104,7 @@ public sealed class UnmodeledFieldStoreTests
         System.ArgumentNullException.ThrowIfNull(attribute);
         System.ArgumentNullException.ThrowIfNull(parameters);
         System.ArgumentNullException.ThrowIfNull(body);
-        using var project = new ShadowTestProject("using SharpProof.Attributes; " + Types +
+        using var project = await ShadowTestProject.CreateAsync("using SharpProof.Attributes; " + Types +
             "public static class Subject { " + attribute + " public static void Target(" + parameters + ") { " + body + " } }");
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
@@ -116,7 +116,7 @@ public sealed class UnmodeledFieldStoreTests
     [Test]
     public async Task AStoreIntoALocalStructIsPure()
     {
-        using var project = new ShadowTestProject("using SharpProof.Attributes; " + Types +
+        using var project = await ShadowTestProject.CreateAsync("using SharpProof.Attributes; " + Types +
             "public static class Subject { [EnforcePure] public static void Target(Vector v) { v.X = 1f; } }");
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
@@ -142,7 +142,7 @@ public sealed class UnmodeledFieldStoreTests
 
     private static async Task<WorkerClaimResult> VerifySourceAsync(string source)
     {
-        using var project = new ShadowTestProject("using SharpProof.Attributes; " + Types + source);
+        using var project = await ShadowTestProject.CreateAsync("using SharpProof.Attributes; " + Types + source);
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.Errors, Is.Empty);

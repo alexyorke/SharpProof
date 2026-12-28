@@ -89,7 +89,7 @@ public sealed class IteratorRootAdmissionControlTests
                 compilation.GetTypeByMetadataName(typeof(ZeroAllocationsAttribute).FullName!));
             var artifact = CompilerManifestArtifactProducer.Create(compilation, evidence, "net9.0", WorkerFeatureSet.All,
                 new ClaimManifestBuilder(compilation).Build(), WorkerBudgets.DefaultMaximumExpressionDepth, TestContext.CurrentContext.CancellationToken);
-            using var project = new ShadowTestProject(artifact, cacheEnabled: false);
+            using var project = await ShadowTestProject.CreateAsync(artifact, cacheEnabled: false);
             artifact = project.Artifact;
             var preparation = project.Snapshot.Callables.Single();
             var claim = artifact.Manifest.Claims.Single();

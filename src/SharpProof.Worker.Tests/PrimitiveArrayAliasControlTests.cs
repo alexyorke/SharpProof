@@ -85,7 +85,7 @@ public sealed class PrimitiveArrayAliasControlTests
         System.ArgumentNullException.ThrowIfNull(left);
         System.ArgumentNullException.ThrowIfNull(right);
         System.ArgumentNullException.ThrowIfNull(stored);
-        using var project = new ShadowTestProject("using SharpProof.Attributes; public static class Subject { public static " +
+        using var project = await ShadowTestProject.CreateAsync("using SharpProof.Attributes; public static class Subject { public static " +
             right + " Target(" + left + "[] written, " + right + "[] observed) { " +
             "Contract.Requires(written != null && observed != null && written.Length == 1 && observed.Length == 1 && observed[0] == " + initial + "); " +
             "Contract.Ensures(Contract.Result<" + right + ">() == " + initial + "); written[0] = " + stored + "; return observed[0]; } }", cacheEnabled: false);
@@ -116,7 +116,7 @@ public sealed class PrimitiveArrayAliasControlTests
             _ => ""
         };
         var requiresAlias = branch.Length == 0 ? alias : "";
-        using var project = new ShadowTestProject("using SharpProof.Attributes; public static class Subject { public static " +
+        using var project = await ShadowTestProject.CreateAsync("using SharpProof.Attributes; public static class Subject { public static " +
             right + " Target(" + left + "[] written, " + right + "[] observed) { " +
             "Contract.Requires(written != null && observed != null && written.Length == 1 && observed.Length == 1 && observed[0] == 0" + requiresAlias + "); " +
             "Contract.Ensures(Contract.Result<" + right + ">() == " + expected + "); written[0] = " + stored + "; " + branch + "return observed[0]; } }", cacheEnabled: false);

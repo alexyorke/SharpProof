@@ -82,7 +82,7 @@ public sealed class EnumEqualityCompatibilityAuditTests
         Assert.That(captured.Total, Is.Not.Null, "Copied enum equality must retain captured Total.");
         await File.WriteAllTextAsync(Path.Combine(evidence, caseName + ".compiler-artifact.json"),
             CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken));
-        using var project = new ShadowTestProject(artifact, cacheEnabled: false);
+        using var project = await ShadowTestProject.CreateAsync(artifact, cacheEnabled: false);
         artifact = project.Artifact;
         var preparation = project.Snapshot.Callables.Single(callable => callable.Entry.CallableId == declaredClaim.CallableId);
         Assert.That(preparation.Total, Is.Not.Null);

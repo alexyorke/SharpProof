@@ -13,9 +13,9 @@ public sealed class GoldenHarnessTests
         System.ArgumentNullException.ThrowIfNull(updateFlag);
         using var copy = await CreateRepositoryAsync();
         using var original = await CreateRepositoryAsync();
-        var fixture = GoldenTest.Load("worker", "sample", copy.FullName);
+        var fixture = await GoldenTest.LoadAsync("worker", "sample", copy.FullName);
         using var environment = new GoldenEnvironment(updateFlag, original.FullName);
-        Assert.Throws<AssertionException>((Action)(() => GoldenTest.Compare(fixture, "changed")));
+        await Assert.ThatAsync(() => GoldenTest.CompareAsync(fixture, "changed"), Throws.TypeOf<AssertionException>());
         Assert.That(await File.ReadAllTextAsync(Expected(original), TestContext.CurrentContext.CancellationToken), Is.EqualTo("old\n"));
         Assert.That(await File.ReadAllTextAsync(Expected(copy), TestContext.CurrentContext.CancellationToken), Is.EqualTo("old\n"));
     }
@@ -25,9 +25,9 @@ public sealed class GoldenHarnessTests
     {
         using var copy = await CreateRepositoryAsync();
         using var original = await CreateRepositoryAsync();
-        var fixture = GoldenTest.Load("worker", "sample", copy.FullName);
+        var fixture = await GoldenTest.LoadAsync("worker", "sample", copy.FullName);
         using var environment = new GoldenEnvironment("1", original.FullName);
-        GoldenTest.Compare(fixture, "changed\r\n");
+        await GoldenTest.CompareAsync(fixture, "changed\r\n");
         Assert.That(await File.ReadAllBytesAsync(Expected(original), TestContext.CurrentContext.CancellationToken), Is.EqualTo("changed\n"u8.ToImmutableArray()));
         Assert.That(await File.ReadAllTextAsync(Expected(copy), TestContext.CurrentContext.CancellationToken), Is.EqualTo("old\n"));
         Assert.That(await File.ReadAllTextAsync(Source(original), TestContext.CurrentContext.CancellationToken), Is.EqualTo("class Subject { }\n"));
@@ -41,21 +41,21 @@ public sealed class GoldenHarnessTests
         System.ArgumentNullException.ThrowIfNull(changed);
         using var copy = await CreateRepositoryAsync();
         using var original = await CreateRepositoryAsync();
-        var fixture = GoldenTest.Load("worker", "sample", copy.FullName);
+        var fixture = await GoldenTest.LoadAsync("worker", "sample", copy.FullName);
         await File.WriteAllTextAsync(changed == "source" ? Source(original) : Expected(original), "different\n", TestContext.CurrentContext.CancellationToken);
         using var environment = new GoldenEnvironment("1", original.FullName);
-        var exception = Assert.Throws<InvalidDataException>((Action)(() => GoldenTest.Compare(fixture, "changed")));
-        Assert.That(exception!.Message, Does.Contain("differs from the tested copy"));
+        await Assert.ThatAsync(() => GoldenTest.CompareAsync(fixture, "changed"),
+            Throws.TypeOf<InvalidDataException>().With.Message.Contains("differs from the tested copy"));
     }
 
     [Test]
     public async Task UpdateWithoutEntrypointSourceRootFailsClearly()
     {
         using var copy = await CreateRepositoryAsync();
-        var fixture = GoldenTest.Load("worker", "sample", copy.FullName);
+        var fixture = await GoldenTest.LoadAsync("worker", "sample", copy.FullName);
         using var environment = new GoldenEnvironment("1", null);
-        var exception = Assert.Throws<InvalidOperationException>((Action)(() => GoldenTest.Compare(fixture, "changed")));
-        Assert.That(exception!.Message, Does.Contain("SHARPPROOF_GOLDEN_SOURCE_ROOT"));
+        await Assert.ThatAsync(() => GoldenTest.CompareAsync(fixture, "changed"),
+            Throws.TypeOf<InvalidOperationException>().With.Message.Contains("SHARPPROOF_GOLDEN_SOURCE_ROOT"));
     }
 
     [TestCase(false)]
@@ -64,7 +64,7 @@ public sealed class GoldenHarnessTests
     {
         using var copy = await CreateRepositoryAsync();
         using var original = await CreateRepositoryAsync();
-        var fixture = GoldenTest.Load("worker", "sample", copy.FullName);
+        var fixture = await GoldenTest.LoadAsync("worker", "sample", copy.FullName);
         var redirected = Path.Combine(original.FullName, "unrelated.txt");
         if (!dangling)
         {
@@ -73,7 +73,7 @@ public sealed class GoldenHarnessTests
         File.Delete(Expected(original));
         File.CreateSymbolicLink(Expected(original), redirected);
         using var environment = new GoldenEnvironment("1", original.FullName);
-        Assert.Throws<InvalidDataException>((Action)(() => GoldenTest.Compare(fixture, "changed")));
+        await Assert.ThatAsync(() => GoldenTest.CompareAsync(fixture, "changed"), Throws.TypeOf<InvalidDataException>());
         Assert.That(File.Exists(redirected), Is.EqualTo(!dangling));
         if (!dangling)
         {
@@ -98,10 +98,10 @@ public sealed class GoldenHarnessTests
         File.Delete(Expected(original));
         using (var normal = new GoldenEnvironment("", original.FullName))
         {
-            Assert.Throws<InvalidDataException>((Action)(() => GoldenTest.Load("worker", "sample", copy.FullName)));
+            await Assert.ThatAsync(() => GoldenTest.LoadAsync("worker", "sample", copy.FullName), Throws.TypeOf<InvalidDataException>());
         }
         using var update = new GoldenEnvironment("1", original.FullName);
-        GoldenTest.Compare(GoldenTest.Load("worker", "sample", copy.FullName), "new");
+        await GoldenTest.CompareAsync(await GoldenTest.LoadAsync("worker", "sample", copy.FullName), "new");
         Assert.That(await File.ReadAllTextAsync(Expected(original), TestContext.CurrentContext.CancellationToken), Is.EqualTo("new\n"));
         Assert.That(File.Exists(Expected(copy)), Is.False);
     }

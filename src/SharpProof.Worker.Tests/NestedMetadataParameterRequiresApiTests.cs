@@ -14,14 +14,14 @@ public sealed class NestedMetadataParameterRequiresApiTests
 {
     [TestCase(false)]
     [TestCase(true)]
-    public void ActualNestedParameterClaimStaysOutsideTheMetadataSourceBoundary(bool innerHasClaim)
+    public async Task ActualNestedParameterClaimStaysOutsideTheMetadataSourceBoundary(bool innerHasClaim)
     {
         var innerParameter = innerHasClaim ? "[Positive] int value" : "int value";
         var library = "using SharpProof.Attributes; public static class Library { " +
             "public static int Target([Positive] int value) => Inner(value); " +
             "public static int Inner(" + innerParameter + ") => value + 1; }";
         const string source = "public static class Subject { public static int Target(int value) => Library.Target(value); }";
-        using var subject = new MetadataTestSubject(library, source, includeSharpProofReference: true);
+        using var subject = await MetadataTestSubject.CreateAsync(library, source, includeSharpProofReference: true);
         var owner = subject.Compilation.GetTypeByMetadataName("Library")!;
         var target = owner.GetMembers("Target").OfType<IMethodSymbol>().Single();
         var inner = owner.GetMembers("Inner").OfType<IMethodSymbol>().Single();

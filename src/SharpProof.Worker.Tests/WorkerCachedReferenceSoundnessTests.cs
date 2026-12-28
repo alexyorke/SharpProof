@@ -11,7 +11,7 @@ public sealed class WorkerCachedReferenceSoundnessTests
     public async Task CachedValueCannotRefuteAnImpossibleSealedClassAlias(string value)
     {
         System.ArgumentNullException.ThrowIfNull(value);
-        using var project = new ShadowTestProject("using SharpProof.Attributes; public sealed class Cell { } " +
+        using var project = await ShadowTestProject.CreateAsync("using SharpProof.Attributes; public sealed class Cell { } " +
             "public static class Subject { public static bool Target(Cell cell) { " +
             "Contract.Ensures(Contract.Result<bool>()); object cached = " + value + "; object other = cell; " +
             "return cached != other; } }", cacheEnabled: false);

@@ -37,7 +37,7 @@ public sealed class CallPreconditionClaimTests
     private static async Task<WorkerVerifyResponse> Verify(string source, bool cacheEnabled = false)
     {
         System.ArgumentNullException.ThrowIfNull(source);
-        using var project = new ShadowTestProject(source, cacheEnabled);
+        using var project = await ShadowTestProject.CreateAsync(source, cacheEnabled);
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete), () => string.Join("; ", response.Errors.Select(static error => error.Code + ": " + error.Message)));
@@ -1022,9 +1022,9 @@ public sealed class CallPreconditionClaimTests
     }
 
     [Test]
-    public void DeclaredClaimsRunBeforeCallersSelectedOnlyForTheirCalls()
+    public async Task DeclaredClaimsRunBeforeCallersSelectedOnlyForTheirCalls()
     {
-        using var project = new ShadowTestProject("""
+        using var project = await ShadowTestProject.CreateAsync("""
             using SharpProof.Attributes;
             public static class A { public static int Caller() { return Z.F(1); } }
             public static class B { public static int Declared(int x) { Contract.Ensures(Contract.Result<int>() == x); return x; } }
@@ -1049,7 +1049,7 @@ public sealed class CallPreconditionClaimTests
     [Test]
     public async Task CachedResponseKeepsTheCallClaims()
     {
-        using var project = new ShadowTestProject(Subject("public static int Caller() { return F(-1); }"), cacheEnabled: true);
+        using var project = await ShadowTestProject.CreateAsync(Subject("public static int Caller() { return F(-1); }"), cacheEnabled: true);
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var first = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         var second = await worker.VerifyAsync(project.Request, project.Bind(), TestContext.CurrentContext.CancellationToken);

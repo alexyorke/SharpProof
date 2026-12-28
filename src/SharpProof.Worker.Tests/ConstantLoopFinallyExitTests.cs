@@ -36,7 +36,7 @@ internal sealed class ConstantLoopFinallyExitTests
             "private static int Callee(int x) { while (true) { try { return x; } finally { x = 1; } } } " +
             "private static int ImpureCallee(int x) { while (true) { try { return x; } finally { State = 1; } } } " + attribute +
             " public static int Target(int x) { " + contract + " " + body + " } }";
-        using var project = new ShadowTestProject(source);
+        using var project = await ShadowTestProject.CreateAsync(source);
         using var worker = SharpProofWorker.Create(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.Errors, Is.Empty);

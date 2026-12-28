@@ -104,9 +104,9 @@ internal sealed partial class NativeSpecifiedCallTests
     {
         var mutation = inserts ? "first.Insert(0, replacement);" : "first[0] = replacement;";
         var source = "using SharpProof.Attributes; public static class C { public static bool Target" + (objectView ? "<T>" : "<T,U>") + "(System.Collections.Generic.List<T> first, System.Collections.Generic.List<" + (objectView ? "object" : "U") + "> second, T replacement) where T : class " + (objectView ? "" : "where U : class ") + "{ Contract.Requires(first != null && second != null && object.ReferenceEquals(first, second) && second.Count == 1); Contract.Ensures(Contract.Result<bool>()); var before = second[0]; " + mutation + " return object.ReferenceEquals(second[0], before); } }";
-        using var project = WorkerTests.TestProject.Create(source);
+        using var project = await WorkerTests.TestProject.CreateAsync(source);
         project.UseNetCoreReferencePack();
-        var request = project.CreateRequest(cacheEnabled: false, targetFramework: "net9.0");
+        var request = await project.CreateRequestAsync(cacheEnabled: false, targetFramework: "net9.0");
         using var worker = SharpProofWorker.Create(request.Budgets);
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
         Assert.That(response.Errors, Is.Empty);
@@ -136,9 +136,9 @@ internal sealed partial class NativeSpecifiedCallTests
         var source = "using SharpProof.Attributes; public static class C { public static " + resultType + " Target" +
             (objectView ? "<T>" : "<T,U>") + "(System.Collections.Generic.List<T> first, System.Collections.Generic.List<" + resultType + "> second, T item) where T : class " +
             (objectView ? "" : "where U : class ") + "{ Contract.Requires(first != null && second != null && second.Count > 0); Contract.Ensures(object.ReferenceEquals(Contract.Result<" + resultType + ">(), Contract.Old(second[0]))); first.Insert(0, item); return second[0]; } }";
-        using var project = WorkerTests.TestProject.Create(source);
+        using var project = await WorkerTests.TestProject.CreateAsync(source);
         project.UseNetCoreReferencePack();
-        var request = project.CreateRequest(cacheEnabled: false, targetFramework: "net9.0");
+        var request = await project.CreateRequestAsync(cacheEnabled: false, targetFramework: "net9.0");
         using var worker = SharpProofWorker.Create(request.Budgets);
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
         Assert.That(response.Errors, Is.Empty);

@@ -141,7 +141,7 @@ public sealed class VerifierPackageDefaultsTests
         var library = Directory.CreateDirectory(Path.Combine(directory.FullName, "Library")).FullName;
         var application = Directory.CreateDirectory(Path.Combine(directory.FullName, "Application")).FullName;
         await WriteConsumerAsync(library, "net10.0", profile: null, Source, "SharpProof");
-        IsolatedPackageFeedConfiguration.Write(directory.FullName, (await PackagedProductFeed.GetAsync()).Source);
+        await IsolatedPackageFeedConfiguration.WriteAsync(directory.FullName, (await PackagedProductFeed.GetAsync()).Source);
         await WriteApplicationAsync(application, new XElement("ProjectReference", new XAttribute("Include", "../Library/Consumer.csproj")));
         var restore = await RunDotNetAsync(application, ["restore", "Application.csproj", "--packages", s_packageCache.FullName, "--nologo"]);
         Assert.That(restore.ExitCode, Is.Zero, restore.CombinedOutput);
@@ -244,7 +244,7 @@ public sealed class VerifierPackageDefaultsTests
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(packageId);
         var feed = await PackagedProductFeed.GetAsync();
-        IsolatedPackageFeedConfiguration.Write(root, feed.Source);
+        await IsolatedPackageFeedConfiguration.WriteAsync(root, feed.Source);
         var properties = new XElement("PropertyGroup", new XElement("TargetFramework", framework), new XElement("NuGetAudit", "false"));
         if (profile != null)
         {

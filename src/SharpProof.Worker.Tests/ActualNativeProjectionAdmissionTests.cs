@@ -21,7 +21,7 @@ public sealed class ActualNativeProjectionAdmissionTests
                 [EnforcePure] public int Target(int value) { number = value; return number; }
             }
             """;
-        using var project = CreateProject(source, "ReceiverFieldProjection");
+        using var project = await CreateProjectAsync(source, "ReceiverFieldProjection");
         var target = project.Snapshot.Callables.Single();
         var claim = target.EffectClaims.Single();
         var actual = await NativeEffectSiteVerifier.VerifyPurityAsync(target, project.Request.Budgets, cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -43,7 +43,7 @@ public sealed class ActualNativeProjectionAdmissionTests
                 [EnforcePure] public static int Target(int value) { return value; }
             }
             """;
-        using var project = CreateProject(source, "EffectProjectionAdmission");
+        using var project = await CreateProjectAsync(source, "EffectProjectionAdmission");
         var target = project.Snapshot.Callables.Single();
         var claim = target.EffectClaims.Single();
         var actualEffect = await NativeEffectSiteVerifier.VerifyPurityAsync(target, project.Request.Budgets, cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -80,7 +80,7 @@ public sealed class ActualNativeProjectionAdmissionTests
     public async Task EntryProjectionRejectsRealBodyProofWithDisjointInputCore()
     {
         // Existing source-backed sealed-input proof; the native result is not an entry contradiction.
-        using var project = CreateProject(NativeAliasingBoundaryTests.DistinctSealedSource,
+        using var project = await CreateProjectAsync(NativeAliasingBoundaryTests.DistinctSealedSource,
             "EntryProjectionAdmission");
         var target = project.Snapshot.Callables.Single();
         var candidate = PassiveCallableArtifactAdapter.Enroll(target);
@@ -119,7 +119,7 @@ public sealed class ActualNativeProjectionAdmissionTests
                 public static int Second(int value) { Contract.Ensures(Contract.Result<int>() == value + 1); return value; }
             }
             """;
-        using var project = CreateProject(source, "CallableProjectionAdmission");
+        using var project = await CreateProjectAsync(source, "CallableProjectionAdmission");
         var targets = project.Snapshot.Callables;
         Assert.That(targets, Has.Length.EqualTo(2));
         var checkBuilder = ImmutableArray.CreateBuilder<(CompilerCallablePreparation Target, TotalCallableClaimCheck Check)>();
@@ -146,7 +146,7 @@ public sealed class ActualNativeProjectionAdmissionTests
         Assert.Throws<ArgumentException>(new Action(() => CallableClaimResultAssembler.FromTotal(checks[1].Target, checks[0].Check)));
     }
 
-    private static ShadowTestProject CreateProject(string source, string assemblyName)
+    private static async Task<ShadowTestProject> CreateProjectAsync(string source, string assemblyName)
     {
         System.ArgumentNullException.ThrowIfNull(assemblyName);
         System.ArgumentNullException.ThrowIfNull(source);
@@ -157,7 +157,7 @@ public sealed class ActualNativeProjectionAdmissionTests
         Assert.That(emitted.Success, Is.True, string.Join("\n", emitted.Diagnostics));
         var artifact = CompilerManifestArtifactProducer.Create(compilation, "/project", "net9.0", WorkerFeatureSet.All,
             new ClaimManifestBuilder(compilation).Build(), WorkerBudgets.DefaultMaximumExpressionDepth, TestContext.CurrentContext.CancellationToken);
-        return new ShadowTestProject(artifact);
+        return await ShadowTestProject.CreateAsync(artifact);
     }
 
     private static void ValidateRoundTrip(ShadowTestProject project, WorkerClaimResult result)

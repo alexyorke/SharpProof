@@ -16,6 +16,7 @@ internal sealed class WorkspaceCoverageRegressionTests
     public async Task ProjectLocalComposeTakesPrecedenceOverAmbiguousAncestorConfiguration()
     {
         using var fixture = new DoctorWorkspace();
+        await fixture.WriteProjectAsync();
         await fixture.WriteAsync("compose.yaml", DoctorWorkspace.Compose, TestContext.CurrentContext.CancellationToken);
         await fixture.WriteAsync("docker-compose.yml", DoctorWorkspace.Compose, TestContext.CurrentContext.CancellationToken);
         await fixture.WriteAsync("src/app/compose.yaml", DoctorWorkspace.Compose, TestContext.CurrentContext.CancellationToken);
@@ -36,6 +37,7 @@ internal sealed class WorkspaceCoverageRegressionTests
     public async Task AmbiguousComposeFilesFailInspectionBeforeExecutingCompose(bool projectLocal)
     {
         using var fixture = new DoctorWorkspace();
+        await fixture.WriteProjectAsync();
         var prefix = projectLocal ? "src/app/" : string.Empty;
         await fixture.WriteAsync(prefix + "compose.yaml", DoctorWorkspace.Compose, TestContext.CurrentContext.CancellationToken);
         await fixture.WriteAsync(prefix + "docker-compose.yml", DoctorWorkspace.Compose, TestContext.CurrentContext.CancellationToken);
@@ -63,6 +65,7 @@ internal sealed class WorkspaceCoverageRegressionTests
         Assert.That(home, Is.Not.Empty);
         Assert.That(Directory.Exists(home), Is.True);
         using var fixture = new DoctorWorkspace(home);
+        await fixture.WriteProjectAsync();
         await fixture.WriteAsync("compose.yaml", DoctorWorkspace.Compose, TestContext.CurrentContext.CancellationToken);
 
         var exitCode = await fixture.RunAsync(TestContext.CurrentContext.CancellationToken);
@@ -100,8 +103,13 @@ internal sealed class WorkspaceCoverageRegressionTests
             Root = Path.Combine(parent, "sharpproof-doctor-workspace-" + Guid.NewGuid().ToString("N"));
             ProjectDirectory = Path.Combine(Root, "src", "app");
             Directory.CreateDirectory(ProjectDirectory);
-            File.WriteAllText(ProjectPath, "<Project />");
-            File.WriteAllText(Path.Combine(ProjectDirectory, "project.assets.json"), JsonSerializer.Serialize(new
+        }
+
+        internal async Task WriteProjectAsync()
+        {
+            var token = TestContext.CurrentContext.CancellationToken;
+            await File.WriteAllTextAsync(ProjectPath, "<Project />", token);
+            await File.WriteAllTextAsync(Path.Combine(ProjectDirectory, "project.assets.json"), JsonSerializer.Serialize(new
             {
                 libraries = new Dictionary<string, object>(StringComparer.Ordinal)
                 {
@@ -109,7 +117,7 @@ internal sealed class WorkspaceCoverageRegressionTests
                     ["SharpProof.Attributes/" + PackageVersion] = new { type = "package" },
                     ["SharpProof.Verifier/" + PackageVersion] = new { type = "package" }
                 }
-            }));
+            }), token);
         }
 
         internal async Task WriteAsync(string relativePath, string contents, CancellationToken cancellationToken)

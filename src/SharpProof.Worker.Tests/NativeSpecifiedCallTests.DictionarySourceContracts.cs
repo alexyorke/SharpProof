@@ -60,9 +60,9 @@ internal sealed partial class NativeSpecifiedCallTests
     private static async Task CheckDictionaryContractTarget(string source, WorkerClaimOutcome expected)
     {
         ArgumentNullException.ThrowIfNull(source);
-        using var project = WorkerTests.TestProject.Create(source);
+        using var project = await WorkerTests.TestProject.CreateAsync(source);
         project.UseNetCoreReferencePack();
-        var request = project.CreateRequest(cacheEnabled: false, targetFramework: "net9.0");
+        var request = await project.CreateRequestAsync(cacheEnabled: false, targetFramework: "net9.0");
         using var worker = SharpProofWorker.Create(request.Budgets);
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
         Assert.That(response.Errors, Is.Empty);

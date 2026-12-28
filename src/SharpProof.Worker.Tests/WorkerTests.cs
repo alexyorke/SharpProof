@@ -24,8 +24,8 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task PreparedArtifactRejectsChangedDigestAndRebindsCurrentBudgets()
     {
-        using var project = TestProject.Create(BoundedIdentitySubjectSource);
-        var request = project.CreateRequest(cacheEnabled: true);
+        using var project = await TestProject.CreateAsync(BoundedIdentitySubjectSource);
+        var request = await project.CreateRequestAsync(cacheEnabled: true);
         var snapshot = WorkerInputSnapshot.Load(request, WorkerCacheIdentity.Current, TestContext.CurrentContext.CancellationToken);
         using var worker = SharpProofWorker.Create(request.Budgets);
         var first = await worker.VerifyAsync(request, snapshot, TestContext.CurrentContext.CancellationToken);
@@ -56,11 +56,11 @@ internal sealed partial class WorkerTests
     public async Task CompleteResponsesReuseCacheAcrossEffectUnknownAndEmptyClaims(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
-        using var project = TestProject.Create($$"""
+        using var project = await TestProject.CreateAsync($$"""
             using SharpProof.Attributes;
             public static class Subject { {{member}} }
             """);
-        var request = project.CreateRequest(cacheEnabled: true);
+        var request = await project.CreateRequestAsync(cacheEnabled: true);
         using var worker = SharpProofWorker.Create(request.Budgets);
         var first = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
         var second = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -198,8 +198,8 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task InvalidRequestStillProducesAWellFormedFailedResponse()
     {
-        using var project = TestProject.Create(TautologySource);
-        var request = project.CreateRequest(cacheEnabled: false);
+        using var project = await TestProject.CreateAsync(TautologySource);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         request.Budgets.QueryRlimit = 0;
         using var worker = new SharpProofWorker(new CountingBackend(
             BackendCheckResult.Unsatisfiable([])));
@@ -219,8 +219,8 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task BuiltInWorkerRejectsRequestWithDifferentQueryRlimit()
     {
-        using var project = TestProject.Create(TautologySource);
-        var request = project.CreateRequest(cacheEnabled: false);
+        using var project = await TestProject.CreateAsync(TautologySource);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         using var worker = SharpProofWorker.Create(request.Budgets);
         request.Budgets.QueryRlimit++;
 
@@ -235,8 +235,8 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task ClosedCompilerManifestDoesNotRereadChangedSourceFiles()
     {
-        using var project = TestProject.Create(TautologySource);
-        var request = project.CreateRequest(cacheEnabled: true);
+        using var project = await TestProject.CreateAsync(TautologySource);
+        var request = await project.CreateRequestAsync(cacheEnabled: true);
         var authoritative = CompilerManifestArtifactJson.Deserialize(
             await File.ReadAllTextAsync(request.CompilerManifest.Path), cancellationToken: TestContext.CurrentContext.CancellationToken);
         await File.WriteAllTextAsync(
@@ -286,7 +286,7 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task EffectOnlyClaimUsesSealedCompilerEvidenceWithoutSmtQuery()
     {
-        using var project = TestProject.Create(
+        using var project = await TestProject.CreateAsync(
             """
             using SharpProof.Attributes;
             public static class Subject {
@@ -294,7 +294,7 @@ internal sealed partial class WorkerTests
                 public static int Identity(int value) => value;
             }
             """);
-        var request = project.CreateRequest(cacheEnabled: false);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         { request = request with { VerifyPolicy = WorkerVerifyPolicy.RequireProven }; }
         var backend = new CountingBackend(
             BackendCheckResult.Unsatisfiable([]));
@@ -328,7 +328,7 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task EffectClaimCanBeProvenVacuouslyOnlyFromContradictoryEntry()
     {
-        using var project = TestProject.Create(
+        using var project = await TestProject.CreateAsync(
             """
             using SharpProof.Attributes;
             public static class Subject {
@@ -340,7 +340,7 @@ internal sealed partial class WorkerTests
                     value;
             }
             """);
-        var request = project.CreateRequest(cacheEnabled: true);
+        var request = await project.CreateRequestAsync(cacheEnabled: true);
         { request = request with { VerifyPolicy = WorkerVerifyPolicy.RequireProven }; }
         using var worker = SharpProofWorker.Create(request.Budgets);
 
@@ -383,7 +383,7 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task LiteralEffectVacuityMarksOnlyItsContradictoryPreconditionUsed()
     {
-        using var project = TestProject.Create(
+        using var project = await TestProject.CreateAsync(
             """
             using SharpProof.Attributes;
             public static class Subject {
@@ -395,7 +395,7 @@ internal sealed partial class WorkerTests
                 }
             }
             """);
-        var request = project.CreateRequest(cacheEnabled: false);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         using var worker = SharpProofWorker.Create(request.Budgets);
 
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -425,7 +425,7 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task UnknownEntryFeasibilityKeepsEffectClaimUnknown()
     {
-        using var project = TestProject.Create(
+        using var project = await TestProject.CreateAsync(
             """
             using SharpProof.Attributes;
             public static class Subject {
@@ -436,7 +436,7 @@ internal sealed partial class WorkerTests
                 }
             }
             """);
-        var request = project.CreateRequest(cacheEnabled: false);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         var backend = new CountingBackend(
             BackendCheckResult.Unknown(
                 BackendFailureReason.ResourceLimit));
@@ -468,7 +468,7 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task InvalidEffectClaimsCannotBecomeVacuouslyProven()
     {
-        using var project = TestProject.Create(
+        using var project = await TestProject.CreateAsync(
             """
             using SharpProof.Attributes;
 
@@ -486,7 +486,7 @@ internal sealed partial class WorkerTests
                 }
             }
             """);
-        var request = project.CreateRequest(cacheEnabled: false);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         var backend = new CountingBackend(
             BackendCheckResult.Unknown(
                 BackendFailureReason.ResourceLimit));
@@ -536,7 +536,7 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task EffectContractsAreDecidedNatively()
     {
-        using var project = TestProject.Create(
+        using var project = await TestProject.CreateAsync(
             """
             using System;
             using SharpProof.Attributes;
@@ -557,7 +557,7 @@ internal sealed partial class WorkerTests
                 }
             }
             """);
-        var request = project.CreateRequest(cacheEnabled: false);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         { request = request with { VerifyPolicy = WorkerVerifyPolicy.RequireProven }; }
         using var backend = new CountingNativeBackend();
         using var worker = new SharpProofWorker(backend);
@@ -634,7 +634,7 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task AllowedExceptionsAreDecidedNatively()
     {
-        using var project = TestProject.Create(
+        using var project = await TestProject.CreateAsync(
             """
             #nullable enable
             using System;
@@ -654,7 +654,7 @@ internal sealed partial class WorkerTests
                 }
             }
             """);
-        var request = project.CreateRequest(cacheEnabled: false);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         { request = request with { VerifyPolicy = WorkerVerifyPolicy.RequireProven }; }
         using var backend = new CountingNativeBackend();
         using var worker = new SharpProofWorker(backend);
@@ -686,7 +686,7 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task ExplicitThrowEffectViolationIsRefutedNatively()
     {
-        using var project = TestProject.Create(
+        using var project = await TestProject.CreateAsync(
             """
             using System;
             using SharpProof.Attributes;
@@ -695,7 +695,7 @@ internal sealed partial class WorkerTests
                 public static void Throw() => throw new InvalidOperationException();
             }
             """);
-        var request = project.CreateRequest(cacheEnabled: false);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         { request = request with { VerifyPolicy = WorkerVerifyPolicy.RequireProven }; }
         var backend = new CountingBackend(
             BackendCheckResult.Unsatisfiable([]));
@@ -873,8 +873,8 @@ internal sealed partial class WorkerTests
                     {{member}}
                 }
                 """;
-            using var project = TestProject.Create(source);
-            var sourceErrors = project.CreateCompilation().GetDiagnostics()
+            using var project = await TestProject.CreateAsync(source);
+            var sourceErrors = (await project.CreateCompilationAsync()).GetDiagnostics()
                 .Where(diagnostic =>
                     diagnostic.Severity == DiagnosticSeverity.Error)
                 .Select(static diagnostic => diagnostic.ToString())
@@ -886,7 +886,7 @@ internal sealed partial class WorkerTests
             using var worker = new SharpProofWorker(new CountingBackend(
                 BackendCheckResult.Unsatisfiable([])));
             return await worker.VerifyAsync(
-                project.CreateRequest(cacheEnabled: false), cancellationToken: TestContext.CurrentContext.CancellationToken);
+                await project.CreateRequestAsync(cacheEnabled: false), cancellationToken: TestContext.CurrentContext.CancellationToken);
         }
 
         WorkerClaimResult ClaimFor(
@@ -1034,7 +1034,7 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task TrustedCompleteExternEffectContractIsProven()
     {
-        using var project = TestProject.Create(
+        using var project = await TestProject.CreateAsync(
             """
             using SharpProof.Attributes;
             public static class NativeSubject {
@@ -1043,7 +1043,7 @@ internal sealed partial class WorkerTests
                 public static extern int Read();
             }
             """);
-        var request = project.CreateRequest(cacheEnabled: false);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         { request = request with { VerifyPolicy = WorkerVerifyPolicy.RequireProven }; }
         var backend = new CountingBackend(
             BackendCheckResult.Unsatisfiable([]));
@@ -1080,7 +1080,7 @@ internal sealed partial class WorkerTests
     public async Task TrustedCompleteExternContractDecidesOtherEffectClaims(string effects, WorkerClaimOutcome outcome)
     {
         System.ArgumentNullException.ThrowIfNull(effects);
-        using var project = TestProject.Create(
+        using var project = await TestProject.CreateAsync(
             """
             using SharpProof.Attributes;
             public static class NativeSubject {
@@ -1092,7 +1092,7 @@ internal sealed partial class WorkerTests
                 public static extern int Read();
             }
             """);
-        var request = project.CreateRequest(cacheEnabled: false);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         using var worker = new SharpProofWorker(new CountingBackend(BackendCheckResult.Unsatisfiable([])));
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
         var effectClaims = response.Manifest.Claims.Where(static claim => claim.Kind == WorkerClaimKind.Effect)
@@ -1142,7 +1142,7 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task InvalidCompilerElidedClauseCannotBeHiddenByCompanionProof()
     {
-        using var project = TestProject.Create(
+        using var project = await TestProject.CreateAsync(
             """
             using SharpProof.Attributes;
             public static class Subject {
@@ -1166,7 +1166,7 @@ internal sealed partial class WorkerTests
                 }
             }
             """);
-        var request = project.CreateRequest(cacheEnabled: false);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         { request = request with { VerifyPolicy = WorkerVerifyPolicy.RequireProven }; }
         using var worker = SharpProofWorker.Create(request.Budgets);
 
@@ -1194,7 +1194,7 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task ProvenEffectEvidenceIsReusedFromTheSemanticCache()
     {
-        using var project = TestProject.Create(
+        using var project = await TestProject.CreateAsync(
             """
             using SharpProof.Attributes;
             public static class Subject {
@@ -1202,7 +1202,7 @@ internal sealed partial class WorkerTests
                 public static int Identity(int value) => value;
             }
             """);
-        var request = project.CreateRequest(cacheEnabled: true);
+        var request = await project.CreateRequestAsync(cacheEnabled: true);
         var backend = new CountingBackend(
             BackendCheckResult.Unsatisfiable([]));
         using var worker = new SharpProofWorker(backend);
@@ -1231,7 +1231,7 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task CompilerAllocationViolationsAreReplayedAndCached()
     {
-        using var project = TestProject.Create(
+        using var project = await TestProject.CreateAsync(
             """
             using SharpProof.Attributes;
             public static class Subject {
@@ -1242,7 +1242,7 @@ internal sealed partial class WorkerTests
                 public static object[] AllocateArray() => new object[1];
             }
             """);
-        var request = project.CreateRequest(cacheEnabled: true);
+        var request = await project.CreateRequestAsync(cacheEnabled: true);
         var backend = new CountingBackend(
             BackendCheckResult.Unsatisfiable([]));
         using var worker = new SharpProofWorker(backend);
@@ -1342,9 +1342,9 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task CompilationFailurePreservesAuthoritativeClaims()
     {
-        using var project = TestProject.Create(
+        using var project = await TestProject.CreateAsync(
             TautologySource + "\nMissingType invalid;\n");
-        var request = project.CreateRequest(cacheEnabled: true);
+        var request = await project.CreateRequestAsync(cacheEnabled: true);
         var authoritative = CompilerManifestArtifactJson.Deserialize(
             await File.ReadAllTextAsync(request.CompilerManifest.Path), cancellationToken: TestContext.CurrentContext.CancellationToken);
         var factoryCalls = 0;
@@ -1381,8 +1381,8 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task InvalidCompilerManifestDigestIsTypedAndStopsBeforeWork()
     {
-        using var project = TestProject.Create(TautologySource);
-        var request = project.CreateRequest(cacheEnabled: true);
+        using var project = await TestProject.CreateAsync(TautologySource);
+        var request = await project.CreateRequestAsync(cacheEnabled: true);
         await File.AppendAllTextAsync(request.CompilerManifest.Path, " ");
         var factoryCalls = 0;
         using var worker = new SharpProofWorker(() =>
@@ -1415,8 +1415,8 @@ internal sealed partial class WorkerTests
     public async Task NullOrBlankLoweredCallableIdsAreTypedAsManifestInvalid(
         string? callableId)
     {
-        using var project = TestProject.Create(TautologySource);
-        var request = project.CreateRequest(cacheEnabled: false);
+        using var project = await TestProject.CreateAsync(TautologySource);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         var json = await File.ReadAllTextAsync(
             request.CompilerManifest.Path);
         var root = JsonNode.Parse(json)!.AsObject();
@@ -1492,8 +1492,8 @@ internal sealed partial class WorkerTests
     public async Task NullNonsourceDiagnosticBindingsAreTypedAsManifestInvalid(
         string binding)
     {
-        using var project = TestProject.Create(TautologySource);
-        var request = project.CreateRequest(cacheEnabled: false);
+        using var project = await TestProject.CreateAsync(TautologySource);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         var diagnostic = new CompilerDiagnosticArtifact
         {
             Code = "compiler.CS0001",
@@ -1546,8 +1546,8 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task OversizedCompilerManifestIsTypedAndStopsBeforeWork()
     {
-        using var project = TestProject.Create(TautologySource);
-        var request = project.CreateRequest(cacheEnabled: false);
+        using var project = await TestProject.CreateAsync(TautologySource);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         using (var stream = File.OpenWrite(request.CompilerManifest.Path))
         {
             stream.SetLength(CompilerManifestArtifactFile.MaximumBytes + 1L);
@@ -1574,8 +1574,8 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task CompilerVersionIsProvenanceRatherThanARuntimeGate()
     {
-        using var project = TestProject.Create(TautologySource);
-        var request = project.CreateRequest(cacheEnabled: true);
+        using var project = await TestProject.CreateAsync(TautologySource);
+        var request = await project.CreateRequestAsync(cacheEnabled: true);
         var artifact = CompilerManifestArtifactJson.Deserialize(
             await File.ReadAllTextAsync(request.CompilerManifest.Path), cancellationToken: TestContext.CurrentContext.CancellationToken);
         artifact = artifact with { Compilation = artifact.Compilation with { CompilerVersion = "0.0.0.0" } };
@@ -1612,8 +1612,8 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task BackendLoadFailurePreservesManifestAndTypedClaims()
     {
-        using var project = TestProject.Create(TautologySource);
-        var request = project.CreateRequest(cacheEnabled: true);
+        using var project = await TestProject.CreateAsync(TautologySource);
+        var request = await project.CreateRequestAsync(cacheEnabled: true);
         using var worker = new SharpProofWorker(
             () => throw new DllNotFoundException("test backend"));
 
@@ -1640,8 +1640,8 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task BackendFactoryProgrammingFailureIsInfrastructureFailure()
     {
-        using var project = TestProject.Create(TautologySource);
-        var request = project.CreateRequest(cacheEnabled: true);
+        using var project = await TestProject.CreateAsync(TautologySource);
+        var request = await project.CreateRequestAsync(cacheEnabled: true);
         using var worker = new SharpProofWorker(
             () => throw new InvalidOperationException(
                 "test backend construction failure"));
@@ -1673,8 +1673,8 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task UnavailableCompilerManifestIsTypedAndStopsBeforeWork()
     {
-        using var project = TestProject.Create(TautologySource);
-        var request = project.CreateRequest(cacheEnabled: true);
+        using var project = await TestProject.CreateAsync(TautologySource);
+        var request = await project.CreateRequestAsync(cacheEnabled: true);
         File.Delete(request.CompilerManifest.Path);
         var factoryCalls = 0;
         using var worker = new SharpProofWorker(() =>
@@ -1704,8 +1704,8 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task CacheHitDoesNotConstructTheBackend()
     {
-        using var project = TestProject.Create(RefutationSource);
-        var request = project.CreateRequest(cacheEnabled: true);
+        using var project = await TestProject.CreateAsync(RefutationSource);
+        var request = await project.CreateRequestAsync(cacheEnabled: true);
         using var firstBackend = new CountingNativeBackend();
         using (var first = new SharpProofWorker(firstBackend))
         {
@@ -1734,8 +1734,8 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task ToolAndApiSpecIdentitiesInvalidateTheInputHash()
     {
-        using var project = TestProject.Create(TautologySource);
-        var request = project.CreateRequest(cacheEnabled: false);
+        using var project = await TestProject.CreateAsync(TautologySource);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         var baselineIdentity = WorkerCacheIdentity.Current;
         var changedTool = new WorkerCacheIdentity(
             baselineIdentity.ToolIdentity,
@@ -1831,7 +1831,7 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task CompilerArtifactInputsProduceDeterministicProofs()
     {
-        using var project = TestProject.Create(
+        using var project = await TestProject.CreateAsync(
             """
             using SharpProof.Attributes;
             public static class Subject {
@@ -1845,7 +1845,7 @@ internal sealed partial class WorkerTests
                 }
             }
             """);
-        var request = project.CreateRequest(cacheEnabled: false);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         using var firstWorker = SharpProofWorker.Create(request.Budgets);
         using var secondWorker = SharpProofWorker.Create(request.Budgets);
         var first = await firstWorker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -1866,7 +1866,7 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task PartialMethodDiscoveryUsesOnlyTheImplementation()
     {
-        using var project = TestProject.Create([
+        using var project = await TestProject.CreateAsync([
             (
                 "Definition.cs",
                 """
@@ -1886,8 +1886,8 @@ internal sealed partial class WorkerTests
                     }
                 }
                 """)]);
-        var request = project.CreateRequest(cacheEnabled: false);
-        var compilation = project.CreateCompilation();
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
+        var compilation = await project.CreateCompilationAsync();
         using var backend = new CountingNativeBackend();
         var target = new ClaimManifestBuilder(compilation)
             .Build()
@@ -1919,9 +1919,9 @@ internal sealed partial class WorkerTests
     public async Task GeneratedContractVerdictsMatchConcreteRuntime()
     {
         var cases = CreateRuntimeContractCases(seed: 23063, count: 24);
-        using var project = TestProject.Create(
+        using var project = await TestProject.CreateAsync(
             CreateRuntimeContractSource(cases));
-        var request = project.CreateRequest(cacheEnabled: false);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         using var worker = SharpProofWorker.Create(request.Budgets);
 
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -1931,7 +1931,7 @@ internal sealed partial class WorkerTests
                 error.Code)));
         Assert.That(response.ClaimResults, Has.Length.EqualTo(cases.Length));
 
-        var runtimeCompilation = project.CreateCompilation(
+        var runtimeCompilation = await project.CreateCompilationAsync(
             CreateParseOptions(preprocessorSymbols: []));
         using var image = new MemoryStream();
         var emit = runtimeCompilation.Emit(image);
@@ -2008,7 +2008,7 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task NarrowIntegralSourceDomainsAreHygienicAndExact()
     {
-        using var project = TestProject.Create(
+        using var project = await TestProject.CreateAsync(
             """
             using SharpProof.Attributes;
             public static class Subject {
@@ -2061,7 +2061,7 @@ internal sealed partial class WorkerTests
                 }
             }
             """);
-        var request = project.CreateRequest(cacheEnabled: false);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         using var worker = SharpProofWorker.Create(request.Budgets);
 
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -2090,7 +2090,7 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task SourceDomainsUseNativeBitvectorTypes()
     {
-        using var project = TestProject.Create(
+        using var project = await TestProject.CreateAsync(
             """
             using SharpProof.Attributes;
             public static class Subject {
@@ -2101,7 +2101,7 @@ internal sealed partial class WorkerTests
                 }
             }
             """);
-        var request = project.CreateRequest(cacheEnabled: false);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         using var backend = new CountingNativeBackend();
         using var worker = new SharpProofWorker(backend);
 
@@ -2114,8 +2114,8 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task NativeProofCoreMarksItsBodyAssumptionsUsed()
     {
-        using var project = TestProject.Create(BoundedIdentitySubjectSource);
-        var request = project.CreateRequest(cacheEnabled: false);
+        using var project = await TestProject.CreateAsync(BoundedIdentitySubjectSource);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         var snapshot = WorkerInputSnapshot.Load(
             request,
             WorkerCacheIdentity.Current,
@@ -2151,7 +2151,7 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task ContradictoryLiteralPreconditionIsExplicitVacuityEvidence()
     {
-        using var project = TestProject.Create(
+        using var project = await TestProject.CreateAsync(
             """
             using SharpProof.Attributes;
             public static class Subject {
@@ -2162,7 +2162,7 @@ internal sealed partial class WorkerTests
                 }
             }
             """);
-        var request = project.CreateRequest(cacheEnabled: true);
+        var request = await project.CreateRequestAsync(cacheEnabled: true);
         using var worker = SharpProofWorker.Create(request.Budgets);
 
         var first = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -2186,7 +2186,7 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task EntryDomainsAndClosedAttributesProduceExplicitPreconditionVacuity()
     {
-        using var project = TestProject.Create(
+        using var project = await TestProject.CreateAsync(
             """
             using SharpProof.Attributes;
             public static class Subject {
@@ -2223,7 +2223,7 @@ internal sealed partial class WorkerTests
                 }
             }
             """);
-        var request = project.CreateRequest(cacheEnabled: false);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         using var worker = SharpProofWorker.Create(request.Budgets);
 
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -2265,7 +2265,7 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task MathAbsPostconditionsApplyOnlyToNormalCompletion()
     {
-        using var project = TestProject.Create(
+        using var project = await TestProject.CreateAsync(
             """
             using System;
             using SharpProof.Attributes;
@@ -2287,7 +2287,7 @@ internal sealed partial class WorkerTests
                 }
             }
             """);
-        var request = project.CreateRequest(cacheEnabled: false);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         using var worker = SharpProofWorker.Create(request.Budgets);
 
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -2339,7 +2339,7 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task CfgLoweredPartialSpecArgumentPreservesNormalCompletion()
     {
-        using var project = TestProject.Create(
+        using var project = await TestProject.CreateAsync(
             """
             using System;
             using SharpProof.Attributes;
@@ -2352,7 +2352,7 @@ internal sealed partial class WorkerTests
                 }
             }
             """);
-        var request = project.CreateRequest(cacheEnabled: false);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         using var worker = SharpProofWorker.Create(request.Budgets);
 
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -2374,7 +2374,7 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task SpecResultFacetsProveConcatAndArrayEmptyContracts()
     {
-        using var project = TestProject.Create(
+        using var project = await TestProject.CreateAsync(
             """
             #nullable enable
             using System;
@@ -2396,7 +2396,7 @@ internal sealed partial class WorkerTests
                 }
             }
             """);
-        var request = project.CreateRequest(cacheEnabled: false);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         using var worker = SharpProofWorker.Create(request.Budgets);
 
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -2442,7 +2442,7 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task EnumerableCardinalityIsNotTreatedAsArrayCardinality()
     {
-        using var project = TestProject.Create(
+        using var project = await TestProject.CreateAsync(
             """
             #nullable enable
             using System.Collections.Generic;
@@ -2456,7 +2456,7 @@ internal sealed partial class WorkerTests
                 }
             }
             """);
-        var request = project.CreateRequest(cacheEnabled: false);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         using var worker = SharpProofWorker.Create(request.Budgets);
 
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -2479,7 +2479,7 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task ArrayReferenceEqualityIsNotStructuralSequenceEquality()
     {
-        using var project = TestProject.Create(
+        using var project = await TestProject.CreateAsync(
             """
             using SharpProof.Attributes;
             public static class Subject {
@@ -2493,7 +2493,7 @@ internal sealed partial class WorkerTests
                 }
             }
             """);
-        var request = project.CreateRequest(cacheEnabled: false);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         using var worker = SharpProofWorker.Create(request.Budgets);
 
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -2509,7 +2509,7 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task ArraySummaryDoesNotAuthorizeALaterImpureCallHavoc()
     {
-        using var project = TestProject.Create(
+        using var project = await TestProject.CreateAsync(
             """
             using System;
             using SharpProof.Attributes;
@@ -2529,7 +2529,7 @@ internal sealed partial class WorkerTests
                 }
             }
             """);
-        var request = project.CreateRequest(cacheEnabled: false);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         using var worker = SharpProofWorker.Create(request.Budgets);
 
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -2546,7 +2546,7 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task AcyclicCfgLocalsBranchesAndMultipleReturnsAreProven()
     {
-        using var project = TestProject.Create(
+        using var project = await TestProject.CreateAsync(
             """
             using SharpProof.Attributes;
             public static class Subject {
@@ -2572,7 +2572,7 @@ internal sealed partial class WorkerTests
                 }
             }
             """);
-        var request = project.CreateRequest(cacheEnabled: false);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         using var worker = SharpProofWorker.Create(request.Budgets);
 
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -2590,7 +2590,7 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task OldUsesEntryStateBeforeParameterMutation()
     {
-        using var project = TestProject.Create(
+        using var project = await TestProject.CreateAsync(
             """
             using SharpProof.Attributes;
             public static class Subject {
@@ -2603,7 +2603,7 @@ internal sealed partial class WorkerTests
                 }
             }
             """);
-        var request = project.CreateRequest(cacheEnabled: false);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         using var worker = SharpProofWorker.Create(request.Budgets);
 
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -2618,7 +2618,7 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task ReducibleLoopsAndDirectAcyclicSourceCallsAreProven()
     {
-        using var project = TestProject.Create(
+        using var project = await TestProject.CreateAsync(
             """
             using SharpProof.Attributes;
             public static class Subject {
@@ -2641,7 +2641,7 @@ internal sealed partial class WorkerTests
                 }
             }
             """);
-        var request = project.CreateRequest(cacheEnabled: false);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         using var worker = SharpProofWorker.Create(request.Budgets);
 
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -2675,7 +2675,7 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task ExactImplementationIlSummaryProvesAnExternalCallChain()
     {
-        using var project = TestProject.Create(
+        using var project = await TestProject.CreateAsync(
             """
             using SharpProof.Attributes;
             public static class Subject {
@@ -2693,7 +2693,7 @@ internal sealed partial class WorkerTests
                 public static bool ReadAgain(bool value) => Read(value);
             }
             """);
-        var compilation = project.CreateCompilation();
+        var compilation = await project.CreateCompilationAsync();
         var external = compilation.GetTypeByMetadataName(
                 "ExternalImplementation")!
             .GetMembers("ReadAgain")
@@ -2708,7 +2708,7 @@ internal sealed partial class WorkerTests
         Assert.That(
             preparation.Total,
             Is.Not.Null);
-        var request = project.CreateRequest(cacheEnabled: false);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         using var worker = SharpProofWorker.Create(request.Budgets);
 
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -2727,7 +2727,7 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task ImplementationIlRemainderExcludesSignedOverflowInput()
     {
-        using var project = TestProject.Create(
+        using var project = await TestProject.CreateAsync(
             """
             using SharpProof.Attributes;
             public static class Subject {
@@ -2770,9 +2770,9 @@ internal sealed partial class WorkerTests
                     left % right;
             }
             """);
-        var compilation = project.CreateCompilation();
+        var compilation = await project.CreateCompilationAsync();
         var subject = compilation.GetTypeByMetadataName("Subject")!;
-        var request = project.CreateRequest(cacheEnabled: false);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         using var worker = SharpProofWorker.Create(request.Budgets);
 
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -2810,7 +2810,7 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task ImplementationIlRejectsStackDepthBeyondDeclaredMaximum()
     {
-        using var project = TestProject.Create(
+        using var project = await TestProject.CreateAsync(
             """
             using SharpProof.Attributes;
             public static class Subject {
@@ -2836,7 +2836,7 @@ internal sealed partial class WorkerTests
             implementationPath,
             "Add",
             declaredMaxStack: 1);
-        var compilation = project.CreateCompilation();
+        var compilation = await project.CreateCompilationAsync();
         var target = new ClaimManifestBuilder(compilation).Build().Targets.Values.Single();
         var preparation = new CompilerCallableLowerer(compilation).Prepare(target, cancellationToken: TestContext.CurrentContext.CancellationToken);
         Assert.That(preparation.Total, Is.Not.Null);
@@ -2849,7 +2849,7 @@ internal sealed partial class WorkerTests
     }
 
     [Test]
-    public void ImplementationIlRejectsOversizedLocalSignatureBeforeMaterialization()
+    public async Task ImplementationIlRejectsOversizedLocalSignatureBeforeMaterialization()
     {
         const int localCount =
             129;
@@ -2857,7 +2857,7 @@ internal sealed partial class WorkerTests
             Environment.NewLine,
             Enumerable.Range(0, localCount).Select(static index =>
                 $"int local{index};"));
-        using var project = TestProject.Create(
+        using var project = await TestProject.CreateAsync(
             "public static class Subject { }");
         var implementationPath = project.AddImplementationReference(
             $$"""
@@ -2902,7 +2902,7 @@ internal sealed partial class WorkerTests
             }
         }
 
-        var compilation = project.CreateCompilation();
+        var compilation = await project.CreateCompilationAsync();
         var method = compilation.GetTypeByMetadataName(
                 "ExternalLocalBudget")!
             .GetMembers("Read")
@@ -2915,7 +2915,7 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task MixedSourceAndImplementationSummariesSealDependencyEvidence()
     {
-        using var project = TestProject.Create(
+        using var project = await TestProject.CreateAsync(
             """
             using SharpProof.Attributes;
             public static class Subject {
@@ -2938,7 +2938,7 @@ internal sealed partial class WorkerTests
                 public static bool Read(bool value) => value;
             }
             """);
-        var request = project.CreateRequest(cacheEnabled: false);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         var artifact = CompilerManifestArtifactJson.Deserialize(
             await File.ReadAllTextAsync(request.CompilerManifest.Path), cancellationToken: TestContext.CurrentContext.CancellationToken);
         var manifestJson = await File.ReadAllTextAsync(request.CompilerManifest.Path);
@@ -2959,7 +2959,7 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task ImplementationIlBranchesAndInt32WrappingRemainExact()
     {
-        using var project = TestProject.Create(
+        using var project = await TestProject.CreateAsync(
             """
             using SharpProof.Attributes;
             public static class Subject {
@@ -2996,7 +2996,7 @@ internal sealed partial class WorkerTests
                     unchecked(value + 1);
             }
             """);
-        var request = project.CreateRequest(cacheEnabled: false);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         using var worker = SharpProofWorker.Create(request.Budgets);
 
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -3027,7 +3027,7 @@ internal sealed partial class WorkerTests
     {
         System.ArgumentNullException.ThrowIfNull(bodyOperator);
         System.ArgumentNullException.ThrowIfNull(contractOperator);
-        using var project = TestProject.Create($$"""
+        using var project = await TestProject.CreateAsync($$"""
             using SharpProof.Attributes;
             public static class Subject {
                 public static bool Correct(bool left, bool right) {
@@ -3045,7 +3045,7 @@ internal sealed partial class WorkerTests
                 public static bool Apply(bool left, bool right) => left {{bodyOperator}} right;
             }
             """);
-        var request = project.CreateRequest(cacheEnabled: false);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         using var worker = SharpProofWorker.Create(request.Budgets);
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
         Assert.That(response.Errors, Is.Empty);
@@ -3058,7 +3058,7 @@ internal sealed partial class WorkerTests
     }
 
     [Test]
-    public void ImplementationIlScalarOpcodeMatrixUsesTotalBodies()
+    public async Task ImplementationIlScalarOpcodeMatrixUsesTotalBodies()
     {
         var signatures = ImmutableArray.Create<(string ReturnType, string Name, string Parameters,
             string Arguments)>(
@@ -3105,7 +3105,7 @@ internal sealed partial class WorkerTests
                         {{signature.Arguments}});
                 }
                 """));
-        using var project = TestProject.Create(
+        using var project = await TestProject.CreateAsync(
             "using SharpProof.Attributes; public static class Subject {" +
             subjectMethods +
             "}");
@@ -3186,7 +3186,7 @@ internal sealed partial class WorkerTests
                     Nested.Identity(value);
             }
             """);
-        var compilation = project.CreateCompilation();
+        var compilation = await project.CreateCompilationAsync();
         var targets = ImmutableDictionaryCapture.Create(
             new ClaimManifestBuilder(compilation).Build().Targets.Values,
             static target => target.Method.Name,
@@ -3204,7 +3204,7 @@ internal sealed partial class WorkerTests
     }
 
     [Test]
-    public void DebugImplementationIlCoversLocalFormsAndBoundsWideSignatures()
+    public async Task DebugImplementationIlCoversLocalFormsAndBoundsWideSignatures()
     {
         var localDeclarations = string.Join(
             Environment.NewLine,
@@ -3220,7 +3220,7 @@ internal sealed partial class WorkerTests
             ", ",
             Enumerable.Range(0, 257).Select(static index =>
                 index.ToString(CultureInfo.InvariantCulture)));
-        using var project = TestProject.Create(
+        using var project = await TestProject.CreateAsync(
             $$"""
             using SharpProof.Attributes;
             public static class Subject
@@ -3292,7 +3292,7 @@ internal sealed partial class WorkerTests
             }
             """,
             OptimizationLevel.Debug);
-        var compilation = project.CreateCompilation();
+        var compilation = await project.CreateCompilationAsync();
         var targets = ImmutableDictionaryCapture.Create(
             new ClaimManifestBuilder(compilation).Build().Targets.Values,
             static target => target.Method.Name,
@@ -3322,7 +3322,7 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task CyclicImplementationIlAbstainsWithoutTrustingTheBody()
     {
-        using var project = TestProject.Create(
+        using var project = await TestProject.CreateAsync(
             """
             using SharpProof.Attributes;
             public static class Subject {
@@ -3349,7 +3349,7 @@ internal sealed partial class WorkerTests
                     value || Recurse(value);
             }
             """);
-        var request = project.CreateRequest(cacheEnabled: false);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         using var worker = SharpProofWorker.Create(request.Budgets);
 
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -3373,7 +3373,7 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task ReferenceAssemblyIsNotImplementationProofAuthority()
     {
-        using var project = TestProject.Create(
+        using var project = await TestProject.CreateAsync(
             """
             using SharpProof.Attributes;
             public static class Subject {
@@ -3392,7 +3392,7 @@ internal sealed partial class WorkerTests
                 public static bool Read(bool value) => value;
             }
             """);
-        var request = project.CreateRequest(cacheEnabled: false);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         using var worker = SharpProofWorker.Create(request.Budgets);
 
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -3408,15 +3408,15 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task AuditedSpecificationPackRequiresExplicitOptIn()
     {
-        using var project = TestProject.Create(MaximumSubjectSource);
+        using var project = await TestProject.CreateAsync(MaximumSubjectSource);
         project.UseNetCoreReferencePack();
-        var withoutRequest = project.CreateRequest(cacheEnabled: false);
+        var withoutRequest = await project.CreateRequestAsync(cacheEnabled: false);
         using var withoutPackWorker = SharpProofWorker.Create(
             withoutRequest.Budgets);
         var withoutPack = await withoutPackWorker.VerifyAsync(
             withoutRequest, cancellationToken: TestContext.CurrentContext.CancellationToken);
 
-        var withRequest = project.CreateRequest(
+        var withRequest = await project.CreateRequestAsync(
             cacheEnabled: false,
             specificationPacks: ["dotnet.scalar"]);
         var withArtifact = CompilerManifestArtifactJson.Deserialize(
@@ -3460,7 +3460,7 @@ internal sealed partial class WorkerTests
     public async Task NativeSpecificationPackRequiresExplicitOptIn(string predicate, WorkerClaimOutcome expected)
     {
         System.ArgumentNullException.ThrowIfNull(predicate);
-        using var project = TestProject.Create($$"""
+        using var project = await TestProject.CreateAsync($$"""
             using System;
             using SharpProof.Attributes;
             public static class Subject {
@@ -3471,14 +3471,14 @@ internal sealed partial class WorkerTests
             }
             """);
         project.UseNetCoreReferencePack();
-        var disabledRequest = project.CreateRequest(cacheEnabled: false);
+        var disabledRequest = await project.CreateRequestAsync(cacheEnabled: false);
         using var disabledWorker = SharpProofWorker.CreateNative(disabledRequest.Budgets);
         var disabled = await disabledWorker.VerifyAsync(disabledRequest, cancellationToken: TestContext.CurrentContext.CancellationToken);
         Assert.That(disabled.Errors, Is.Empty);
         Assert.That(disabled.ClaimResults.Single().Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
         Assert.That(disabled.ClaimResults.Single().ProofCore, Is.Empty);
 
-        var enabledRequest = project.CreateRequest(cacheEnabled: false, specificationPacks: ["dotnet.scalar"]);
+        var enabledRequest = await project.CreateRequestAsync(cacheEnabled: false, specificationPacks: ["dotnet.scalar"]);
         using var enabledWorker = SharpProofWorker.CreateNative(enabledRequest.Budgets);
         var enabled = await enabledWorker.VerifyAsync(enabledRequest, cancellationToken: TestContext.CurrentContext.CancellationToken);
         Assert.That(enabled.Errors, Is.Empty);
@@ -3489,7 +3489,7 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task NativeSpecificationPackPreservesNamedArgumentEvaluationOrder()
     {
-        using var project = TestProject.Create("""
+        using var project = await TestProject.CreateAsync("""
             using System;
             using SharpProof.Attributes;
             public static class Subject {
@@ -3501,7 +3501,7 @@ internal sealed partial class WorkerTests
             }
             """);
         project.UseNetCoreReferencePack();
-        var request = project.CreateRequest(cacheEnabled: false, specificationPacks: ["dotnet.scalar"]);
+        var request = await project.CreateRequestAsync(cacheEnabled: false, specificationPacks: ["dotnet.scalar"]);
         using var worker = SharpProofWorker.CreateNative(request.Budgets);
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
         Assert.That(response.Errors, Is.Empty);
@@ -3511,7 +3511,7 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task NativeSpecificationPackDoesNotTrustAnImpersonatedFrameworkType()
     {
-        using var project = TestProject.Create("""
+        using var project = await TestProject.CreateAsync("""
             using SharpProof.Attributes;
             namespace System { public static class Math { public static int Max(int left, int right) => -1; } }
             public static class Subject {
@@ -3522,7 +3522,7 @@ internal sealed partial class WorkerTests
             }
             """);
         project.UseNetCoreReferencePack();
-        var request = project.CreateRequest(cacheEnabled: false, specificationPacks: ["dotnet.scalar"]);
+        var request = await project.CreateRequestAsync(cacheEnabled: false, specificationPacks: ["dotnet.scalar"]);
         using var worker = SharpProofWorker.CreateNative(request.Budgets);
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
         Assert.That(response.Errors, Is.Empty);
@@ -3530,9 +3530,9 @@ internal sealed partial class WorkerTests
     }
 
     [Test]
-    public void UnknownSpecificationPackFailsClosed()
+    public async Task UnknownSpecificationPackFailsClosed()
     {
-        using var project = TestProject.Create(
+        using var project = await TestProject.CreateAsync(
             """
             using SharpProof.Attributes;
             public static class Subject {
@@ -3543,10 +3543,8 @@ internal sealed partial class WorkerTests
             }
             """);
 
-        Assert.That(
-            (Action)(() => project.CreateRequest(
-                    cacheEnabled: false,
-                    specificationPacks: ["missing-pack"])),
+        await Assert.ThatAsync(
+            () => project.CreateRequestAsync(cacheEnabled: false, specificationPacks: ["missing-pack"]),
             Throws.InvalidOperationException.With.Message.Contains(
                 "Unknown SharpProof specification pack"));
     }
@@ -3554,7 +3552,7 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task NestedSameShapeCallsRemainBoundToCompilerIdentity()
     {
-        using var project = TestProject.Create(
+        using var project = await TestProject.CreateAsync(
             """
             using System;
             using SharpProof.Attributes;
@@ -3566,7 +3564,7 @@ internal sealed partial class WorkerTests
                 }
             }
             """);
-        var request = project.CreateRequest(cacheEnabled: false);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         using var worker = SharpProofWorker.Create(request.Budgets);
 
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -3579,7 +3577,7 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task SourceCallProducesReplayedCounterexample()
     {
-        using var project = TestProject.Create(
+        using var project = await TestProject.CreateAsync(
             """
             using SharpProof.Attributes;
             public static class Subject {
@@ -3592,7 +3590,7 @@ internal sealed partial class WorkerTests
                 }
             }
             """);
-        var request = project.CreateRequest(cacheEnabled: false);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         using var worker = SharpProofWorker.Create(request.Budgets);
 
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -3618,7 +3616,7 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task ElidedContractCallsKeepRelationalSummariesComposable()
     {
-        using var project = TestProject.Create(
+        using var project = await TestProject.CreateAsync(
             """
             using SharpProof.Attributes;
 
@@ -3686,7 +3684,7 @@ internal sealed partial class WorkerTests
                 }
             }
             """);
-        var request = project.CreateRequest(cacheEnabled: false);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         using var worker = SharpProofWorker.Create(request.Budgets);
 
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -3721,7 +3719,7 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task WholeBodyReplayCoversTrivialStateAndAnUnreachedSpecCall()
     {
-        using var project = TestProject.Create(
+        using var project = await TestProject.CreateAsync(
             """
             using System;
             using SharpProof.Attributes;
@@ -3754,7 +3752,7 @@ internal sealed partial class WorkerTests
                 }
             }
             """);
-        var request = project.CreateRequest(cacheEnabled: false);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         using var worker = SharpProofWorker.Create(request.Budgets);
 
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -3781,7 +3779,7 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task ThrowingConstructorInitializerLeavesNoNormalReturn()
     {
-        using var project = TestProject.Create(
+        using var project = await TestProject.CreateAsync(
             """
             using System;
             using SharpProof.Attributes;
@@ -3796,7 +3794,7 @@ internal sealed partial class WorkerTests
                     throw new InvalidOperationException();
             }
             """);
-        var request = project.CreateRequest(cacheEnabled: false);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         using var worker = SharpProofWorker.Create(request.Budgets);
 
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -3812,7 +3810,7 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task WorkerProductPathUsesNativeApiSpecResultEvidence()
     {
-        using var project = TestProject.Create(
+        using var project = await TestProject.CreateAsync(
             """
             using System;
             using SharpProof.Attributes;
@@ -3824,7 +3822,7 @@ internal sealed partial class WorkerTests
                 }
             }
             """);
-        var request = project.CreateRequest(cacheEnabled: false);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         using var backend = new CountingNativeBackend();
         using var worker = new SharpProofWorker(backend);
 
@@ -3838,7 +3836,7 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task NarrowIntegralCounterexampleStaysInsideSourceDomain()
     {
-        using var project = TestProject.Create(
+        using var project = await TestProject.CreateAsync(
             """
             using SharpProof.Attributes;
             public static class Subject {
@@ -3849,7 +3847,7 @@ internal sealed partial class WorkerTests
                 }
             }
             """);
-        var request = project.CreateRequest(cacheEnabled: false);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         using var worker = SharpProofWorker.Create(request.Budgets);
 
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -3868,7 +3866,7 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task WidthSensitiveArithmeticAndConversionsUseTypedSemantics()
     {
-        using var project = TestProject.Create(
+        using var project = await TestProject.CreateAsync(
             """
             using SharpProof.Attributes;
             public static class Subject {
@@ -3896,7 +3894,7 @@ internal sealed partial class WorkerTests
                 }
             }
             """);
-        var request = project.CreateRequest(cacheEnabled: false);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         using var worker = SharpProofWorker.Create(request.Budgets);
 
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -3927,7 +3925,7 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task BodyNormalCompletionConstrainsPartialCorrectness()
     {
-        using var project = TestProject.Create(
+        using var project = await TestProject.CreateAsync(
             """
             using SharpProof.Attributes;
             public static class Subject {
@@ -3943,7 +3941,7 @@ internal sealed partial class WorkerTests
                 }
             }
             """);
-        var request = project.CreateRequest(cacheEnabled: false);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         using var worker = SharpProofWorker.Create(request.Budgets);
 
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -3970,7 +3968,7 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task UnusedAssignmentFaultsConstrainNormalCompletion()
     {
-        using var project = TestProject.Create(
+        using var project = await TestProject.CreateAsync(
             """
             using SharpProof.Attributes;
             public static class Subject {
@@ -3981,7 +3979,7 @@ internal sealed partial class WorkerTests
                 }
             }
             """);
-        var request = project.CreateRequest(cacheEnabled: false);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         using var worker = SharpProofWorker.Create(request.Budgets);
 
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -4004,7 +4002,7 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task UndefinedPostconditionProducesTypedNonfatalUnknown()
     {
-        using var project = TestProject.Create(
+        using var project = await TestProject.CreateAsync(
             """
             using SharpProof.Attributes;
             public static class Subject {
@@ -4015,7 +4013,7 @@ internal sealed partial class WorkerTests
                 }
             }
             """);
-        var request = project.CreateRequest(cacheEnabled: false);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         using var worker = SharpProofWorker.Create(request.Budgets);
 
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -4039,7 +4037,7 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task MismatchedResultTypeAbstains()
     {
-        using var project = TestProject.Create(
+        using var project = await TestProject.CreateAsync(
             """
             using SharpProof.Attributes;
             public static class Subject {
@@ -4051,7 +4049,7 @@ internal sealed partial class WorkerTests
                 }
             }
             """);
-        var request = project.CreateRequest(cacheEnabled: false);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         using var worker = SharpProofWorker.Create(request.Budgets);
 
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -4068,7 +4066,7 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task StringConcatInContractClausesRefutesNull()
     {
-        using var project = TestProject.Create(
+        using var project = await TestProject.CreateAsync(
             """
             #nullable enable
             using SharpProof.Attributes;
@@ -4085,7 +4083,7 @@ internal sealed partial class WorkerTests
                 }
             }
             """);
-        var request = project.CreateRequest(cacheEnabled: false);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         using var worker = SharpProofWorker.Create(request.Budgets);
 
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -4104,7 +4102,7 @@ internal sealed partial class WorkerTests
     [TestCase(BackendFailureReason.MalformedResult, WorkerClaimReason.MalformedBackendResult, WorkerRunStatus.Failed)]
     public async Task DeepPostconditionDoesNotHideAnEntryFailure(BackendFailureReason failure, WorkerClaimReason reason, WorkerRunStatus status)
     {
-        using var project = TestProject.Create("""
+        using var project = await TestProject.CreateAsync("""
             using SharpProof.Attributes;
             public static class Subject {
                 public static long Deep(long value) {
@@ -4113,7 +4111,7 @@ internal sealed partial class WorkerTests
                 }
             }
             """);
-        var request = project.CreateRequest(cacheEnabled: true, maximumExpressionDepth: 3);
+        var request = await project.CreateRequestAsync(cacheEnabled: true, maximumExpressionDepth: 3);
         var backend = new CountingBackend(BackendCheckResult.Unknown(failure));
         using var worker = new SharpProofWorker(backend);
         var response = await worker.VerifyAsync(request, TestContext.CurrentContext.CancellationToken);
@@ -4190,7 +4188,7 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task TrailingAssumeCannotBecomeAnEntryAssumption()
     {
-        using var project = TestProject.Create(
+        using var project = await TestProject.CreateAsync(
             """
             using SharpProof.Attributes;
             public static class Subject {
@@ -4201,7 +4199,7 @@ internal sealed partial class WorkerTests
                 }
             }
             """);
-        var request = project.CreateRequest(cacheEnabled: false);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         using var worker = SharpProofWorker.Create(request.Budgets);
 
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -4218,7 +4216,7 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task EffectOnlySelectionProducesAccountableProvenClaim()
     {
-        using var project = TestProject.Create(
+        using var project = await TestProject.CreateAsync(
             """
             using SharpProof.Attributes;
             public static class Subject {
@@ -4226,7 +4224,7 @@ internal sealed partial class WorkerTests
                 public static int Value() => 1;
             }
             """);
-        var request = project.CreateRequest(cacheEnabled: false);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         using var worker = SharpProofWorker.Create(request.Budgets);
 
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -4252,8 +4250,8 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task CacheOnOffOutputsMatchAndTerminalOutcomesAreReused()
     {
-        using var project = TestProject.Create(RefutationSource);
-        var enabled = project.CreateRequest(cacheEnabled: true);
+        using var project = await TestProject.CreateAsync(RefutationSource);
+        var enabled = await project.CreateRequestAsync(cacheEnabled: true);
         using var backend = new CountingNativeBackend();
         using var firstWorker = new SharpProofWorker(backend);
         var first = await firstWorker.VerifyAsync(enabled, cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -4264,7 +4262,7 @@ internal sealed partial class WorkerTests
         Assert.That(backend.CallCount, Is.EqualTo(firstQueries));
         AssertSemanticallyEquivalent(first, second);
 
-        var disabled = project.CreateRequest(cacheEnabled: false);
+        var disabled = await project.CreateRequestAsync(cacheEnabled: false);
         using var disabledBackend = new CountingNativeBackend();
         using var disabledWorker = new SharpProofWorker(disabledBackend);
         var withoutCache = await disabledWorker.VerifyAsync(disabled, cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -4274,8 +4272,8 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task CompleteSemanticUnknownOutcomesAreReusedFromTheCache()
     {
-        using var project = TestProject.Create(TautologySource);
-        var request = project.CreateRequest(cacheEnabled: true);
+        using var project = await TestProject.CreateAsync(TautologySource);
+        var request = await project.CreateRequestAsync(cacheEnabled: true);
         var backend = new CountingBackend(
             BackendCheckResult.Unknown(
                 BackendFailureReason.ResourceLimit));
@@ -4310,8 +4308,8 @@ internal sealed partial class WorkerTests
         WorkerClaimReason claimReason,
         WorkerRunFailureReason runReason)
     {
-        using var project = TestProject.Create(TautologySource);
-        var request = project.CreateRequest(cacheEnabled: false);
+        using var project = await TestProject.CreateAsync(TautologySource);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         using var worker = new SharpProofWorker(
             new CountingBackend(BackendCheckResult.Unknown(backendReason)));
 
@@ -4341,8 +4339,8 @@ internal sealed partial class WorkerTests
     public async Task BackendAbstentionSurvivesCallableProjection(
         bool requiresOnly, BackendFailureReason failure, WorkerCallableCoverageReason reason, WorkerRunStatus status)
     {
-        using var project = TestProject.Create(requiresOnly ? RequiresOnlySource : TautologySource);
-        var request = project.CreateRequest(cacheEnabled: true);
+        using var project = await TestProject.CreateAsync(requiresOnly ? RequiresOnlySource : TautologySource);
+        var request = await project.CreateRequestAsync(cacheEnabled: true);
         var backend = new CountingBackend(BackendCheckResult.Unknown(failure));
         using var worker = new SharpProofWorker(backend);
 
@@ -4363,14 +4361,14 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task RequiresOnlyTimeoutRemainsVisibleWhenRenewalFails()
     {
-        using var project = TestProject.Create("""
+        using var project = await TestProject.CreateAsync("""
             using SharpProof.Attributes;
             public static class Subject {
                 public static long A(long x) { Contract.Requires(x >= 0); return x; }
                 public static long B(long x) { Contract.Ensures(Contract.Result<long>() == x); return x; }
             }
             """);
-        var request = project.CreateRequest(cacheEnabled: false);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         var calls = 0;
         using var worker = new SharpProofWorker(() => Interlocked.Increment(ref calls) == 1
             ? new CountingBackend(BackendCheckResult.Unknown(BackendFailureReason.Timeout))
@@ -4415,8 +4413,8 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task SolverIncompletenessLeavesTheRunCompleteWithAnUnknownClaim()
     {
-        using var project = TestProject.Create(TautologySource);
-        var request = project.CreateRequest(cacheEnabled: false);
+        using var project = await TestProject.CreateAsync(TautologySource);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         using var worker = new SharpProofWorker(
             new CountingBackend(BackendCheckResult.Unknown(
                 BackendFailureReason.Incomplete)));
@@ -4443,8 +4441,8 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task UnexpectedBackendExceptionBecomesTypedInfrastructureFailure()
     {
-        using var project = TestProject.Create(TautologySource);
-        var request = project.CreateRequest(cacheEnabled: false);
+        using var project = await TestProject.CreateAsync(TautologySource);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         using var worker = new SharpProofWorker(
             new ThrowingBackend("Injected unexpected backend failure."));
 
@@ -4469,8 +4467,8 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task UnexpectedCounterexampleReplayFailureStillFailsTheRun()
     {
-        using var project = TestProject.Create(TautologySource);
-        var request = project.CreateRequest(cacheEnabled: false);
+        using var project = await TestProject.CreateAsync(TautologySource);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         using var worker = new SharpProofWorker(new SpuriousModelBackend());
 
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -4485,8 +4483,8 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task MalformedResponseCanBePublishedForARequiresOnlyCallable()
     {
-        using var project = TestProject.Create(RequiresOnlySource);
-        var request = project.CreateRequest(cacheEnabled: false);
+        using var project = await TestProject.CreateAsync(RequiresOnlySource);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         var requestPath = Path.Combine(project.DirectoryPath, "request.json");
         var resultPath = Path.Combine(project.DirectoryPath, "result.json");
         var token = TestContext.CurrentContext.CancellationToken;
@@ -4510,8 +4508,8 @@ internal sealed partial class WorkerTests
     [TestCase(true)]
     public async Task FatalClaimTakesPrecedenceOverAnotherCallableTimeout(bool reverseRecords)
     {
-        using var project = TestProject.Create(TwoSubjectsSource);
-        var request = project.CreateRequest(cacheEnabled: false);
+        using var project = await TestProject.CreateAsync(TwoSubjectsSource);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         var snapshot = WorkerInputSnapshot.Load(request, WorkerCacheIdentity.Current, TestContext.CurrentContext.CancellationToken);
         var assembled = AssembleFatalAndTimedOut(request, snapshot, reverseRecords);
         var response = WorkerProtocolJson.DeserializeResponse(WorkerProtocolJson.SerializeResponse(assembled))!;
@@ -4701,8 +4699,8 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task CorruptCacheFailsClosedAndRecomputes()
     {
-        using var project = TestProject.Create(RefutationSource);
-        var request = project.CreateRequest(cacheEnabled: true);
+        using var project = await TestProject.CreateAsync(RefutationSource);
+        var request = await project.CreateRequestAsync(cacheEnabled: true);
         using var backend = new CountingNativeBackend();
         using var worker = new SharpProofWorker(backend);
         var first = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -4722,8 +4720,8 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task PreviousReplayCacheSchemaMissesAndRecomputes()
     {
-        using var project = TestProject.Create(RefutationSource);
-        var request = project.CreateRequest(cacheEnabled: true);
+        using var project = await TestProject.CreateAsync(RefutationSource);
+        var request = await project.CreateRequestAsync(cacheEnabled: true);
         using var backend = new CountingNativeBackend();
         using var worker = new SharpProofWorker(backend);
         var first = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -4754,8 +4752,8 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task CacheEvictionHonorsTheConfiguredByteBound()
     {
-        using var project = TestProject.Create(RefutationSource);
-        var request = project.CreateRequest(cacheEnabled: true);
+        using var project = await TestProject.CreateAsync(RefutationSource);
+        var request = await project.CreateRequestAsync(cacheEnabled: true);
         { request = request with { Cache = request.Cache with { MaximumBytes = 1 } }; }
         using var backend = new CountingNativeBackend();
         using var worker = new SharpProofWorker(backend);
@@ -4779,12 +4777,12 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task CacheEvictionPreservesUnrelatedJsonFiles()
     {
-        using var project = TestProject.Create(RefutationSource);
+        using var project = await TestProject.CreateAsync(RefutationSource);
         Directory.CreateDirectory(project.CacheDirectory);
         var unrelatedPath = Path.Combine(project.CacheDirectory, "unrelated.json");
         await File.WriteAllTextAsync(unrelatedPath, "not a cache entry");
 
-        var request = project.CreateRequest(cacheEnabled: true);
+        var request = await project.CreateRequestAsync(cacheEnabled: true);
         { request = request with { Cache = request.Cache with { MaximumBytes = 1 } }; }
         using var worker = new SharpProofWorker(new SpuriousModelBackend());
         await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -4795,7 +4793,7 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task CacheEvictionLeavesLegacyJsonFilesUntouched()
     {
-        using var project = TestProject.Create(RefutationSource);
+        using var project = await TestProject.CreateAsync(RefutationSource);
         Directory.CreateDirectory(project.CacheDirectory);
         var legacyPath = Path.Combine(
             project.CacheDirectory,
@@ -4803,7 +4801,7 @@ internal sealed partial class WorkerTests
         const string legacyContents = "legacy cache entry";
         await File.WriteAllTextAsync(legacyPath, legacyContents);
 
-        var request = project.CreateRequest(cacheEnabled: true);
+        var request = await project.CreateRequestAsync(cacheEnabled: true);
         { request = request with { Cache = request.Cache with { MaximumBytes = 1 } }; }
         using var worker = new SharpProofWorker(new SpuriousModelBackend());
         await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -4825,8 +4823,8 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task ReplayValidatedRefutationIsCacheable()
     {
-        using var project = TestProject.Create(RefutationSource);
-        var request = project.CreateRequest(cacheEnabled: true);
+        using var project = await TestProject.CreateAsync(RefutationSource);
+        var request = await project.CreateRequestAsync(cacheEnabled: true);
         using var worker = SharpProofWorker.Create(request.Budgets);
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
         var cached = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -4849,7 +4847,7 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task TinyRlimitProducesResourceAbstention()
     {
-        using var project = TestProject.Create(
+        using var project = await TestProject.CreateAsync(
             """
             using SharpProof.Attributes;
             public static class Subject {
@@ -4860,7 +4858,7 @@ internal sealed partial class WorkerTests
                 }
             }
             """);
-        var request = project.CreateRequest(cacheEnabled: false);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         request.Budgets.QueryRlimit = 1;
         using var worker = SharpProofWorker.Create(request.Budgets);
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -4874,9 +4872,9 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task MethodRlimitIsCumulativeAcrossCallableQueries()
     {
-        using var project = TestProject.Create(
+        using var project = await TestProject.CreateAsync(
             MultipleEnsuresSource);
-        var request = project.CreateRequest(cacheEnabled: false);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         request.Budgets.QueryRlimit = 6;
         request.Budgets.MethodRlimit = 24;
         using var backend = new ResourceCountingBackend(resourceCost: 6);
@@ -4903,8 +4901,8 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task BackendFactoryUsesOneSolverForAllCallables()
     {
-        using var project = TestProject.Create(TwoSubjectsSource);
-        var request = project.CreateRequest(cacheEnabled: false);
+        using var project = await TestProject.CreateAsync(TwoSubjectsSource);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         request.Budgets.MaxParallelism = 2;
         var factoryCalls = 0;
         using var worker = new SharpProofWorker(() =>
@@ -4930,8 +4928,8 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task ThrowingBackendCleanupDoesNotReplaceCompletedOutcome()
     {
-        using var project = TestProject.Create(TautologySource);
-        var request = project.CreateRequest(cacheEnabled: false);
+        using var project = await TestProject.CreateAsync(TautologySource);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         ThrowingDisposeBackend? backend = null;
         using var worker = new SharpProofWorker(() =>
         {
@@ -4953,8 +4951,8 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task InjectedBackendSerializesConcurrentWorkerRuns()
     {
-        using var project = TestProject.Create(TautologySource);
-        var request = project.CreateRequest(cacheEnabled: false);
+        using var project = await TestProject.CreateAsync(TautologySource);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         var backend = new ConcurrentRunBackend();
         using var worker = new SharpProofWorker(backend);
 
@@ -4983,8 +4981,8 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task MethodTimeoutRetiresAndRecreatesTheInterruptedBackend()
     {
-        using var project = TestProject.Create(TwoSubjectsSource);
-        var request = project.CreateRequest(cacheEnabled: false);
+        using var project = await TestProject.CreateAsync(TwoSubjectsSource);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         request.Budgets.MethodWallTimeMilliseconds = 200;
         request.Budgets.ProjectWallTimeMilliseconds = 1_000;
         var factoryCalls = 0;
@@ -5018,8 +5016,8 @@ internal sealed partial class WorkerTests
     public async Task RenewalFailurePreservesTimeoutAndClassifiesUnclaimedWork(
         bool backendUnavailable)
     {
-        using var project = TestProject.Create(TwoSubjectsSource);
-        var request = project.CreateRequest(cacheEnabled: false);
+        using var project = await TestProject.CreateAsync(TwoSubjectsSource);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         request.Budgets.MethodWallTimeMilliseconds = 30;
         request.Budgets.ProjectWallTimeMilliseconds = 1_000;
         var factoryCalls = 0;
@@ -5093,8 +5091,8 @@ internal sealed partial class WorkerTests
         int expectedFactoryCalls)
     {
         System.ArgumentNullException.ThrowIfNull(scenario);
-        using var project = TestProject.Create(TwoSubjectsSource);
-        var request = project.CreateRequest(cacheEnabled: false);
+        using var project = await TestProject.CreateAsync(TwoSubjectsSource);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         request.Budgets.MethodWallTimeMilliseconds = 30;
         request.Budgets.ProjectWallTimeMilliseconds = 1_000;
         var factoryCalls = 0;
@@ -5143,8 +5141,8 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task FactorylessTimeoutClassifiesEveryUnclaimedTargetAsTimedOut()
     {
-        using var project = TestProject.Create(TwoSubjectsSource);
-        var request = project.CreateRequest(cacheEnabled: false);
+        using var project = await TestProject.CreateAsync(TwoSubjectsSource);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         request.Budgets.MethodWallTimeMilliseconds = 30;
         request.Budgets.ProjectWallTimeMilliseconds = 1_000;
         using var worker = new SharpProofWorker(new DelayingBackend());
@@ -5170,14 +5168,14 @@ internal sealed partial class WorkerTests
         var firstMethod = queued
             ? "public static long A(long x) { Contract.Ensures(Contract.Result<long>() == x); return x; }"
             : string.Empty;
-        using var project = TestProject.Create($$"""
+        using var project = await TestProject.CreateAsync($$"""
             using SharpProof.Attributes;
             public static class Subject {
                 {{firstMethod}}
                 public static long B(long x) { Contract.Requires(x >= 0); return x; }
             }
             """);
-        var request = project.CreateRequest(cacheEnabled: true);
+        var request = await project.CreateRequestAsync(cacheEnabled: true);
         request.Budgets.MethodWallTimeMilliseconds = 100;
         using var worker = new SharpProofWorker(new DelayingBackend());
 
@@ -5204,7 +5202,7 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task RenewedBackendCanProveAndReplayARefutationAfterCancellation()
     {
-        using var project = TestProject.Create(
+        using var project = await TestProject.CreateAsync(
             """
             using SharpProof.Attributes;
             public static class Subject {
@@ -5222,7 +5220,7 @@ internal sealed partial class WorkerTests
                 }
             }
             """);
-        var request = project.CreateRequest(cacheEnabled: false);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         request.Budgets.MethodWallTimeMilliseconds = 200;
         request.Budgets.ProjectWallTimeMilliseconds = 1_000;
         var factoryCalls = 0;
@@ -5256,7 +5254,7 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task ConsecutiveTimeoutsReplaceTheBackendBeforeContinuing()
     {
-        using var project = TestProject.Create(
+        using var project = await TestProject.CreateAsync(
             """
             using SharpProof.Attributes;
             public static class Subject {
@@ -5278,7 +5276,7 @@ internal sealed partial class WorkerTests
                 }
             }
             """);
-        var request = project.CreateRequest(cacheEnabled: false);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         request.Budgets.MaxParallelism = 2;
         request.Budgets.MethodWallTimeMilliseconds = 200;
         request.Budgets.ProjectWallTimeMilliseconds = 5_000;
@@ -5312,8 +5310,8 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task BuiltInBackendChargesTheMethodRlimit()
     {
-        using var project = TestProject.Create(MultipleEnsuresSource);
-        var request = project.CreateRequest(cacheEnabled: false);
+        using var project = await TestProject.CreateAsync(MultipleEnsuresSource);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         request.Budgets.MethodRlimit = request.Budgets.QueryRlimit;
         using var worker = SharpProofWorker.Create(request.Budgets);
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -5330,8 +5328,8 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task InjectedBuiltInBackendStillChargesTheMethodRlimit()
     {
-        using var project = TestProject.Create(MultipleEnsuresSource);
-        var request = project.CreateRequest(cacheEnabled: false);
+        using var project = await TestProject.CreateAsync(MultipleEnsuresSource);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         request.Budgets.MethodRlimit = request.Budgets.QueryRlimit;
         using var backend = new NativeCallableBackend(
             new SharpProof.Smt.IrSmtBackendOptions(
@@ -5354,8 +5352,8 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task UnmeteredBackendReservesThePerQueryRlimit()
     {
-        using var project = TestProject.Create(MultipleEnsuresSource);
-        var request = project.CreateRequest(cacheEnabled: false);
+        using var project = await TestProject.CreateAsync(MultipleEnsuresSource);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         request.Budgets.QueryRlimit = 6;
         request.Budgets.MethodRlimit = 12;
         using var backend = new CountingNativeBackend();
@@ -5372,8 +5370,8 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task MethodRlimitParticipatesInCacheIdentity()
     {
-        using var project = TestProject.Create(RefutationSource);
-        var request = project.CreateRequest(cacheEnabled: true);
+        using var project = await TestProject.CreateAsync(RefutationSource);
+        var request = await project.CreateRequestAsync(cacheEnabled: true);
         using var backend = new CountingNativeBackend();
         using var worker = new SharpProofWorker(backend);
         var first = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -5394,8 +5392,8 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task CallerCancellationPreservesManifestAndIsNotCached()
     {
-        using var project = TestProject.Create(TautologySource);
-        var request = project.CreateRequest(cacheEnabled: true);
+        using var project = await TestProject.CreateAsync(TautologySource);
+        var request = await project.CreateRequestAsync(cacheEnabled: true);
         request.Budgets.MethodWallTimeMilliseconds = 5_000;
         var backendStarted = new TaskCompletionSource(
             TaskCreationOptions.RunContinuationsAsynchronously);
@@ -5431,8 +5429,8 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task PreCanceledRunDoesNotLoadManifestOrStartProofWork()
     {
-        using var project = TestProject.Create(TautologySource);
-        var request = project.CreateRequest(cacheEnabled: false);
+        using var project = await TestProject.CreateAsync(TautologySource);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         File.Delete(request.CompilerManifest.Path);
         var backend = new CountingBackend(BackendCheckResult.Unsatisfiable([]));
         using var worker = new SharpProofWorker(backend);
@@ -5457,8 +5455,8 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task PreparedArtifactTimeCountsAgainstTheProjectDeadline()
     {
-        using var project = TestProject.Create(TautologySource);
-        var request = project.CreateRequest(cacheEnabled: false);
+        using var project = await TestProject.CreateAsync(TautologySource);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         request.Budgets.MethodWallTimeMilliseconds = 1000;
         request.Budgets.ProjectWallTimeMilliseconds = 1000;
         var snapshot = WorkerInputSnapshot.Load(request, WorkerCacheIdentity.Current, TestContext.CurrentContext.CancellationToken);
@@ -5485,8 +5483,8 @@ internal sealed partial class WorkerTests
             .Select(index => ($"Padding{index}.cs", $"using SharpProof.Attributes; internal static class Padding{index} {{ internal static int Identity(int value) {{ Contract.Ensures(Contract.Result<int>() == value); return value; }} }}"))
             .Prepend(("Subject.cs", TautologySource))
             .ToImmutableArray();
-        using var project = TestProject.Create(sources);
-        var request = project.CreateRequest(cacheEnabled: false);
+        using var project = await TestProject.CreateAsync(sources);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         request.Budgets.MethodWallTimeMilliseconds = 1;
         request.Budgets.ProjectWallTimeMilliseconds = 1;
         var backend = new CountingBackend(BackendCheckResult.Unsatisfiable([]));
@@ -5508,8 +5506,8 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task MethodAndProjectWallBoundariesBecomeUnknown()
     {
-        using var methodProject = TestProject.Create(TautologySource);
-        var methodRequest = methodProject.CreateRequest(cacheEnabled: false);
+        using var methodProject = await TestProject.CreateAsync(TautologySource);
+        var methodRequest = await methodProject.CreateRequestAsync(cacheEnabled: false);
         methodRequest.Budgets.MethodWallTimeMilliseconds = 30;
         methodRequest.Budgets.ProjectWallTimeMilliseconds = 1_000;
         using (var worker = new SharpProofWorker(new DelayingBackend()))
@@ -5528,8 +5526,8 @@ internal sealed partial class WorkerTests
                     $"Subject{index}",
                     StringComparison.Ordinal)))
             .ToImmutableArray();
-        using var projectProject = TestProject.Create(projectSources);
-        var projectRequest = projectProject.CreateRequest(cacheEnabled: false);
+        using var projectProject = await TestProject.CreateAsync(projectSources);
+        var projectRequest = await projectProject.CreateRequestAsync(cacheEnabled: false);
         projectRequest.Budgets.MethodWallTimeMilliseconds = 40;
         projectRequest.Budgets.ProjectWallTimeMilliseconds = 100;
         projectRequest.Budgets.MaxParallelism = 1;
@@ -5672,8 +5670,8 @@ internal sealed partial class WorkerTests
             WorkerBudgets.DefaultMaximumExpressionDepth)
     {
         System.ArgumentNullException.ThrowIfNull(source);
-        using var project = TestProject.Create(source);
-        var request = project.CreateRequest(
+        using var project = await TestProject.CreateAsync(source);
+        var request = await project.CreateRequestAsync(
             cacheEnabled,
             maximumExpressionDepth: maximumExpressionDepth);
         using var defaultBackend = backend == null ? new CountingNativeBackend() : null;
@@ -6309,14 +6307,14 @@ internal sealed partial class WorkerTests
             get;
         }
 
-        internal static TestProject Create(string source)
+        internal static Task<TestProject> CreateAsync(string source)
         {
             System.ArgumentNullException.ThrowIfNull(source);
-            return Create([("Subject.cs", source)]);
+            return CreateAsync([("Subject.cs", source)]);
         }
 
 
-        internal static TestProject Create(ImmutableArray<(string FileName, string Source)> sources)
+        internal static async Task<TestProject> CreateAsync(ImmutableArray<(string FileName, string Source)> sources)
         {
             if (sources.IsDefault)
             { throw new ArgumentException("Array must be initialized.", nameof(sources)); }
@@ -6326,18 +6324,14 @@ internal sealed partial class WorkerTests
                 "Refusing to remove an unexpected worker-test directory.");
             try
             {
-                var sourcePaths = sources.Select(source =>
+                var paths = ImmutableArray.CreateBuilder<string>(sources.Length);
+                foreach (var (fileName, source) in sources)
                 {
-                    var sourcePath = Path.Combine(
-                        temporary.FullName,
-                        source.FileName);
-                    File.WriteAllText(
-                        sourcePath,
-                        source.Source,
-                        new System.Text.UTF8Encoding(false));
-                    return sourcePath;
-                }).ToImmutableArray();
-                return new TestProject(temporary, sourcePaths);
+                    var path = Path.Combine(temporary.FullName, fileName);
+                    await File.WriteAllTextAsync(path, source, TestContext.CurrentContext.CancellationToken);
+                    paths.Add(path);
+                }
+                return new TestProject(temporary, paths.MoveToImmutable());
             }
             catch
             {
@@ -6352,7 +6346,7 @@ internal sealed partial class WorkerTests
             _useNetCoreReferencePack = true;
         }
 
-        internal WorkerVerifyRequest CreateRequest(
+        internal async Task<WorkerVerifyRequest> CreateRequestAsync(
             bool cacheEnabled,
             CSharpParseOptions? parseOptions = null,
             CSharpCompilationOptions? compilationOptions = null,
@@ -6364,7 +6358,7 @@ internal sealed partial class WorkerTests
         {
 
             System.ArgumentNullException.ThrowIfNull(targetFramework);
-            var compilation = CreateCompilation(
+            var compilation = await CreateCompilationAsync(
                 parseOptions, compilationOptions);
             var discovery = new ClaimManifestBuilder(
                 compilation, features).Build();
@@ -6383,7 +6377,7 @@ internal sealed partial class WorkerTests
                 DirectoryPath,
                 "compiler-manifest-" + Guid.NewGuid().ToString("N") +
                 ".json");
-            File.WriteAllBytes(path, bytes.AsSpan());
+            await File.WriteAllBytesAsync(path, bytes.AsMemory(), TestContext.CurrentContext.CancellationToken);
             return new WorkerVerifyRequest
             {
                 CompilerManifest = new WorkerFileReference
@@ -6484,20 +6478,20 @@ internal sealed partial class WorkerTests
                 .Select(static path => MetadataReference.CreateFromFile(path))];
         }
 
-        internal CSharpCompilation CreateCompilation(
+        internal async Task<CSharpCompilation> CreateCompilationAsync(
             CSharpParseOptions? parseOptions = null,
             CSharpCompilationOptions? compilationOptions = null)
         {
             var effectiveParseOptions =
                 parseOptions ?? CreateParseOptions();
-            var syntaxTrees = SourcePaths.Select(path =>
-                CSharpSyntaxTree.ParseText(
-                    SourceText.From(
-                        File.ReadAllText(path),
-                        System.Text.Encoding.UTF8,
-                        SourceHashAlgorithm.Sha256),
-                    effectiveParseOptions,
-                    path));
+            var syntaxTrees = ImmutableArray.CreateBuilder<SyntaxTree>(SourcePaths.Length);
+            foreach (var path in SourcePaths)
+            {
+                var text = await File.ReadAllTextAsync(path, TestContext.CurrentContext.CancellationToken);
+                syntaxTrees.Add(CSharpSyntaxTree.ParseText(
+                    SourceText.From(text, System.Text.Encoding.UTF8, SourceHashAlgorithm.Sha256),
+                    effectiveParseOptions, path));
+            }
             var references = (_useNetCoreReferencePack
                     ? _referencePackMajor is { } major ? CreateNetCoreReferencePack(major) : NetCoreReferencePack
                     : DefaultReferences)

@@ -70,7 +70,7 @@ public sealed class AnonymousFunctionReferenceExposureTests
 
     private static async Task<WorkerClaimResult> ResultAsync(string body)
     {
-        using var project = new ShadowTestProject("using SharpProof.Attributes; " + Source(body, true));
+        using var project = await ShadowTestProject.CreateAsync("using SharpProof.Attributes; " + Source(body, true));
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));

@@ -16,12 +16,12 @@ public sealed class BulkFrontendIlWorkBoundaryTests
 {
     [TestCase(8, true)]
     [TestCase(256, true)]
-    public void RealEmittedSumRespectsTheDefaultConstructionWork(int termCount, bool exact)
+    public async Task RealEmittedSumRespectsTheDefaultConstructionWork(int termCount, bool exact)
     {
         var library = "public static class Library { public static int Target(int value) => " +
             string.Join(" + ", Enumerable.Repeat("value", termCount)) + "; }";
         const string source = "public static class Subject { public static int Target(int value) => Library.Target(value); }";
-        using var subject = new MetadataTestSubject(library, source);
+        using var subject = await MetadataTestSubject.CreateAsync(library, source);
         Assert.That(subject.Method.Invoke(null, [1]), Is.EqualTo(termCount));
         Assert.That(subject.RootMethod.Invoke(null, [1]), Is.EqualTo(termCount));
 

@@ -33,7 +33,7 @@ public sealed class NativeMetadataShadowRequiresTests
         System.ArgumentNullException.ThrowIfNull(type);
         var callerType = type == "string" ? "int" : type;
         var argument = type == "string" ? "value == 0 ? null : \"hello\"" : "value";
-        using var subject = new MetadataTestSubject(
+        using var subject = await MetadataTestSubject.CreateAsync(
             $"using SharpProof.Attributes; public static class Library {{ public static int Target([{attribute}] {type} value) => {body}; }}",
             $"public static class Subject {{ public static int Target({callerType} value) => Library.Target({argument}); }}",
             includeSharpProofReference: true);
@@ -73,7 +73,7 @@ public sealed class NativeMetadataShadowRequiresTests
         System.ArgumentNullException.ThrowIfNull(argument);
         System.ArgumentNullException.ThrowIfNull(attribute);
         System.ArgumentNullException.ThrowIfNull(type);
-        using var subject = new MetadataTestSubject(
+        using var subject = await MetadataTestSubject.CreateAsync(
             $"using SharpProof.Attributes; public static class Library {{ public static int Target([{attribute}] {type} value) => 7; }}",
             $"public static class Subject {{ public static int Target(int value) => Library.Target({argument}); }}",
             includeSharpProofReference: true);
@@ -88,11 +88,11 @@ public sealed class NativeMetadataShadowRequiresTests
     [TestCase("return Library.Target(10 / value);", "0", false, 0)]
     [TestCase("if (value == 0) return 7; return Library.Target(value);", "0", true, 0)]
     [TestCase("return Library.Target(value);", "0", false, 1)]
-    public void FaultAndUnreachableCallsPreserveExecutionBarrier(string caller, string input, bool returns, int observations)
+    public async Task FaultAndUnreachableCallsPreserveExecutionBarrier(string caller, string input, bool returns, int observations)
     {
         System.ArgumentNullException.ThrowIfNull(caller);
         System.ArgumentNullException.ThrowIfNull(input);
-        using var subject = new MetadataTestSubject(
+        using var subject = await MetadataTestSubject.CreateAsync(
             "using SharpProof.Attributes; public static class Library { public static int Target([Positive] int value) => 10 / value; }",
             $"public static class Subject {{ public static int Target(int value) {{ {caller} }} }}",
             includeSharpProofReference: true);
@@ -116,9 +116,9 @@ public sealed class NativeMetadataShadowRequiresTests
     }
 
     [Test]
-    public void ArgumentMutationUsesCapturedEarlierValue()
+    public async Task ArgumentMutationUsesCapturedEarlierValue()
     {
-        using var subject = new MetadataTestSubject(
+        using var subject = await MetadataTestSubject.CreateAsync(
             "using SharpProof.Attributes; public static class Library { public static int Target([InRange(1, 1)] int first, int second) => first * 10 + second; }",
             "public static class Subject { public static int Target(int value) => Library.Target(value, value = 2); }",
             includeSharpProofReference: true);
@@ -155,9 +155,9 @@ public sealed class NativeMetadataShadowRequiresTests
     }
 
     [Test]
-    public void MetadataPreparationRequiresCapturedOwnership()
+    public async Task MetadataPreparationRequiresCapturedOwnership()
     {
-        using var subject = new MetadataTestSubject(
+        using var subject = await MetadataTestSubject.CreateAsync(
             "using SharpProof.Attributes; public static class Library { public static int Target([Positive] int value) => value; }",
             "public static class Subject { public static int Target(int value) => Library.Target(value); }",
             includeSharpProofReference: true);

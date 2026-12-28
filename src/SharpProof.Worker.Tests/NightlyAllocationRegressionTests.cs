@@ -24,7 +24,7 @@ public sealed class NightlyAllocationRegressionTests
         Assert.That(prepared.Total.ValidEffectClaimIds, Does.Contain(prepared.EffectClaims.Single().ClaimId));
         Assert.That(prepared.Entry.ClaimIds, Does.Contain(prepared.EffectClaims.Single().ClaimId));
 
-        using var project = new ShadowTestProject(artifact);
+        using var project = await ShadowTestProject.CreateAsync(artifact);
         using var worker = SharpProofWorker.Create(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.Errors, Is.Empty);

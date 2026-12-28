@@ -19,13 +19,13 @@ internal sealed partial class WorkerTests
     {
         ArgumentNullException.ThrowIfNull(metric);
         var scope = metric == "LoopBodyEntries" ? WorkerResourceModels.TaskJoinScope : WorkerResourceModels.TaskSourceAllocationScope;
-        using var project = TestProject.Create("using SharpProof.Attributes; using System.Threading.Tasks; public static class Subject { " +
+        using var project = await TestProject.CreateAsync("using SharpProof.Attributes; using System.Threading.Tasks; public static class Subject { " +
             "[ResourceUpperBound(ResourceMetric." + metric + "," + constant + ",nameof(n)," + coefficient + ")] public static " + (configuredAwait ? "async " : "") +
             "Task Target(int n) => " + (configuredAwait ? "await " : "") + "Task.WhenAll(Task.Run(()=>Child(n)),Task.Run(()=>Child(3)))" +
             (configuredAwait ? ".ConfigureAwait(false)" : "") + "; static void Child(int count) {for(int i=0;i<count;i++){" +
             (metric == "LoopBodyEntries" ? "" : "var data=new int[2];") + "}} }");
         project.UseNetCoreReferencePack(8);
-        var request = project.CreateRequest(cacheEnabled: true);
+        var request = await project.CreateRequestAsync(cacheEnabled: true);
         using var worker = SharpProofWorker.Create(request.Budgets);
         var first = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
         var second = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -108,14 +108,14 @@ internal sealed partial class WorkerTests
     public async Task JoinedTaskLifetimeReachesValidatedCacheAndSarifWithNormalScope(string metric, bool configured)
     {
         ArgumentNullException.ThrowIfNull(metric);
-        using var project = TestProject.Create("using SharpProof.Attributes; using System.Threading.Tasks; public static class Subject { " +
+        using var project = await TestProject.CreateAsync("using SharpProof.Attributes; using System.Threading.Tasks; public static class Subject { " +
             "[ResourceUpperBound(ResourceMetric." + metric + ",1000)] public static " + (configured ? "async " : "") +
             "Task Target(int n) => " + (configured ? "await " : "") + "Task.WhenAll(Task.Run(()=>Child(n)),Task.Run(()=>Child(3)))" +
             (configured ? ".ConfigureAwait(false)" : "") + "; static void Child(int n) {for(int i=0;i<n;i++){}} }");
         project.UseNetCoreReferencePack(8);
         var options = TestCompilation.CreateOptions(Microsoft.CodeAnalysis.OutputKind.DynamicallyLinkedLibrary)
             .WithPlatform(Microsoft.CodeAnalysis.Platform.X64);
-        var request = project.CreateRequest(cacheEnabled: true, compilationOptions: options);
+        var request = await project.CreateRequestAsync(cacheEnabled: true, compilationOptions: options);
         using var worker = SharpProofWorker.Create(request.Budgets);
         var first = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
         var second = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);

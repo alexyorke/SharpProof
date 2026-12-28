@@ -95,7 +95,7 @@ public sealed class CompilerOwnedScalarConstructionBoundaryTests
             Assert.That(callable.Total, Is.Null);
             Assert.That(total, Is.Null);
         }
-        using var project = new ShadowTestProject(artifact, cacheEnabled: false);
+        using var project = await ShadowTestProject.CreateAsync(artifact, cacheEnabled: false);
         artifact = project.Artifact;
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);

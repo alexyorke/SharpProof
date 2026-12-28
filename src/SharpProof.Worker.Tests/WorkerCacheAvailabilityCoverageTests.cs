@@ -9,8 +9,8 @@ internal sealed partial class WorkerTests
     [System.Runtime.Versioning.SupportedOSPlatform("linux")]
     public async Task UnreadableCacheRecomputesWithoutChangingTheVerdict()
     {
-        using var project = TestProject.Create(RefutationSource);
-        var request = project.CreateRequest(cacheEnabled: true);
+        using var project = await TestProject.CreateAsync(RefutationSource);
+        var request = await project.CreateRequestAsync(cacheEnabled: true);
         using var backend = new CountingNativeBackend();
         using var worker = new SharpProofWorker(backend);
         var first = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);

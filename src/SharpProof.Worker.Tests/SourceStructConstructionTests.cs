@@ -55,7 +55,7 @@ public sealed class SourceStructConstructionTests
             "public static class C {\n" +
             "  public static int Good(int n) { Contract.Requires(n > 0); var created = new Pre(n, 1.5); return n; }\n" +
             "  public static int Bad(int n) { var created = new Pre(n, 1.5); return n; }\n}\n";
-        using var project = new ShadowTestProject(source);
+        using var project = await ShadowTestProject.CreateAsync(source);
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
@@ -73,7 +73,7 @@ public sealed class SourceStructConstructionTests
     private static async Task<WorkerClaimResult> ResultAsync(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
-        using var project = new ShadowTestProject(Types + "public static class C { " + member + " }\n");
+        using var project = await ShadowTestProject.CreateAsync(Types + "public static class C { " + member + " }\n");
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));

@@ -102,7 +102,7 @@ internal sealed class Wave8ProtocolEffectWitnessContractMatrixTests
             "effect-argument-read" => "[EffectContract(SharpProofEffect.None)] public static int Target([NonNull] int[] values) { return values.Length; }",
             _ => throw new AssertionException("Unknown frozen native control.")
         };
-        using var project = new ShadowTestProject("using SharpProof.Attributes; public static class Subject { " + member + " }");
+        using var project = await ShadowTestProject.CreateAsync("using SharpProof.Attributes; public static class Subject { " + member + " }");
         using var worker = SharpProofWorker.Create(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         var claim = response.ClaimResults.Single();

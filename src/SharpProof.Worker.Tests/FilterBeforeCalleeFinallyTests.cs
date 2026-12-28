@@ -39,7 +39,7 @@ public sealed class FilterBeforeCalleeFinallyTests
 
     private static async Task<WorkerClaimOutcome> OutcomeAsync(string member)
     {
-        using var project = new ShadowTestProject("using SharpProof.Attributes;\npublic static class C { " + member + " }\n");
+        using var project = await ShadowTestProject.CreateAsync("using SharpProof.Attributes;\npublic static class C { " + member + " }\n");
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete), response.FailureReason.ToString());

@@ -16,9 +16,9 @@ public sealed class CompilerIlStreamFillTests
     private static readonly ImmutableArray<byte> OneByteSource = [10];
 
     [Test]
-    public void GenuineCapturedScalarDependencyStillUsesTheProviderAndBodyMemoization()
+    public async Task GenuineCapturedScalarDependencyStillUsesTheProviderAndBodyMemoization()
     {
-        using var subject = new MetadataTestSubject(
+        using var subject = await MetadataTestSubject.CreateAsync(
             "public static class Library { public static int Target(int value) => value; }",
             "public static class Subject { public static int Target(int value) => Library.Target(value); }");
         var method = (IMethodSymbol)subject.Compilation.GetTypeByMetadataName("Library")!.GetMembers("Target").Single();

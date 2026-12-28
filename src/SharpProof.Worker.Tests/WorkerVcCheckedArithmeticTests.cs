@@ -18,7 +18,7 @@ public sealed class WorkerVcCheckedArithmeticTests
     {
         System.ArgumentNullException.ThrowIfNull(expression);
         System.ArgumentNullException.ThrowIfNull(type);
-        using var project = new ShadowTestProject($$"""
+        using var project = await ShadowTestProject.CreateAsync($$"""
             using SharpProof.Attributes;
             public static class Subject {
                 public static {{type}} Target() {
@@ -112,7 +112,7 @@ public sealed class WorkerVcCheckedArithmeticTests
                 } }
                 """
         };
-        using var project = new ShadowTestProject(source, cacheEnabled: true);
+        using var project = await ShadowTestProject.CreateAsync(source, cacheEnabled: true);
         var total = project.Snapshot.Callables.Single().Total;
         Assert.That(total, Is.Not.Null);
         Assert.That(PassiveCallableVcBuilder.TryBuild(PassiveCallableArtifactAdapter.Enroll(project.Snapshot.Callables.Single())!,
@@ -146,13 +146,13 @@ public sealed class WorkerVcCheckedArithmeticTests
     [Test]
     public async Task UnsafeCheckedClauseAbstainsWhileActualCheckedThrowHasNoNormalReturn()
     {
-        using var unsafeProject = new ShadowTestProject(UnsafeClauseSource);
+        using var unsafeProject = await ShadowTestProject.CreateAsync(UnsafeClauseSource);
         using var unsafeWorker = SharpProofWorker.Create(unsafeProject.Request.Budgets);
         var unsafeResponse = await unsafeWorker.VerifyAsync(unsafeProject.Request, unsafeProject.Snapshot, TestContext.CurrentContext.CancellationToken);
         var unsafeResult = Postcondition(unsafeResponse);
         Assert.That(unsafeResult.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
         Assert.That(unsafeResult.Reason, Is.EqualTo(WorkerClaimReason.PostconditionMayBeUndefined));
-        using var throwingProject = new ShadowTestProject("""
+        using var throwingProject = await ShadowTestProject.CreateAsync("""
             using SharpProof.Attributes;
             public static class Subject { public static int Target(int x) {
                 Contract.Requires(x == int.MaxValue); Contract.Ensures(false); return checked(x + 1);

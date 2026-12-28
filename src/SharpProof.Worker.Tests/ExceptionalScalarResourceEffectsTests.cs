@@ -11,7 +11,7 @@ internal sealed class ExceptionalScalarResourceEffectsTests
     [Test]
     public async Task ExcludingOverflowKeepsTheScalarResultAndEffectFreePath()
     {
-        using var project = new ShadowTestProject("""
+        using var project = await ShadowTestProject.CreateAsync("""
             using System;
             using SharpProof.Attributes;
             public static class Subject {
@@ -38,7 +38,7 @@ internal sealed class ExceptionalScalarResourceEffectsTests
     [Test]
     public async Task AnExceptionalResourceCallbackCanReachAnUnrelatedCatch()
     {
-        using var project = new ShadowTestProject("""
+        using var project = await ShadowTestProject.CreateAsync("""
             using System;
             using SharpProof.Attributes;
             public static class Subject {
@@ -62,7 +62,7 @@ internal sealed class ExceptionalScalarResourceEffectsTests
     public async Task ExceptionalFrameworkEffectsCannotBeBoundedByReadsAllocationAndThrows(bool nullable)
     {
         var body = nullable ? "return value.Value;" : "Contract.Requires(value == int.MinValue); return System.Math.Abs(value);";
-        using var project = new ShadowTestProject("""
+        using var project = await ShadowTestProject.CreateAsync("""
             using SharpProof.Attributes;
             public static class Subject {
                 [EffectContract(SharpProofEffect.ReadsReceiverState | SharpProofEffect.ReadsArgumentState |

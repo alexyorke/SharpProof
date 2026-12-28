@@ -12,9 +12,9 @@ namespace SharpProof.Worker.Test;
 public sealed class CompilerOrdinaryParameterAttributeSelectionTests
 {
     [Test]
-    public void RealBclAllowNullAnnotationDoesNotBecomeAClosedContractOrDiscardTheBody()
+    public async Task RealBclAllowNullAnnotationDoesNotBecomeAClosedContractOrDiscardTheBody()
     {
-        using var subject = new MetadataTestSubject(
+        using var subject = await MetadataTestSubject.CreateAsync(
             "using System.Diagnostics.CodeAnalysis; public static class Library { " +
             "public static int Target([AllowNull] int value) => value; }",
             "public static class Subject { public static int Target(int value) => Library.Target(value); }");

@@ -65,7 +65,7 @@ public sealed class GenericAttributeBindingLongFuzzPilotTests
                 var manifestClaims = artifact.Manifest.Claims.Where(claim =>
                     claim.CallableId.Contains("Target", StringComparison.Ordinal)).ToArray();
                 Assert.That(manifestClaims, Has.Length.EqualTo(1), caseId + " attribute binding\n" + source);
-                using var project = new ShadowTestProject(artifact);
+                using var project = await ShadowTestProject.CreateAsync(artifact);
                 using var worker = SharpProofWorker.Create(project.Request.Budgets);
                 var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
                 Assert.That(response.Errors, Is.Empty, caseId + " Worker errors\n" + source);

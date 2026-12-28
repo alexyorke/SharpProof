@@ -15,9 +15,9 @@ public sealed class MetadataClauseOriginTests
 {
     [TestCase(false)]
     [TestCase(true)]
-    public void RoundtripPreservesPhysicalCallAndImmutableClauseOrigin(bool metadata)
+    public async Task RoundtripPreservesPhysicalCallAndImmutableClauseOrigin(bool metadata)
     {
-        var (body, references, origin) = Create(metadata);
+        var (body, references, origin) = await CreateAsync(metadata);
         var dto = CompilerTotalCallableArtifactCodec.Encode(body)!;
         var json = JsonSerializer.Serialize(dto);
         if (!metadata)
@@ -79,10 +79,10 @@ public sealed class MetadataClauseOriginTests
     [TestCase("remove-row")]
     [TestCase("duplicate-row")]
     [TestCase("wrong-table")]
-    public void CorruptOrDetachedMetadataTransportRejects(string mutation)
+    public async Task CorruptOrDetachedMetadataTransportRejects(string mutation)
     {
         System.ArgumentNullException.ThrowIfNull(mutation);
-        var (body, references, origin) = Create(true);
+        var (body, references, origin) = await CreateAsync(true);
         var dto = CompilerTotalCallableArtifactCodec.Encode(body)!;
         _ = CompilerTotalCallableArtifactCodec.DecodeShadowBodyCore(body.CallableId, dto, TestContext.CurrentContext.CancellationToken, references);
         var row = dto.CallPreconditions.Single();
@@ -138,9 +138,9 @@ public sealed class MetadataClauseOriginTests
 
     [TestCase(false)]
     [TestCase(true)]
-    public void MetadataRequiresExplicitOwnershipContext(bool presentDefault)
+    public async Task MetadataRequiresExplicitOwnershipContext(bool presentDefault)
     {
-        var (body, _, _) = Create(true);
+        var (body, _, _) = await CreateAsync(true);
         var dto = CompilerTotalCallableArtifactCodec.Encode(body)!;
         ImmutableArray<CompilerReferenceSnapshot>? references = presentDefault
             ? default(ImmutableArray<CompilerReferenceSnapshot>)
@@ -152,9 +152,9 @@ public sealed class MetadataClauseOriginTests
     }
 
     [Test]
-    public void MetadataEvidenceDigestRejectsMissingOrigin()
+    public async Task MetadataEvidenceDigestRejectsMissingOrigin()
     {
-        var (_, _, origin) = Create(true);
+        var (_, _, origin) = await CreateAsync(true);
         Assert.That(CompilerTotalCallableArtifactCodec.TryGetMetadataEvidenceDigest(
             origin, out var validDigest), Is.True);
         Assert.That(validDigest, Has.Length.EqualTo(64));
@@ -163,10 +163,10 @@ public sealed class MetadataClauseOriginTests
         Assert.That(invalidDigest, Is.Empty);
     }
 
-    private static (CompilerTotalCallablePreparation Body, ImmutableArray<CompilerReferenceSnapshot> References,
-        CompilerMetadataClauseOrigin Origin) Create(bool metadata)
+    private static async Task<(CompilerTotalCallablePreparation Body, ImmutableArray<CompilerReferenceSnapshot> References,
+        CompilerMetadataClauseOrigin Origin)> CreateAsync(bool metadata)
     {
-        using var subject = new MetadataTestSubject(
+        using var subject = await MetadataTestSubject.CreateAsync(
             "using SharpProof.Attributes; public static class Library { public static int Target([InRange(1, 10)] int value) => value; }",
             "public static class Subject { public static int Target(int value) => Library.Target(value); }",
             includeSharpProofReference: true);
