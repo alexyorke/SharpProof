@@ -78,11 +78,15 @@ internal static partial class CSharpOperationSemantics
         return increment is { IsLifted: false, OperatorMethod: null } && IsIeeeFloatingPoint(increment.Type);
     }
 
-    internal static bool IsFloatingCompound(ICompoundAssignmentOperation compound)
+    internal static bool IsFloatingCompound(ICompoundAssignmentOperation compound, bool allowLifted)
     {
         compound = RepositoryParameterGuard.NotNull(compound, nameof(compound));
-        return compound is { IsLifted: false, OperatorMethod: null } && IsIeeeFloatingPoint(compound.Type) &&
-            IsIeeeFloatingPoint(compound.Target.Type) && !compound.InConversion.IsUserDefined && !compound.OutConversion.IsUserDefined &&
+        // A lifted IEEE operation is also non-throwing. Its result includes
+        // the unknown presence of the nullable value.
+        var result = compound.IsLifted && allowLifted ? CompilerIdentityBridge.GetNullableUnderlyingType(compound.Type) : compound.Type;
+        var target = compound.IsLifted && allowLifted ? CompilerIdentityBridge.GetNullableUnderlyingType(compound.Target.Type) : compound.Target.Type;
+        return compound.OperatorMethod == null && IsIeeeFloatingPoint(result) && IsIeeeFloatingPoint(target) &&
+            !compound.InConversion.IsUserDefined && !compound.OutConversion.IsUserDefined &&
             compound.OperatorKind is BinaryOperatorKind.Add or BinaryOperatorKind.Subtract or BinaryOperatorKind.Multiply or
                 BinaryOperatorKind.Divide or BinaryOperatorKind.Remainder;
     }

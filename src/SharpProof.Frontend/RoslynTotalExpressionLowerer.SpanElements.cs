@@ -86,20 +86,42 @@ internal sealed partial class RoslynTotalExpressionLowerer
     private TotalBodyValue? SpanElement(IOperation operation, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        var implicitTarget = operation switch
+        {
+            ISimpleAssignmentOperation { IsRef: false, Target: IImplicitIndexerReferenceOperation store } => store,
+            ICompoundAssignmentOperation
+            {
+                OperatorKind: BinaryOperatorKind.Or, OperatorMethod: null, IsLifted: false,
+                Target: IImplicitIndexerReferenceOperation update
+            } => update,
+            _ => null
+        };
+        if (implicitTarget is
+            {
+                Type.SpecialType: SpecialType.System_Byte,
+                Argument: IUnaryOperation
+                {
+                    OperatorKind: UnaryOperatorKind.Hat, OperatorMethod: null,
+                    Operand.ConstantValue: { HasValue: true, Value: 1 }
+                },
+                IndexerSymbol: IPropertySymbol { GetMethod: { ReturnsByRef: true } getter }
+            } && CSharpOperationSemantics.IsBoundFrameworkType(getter.ContainingType, "System.Span`1", _context.Compilation ?? implicitTarget.SemanticModel?.Compilation) &&
+            ImplicitIndexerRead(implicitTarget, block, depth) is { } old)
+        { return SpanElementUpdate(operation, getter, old, depth); }
         return operation switch
         {
             IPropertyReferenceOperation element when IsAdmittedSpanElement(element) && IsSpanElementValue(element) =>
                 LowerSpanElement(element, block, depth),
             ISimpleAssignmentOperation { IsRef: false, Target: IPropertyReferenceOperation element } store when
-                IsAdmittedSpanElement(element) => SpanElementStore(store, element, block, depth),
+                IsAdmittedSpanElement(element) => SpanElementUpdate(store, element.Property.GetMethod!, LowerSpanElement(element, block, depth), depth),
             // The capture of this target already ran the getter.
             ISimpleAssignmentOperation { IsRef: false, Target: IFlowCaptureReferenceOperation target } captured when
                 _context.CapturedProperty(target) is { } element && IsAdmittedSpanElement(element) =>
-                SpanElementWrite(captured, element, captured.Value, block, depth),
+                SpanElementWrite(captured, element.Property.GetMethod!, captured.Value, block, depth),
             IIncrementOrDecrementOperation { Target: IPropertyReferenceOperation element } increment when
-                IsAdmittedSpanElement(element) => SpanElementMutation(increment, element, block, depth),
+                IsAdmittedSpanElement(element) => SpanElementUpdate(increment, element.Property.GetMethod!, LowerSpanElement(element, block, depth), depth),
             ICompoundAssignmentOperation { Target: IPropertyReferenceOperation element } compound when
-                IsAdmittedSpanElement(element) => SpanElementMutation(compound, element, block, depth),
+                IsAdmittedSpanElement(element) => SpanElementUpdate(compound, element.Property.GetMethod!, LowerSpanElement(element, block, depth), depth),
             _ => null
         };
     }
@@ -119,35 +141,28 @@ internal sealed partial class RoslynTotalExpressionLowerer
             IrOpaqueCallEffects.Reads | IrOpaqueCallEffects.Throws);
     }
 
-    private TotalBodyValue SpanElementStore(ISimpleAssignmentOperation store, IPropertyReferenceOperation element, IrBlockId block,
-        int depth)
-    {
-        var target = LowerSpanElement(element, block, depth);
-        return target.Classification.IsExact
-            ? SpanElementWrite(store, element, store.Value, target.Continuation, depth)
-            : Approximate(store, target.Continuation, target.Classification.Abstention);
-    }
-
-    private TotalBodyValue SpanElementWrite(IOperation operation, IPropertyReferenceOperation element, IOperation assigned,
+    private TotalBodyValue SpanElementWrite(IOperation operation, IMethodSymbol getter, IOperation assigned,
         IrBlockId block, int depth)
     {
         var value = LowerBodyValue(assigned, block, depth + 1);
         if (!value.Classification.IsExact)
         { return Approximate(operation, value.Continuation, value.Classification.Abstention); }
-        return new(value.Value, WriteSpanElement(operation, element, value.Value, value.Continuation),
+        return new(value.Value, WriteSpanElement(operation, getter, value.Value, value.Continuation),
             FrontendSubsetClassification.Exact);
     }
 
-    private IrBlockId WriteSpanElement(IOperation operation, IPropertyReferenceOperation element, IrTerm value, IrBlockId block)
+    private IrBlockId WriteSpanElement(IOperation operation, IMethodSymbol getter, IrTerm value, IrBlockId block)
     {
-        return EmitOpaqueCall(operation, element.Property.GetMethod!, [value], block, null, IrOpaqueCallEffects.Writes).Continuation;
+        return EmitOpaqueCall(operation, getter, [value], block, null, IrOpaqueCallEffects.Writes).Continuation;
     }
 
-    private TotalBodyValue SpanElementMutation(IOperation operation, IPropertyReferenceOperation element, IrBlockId block, int depth)
+    private TotalBodyValue SpanElementUpdate(IOperation operation, IMethodSymbol getter, TotalBodyValue old, int depth)
     {
-        var old = LowerSpanElement(element, block, depth);
+        old = RepositoryParameterGuard.ValidateInitialized(old, old.Value is null || old.Continuation.IsDefault, nameof(old), "Value must be initialized.");
         if (!old.Classification.IsExact)
         { return Approximate(operation, old.Continuation, old.Classification.Abstention); }
+        if (operation is ISimpleAssignmentOperation store)
+        { return SpanElementWrite(store, getter, store.Value, old.Continuation, depth); }
         TotalBodyValue next;
         if (operation is IIncrementOrDecrementOperation increment)
         { next = ApplyClassifiedRule(operation, IncrementRule(increment, old.Value, old.Continuation), old.Continuation); }
@@ -161,7 +176,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         }
         if (!next.Classification.IsExact)
         { return next; }
-        var written = WriteSpanElement(operation, element, next.Value, next.Continuation);
+        var written = WriteSpanElement(operation, getter, next.Value, next.Continuation);
         return new(operation is IIncrementOrDecrementOperation { IsPostfix: true } ? old.Value : next.Value, written,
             FrontendSubsetClassification.Exact);
     }
