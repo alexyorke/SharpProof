@@ -40,6 +40,8 @@ internal static class DocumentedValidationAnalyzer
         var entries = HttpEntryCatalog.Collect(compilation, cancellationToken);
         var openApi = OpenApiDocumentReader.Find(context.Options.AdditionalFiles, cancellationToken);
         var sidecar = ClaimReviewSidecar.Read(context.Options.AdditionalFiles, cancellationToken);
+        // Lambda handlers are compared only with OpenAPI schemas.
+        var inspectBodies = openApi is not null && !entries.IsEmpty;
         foreach (var tree in compilation.SyntaxTrees)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -55,9 +57,9 @@ internal static class DocumentedValidationAnalyzer
 
             var root = tree.GetRoot(cancellationToken);
             // Only registered lambda handlers can occur inside member bodies.
-            foreach (var node in root.DescendantNodes(entries.IsEmpty
-                         ? static current => current is CompilationUnitSyntax or BaseNamespaceDeclarationSyntax or TypeDeclarationSyntax
-                         : null))
+            foreach (var node in root.DescendantNodes(inspectBodies
+                         ? null
+                         : static current => current is CompilationUnitSyntax or BaseNamespaceDeclarationSyntax or TypeDeclarationSyntax))
             {
                 switch (node)
                 {
@@ -122,6 +124,14 @@ internal static class DocumentedValidationAnalyzer
                         break;
 
                     case PropertyDeclarationSyntax declaration:
+                        // With no review entries only a Range can produce a diagnostic.
+                        // Overrides and partial properties can acquire it elsewhere.
+                        if (sidecar.IsEmpty && declaration.AttributeLists.Count == 0 &&
+                            !declaration.Modifiers.Any(SyntaxKind.OverrideKeyword) &&
+                            !declaration.Modifiers.Any(SyntaxKind.PartialKeyword))
+                        {
+                            continue;
+                        }
                         if (model.GetDeclaredSymbol(declaration, cancellationToken) is IPropertySymbol property &&
                             !SuppressedProperty(property, session, cancellationToken))
                         {
@@ -129,7 +139,7 @@ internal static class DocumentedValidationAnalyzer
                         }
                         break;
 
-                    case AnonymousFunctionExpressionSyntax lambda when !entries.IsEmpty:
+                    case AnonymousFunctionExpressionSyntax lambda when openApi is not null:
                         if (model.GetSymbolInfo(lambda, cancellationToken).Symbol is IMethodSymbol { MethodKind: MethodKind.AnonymousFunction } handler &&
                             entries.TryGetValue(handler, out var lambdaRoutes) &&
                             !Suppressed(handler, session, cancellationToken))
@@ -228,15 +238,10 @@ internal static class DocumentedValidationAnalyzer
         Compilation compilation,
         IMethodSymbol handler,
         ImmutableArray<HttpEntryRoute> routes,
-        OpenApiDocument? openApi,
+        OpenApiDocument openApi,
         Action<Diagnostic> report,
         CancellationToken cancellationToken)
     {
-        if (openApi is null)
-        {
-            return;
-        }
-
         var guards = RuntimeGuardReader.Read(compilation, handler, cancellationToken);
         var annotated = HttpEntryCatalog.DataAnnotationsEnforced(compilation, handler);
         foreach (var parameter in handler.Parameters)
@@ -277,12 +282,12 @@ internal static class DocumentedValidationAnalyzer
         ClaimReviewSidecar sidecar,
         Action<Diagnostic> report)
     {
-        var claims = ImmutableDictionary.CreateBuilder<string, ImmutableArray<DocumentedClaim>>(StringComparer.Ordinal);
         if (sidecar.IsEmpty)
         {
-            return claims.ToImmutable();
+            return ImmutableDictionary<string, ImmutableArray<DocumentedClaim>>.Empty;
         }
 
+        var claims = ImmutableDictionary.CreateBuilder<string, ImmutableArray<DocumentedClaim>>(StringComparer.Ordinal);
         foreach (var parameter in method.Parameters)
         {
             if (parameter.RefKind != RefKind.None ||
@@ -375,10 +380,12 @@ internal static class DocumentedValidationAnalyzer
         Action<Diagnostic> report,
         CancellationToken cancellationToken)
     {
-        var declared = new DeclaredValidationReader(compilation, method, resolution);
+        // Declarations are used only to compare reviewed claims. SP0063 and
+        // OpenAPI still need runtime evidence when there are no claims.
+        var declared = claims.IsEmpty ? null : new DeclaredValidationReader(compilation, method, resolution);
         var guards = RuntimeGuardReader.Read(compilation, method, cancellationToken);
         var isEntry = !routes.IsEmpty;
-        var annotated = HttpEntryCatalog.DataAnnotationsEnforced(compilation, method);
+        var annotated = isEntry && HttpEntryCatalog.DataAnnotationsEnforced(compilation, method);
         foreach (var parameter in method.Parameters)
         {
             if (parameter.RefKind != RefKind.None)
@@ -389,7 +396,6 @@ internal static class DocumentedValidationAnalyzer
             var parameterClaims = claims.TryGetValue(parameter.Name, out var found)
                 ? found
                 : ImmutableArray<DocumentedClaim>.Empty;
-            var declaredFacts = declared.ForParameter(parameter);
             var runtime = guards.TryGetValue(parameter, out var guard) ? guard : DeclaredValidation.None;
             var location = FirstLocation(parameter.Locations);
             if (isEntry)
@@ -403,9 +409,10 @@ internal static class DocumentedValidationAnalyzer
                 var evidence = runtime
                     .And(annotated ? HttpEntryCatalog.DeclaredFrameworkValidation(parameter) : DeclaredValidation.None)
                     .And(HttpEntryCatalog.IsRequestBound(parameter) ? RequiredFact : DeclaredValidation.None);
-                var declaredBounds = !declaredFacts.Unknown && (declaredFacts.Lower is not null || declaredFacts.Upper is not null);
                 if (!parameterClaims.IsEmpty)
                 {
+                    var declaredFacts = declared!.ForParameter(parameter);
+                    var declaredBounds = !declaredFacts.Unknown && (declaredFacts.Lower is not null || declaredFacts.Upper is not null);
                     CompareClaims(
                         $"Parameter '{parameter.Name}'",
                         parameter.Type,
@@ -435,7 +442,7 @@ internal static class DocumentedValidationAnalyzer
                         $"Parameter '{parameter.Name}'",
                         parameter.Type,
                         parameterClaims,
-                        declaredFacts.And(runtime),
+                        declared!.ForParameter(parameter).And(runtime),
                         location,
                         report,
                         ParameterReasons);
@@ -456,7 +463,7 @@ internal static class DocumentedValidationAnalyzer
                 $"The return value of '{method.Name}'",
                 method.ReturnType,
                 returnClaims,
-                declared.ForReturn(),
+                declared!.ForReturn(),
                 FirstLocation(method.Locations),
                 report,
                 ReturnReasons);

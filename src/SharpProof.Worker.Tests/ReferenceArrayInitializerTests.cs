@@ -34,6 +34,8 @@ public sealed class ReferenceArrayInitializerTests
     [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == 1); var a = new (int, int)[] { (x, x) }; return a.Length; }")]
     [TestCase("public static int M(int? n) { Contract.Ensures(Contract.Result<int>() == 2); var a = new int?[] { n, null }; return a.Length; }")]
     [TestCase("public static int M(int n) { Contract.Requires(n > -1000 && n < 1000); Contract.Ensures(Contract.Result<int>() == n + 2); var i = n; int?[] a = [i++, null, i++]; return i; }")]
+    [TestCase("public static System.Collections.IEnumerable M(byte[] row) { Contract.Ensures(Contract.Result<System.Collections.IEnumerable>() != null); return new[] { row }; }")]
+    [TestCase("public static System.Collections.IEnumerable M(byte[] row, System.Collections.IEnumerable prior) { Contract.Ensures(Contract.Result<System.Collections.IEnumerable>() != prior); return new[] { row }; }")]
     public async Task AClaimThatDoesNotDependOnTheElementsIsProven(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -66,6 +68,8 @@ public sealed class ReferenceArrayInitializerTests
     [TestCase("[ZeroAllocations] public static int M<T>(T t) { var a = new T[] { t }; return 1; }")]
     [TestCase("[ZeroAllocations] public static int M(int? n) { var a = new int?[] { n, null }; return a.Length; }")]
     [TestCase("public static bool M(int? n) { Contract.Ensures(Contract.Result<bool>()); var a = new int?[] { n, null }; return a[0] == n; }")]
+    [TestCase("[ZeroAllocations] public static System.Collections.IEnumerable M(byte[] row) => new[] { row };")]
+    [TestCase("[DoesNotThrow] public static System.Collections.IEnumerable M(int i) => new[] { new byte[1 / i] };")]
     public async Task TheStoresProveNothingAboutWhatTheyReadWriteOrRun(string member)
     {
         ArgumentNullException.ThrowIfNull(member);

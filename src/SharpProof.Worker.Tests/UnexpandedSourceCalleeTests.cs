@@ -855,13 +855,15 @@ public sealed class UnexpandedSourceCalleeTests
     }
 
     [TestCase("int keep = 4; JsonSerializer.Deserialize<int>(ref reader); return keep == 4;", "Proven")]
+    [TestCase("int keep = 4; JsonNode.Parse(ref reader); return keep == 4;", "Proven")]
+    [TestCase("long before = reader.BytesConsumed; JsonNode.Parse(ref reader); return reader.BytesConsumed == before;", "Unknown")]
     [TestCase("long before = reader.BytesConsumed; JsonSerializer.Deserialize<int>(ref reader); return reader.BytesConsumed == before;", "Unknown")]
     [TestCase("long before = reader.BytesConsumed; try { JsonDocument.ParseValue(ref reader); } catch { return reader.BytesConsumed == before; } return true;", "Unknown")]
     public async Task JsonReadersForgetPriorStateOnBothExits(string body, string outcome)
     {
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(outcome);
-        var claim = await VerifyAsync("using System.Text.Json; public class Box { public bool Target(ref Utf8JsonReader reader) { " +
+        var claim = await VerifyAsync("using System.Text.Json; using System.Text.Json.Nodes; public class Box { public bool Target(ref Utf8JsonReader reader) { " +
             "Contract.Ensures(Contract.Result<bool>()); " + body + " } }");
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }

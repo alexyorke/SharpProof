@@ -508,6 +508,24 @@ public sealed class DocumentedValidationRuntimeTests
     }
 
     [Test]
+    public async Task AnOverrideWithoutAttributesStillReportsInheritedRangeWithoutASidecar()
+    {
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(AspNetStubs + """
+
+            public class Base<T> {
+                [System.ComponentModel.DataAnnotations.Range(10, 500)]
+                public virtual T Limit { get; set; }
+            }
+            public sealed class Request : Base<int> {
+                public override int Limit { get; set; }
+                public int Unannotated { get; set; }
+            }
+            """, mode: null, [UndocumentedRule]);
+        AnalyzerTestHost.AssertIds(diagnostics, [UndocumentedRule]);
+        AnalyzerTestHost.AssertMessageContains(diagnostics[0], "Property 'Limit'");
+    }
+
+    [Test]
     public async Task UndocumentedPropertyRangeIsReportedAsInfo()
     {
         var diagnostics = await Analyze(AspNetStubs + """
