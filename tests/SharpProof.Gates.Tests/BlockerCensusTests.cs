@@ -12,7 +12,8 @@ public sealed class BlockerCensusTests
 {
     private static readonly string[] ExactRow = ["(lowers exactly)"];
     private static readonly string[] UnsupportedTreeRow = ["UnsupportedCallable: expression tree"];
-    private static readonly string[] StaticPropertyRow = ["UnsupportedOperationKind: property source class static"];
+    private static readonly string[] StaticFieldRow = ["UnsupportedOperationKind: field source class static [type initializer: static member initializers]"];
+    private static readonly string[] StaticPropertyRow = ["UnsupportedOperationKind: property source class static [type initializer: static member initializers]"];
     private static readonly string[] EntryKinds =
         ["accessor", "constructor", "conversion", "expression indexer", "expression property", "lambda", "local function", "operator"];
     private static readonly string[] NonMethodRows =
@@ -1246,6 +1247,52 @@ public sealed class BlockerCensusTests
             """);
         var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
         Assert.That(labels, Is.EqualTo(StaticPropertyRow), string.Join(" ; ", labels));
+    }
+
+    [Test]
+    public void RefusedFieldNamesTheInitializer()
+    {
+        var (compilation, declaration) = Compile(
+            "public static class D { public static int Seed = System.Environment.ProcessorCount; } public class C { public static int M() => D.Seed; }",
+            LanguageVersion.Preview);
+        Assert.That(BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken),
+            Is.EqualTo(StaticFieldRow));
+    }
+
+    // These members now lower exactly. Check their descriptions independently so
+    // a reason used for reporting an abstention never creates a new blocker.
+    [TestCase("public static class D { public static int Seed; static D() { System.Console.WriteLine(); } }",
+        "public static int M() => D.Seed;",
+        "field source class static [type initializer: static constructor]")]
+    [TestCase("", "private static int s = System.Environment.ProcessorCount; public static int M() => s;",
+        "field source class static [type initializer: static member initializers, own type]")]
+    [TestCase("", "private static volatile int s; public static int M() => s;",
+        "field source class static [volatile]")]
+    [TestCase("", "private readonly System.Threading.Lock gate = new(); private int n; public void M() { lock (gate) { n++; } }",
+        "field source class [lock statement on System.Threading.Lock]")]
+    [TestCase("public class D { private static int s = System.Environment.ProcessorCount; public int X => 1; }",
+        "public static int M(D d) => d.X;",
+        "property source class [type initializer: static member initializers]")]
+    [TestCase("public partial class D { private int x; public partial int X { get; } public partial int X => x + 1; }",
+        "public static int M(D d) => d.X;",
+        "property source class [partial]")]
+    [TestCase("public readonly ref struct D { public D(int x) { X = x; } public int X { get; } }",
+        "public static int M(D d) => d.X;",
+        "property source struct [auto-property not read as its field, ref struct, readonly getter]")]
+    [TestCase("public class D { public D(params object[] values) { } }",
+        "public static D M() => new D(1, 2);",
+        "new source class [params argument]")]
+    public void DescribingAMemberPreservesExactLowering(string other, string member, string label)
+    {
+        ArgumentNullException.ThrowIfNull(other);
+        ArgumentNullException.ThrowIfNull(member);
+        var (compilation, declaration) = Compile(other + " public class C { " + member + " }", LanguageVersion.Preview);
+        var token = TestContext.CurrentContext.CancellationToken;
+        var model = compilation.GetSemanticModel(declaration.SyntaxTree);
+        var operation = declaration.DescendantNodes().Select(node => model.GetOperation(node, token))
+            .First(static op => op?.Kind is OperationKind.FieldReference or OperationKind.PropertyReference or OperationKind.ObjectCreation);
+        Assert.That(BlockerCensus.Describe(operation!, compilation, token), Is.EqualTo(label));
+        Assert.That(BlockerCensus.Blockers(compilation, declaration, token), Is.EqualTo(ExactRow));
     }
 
     // A [ThreadStatic] field holds its value per thread, so the initializer's
