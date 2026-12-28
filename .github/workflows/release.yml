@@ -1,0 +1,122 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  release-packages:
+    name: Build, cross-compile 11-RID Z3, pack, and verify release packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      SHARPPROOF_CONTAINER: "1"
+      SHARPPROOF_REPO_ROOT: ${{ github.workspace }}
+      SHARPPROOF_NATIVE_ROOT: /opt/sharpproof/native
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: |
+            8.0.x
+            9.0.321
+            10.0.x
+
+      - name: Install native cross-compilation prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake ninja-build python3 xz-utils jq unzip curl
+          sudo install -Dm644 tests/Shared/container-contract.json /etc/sharpproof/container-contract.json
+
+      - name: Prepare Linux and macOS pinned Z3 payloads
+        run: |
+          sudo mkdir -p /opt/sharpproof/native
+          sudo chown -R "$(id -u):$(id -g)" /opt/sharpproof/native
+          pwsh -NoLogo -NoProfile -File eng/container/Prepare-NativePayload.ps1 \
+            -CatalogPath src/SharpProof.Host/toolchain.json \
+            -DestinationRoot /opt/sharpproof/native
+
+      - name: Cross-compile Windows, Alpine/musl, and FreeBSD Z3 payloads
+        run: |
+          set -euo pipefail
+          pins=src/SharpProof.Host/toolchain.json
+          sudo mkdir -p /archives /output /opt/sharpproof-windows-cross /opt/sharpproof-musl-cross /opt/sharpproof-freebsd-cross
+          sudo chown -R "$(id -u):$(id -g)" /archives /output /opt/sharpproof-windows-cross /opt/sharpproof-musl-cross /opt/sharpproof-freebsd-cross
+
+          curl -fsSL --retry 3 "$(jq -r .z3.windowsCrossBuild.sourceUrl "$pins")" -o /archives/z3-4.12.2.tar.gz
+          curl -fsSL --retry 3 "$(jq -r .z3.windowsCrossBuild.compilerUrl "$pins")" -o /archives/llvm-mingw-20261006-ucrt-ubuntu-22.04-x86_64.tar.xz
+          curl -fsSL --retry 3 "$(jq -r .z3.muslCrossBuild.compilerUrl "$pins")" -o /archives/zig-linux-x86_64-0.13.0.tar.xz
+          curl -fsSL --retry 3 "$(jq -r .z3.freebsdCrossBuild.amd64SysrootUrl "$pins")" -o /archives/freebsd-14.4-amd64-base.txz
+          curl -fsSL --retry 3 "$(jq -r .z3.freebsdCrossBuild.arm64SysrootUrl "$pins")" -o /archives/freebsd-14.4-arm64-base.txz
+
+          bash eng/container/windows-native/build.sh
+          for rid in win-x64 win-arm64 win-x86; do
+            install -Dm644 "/output/$rid/libz3.dll" "/opt/sharpproof/native/z3/4.12.2/$rid/libz3.dll"
+          done
+          rm -rf /output/*
+
+          bash eng/container/musl-native/build.sh
+          for rid in linux-musl-x64 linux-musl-arm64; do
+            install -Dm644 "/output/$rid/libz3.so" "/opt/sharpproof/native/z3/4.12.2/$rid/libz3.so"
+          done
+          rm -rf /output/*
+
+          bash eng/container/freebsd-native/build.sh
+          for rid in freebsd-x64 freebsd-arm64; do
+            install -Dm644 "/output/$rid/libz3.so" "/opt/sharpproof/native/z3/4.12.2/$rid/libz3.so"
+          done
+
+      - name: Build solution with portable embedded PDBs and SourceLink
+        run: |
+          dotnet build SharpProof.slnx -c Release \
+            -p:ContinuousIntegrationBuild=true \
+            -p:RepositoryCommit="${{ github.sha }}"
+
+      - name: Pack full 11-RID NuGet and symbol packages
+        run: |
+          set -euo pipefail
+          pkg_dir="${{ runner.temp }}/release-packages"
+          mkdir -p "$pkg_dir"
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            version="${GITHUB_REF_NAME#v}"
+          else
+            version="0.0.0-release.${GITHUB_RUN_ID}"
+          fi
+          dotnet pack src/SharpProof.Attributes/SharpProof.Attributes.csproj -c Release --no-build \
+            -p:Version="$version" \
+            -p:RepositoryCommit="${{ github.sha }}" \
+            -o "$pkg_dir"
+          dotnet pack src/SharpProof.Verifier/SharpProof.Verifier.csproj -c Release --no-build \
+            -p:SharpProofPackageVersion="$version" \
+            -p:RepositoryCommit="${{ github.sha }}" \
+            -p:SharpProofNativeRoot="/opt/sharpproof/native" \
+            -o "$pkg_dir"
+          dotnet pack src/SharpProof.Package/SharpProof.Package.csproj -c Release --no-build \
+            -p:SharpProofPackageVersion="$version" \
+            -p:RepositoryCommit="${{ github.sha }}" \
+            -o "$pkg_dir"
+          ls -lh "$pkg_dir"
+
+      - name: Verify full 11-RID packages and embedded SourceLink .snupkg symbols
+        env:
+          SHARPPROOF_PACKAGE_SOURCE: ${{ runner.temp }}/release-packages
+        run: |
+          dotnet test src/SharpProof.Package.IntegrationTests -c Release --no-build
+
+      - name: Upload release NuGet and symbol packages
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nuget-packages-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/release-packages/*.nupkg
+            ${{ runner.temp }}/release-packages/*.snupkg
+          if-no-files-found: error
