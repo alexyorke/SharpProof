@@ -152,6 +152,8 @@ internal sealed partial class RoslynTotalProgramLowerer
         var frameworkRef = method.IsStatic && !invocation.IsVirtual &&
             (immutable || CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Threading.Interlocked", _context.Compilation) ||
                 CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Threading.Volatile", _context.Compilation) ||
+                method.Name is "VolatileRead" or "VolatileWrite" &&
+                CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Threading.Thread", _context.Compilation) ||
                 method is { Name: "EnsureInitialized", Arity: 1 } &&
                 CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Threading.LazyInitializer", _context.Compilation) ||
                 !invocation.IsImplicit && method is { Name: "Enter" or "TryEnter", ReturnsVoid: true, Parameters.Length: >= 2 } &&
