@@ -99,329 +99,127 @@ internal sealed partial class RoslynTotalProgramLowerer
         if (invocation.TargetMethod.DeclaringSyntaxReferences.IsEmpty && _calls?.PrepareIl(invocation.TargetMethod) is { } body &&
             (!_expressions.AllowOpaqueCalls || TotalIlStack.TryValidate(body, _calls.Spend, out _)))
         { return InlineMetadataCall(invocation, body, block, depth); }
-        if (InlineFrameworkReferenceCall(invocation, block, depth) is { } framework)
-        { return framework; }
+        if (InlineMetadataReferenceCall(invocation, block, depth) is { } metadata)
+        { return metadata; }
         if (ExactVirtualTarget(invocation.TargetMethod, invocation.Instance, baseCall: !invocation.IsVirtual) is { } exact)
         { return InlineSourceMember(invocation, exact, invocation.Instance, invocation.Arguments, block, depth, exactTarget: true); }
         return InlineSourceMember(invocation, invocation.TargetMethod, invocation.Instance, invocation.Arguments, block, depth);
     }
 
-    // A method of the framework that takes writable arguments and keeps none
-    // of their addresses runs as an unknown call: it may throw and change
-    // memory and shared references, its result is unknown, and every variable
-    // it was given is forgotten before either exit. Two kinds qualify: a
-    // static framework method that reads and writes variables passed by
-    // `ref`, and any method whose writable parameters are
-    // all `out`, when the plain out retry cannot take the call because it is
-    // inside a protected region or passes the root's own `ref` or `out`
-    // parameter. The argument rules are those of a source call that takes
-    // writable arguments, and a framework ref call may also take a mutable static
-    // field that the root body may store into. A readonly JsonElement method
-    // has an opaque value receiver and follows the same output rules as a
-    // class method.
-    // Preconditions are bound only to a metadata method
-    // without by-reference parameters, so these methods have none; should one
-    // ever be bound, the call stays refused rather than dropping it.
-    private TotalBodyValue? InlineFrameworkReferenceCall(IInvocationOperation invocation, IrBlockId block, int depth)
+    // After body expansion, use the signature to decide whether an unknown
+    // metadata call can account for all of the caller's storage. No result,
+    // completion, purity or absence of writes follows from this decision.
+    private TotalBodyValue? InlineMetadataReferenceCall(IInvocationOperation invocation, IrBlockId block, int depth)
     {
         invocation = RepositoryParameterGuard.NotNull(invocation, nameof(invocation));
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         var method = invocation.TargetMethod;
-        var brotli = IsBrotliEncoderCall(method);
-        var sequenceRead = IsReadOnlySequenceCall(method) || IsSequenceEncodingCall(method);
-        var readerCall = IsSequenceReaderCall(method);
-        var jsonReader = IsJsonReaderCall(method);
-        var memoryWrite = IsMemoryWrite(method);
-        var timestampFormat = IsTimestampFormat(method);
         if (!_expressions.AllowOpaqueCalls || _calls == null || !method.DeclaringSyntaxReferences.IsEmpty || method is not
             {
                 MethodKind: MethodKind.Ordinary, ReturnsByRef: false, ReturnsByRefReadonly: false
-            } ||
-            method.ReturnType.IsRefLikeType || !timestampFormat &&
-            !readerCall && !jsonReader && !sequenceRead && !IsBinaryPrimitiveRead(method) && !IsUtf8NumberParser(method) &&
-            !IsUtf8Formatter(method) && !IsBase64Codec(method) && !brotli &&
-            !IsHexDecoder(method) &&
-            !IsSpanNumberParser(method) && !IsDateOnlyParser(method) && !IsDateTimeParser(method) &&
-            !IsDateTimeOffsetParser(method) && !IsEnumSpanParser(method) && !memoryWrite && !IsBase64Conversion(method) &&
-            method.Parameters.Any(static parameter =>
-                parameter.Type.IsRefLikeType || parameter.Type is ITypeParameterSymbol { AllowsRefLikeType: true }) &&
-            !IsTextConverter(method) ||
-            invocation.Instance is { } receiver && receiver.Type is not { IsReferenceType: true } && !brotli &&
-                !(method.IsReadOnly && SymbolEqualityComparer.Default.Equals(receiver.Type, method.ContainingType) &&
-                  (CSharpOperationSemantics.IsBoundFrameworkType(receiver.Type, "System.Text.Json.JsonElement", _context.Compilation) ||
-                   IsSequenceReaderPeek(method) || timestampFormat)) ||
-            invocation.Instance == null != method.IsStatic)
+            } || method.IsVararg || IsPotentiallyRefLike(method.ReturnType) ||
+            !method.Parameters.Any(static parameter => parameter.RefKind != RefKind.None) ||
+            (invocation.Instance == null) != method.IsStatic)
         { return null; }
-        // The sequence is a readonly input. The call may change the underlying
-        // buffers, but it cannot replace the caller's sequence variable.
-        if (sequenceRead)
+
+        // A mutable struct receiver is another output. Only expose storage
+        // we can identify, and never treat a stack-only cursor as an ordinary struct.
+        IrVarId? mutatedReceiver = null;
+        if (invocation.Instance is { } receiver && receiver.Type is not { IsReferenceType: true })
+        {
+            if (!SymbolEqualityComparer.Default.Equals(receiver.Type, method.ContainingType) ||
+                IsPotentiallyRefLike(method.ContainingType) && !(method.IsReadOnly &&
+                    CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Buffers.SequenceReader`1", _context.Compilation)))
+            { return null; }
+            if (!method.IsReadOnly)
+            {
+                if (!_expressions.TryReferenceArgumentStorage(receiver, out var storage))
+                { return null; }
+                mutatedReceiver = storage;
+            }
+        }
+
+        // The sequence variable cannot be replaced, but its buffers can change.
+        if (IsReadOnlySequenceCall(method))
         {
             return _expressions.MetadataCallee?.Invoke(method) == null
                 ? _expressions.LowerDispatchedReferenceCall(invocation, [], block, depth) : null;
         }
-        if (brotli && invocation.Instance is { } encoder)
-        {
-            if (!SymbolEqualityComparer.Default.Equals(_context.Target, _calls.Root) ||
-                !_expressions.TryReferenceArgumentStorage(encoder, out var storage) ||
-                _expressions.MetadataCallee?.Invoke(method) != null ||
-                ReferenceArguments(invocation.Arguments, new HashSet<int>(), allowOpaqueStorage: true) is not { } outputs)
-            { return null; }
-            return _expressions.LowerDispatchedReferenceCall(invocation, CombineExposedOutputs(outputs, null, storage), block, depth);
-        }
+
+        var outOnly = method.Parameters.All(static parameter => parameter.RefKind is RefKind.None or RefKind.Out);
         var immutable = CSharpOperationSemantics.IsBoundImmutableType(method.ContainingType,
             "System.Collections.Immutable.ImmutableInterlocked", _context.Compilation);
-        var frameworkRef = method.IsStatic && !invocation.IsVirtual &&
-            (readerCall || jsonReader || memoryWrite || immutable ||
-                CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Threading.Interlocked", _context.Compilation) ||
-                CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Threading.Volatile", _context.Compilation) ||
-                method.Name is "VolatileRead" or "VolatileWrite" &&
-                CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Threading.Thread", _context.Compilation) ||
-                method is { Name: "EnsureInitialized", Arity: 1 } &&
-                CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Threading.LazyInitializer", _context.Compilation) ||
-                !invocation.IsImplicit && method is { Name: "Enter" or "TryEnter", ReturnsVoid: true, Parameters.Length: >= 2 } &&
-                method.Parameters[method.Parameters.Length - 1] is { RefKind: RefKind.Ref, Type.SpecialType: SpecialType.System_Boolean } &&
-                CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Threading.Monitor", _context.Compilation));
-        if (!frameworkRef && !(method.Parameters.Any(static parameter => parameter.RefKind == RefKind.Out) &&
-            method.Parameters.All(static parameter => parameter.RefKind is RefKind.None or RefKind.Out)))
+        if (outOnly)
+        {
+            // An ordinary output cannot retain a managed pointer. A span
+            // passed by value can expose its backing memory, never the span
+            // variable. Reject other stack-only inputs and all stack-only outputs.
+            if (!SymbolEqualityComparer.Default.Equals(_context.Target, _calls.Root) ||
+                mutatedReceiver == null && OutsideProtectedRegions() && ReferenceArguments(invocation.Arguments) != null ||
+                !method.Parameters.All(IsOrdinaryOutputOrInput))
+            { return null; }
+        }
+        else if (!SupportsWritableReferences(method, invocation, immutable))
         { return null; }
-        // The plain out retry already lowers a call outside every protected
-        // region whose out arguments are isolated variables or discards. A
-        // callee that is inlined keeps the plain retry: a call it cannot lower
-        // there runs as an unknown call, where lowering it further can stop at
-        // a later call that no retry recovers.
-        if (!frameworkRef && (!SymbolEqualityComparer.Default.Equals(_context.Target, _calls.Root) ||
-            OutsideProtectedRegions() && ReferenceArguments(invocation.Arguments) != null))
-        { return null; }
+
         return _expressions.MetadataCallee?.Invoke(method) == null &&
             ReferenceArguments(invocation.Arguments, new HashSet<int>(), allowOpaqueStorage: true, includeReadOnly: true,
-                allowStaticStorage: frameworkRef, allowImmutableArrayStorage: immutable) is { } references
-            ? _expressions.LowerDispatchedReferenceCall(invocation, references, block, depth) : null;
+                allowStaticStorage: !outOnly, allowImmutableArrayStorage: immutable, allowHeapOutputs: outOnly) is { } references
+            ? _expressions.LowerDispatchedReferenceCall(invocation,
+                mutatedReceiver == null ? references : CombineExposedOutputs(references, null, mutatedReceiver), block, depth) : null;
     }
 
-    // The reader is the only ref-like input. Its position and current token
-    // may change before either exit, so keep the full by-reference effects.
-    private bool IsJsonReaderCall(IMethodSymbol method)
+    private static bool IsPotentiallyRefLike(ITypeSymbol type)
     {
-        return method is { IsStatic: true, Parameters.Length: >= 1 } &&
-            method.Parameters[0] is { RefKind: RefKind.Ref, Type.IsRefLikeType: true } reader &&
+        return type.IsRefLikeType || type is ITypeParameterSymbol { AllowsRefLikeType: true };
+    }
+
+    private bool IsOrdinaryOutputOrInput(IParameterSymbol parameter)
+    {
+        return !IsPotentiallyRefLike(parameter.Type) ||
+            parameter.RefKind == RefKind.None &&
+            (CSharpOperationSemantics.IsBoundFrameworkType(parameter.Type, "System.Span`1", _context.Compilation) ||
+                CSharpOperationSemantics.IsBoundFrameworkType(parameter.Type, "System.ReadOnlySpan`1", _context.Compilation));
+    }
+
+    // A scoped reference cannot escape the call. For older unscoped
+    // signatures keep the existing framework boundaries for address lifetimes.
+    private bool SupportsWritableReferences(IMethodSymbol method, IInvocationOperation invocation, bool immutable)
+    {
+        if (!method.IsStatic || invocation.IsVirtual)
+        { return false; }
+        if (method.Parameters.All(static parameter => !IsPotentiallyRefLike(parameter.Type) &&
+            (parameter.RefKind == RefKind.None || parameter.ScopedKind == ScopedKind.ScopedRef)))
+        { return true; }
+        if (method.Parameters.Any(static parameter => IsPotentiallyRefLike(parameter.Type)))
+        { return IsReaderCall(method) || IsMemoryWrite(method); }
+
+        return immutable ||
+            CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Threading.Interlocked", _context.Compilation) ||
+            CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Threading.Volatile", _context.Compilation) ||
+            CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Threading.Thread", _context.Compilation) ||
+            CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Threading.LazyInitializer", _context.Compilation) ||
+            !invocation.IsImplicit && method.ReturnsVoid && method.Parameters.Length >= 2 &&
+                method.Parameters[method.Parameters.Length - 1] is { RefKind: RefKind.Ref, Type.SpecialType: SpecialType.System_Boolean } &&
+                CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Threading.Monitor", _context.Compilation);
+    }
+
+    // The cursor is the only stack-only argument. Expose both it and
+    // any outputs to the call on normal and exceptional exits.
+    private bool IsReaderCall(IMethodSymbol method)
+    {
+        if (method.Parameters[0] is not { RefKind: RefKind.Ref, Type.IsRefLikeType: true } reader ||
+            !method.Parameters.Skip(1).All(static parameter => parameter.RefKind is RefKind.None or RefKind.Out &&
+                !IsPotentiallyRefLike(parameter.Type)))
+        { return false; }
+
+        return CSharpOperationSemantics.IsBoundFrameworkType(reader.Type, "System.Buffers.SequenceReader`1", _context.Compilation) &&
+            CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Buffers.SequenceReaderExtensions", _context.Compilation) ||
             CSharpOperationSemantics.IsBoundFrameworkType(reader.Type, "System.Text.Json.Utf8JsonReader", _context.Compilation) &&
-            (method.Name == "Deserialize" &&
-                CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Text.Json.JsonSerializer", _context.Compilation) ||
-                method.Name == "Parse" &&
+            (CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Text.Json.JsonSerializer", _context.Compilation) ||
                 CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Text.Json.Nodes.JsonNode", _context.Compilation) ||
-                method.Name is "ParseValue" or "TryParseValue" &&
-                (CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Text.Json.JsonDocument", _context.Compilation) ||
-                    CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Text.Json.JsonElement", _context.Compilation)));
-    }
-
-    // DateTime parsing takes a character span by value and, for the exact
-    // overloads, a format span or a vector of format strings.
-    private bool IsDateTimeParser(IMethodSymbol method)
-    {
-        if (method is not
-            {
-                IsStatic: true, Arity: 0, ReturnType.SpecialType: SpecialType.System_Boolean,
-                ContainingType.SpecialType: SpecialType.System_DateTime
-            } || method is not ({ Name: "TryParse", Parameters.Length: 4 } or { Name: "TryParseExact", Parameters.Length: 5 }) ||
-            method.Parameters[0] is not { RefKind: RefKind.None, Type: INamedTypeSymbol { Arity: 1 } span } ||
-            span.TypeArguments[0].SpecialType != SpecialType.System_Char ||
-            !CSharpOperationSemantics.IsBoundFrameworkType(span, "System.ReadOnlySpan`1", _context.Compilation))
-        { return false; }
-        var providerOrdinal = method.Parameters.Length - 3;
-        return (providerOrdinal == 1 || method.Parameters[1] is { RefKind: RefKind.None } format &&
-                (SymbolEqualityComparer.Default.Equals(format.Type, span) ||
-                 format.Type is IArrayTypeSymbol { IsSZArray: true, ElementType.SpecialType: SpecialType.System_String })) &&
-            method.Parameters[providerOrdinal] is { RefKind: RefKind.None } provider &&
-            CSharpOperationSemantics.IsBoundFrameworkType(provider.Type, "System.IFormatProvider", _context.Compilation) &&
-            method.Parameters[providerOrdinal + 1] is { RefKind: RefKind.None } styles &&
-            CSharpOperationSemantics.IsBoundFrameworkType(styles.Type, "System.Globalization.DateTimeStyles", _context.Compilation) &&
-            method.Parameters[providerOrdinal + 2] is { RefKind: RefKind.Out, Type.SpecialType: SpecialType.System_DateTime };
-    }
-
-    // The exact-date parser takes both the input and its format by value.
-    // The output is a DateOnly value and cannot retain either span.
-    private bool IsDateOnlyParser(IMethodSymbol method)
-    {
-        return method is
-        {
-            Name: "TryParseExact", IsStatic: true, Arity: 0, ReturnType.SpecialType: SpecialType.System_Boolean,
-            Parameters.Length: 5
-        } && CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.DateOnly", _context.Compilation) &&
-            method.Parameters[0] is { RefKind: RefKind.None, Type: INamedTypeSymbol { Arity: 1 } span } &&
-            span.TypeArguments[0].SpecialType == SpecialType.System_Char &&
-            CSharpOperationSemantics.IsBoundFrameworkType(span, "System.ReadOnlySpan`1", _context.Compilation) &&
-            method.Parameters[1] is { RefKind: RefKind.None } format &&
-            SymbolEqualityComparer.Default.Equals(format.Type, span) &&
-            method.Parameters[2] is { RefKind: RefKind.None } provider &&
-            CSharpOperationSemantics.IsBoundFrameworkType(provider.Type, "System.IFormatProvider", _context.Compilation) &&
-            method.Parameters[3] is { RefKind: RefKind.None } styles &&
-            CSharpOperationSemantics.IsBoundFrameworkType(styles.Type, "System.Globalization.DateTimeStyles", _context.Compilation) &&
-            method.Parameters[4] is { RefKind: RefKind.Out } result &&
-            SymbolEqualityComparer.Default.Equals(result.Type, method.ContainingType);
-    }
-
-    // A virtual conversion can change the receiver and destination. The
-    // two counts and the completion flag cannot carry a reference to either span.
-    private bool IsTextConverter(IMethodSymbol method)
-    {
-        if (method is not { Name: "Convert", IsStatic: false, IsVirtual: true, ReturnsVoid: true, Arity: 0, Parameters.Length: 6 } ||
-            method.Parameters[0] is not { RefKind: RefKind.None, Type: INamedTypeSymbol { Arity: 1 } input } ||
-            method.Parameters[1] is not { RefKind: RefKind.None, Type: INamedTypeSymbol { Arity: 1 } output } ||
-            !CSharpOperationSemantics.IsBoundFrameworkType(input, "System.ReadOnlySpan`1", _context.Compilation) ||
-            !CSharpOperationSemantics.IsBoundFrameworkType(output, "System.Span`1", _context.Compilation) ||
-            method.Parameters[2] is not { RefKind: RefKind.None, Type.SpecialType: SpecialType.System_Boolean } ||
-            method.Parameters[3] is not { RefKind: RefKind.Out, Type.SpecialType: SpecialType.System_Int32 } ||
-            method.Parameters[4] is not { RefKind: RefKind.Out, Type.SpecialType: SpecialType.System_Int32 } ||
-            method.Parameters[5] is not { RefKind: RefKind.Out, Type.SpecialType: SpecialType.System_Boolean })
-        { return false; }
-        var source = input.TypeArguments[0].SpecialType;
-        var destination = output.TypeArguments[0].SpecialType;
-        return source == SpecialType.System_Char && destination == SpecialType.System_Byte &&
-            CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Text.Encoder", _context.Compilation) ||
-            source == SpecialType.System_Byte && destination == SpecialType.System_Char &&
-            CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Text.Decoder", _context.Compilation);
-    }
-
-    // Enum.TryParse reads its span by value. A concrete enum or a type
-    // parameter constrained to enum values cannot retain the input span.
-    private bool IsEnumSpanParser(IMethodSymbol method)
-    {
-        if (method is not
-            {
-                Name: "TryParse", IsStatic: true, Arity: 1, ReturnType.SpecialType: SpecialType.System_Boolean,
-                ContainingType.SpecialType: SpecialType.System_Enum, Parameters.Length: 2 or 3
-            } || method.Parameters[0] is not { RefKind: RefKind.None, Type: INamedTypeSymbol { Arity: 1 } span } ||
-            span.TypeArguments[0].SpecialType != SpecialType.System_Char ||
-            !CSharpOperationSemantics.IsBoundFrameworkType(span, "System.ReadOnlySpan`1", _context.Compilation))
-        { return false; }
-        var type = method.TypeArguments[0];
-        var output = method.Parameters[method.Parameters.Length - 1];
-        return (type.TypeKind == TypeKind.Enum ||
-                type is ITypeParameterSymbol { HasValueTypeConstraint: true } parameter &&
-                parameter.ConstraintTypes.Any(static constraint => constraint.SpecialType == SpecialType.System_Enum)) &&
-            (method.Parameters.Length == 2 || method.Parameters[1] is { RefKind: RefKind.None, Type.SpecialType: SpecialType.System_Boolean }) &&
-            output.RefKind == RefKind.Out && SymbolEqualityComparer.Default.Equals(output.Type, type);
-    }
-
-    // The four-argument DateTimeOffset parser reads its span by value and
-    // returns only a Boolean and the parsed value.
-    private bool IsDateTimeOffsetParser(IMethodSymbol method)
-    {
-        return method is
-        {
-            Name: "TryParse", IsStatic: true, Arity: 0, ReturnType.SpecialType: SpecialType.System_Boolean,
-            Parameters.Length: 4
-        } && CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.DateTimeOffset", _context.Compilation) &&
-            method.Parameters[0] is { RefKind: RefKind.None, Type: INamedTypeSymbol { Arity: 1 } span } &&
-            span.TypeArguments[0].SpecialType == SpecialType.System_Char &&
-            CSharpOperationSemantics.IsBoundFrameworkType(span, "System.ReadOnlySpan`1", _context.Compilation) &&
-            method.Parameters[1] is { RefKind: RefKind.None } provider &&
-            CSharpOperationSemantics.IsBoundFrameworkType(provider.Type, "System.IFormatProvider", _context.Compilation) &&
-            method.Parameters[2] is { RefKind: RefKind.None } styles &&
-            CSharpOperationSemantics.IsBoundFrameworkType(styles.Type, "System.Globalization.DateTimeStyles", _context.Compilation) &&
-            method.Parameters[3] is { RefKind: RefKind.Out } result &&
-            SymbolEqualityComparer.Default.Equals(result.Type, method.ContainingType);
-    }
-
-    // The primitive's TryParse accepts a character span by value, optional
-    // formatting inputs and one output of the same primitive type.
-    private bool IsSpanNumberParser(IMethodSymbol method)
-    {
-        if (method is not
-            {
-                Name: "TryParse", IsStatic: true, Arity: 0, ReturnType.SpecialType: SpecialType.System_Boolean,
-                Parameters.Length: >= 2 and <= 4
-            } || !IsNumber(method.ContainingType.SpecialType) ||
-            method.Parameters[0] is not { RefKind: RefKind.None, Type: INamedTypeSymbol { Arity: 1 } span } ||
-            span.TypeArguments[0].SpecialType != SpecialType.System_Char ||
-            !CSharpOperationSemantics.IsBoundFrameworkType(span, "System.ReadOnlySpan`1", _context.Compilation))
-        { return false; }
-        var output = method.Parameters[method.Parameters.Length - 1];
-        return output.RefKind == RefKind.Out && SymbolEqualityComparer.Default.Equals(output.Type, method.ContainingType) &&
-            (method.Parameters.Length == 2 ||
-             method.Parameters[method.Parameters.Length - 2] is { RefKind: RefKind.None } provider &&
-             CSharpOperationSemantics.IsBoundFrameworkType(provider.Type, "System.IFormatProvider", _context.Compilation) &&
-             (method.Parameters.Length == 3 || method.Parameters[1].RefKind == RefKind.None &&
-              CSharpOperationSemantics.IsBoundFrameworkType(method.Parameters[1].Type, "System.Globalization.NumberStyles", _context.Compilation)));
-    }
-
-    private static bool IsNumber(SpecialType type)
-    {
-        return type is SpecialType.System_SByte or SpecialType.System_Byte or
-            SpecialType.System_Int16 or SpecialType.System_UInt16 or
-            SpecialType.System_Int32 or SpecialType.System_UInt32 or
-            SpecialType.System_Int64 or SpecialType.System_UInt64 or
-            SpecialType.System_Single or SpecialType.System_Double or SpecialType.System_Decimal;
-    }
-
-    // The readonly timestamp may write to the destination and report a count.
-    // A custom provider can run user code, so the call still has unknown effects.
-    private bool IsTimestampFormat(IMethodSymbol method)
-    {
-        return method is
-        {
-            Name: "TryFormat", IsStatic: false, IsReadOnly: true, Arity: 0,
-            ReturnType.SpecialType: SpecialType.System_Boolean, Parameters.Length: 4
-        } && (CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.DateTime", _context.Compilation) ||
-            CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.DateTimeOffset", _context.Compilation)) &&
-            method.Parameters[0] is { RefKind: RefKind.None, Type: INamedTypeSymbol { Arity: 1 } span } &&
-            span.TypeArguments[0].SpecialType is SpecialType.System_Char or SpecialType.System_Byte &&
-            CSharpOperationSemantics.IsBoundFrameworkType(span, "System.Span`1", _context.Compilation) &&
-            method.Parameters[1] is { RefKind: RefKind.Out, Type.SpecialType: SpecialType.System_Int32 } &&
-            method.Parameters[2] is { RefKind: RefKind.None, Type: INamedTypeSymbol { Arity: 1 } format } &&
-            format.TypeArguments[0].SpecialType == SpecialType.System_Char &&
-            CSharpOperationSemantics.IsBoundFrameworkType(format, "System.ReadOnlySpan`1", _context.Compilation) &&
-            method.Parameters[3] is { RefKind: RefKind.None } provider &&
-            CSharpOperationSemantics.IsBoundFrameworkType(provider.Type, "System.IFormatProvider", _context.Compilation);
-    }
-
-    private bool IsSequenceReaderPeek(IMethodSymbol method)
-    {
-        return method is
-        {
-            Name: "TryPeek", Arity: 0, ReturnType.SpecialType: SpecialType.System_Boolean,
-            ContainingType.Arity: 1, Parameters.Length: 1
-        } && method.ContainingType.TypeArguments[0].SpecialType == SpecialType.System_Byte &&
-            CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Buffers.SequenceReader`1", _context.Compilation) &&
-            method.Parameters[0] is { RefKind: RefKind.Out, Type.SpecialType: SpecialType.System_Byte };
-    }
-
-    // The endian readers take the writable cursor and one signed output.
-    // Both may change before either exit, including inside a handler.
-    private bool IsSequenceReaderCall(IMethodSymbol method)
-    {
-        return method is
-        {
-            Name: "TryReadBigEndian" or "TryReadLittleEndian", IsStatic: true, Arity: 0,
-            ReturnType.SpecialType: SpecialType.System_Boolean, Parameters.Length: 2
-        } && method.Parameters[0] is { RefKind: RefKind.Ref, Type: INamedTypeSymbol { Arity: 1 } reader } &&
-            reader.TypeArguments[0].SpecialType == SpecialType.System_Byte &&
-            CSharpOperationSemantics.IsBoundFrameworkType(reader, "System.Buffers.SequenceReader`1", _context.Compilation) &&
-            CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Buffers.SequenceReaderExtensions", _context.Compilation) &&
-            method.Parameters[1] is
-            {
-                RefKind: RefKind.Out,
-                Type.SpecialType: SpecialType.System_Int16 or SpecialType.System_Int32 or SpecialType.System_Int64
-            };
-    }
-
-    // The decoder may write through its byte span. The output count and
-    // Boolean return cannot retain either the input or the destination.
-    private bool IsBase64Conversion(IMethodSymbol method)
-    {
-        return method is
-        {
-            IsStatic: true, Arity: 0, ReturnType.SpecialType: SpecialType.System_Boolean, Parameters.Length: 3
-        } && CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Convert", _context.Compilation) &&
-            method.Parameters[0] is { RefKind: RefKind.None } input &&
-            (method.Name == "TryFromBase64String" && input.Type.SpecialType == SpecialType.System_String ||
-             method.Name == "TryFromBase64Chars" && input.Type is INamedTypeSymbol { Arity: 1 } chars &&
-             chars.TypeArguments[0].SpecialType == SpecialType.System_Char &&
-             CSharpOperationSemantics.IsBoundFrameworkType(chars, "System.ReadOnlySpan`1", _context.Compilation)) &&
-            method.Parameters[1] is { RefKind: RefKind.None, Type: INamedTypeSymbol { Arity: 1 } bytes } &&
-            bytes.TypeArguments[0].SpecialType == SpecialType.System_Byte &&
-            CSharpOperationSemantics.IsBoundFrameworkType(bytes, "System.Span`1", _context.Compilation) &&
-            method.Parameters[2] is { RefKind: RefKind.Out, Type.SpecialType: SpecialType.System_Int32 };
+                CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Text.Json.JsonDocument", _context.Compilation) ||
+                CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Text.Json.JsonElement", _context.Compilation));
     }
 
     // The input is an unmanaged value, passed by reference. The write can
@@ -431,7 +229,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         return method is
         {
             IsStatic: true, Arity: 1, Parameters.Length: 2
-        } && method is ({ Name: "Write", ReturnsVoid: true } or { Name: "TryWrite", ReturnType.SpecialType: SpecialType.System_Boolean }) &&
+        } && (method.ReturnsVoid || method.ReturnType.SpecialType == SpecialType.System_Boolean) &&
             CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Runtime.InteropServices.MemoryMarshal", _context.Compilation) &&
             method.Parameters[0] is { RefKind: RefKind.None, Type: INamedTypeSymbol { Arity: 1 } span } &&
             span.TypeArguments[0].SpecialType == SpecialType.System_Byte &&
@@ -441,134 +239,18 @@ internal sealed partial class RoslynTotalProgramLowerer
             SymbolEqualityComparer.Default.Equals(value, method.TypeArguments[0]);
     }
 
-    // Encoding extensions take the sequence by readonly reference after the
-    // encoding. A span or writer destination may be modified on either exit.
-    private bool IsSequenceEncodingCall(IMethodSymbol method)
-    {
-        return method is { IsStatic: true, Arity: 0, Name: "GetString" or "GetBytes" or "GetChars", Parameters.Length: 2 or 3 } &&
-            method.Parameters[0] is { RefKind: RefKind.None } encoding &&
-            method.Parameters[1] is { RefKind: RefKind.In, Type: INamedTypeSymbol { Arity: 1 } sequence } &&
-            sequence.TypeArguments[0].SpecialType is SpecialType.System_Byte or SpecialType.System_Char &&
-            CSharpOperationSemantics.IsFrameworkEncodingExtensions(method.ContainingType) &&
-            CSharpOperationSemantics.IsBoundFrameworkType(encoding.Type, "System.Text.Encoding", _context.Compilation) &&
-            CSharpOperationSemantics.IsBoundFrameworkType(sequence, "System.Buffers.ReadOnlySequence`1", _context.Compilation) &&
-            (method.Parameters.Length == 2 ||
-                method.Parameters[2] is { RefKind: RefKind.None, Type: INamedTypeSymbol destination } &&
-                (CSharpOperationSemantics.IsBoundFrameworkType(destination, "System.Span`1", _context.Compilation) ||
-                    CSharpOperationSemantics.IsBoundFrameworkType(destination, "System.Buffers.IBufferWriter`1", _context.Compilation)));
-    }
-
-    // The decoder writes through its byte span and reports the source
-    // and destination counts separately on return.
-    private bool IsHexDecoder(IMethodSymbol method)
-    {
-        return method is { Name: "FromHexString", IsStatic: true, Arity: 0, Parameters.Length: 4 } &&
-            CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Convert", _context.Compilation) &&
-            CSharpOperationSemantics.IsBoundFrameworkType(method.ReturnType, "System.Buffers.OperationStatus", _context.Compilation) &&
-            method.Parameters[0] is { RefKind: RefKind.None, Type: INamedTypeSymbol { Arity: 1 } source } &&
-            source.TypeArguments[0].SpecialType is SpecialType.System_Byte or SpecialType.System_Char &&
-            CSharpOperationSemantics.IsBoundFrameworkType(source, "System.ReadOnlySpan`1", _context.Compilation) &&
-            method.Parameters[1] is { RefKind: RefKind.None, Type: INamedTypeSymbol { Arity: 1 } bytes } &&
-            bytes.TypeArguments[0].SpecialType == SpecialType.System_Byte &&
-            CSharpOperationSemantics.IsBoundFrameworkType(bytes, "System.Span`1", _context.Compilation) &&
-            method.Parameters[2] is { RefKind: RefKind.Out, Type.SpecialType: SpecialType.System_Int32 } &&
-            method.Parameters[3] is { RefKind: RefKind.Out, Type.SpecialType: SpecialType.System_Int32 };
-    }
-
+    // The two framework extension containers accept an in-sequence and
+    // by-value arguments. Treat the sequence as an input even when the
+    // receiver is an expression rather than an addressable variable.
     private bool IsReadOnlySequenceCall(IMethodSymbol method)
     {
-        return method is { IsStatic: true, Arity: 1, Parameters.Length: >= 1 } &&
-            method.Parameters[0] is { RefKind: RefKind.In, Type: INamedTypeSymbol { Arity: 1 } sequence } &&
-            CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Buffers.BuffersExtensions", _context.Compilation) &&
-            CSharpOperationSemantics.IsBoundFrameworkType(sequence, "System.Buffers.ReadOnlySequence`1", _context.Compilation) &&
-            (method is { Name: "ToArray", Parameters.Length: 1, ReturnType: IArrayTypeSymbol } ||
-                method is { Name: "PositionOf", Parameters.Length: 2 } &&
-                method.Parameters[1] is { RefKind: RefKind.None, Type.IsRefLikeType: false } ||
-                method is { Name: "CopyTo", ReturnsVoid: true, Parameters.Length: 2 } &&
-                method.Parameters[1] is { RefKind: RefKind.None, Type: INamedTypeSymbol span } &&
-                CSharpOperationSemantics.IsBoundFrameworkType(span, "System.Span`1", _context.Compilation));
-    }
-
-    // Both spans are passed by value. The instance overloads may advance
-    // the encoder, so their receiver is also an output on either exit.
-    private bool IsBrotliEncoderCall(IMethodSymbol method)
-    {
-        return method is { Name: "TryCompress" or "Compress" or "Flush", Arity: 0 } &&
-            CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.IO.Compression.BrotliEncoder", _context.Compilation) &&
-            method.Parameters.All(p => p is { RefKind: RefKind.Out, Type.SpecialType: SpecialType.System_Int32 } ||
-                p.RefKind == RefKind.None && (p.Type.SpecialType is SpecialType.System_Boolean or SpecialType.System_Int32 ||
-                    p.Type is INamedTypeSymbol { Arity: 1 } span &&
-                    span.TypeArguments[0].SpecialType == SpecialType.System_Byte &&
-                    (CSharpOperationSemantics.IsBoundFrameworkType(span, "System.Span`1", _context.Compilation) ||
-                        CSharpOperationSemantics.IsBoundFrameworkType(span, "System.ReadOnlySpan`1", _context.Compilation))));
-    }
-
-    // The codec may write to a destination span or the input buffer itself.
-    // Its counts are ordinary out variables, including on partial progress.
-    private bool IsBase64Codec(IMethodSymbol method)
-    {
-        return method is { IsStatic: true, Arity: 0 } &&
-            (CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Buffers.Text.Base64", _context.Compilation) ||
-                CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Buffers.Text.Base64Url", _context.Compilation)) &&
-            method.Parameters.Any(static p => p.RefKind == RefKind.Out) &&
-            method.Parameters.All(p => p is { RefKind: RefKind.Out, Type.SpecialType: SpecialType.System_Int32 } ||
-                p.RefKind == RefKind.None && (p.Type.SpecialType is SpecialType.System_Boolean or SpecialType.System_Int32 ||
-                    p.Type is INamedTypeSymbol { Arity: 1 } span &&
-                    span.TypeArguments[0].SpecialType is SpecialType.System_Byte or SpecialType.System_Char &&
-                    (CSharpOperationSemantics.IsBoundFrameworkType(span, "System.Span`1", _context.Compilation) ||
-                        CSharpOperationSemantics.IsBoundFrameworkType(span, "System.ReadOnlySpan`1", _context.Compilation))));
-    }
-
-    // The formatter can write through the span but cannot retain it in
-    // either the Boolean return or the integer byte count.
-    private bool IsUtf8Formatter(IMethodSymbol method)
-    {
-        return method is
-        {
-            Name: "TryFormat", IsStatic: true, Arity: 0, ReturnType.SpecialType: SpecialType.System_Boolean,
-            Parameters.Length: 4
-        } && method.Parameters[0] is { RefKind: RefKind.None, Type.IsRefLikeType: false } &&
-            method.Parameters[1] is { RefKind: RefKind.None, Type: INamedTypeSymbol { Arity: 1 } span } &&
-            span.TypeArguments[0].SpecialType == SpecialType.System_Byte &&
-            method.Parameters[2] is { RefKind: RefKind.Out, Type.SpecialType: SpecialType.System_Int32 } &&
-            method.Parameters[3] is { RefKind: RefKind.None } format &&
-            CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Buffers.Text.Utf8Formatter", _context.Compilation) &&
-            CSharpOperationSemantics.IsBoundFrameworkType(span, "System.Span`1", _context.Compilation) &&
-            CSharpOperationSemantics.IsBoundFrameworkType(format.Type, "System.Buffers.StandardFormat", _context.Compilation);
-    }
-
-    // The numeric parser reads a byte span by value and can return only a
-    // Boolean, a number and a count. Neither output can retain the span.
-    private bool IsUtf8NumberParser(IMethodSymbol method)
-    {
-        return method is
-        {
-            Name: "TryParse", IsStatic: true, Arity: 0, ReturnType.SpecialType: SpecialType.System_Boolean,
-            Parameters.Length: 4
-        } && method.Parameters[0] is { RefKind: RefKind.None, Type: INamedTypeSymbol { Arity: 1 } span } &&
-            span.TypeArguments[0].SpecialType == SpecialType.System_Byte &&
-            method.Parameters[1].RefKind == RefKind.Out && IsNumber(method.Parameters[1].Type.SpecialType) &&
-            method.Parameters[2] is { RefKind: RefKind.Out, Type.SpecialType: SpecialType.System_Int32 } &&
-            method.Parameters[3] is { RefKind: RefKind.None, Type.SpecialType: SpecialType.System_Char } &&
-            CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Buffers.Text.Utf8Parser", _context.Compilation) &&
-            CSharpOperationSemantics.IsBoundFrameworkType(span, "System.ReadOnlySpan`1", _context.Compilation);
-    }
-
-    // The span is a by-value input to this reader. It cannot escape through
-    // the Boolean return or the integer output. Keep the same unknown effects
-    // and invalidate the output before either exit, including inside a handler.
-    private bool IsBinaryPrimitiveRead(IMethodSymbol method)
-    {
-        return method is
-        {
-            Name: "TryReadInt32BigEndian" or "TryReadInt32LittleEndian",
-            IsStatic: true, Arity: 0, ReturnType.SpecialType: SpecialType.System_Boolean,
-            Parameters.Length: 2
-        } && method.Parameters[0] is { RefKind: RefKind.None, Type: INamedTypeSymbol { Arity: 1 } span } &&
-            span.TypeArguments[0].SpecialType == SpecialType.System_Byte &&
-            method.Parameters[1] is { RefKind: RefKind.Out, Type.SpecialType: SpecialType.System_Int32 } &&
-            CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Buffers.Binary.BinaryPrimitives", _context.Compilation) &&
-            CSharpOperationSemantics.IsBoundFrameworkType(span, "System.ReadOnlySpan`1", _context.Compilation);
+        return method.IsStatic &&
+            (CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Buffers.BuffersExtensions", _context.Compilation) ||
+                CSharpOperationSemantics.IsFrameworkEncodingExtensions(method.ContainingType)) &&
+            method.Parameters.All(parameter => parameter.RefKind == RefKind.None
+                ? IsOrdinaryOutputOrInput(parameter)
+                : parameter.RefKind == RefKind.In &&
+                    CSharpOperationSemantics.IsBoundFrameworkType(parameter.Type, "System.Buffers.ReadOnlySequence`1", _context.Compilation));
     }
 
     // A constructor body whose `this` is only an unobserved receiver: every
@@ -1385,7 +1067,8 @@ internal sealed partial class RoslynTotalProgramLowerer
         // An async callee whose task is not awaited runs detached from it.
         var detached = !awaited && method.IsAsync;
         var shared = new HashSet<int>();
-        var references = ReferenceArguments(callArguments, shared, allowOpaqueStorage: _expressions.AllowOpaqueCalls);
+        var references = ReferenceArguments(callArguments, shared, allowOpaqueStorage: _expressions.AllowOpaqueCalls,
+            allowHeapOutputs: _expressions.AllowOpaqueCalls && method.MethodKind == MethodKind.Ordinary && !method.DeclaringSyntaxReferences.IsEmpty);
         var protectedOutputs = references != null && !OutsideProtectedRegions();
         var readOnly = ReadOnlyArguments(callArguments, references, shared);
         var protectedInputs = readOnly != null && !OutsideProtectedRegions();
@@ -1682,18 +1365,12 @@ internal sealed partial class RoslynTotalProgramLowerer
             var parameter = argument.Parameter!;
             // Taking a heap address evaluates the receiver and index
             // now. A fault prevents all later arguments from running.
-            if (referencesHeap && parameter.RefKind == RefKind.Ref &&
-                argument.Value is IArrayElementReferenceOperation or
-                    IFieldReferenceOperation { Instance: ILocalReferenceOperation or IParameterReferenceOperation })
+            if (referencesHeap && parameter.RefKind is RefKind.Ref or RefKind.Out &&
+                _expressions.HeapArgumentAddress(argument.Value, block, depth + 1) is { } address)
             {
-                var address = argument.Value is IArrayElementReferenceOperation access
-                    ? _expressions.ElementAddress(access, block, depth + 1)
-                    : _expressions.LowerBodyValue(((IFieldReferenceOperation)argument.Value).Instance!, block, depth + 1);
                 if (!address.Classification.IsExact)
                 { return address; }
-                block = argument.Value is IFieldReferenceOperation field
-                    ? _expressions.CheckReceiver(field, address.Value, address.Continuation)
-                    : address.Continuation;
+                block = address.Continuation;
             }
             // An out argument's value is never read: the callee assigns it
             // first. A ref argument passes the variable itself, so its value
@@ -2168,7 +1845,8 @@ internal sealed partial class RoslynTotalProgramLowerer
     // the root's own body, on every path out of the call. It is not
     // written back.
     private ImmutableArray<(int Ordinal, IrVarId? Local)>? ReferenceArguments(ImmutableArray<IArgumentOperation> arguments, HashSet<int>? shared,
-        bool allowOpaqueStorage = false, bool includeReadOnly = false, bool allowStaticStorage = false, bool allowImmutableArrayStorage = false)
+        bool allowOpaqueStorage = false, bool includeReadOnly = false, bool allowStaticStorage = false, bool allowImmutableArrayStorage = false,
+        bool allowHeapOutputs = false)
     {
         RepositoryParameterGuard.RequireInitialized(arguments.IsDefault, nameof(arguments), "Array must be initialized.");
         // Built only for the arguments found: most calls have none.
@@ -2189,10 +1867,10 @@ internal sealed partial class RoslynTotalProgramLowerer
                 (references ??= ImmutableArray.CreateBuilder<(int Ordinal, IrVarId? Local)>()).Add((parameter.Ordinal, null));
                 continue;
             }
-            if (allowOpaqueStorage && parameter.RefKind == RefKind.Out &&
-                argument.Parent is IInvocationOperation { TargetMethod: { Name: "TryParse", IsStatic: true, Arity: 0 } parser } &&
-                IsNumber(parser.ContainingType.SpecialType) && CSharpOperationSemantics.IsScalar(parameter.Type) &&
-                SymbolEqualityComparer.Default.Equals(parameter.Type, parser.ContainingType) &&
+            // These scalar locations have no reference covariance check.
+            // Evaluate their address at the argument and forget heap contents
+            // on both exits, just as for other exposed storage.
+            if (allowHeapOutputs && parameter.RefKind == RefKind.Out && CSharpOperationSemantics.IsScalar(parameter.Type) &&
                 SymbolEqualityComparer.Default.Equals(_context.Target, _calls?.Root) &&
                 (value is IArrayElementReferenceOperation { ArrayReference.Type: IArrayTypeSymbol { IsSZArray: true } } element &&
                     CSharpOperationSemantics.IsModeledElementAccess(element) ||
