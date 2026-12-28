@@ -867,6 +867,19 @@ public sealed class UnexpandedSourceCalleeTests
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
+    [TestCase("int keep = 4; Encoding.UTF8.GetString(source.Slice(2)); return keep == 4;", "Proven")]
+    [TestCase("data[0] = 'a'; Encoding.UTF8.GetChars(source, data); return data[0] == 'a';", "Unknown")]
+    [TestCase("data[0] = 'a'; try { Encoding.UTF8.GetChars(source, data); } catch { return data[0] == 'a'; } return true;", "Unknown")]
+    public async Task SequenceEncodingRetainsDestinationEffects(string body, string outcome)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(outcome);
+        var claim = await VerifyAsync("using System.Buffers; using System.Text; public class Box { " +
+            "public bool Target(ReadOnlySequence<byte> source, char[] data) { " +
+            "Contract.Ensures(Contract.Result<bool>()); " + body + " } }");
+        Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
+    }
+
     [TestCase("int keep = 4; JsonSerializer.Deserialize<int>(ref reader); return keep == 4;", "Proven")]
     [TestCase("int keep = 4; JsonNode.Parse(ref reader); return keep == 4;", "Proven")]
     [TestCase("long before = reader.BytesConsumed; JsonNode.Parse(ref reader); return reader.BytesConsumed == before;", "Unknown")]

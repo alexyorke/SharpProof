@@ -77,7 +77,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         { return vector && IsCoalescingArrayElement(element.Type); }
         var underlying = CompilerIdentityBridge.GetNullableUnderlyingType(element.Type);
         return element.Syntax.Parent?.RawKind == (int)Microsoft.CodeAnalysis.CSharp.SyntaxKind.SimpleAssignmentExpression &&
-            (vector && element.Type?.SpecialType == SpecialType.System_String ||
+            (vector && element.Type?.SpecialType is SpecialType.System_String or SpecialType.System_Byte or SpecialType.System_Int32 ||
                 CSharpOperationSemantics.IsScalar(underlying) || CSharpOperationSemantics.IsFloatingPoint(underlying));
     }
 
@@ -648,14 +648,18 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 when _expressions.IsImplicitThis(thisCapture.Value) && _mergedCaptures?.Contains(thisCapture.Id) != true:
                 _context.RecordThisCapture(thisCapture.Id);
                 return block;
-            // A branching store holds the original array and all indices. A
-            // coalescing store reads the location immediately. A simple
-            // assignment checks it only after the right-hand side runs.
+            // Hold the original array and all indices across branches. Compound
+            // and coalescing stores read the location before the right-hand side.
             case IFlowCaptureOperation { Value: IArrayElementReferenceOperation element } arrayCapture
-                when _expressions.AllowOpaqueCalls && IsRootBody() && _context.IsStoreTargetCapture(arrayCapture.Id) &&
-                IsBranchingArrayStore(element) && CSharpOperationSemantics.IsModeledElementAccess(element):
+                when _expressions.AllowOpaqueCalls && IsRootBody() &&
+                (element.ArrayReference.Type is IArrayTypeSymbol { IsSZArray: true } && element.Indices.Length == 1 &&
+                    element.Type?.SpecialType == SpecialType.System_Byte &&
+                    element.Syntax.Parent?.RawKind == (int)Microsoft.CodeAnalysis.CSharp.SyntaxKind.OrAssignmentExpression ||
+                    _context.IsStoreTargetCapture(arrayCapture.Id) && IsBranchingArrayStore(element)) &&
+                CSharpOperationSemantics.IsModeledElementAccess(element):
                 {
-                    var location = _expressions.PinArrayElementTarget(element, block);
+                    var location = _expressions.PinArrayElementTarget(element, block,
+                        readOriginal: element.Syntax.Parent?.RawKind == (int)Microsoft.CodeAnalysis.CSharp.SyntaxKind.OrAssignmentExpression);
                     if (!location.Classification.IsExact)
                     {
                         Abstain(new(_context.Site(element), location.Classification.Abstention));

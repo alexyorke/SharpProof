@@ -189,7 +189,8 @@ public sealed class PatternChildAdmissionCoverageTests
     [TestCase("bool Target(string s) => s is [.. var rest] && rest.Length == 1;")]
     [TestCase("bool Target(string s) => s is [> 'a' and var first, ..] && first == 'z';")]
     [TestCase("bool Target(string s) => s is ['a', .. var rest] matched && matched.Length > 0 && rest.Length > 0;")]
-    [TestCase("bool Target(char[] s) => s is [var first, ..] && first == 'a';")]
+    [TestCase("bool Target(char[] s) => s is [var first, .. var rest] && first == 'a' && rest.Length > 0;")]
+    [TestCase("bool Target(char[] s) => s is ['a' and var first, ..] && first == 'a';")]
     public void StringListPatternAdmissionExcludesBindingsAndOtherReceivers(string member)
     {
         using var subject = TypedProgramSubject.Create(member);
@@ -258,6 +259,11 @@ public sealed class PatternChildAdmissionCoverageTests
     [TestCase("[>= 'a' and <= 'z', ..]")]
     [TestCase("[.., char.MaxValue]")]
     [TestCase("[.., (char)0xd800]")]
+    [TestCase("[var first, ..] && first == 'a'")]
+    [TestCase("[.., char last] && last == char.MaxValue")]
+    [TestCase("[var first, .., var last] && first < last")]
+    [TestCase("[var first, 'z'] && first == 'a'")]
+    [TestCase("[.., var last] && last == (char)0xd800")]
     public void CharacterArrayPatternsReplayUtf16CodeUnits(string pattern)
     {
         ArgumentNullException.ThrowIfNull(pattern);

@@ -362,7 +362,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         return new(pinned, lowered.Continuation, FrontendSubsetClassification.Exact);
     }
 
-    internal TotalBodyValue PinArrayElementTarget(IArrayElementReferenceOperation element, IrBlockId block)
+    internal TotalBodyValue PinArrayElementTarget(IArrayElementReferenceOperation element, IrBlockId block, bool readOriginal = false)
     {
         element = RepositoryParameterGuard.NotNull(element, nameof(element));
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
@@ -373,7 +373,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             { return location; }
             location = PinStoreReceiver(index, location.Continuation);
         }
-        return location;
+        return readOriginal && location.Classification.IsExact ? PinStoreReceiver(element, location.Continuation) : location;
     }
 
     internal TotalBodyValue LowerBodyValue(IOperation operation, IrBlockId block, int depth = 0)
@@ -927,7 +927,11 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         // Element stores need the collector's guard on element reads, so only
         // claim lowering admits them.
         if (depth < 256 && _context.CapturedArrayElement(operation) is { } capturedElement)
-        { return ElementAccess(capturedElement, null, block, depth); }
+        {
+            return _context.PinnedOperand(capturedElement) is { } capturedValue
+                ? new(capturedValue, block, FrontendSubsetClassification.Exact)
+                : ElementAccess(capturedElement, null, block, depth);
+        }
         if (depth < 256 && AllowOpaqueCalls && operation is ISimpleAssignmentOperation { IsRef: false } store &&
             (store.Target as IArrayElementReferenceOperation ?? _context.CapturedArrayElement(store.Target)) is { } stored &&
             CSharpOperationSemantics.IsModeledElementAccess(stored))
@@ -935,7 +939,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (depth < 256 && AllowOpaqueCalls && operation is IIncrementOrDecrementOperation { Target: IArrayElementReferenceOperation incremented } &&
             CSharpOperationSemantics.IsModeledElementAccess(incremented) && incremented.Type?.IsValueType == true)
         { return ElementAccess(incremented, operation, block, depth); }
-        if (depth < 256 && AllowOpaqueCalls && operation is ICompoundAssignmentOperation { Target: IArrayElementReferenceOperation compounded } &&
+        if (depth < 256 && AllowOpaqueCalls && operation is ICompoundAssignmentOperation compoundStore &&
+            (compoundStore.Target as IArrayElementReferenceOperation ?? _context.CapturedArrayElement(compoundStore.Target)) is { } compounded &&
             CSharpOperationSemantics.IsModeledElementAccess(compounded) &&
             (compounded.Type?.IsValueType == true || compounded.Type?.SpecialType == SpecialType.System_String))
         { return ElementAccess(compounded, operation, block, depth); }
@@ -2522,7 +2527,9 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                 return new(value.Value, block, FrontendSubsetClassification.Exact);
             }
             TotalBodyValue old;
-            if (modeled && !ApproximateElementReads)
+            if (_context.PinnedOperand(access) is { } previous)
+            { old = new(previous, block, FrontendSubsetClassification.Exact); }
+            else if (modeled && !ApproximateElementReads)
             {
                 var read = _factory.SequenceAccess(array.Value, indices[0]);
                 if (managedReceiver)
@@ -3793,7 +3800,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                 ? Unknown(item, block, _context.Type(elementType))
                 : _factory.SequenceAccess(value, position);
             if (list.Parent is IIsPatternOperation &&
-                item is IDeclarationPatternOperation { DeclaredSymbol: ILocalSymbol { Type.SpecialType: SpecialType.System_Int32 } local })
+                item is IDeclarationPatternOperation { DeclaredSymbol: ILocalSymbol local } &&
+                SymbolEqualityComparer.Default.Equals(local.Type, elementType))
             {
                 bindings ??= [];
                 bindings.Add((item, local, element));
@@ -3808,7 +3816,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (bindings != null)
         {
             foreach (var (item, local, element) in bindings)
-            { BindPatternLocal(item, local, _factory.Conditional(matches, element, _factory.Integer(0)), block); }
+            { BindPatternLocal(item, local, _factory.Conditional(matches, element, Default(elementType)), block); }
         }
         return matches;
     }

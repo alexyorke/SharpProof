@@ -146,6 +146,46 @@ public sealed class BranchingCompoundLoweringTests
             Is.EqualTo(new BigInteger(System.Convert.ToInt64(expected, System.Globalization.CultureInfo.InvariantCulture))));
     }
 
+    [TestCase("int Target(bool h) { var a = new byte[2]; a[0] = 1; int i = 0; a[i++] |= h ? (byte)4 : (byte)8; return a[0] * 10 + i; }", true)]
+    [TestCase("int Target(bool h) { var a = new byte[2]; a[0] = 1; int i = 0; a[i++] |= h ? (byte)4 : (byte)8; return a[0] * 10 + i; }", false)]
+    [TestCase("int Target(bool h) { var a = new byte[2]; a[0] = 1; a[0] |= h ? (a[0] = 8) : (byte)16; return a[0]; }", true)]
+    [TestCase("int Target(bool h) { var a = new byte[2]; a[0] = 1; var saved = a; a[0] |= h ? (byte)(a = new byte[4]).Length : (byte)16; return saved[0]; }", true)]
+    [TestCase("int Target(bool h) { var a = new byte[2]; a[0] = 5; return a[0] |= h ? (byte)8 : (byte)16; }", false)]
+    public void BranchingByteArrayUpdatePreservesTheOriginalLocationAndValue(string member, bool flag)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member, admitsUnknownCalls: true);
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var expected = subject.Invoke([flag]);
+        var execution = subject.Execute(lowering, [flag]);
+        Assert.That(execution.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
+        Assert.That(execution.ReturnValue!.IntegerNumericValue,
+            Is.EqualTo(new BigInteger(System.Convert.ToInt32(expected, System.Globalization.CultureInfo.InvariantCulture))));
+    }
+
+    [Test]
+    public void BranchingByteArrayUpdateChecksTheLocationBeforeTheValue()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "void Target(int n, int zero) { byte[] a = n < 0 ? null : new byte[n]; a[0] |= n > 1 ? (byte)4 : (byte)(1 / zero); }",
+            admitsUnknownCalls: true);
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        Assert.That(subject.Execute(lowering, [-1, 0]).Exception!.Kind, Is.EqualTo(IrExceptionKind.NullReference));
+        Assert.That(subject.Execute(lowering, [0, 0]).Exception!.Kind, Is.EqualTo(IrExceptionKind.IndexOutOfRange));
+        Assert.That(subject.Execute(lowering, [1, 0]).Exception!.Kind, Is.EqualTo(IrExceptionKind.DivideByZero));
+    }
+
+    [TestCase("void Target(object x, bool h) { ((byte[])((dynamic)x).Read())[0] |= h ? (byte)4 : (byte)8; }")]
+    [TestCase("void Target(byte[] a, bool h) { a[(int)((dynamic)a).Read()] |= h ? (byte)4 : (byte)8; }")]
+    public void BranchingByteArrayUpdateRejectsUnsupportedLocation(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member, admitsUnknownCalls: true);
+        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
+    }
+
     // A fault in the operator or the right-hand side is the fault the compiled code has.
     [TestCase("int Target(int t, bool h) { t /= h ? 0 : 1; return t; }", 5, true)]
     [TestCase("int Target(int t, bool h) { t %= h ? 0 : 1; return t; }", 5, true)]
