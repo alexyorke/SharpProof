@@ -693,9 +693,7 @@ internal static class OssAudit
             metadata.Add(aliases.IsDefaultOrEmpty ? reference : reference.WithAliases(aliases));
         }
 
-        // The contract binder resolves SharpProof's own attributes from the compilation
-        // and only trusts the build that is running the analyzer, so the audit must
-        // reference that same netstandard2.0 assembly for the contract API to exist.
+        // Use the portable contract API for the legacy compilations in the audit.
         metadata.Add(ContractAttributesReference());
         // SharpProof.Attributes targets netstandard2.0. Older .NET Framework
         // and .NET Standard compilations can need its type forwards resolved
@@ -848,9 +846,14 @@ internal static class OssAudit
     }
 
     private static PortableExecutableReference CreateContractAttributes()
-    { return CreateReference(typeof(ContractApiIdentityResolver).Assembly, "SharpProof.Attributes.netstandard2.0.dll"); }
+    {
+        var root = RepositoryRoot.Find(null, "SharpProof.slnx", "Directory.Packages.props")
+            ?? throw new DirectoryNotFoundException("The audit must run from the solution build output.");
+        var configuration = new DirectoryInfo(AppContext.BaseDirectory).Parent!.Name;
+        return MetadataReference.CreateFromFile(Path.Combine(root, "src", "SharpProof.Attributes",
+            "bin", configuration, "netstandard2.0", "SharpProof.Attributes.dll"));
+    }
 
-    // The analyzer's own netstandard2.0 contract attributes, loaded once per repository.
     internal static MetadataReference ContractAttributesReference()
     {
         return ContractAttributes.Value;
