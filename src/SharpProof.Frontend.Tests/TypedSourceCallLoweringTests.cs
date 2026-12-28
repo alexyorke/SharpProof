@@ -1393,6 +1393,20 @@ public sealed class TypedSourceCallLoweringTests
         }
     }
 
+    [TestCase("void Target<T>(byte[] buffer, T value) where T : unmanaged { System.Runtime.InteropServices.MemoryMarshal.Write(System.MemoryExtensions.AsSpan(buffer), in value); }", true)]
+    [TestCase("void Target(System.Span<byte> destination, System.Runtime.Intrinsics.Vector128<byte> value) { var widened = System.Runtime.Intrinsics.Vector256.AsByte(System.Runtime.Intrinsics.X86.Avx2.ConvertToVector256Int16(value)); System.Runtime.InteropServices.MemoryMarshal.Write(destination, ref widened); }", true)]
+    [TestCase("bool Target(System.Span<byte> destination, int value) => System.Runtime.InteropServices.MemoryMarshal.TryWrite(destination, in value);", true)]
+    [TestCase("void Target(System.Span<byte> destination, decimal value) { System.Runtime.InteropServices.MemoryMarshal.Write(destination, in value); }", true)]
+    [TestCase("void Target<T>(System.Span<byte> destination, T value) where T : struct { System.Runtime.InteropServices.MemoryMarshal.Write(destination, in value); }", false)]
+    [TestCase("void Target(System.Span<byte> destination, int[] values) { System.Runtime.InteropServices.MemoryMarshal.Write(destination, in values[0]); }", false)]
+    public void WritingUnmanagedValuesRequiresValidatedInputStorage(string member, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+    }
+
     [TestCase("byte[] Target(System.Buffers.ReadOnlySequence<byte> source) => System.Buffers.BuffersExtensions.ToArray(in source);")]
     [TestCase("byte[] Target(System.Buffers.ReadOnlySequence<byte> source) => System.Buffers.BuffersExtensions.ToArray(source.Slice(1));")]
     [TestCase("int Target(System.Buffers.ReadOnlySequence<byte> source, byte[] destination) { System.Buffers.BuffersExtensions.CopyTo(in source, destination); return 1; }")]
