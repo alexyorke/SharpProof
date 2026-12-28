@@ -1174,12 +1174,20 @@ class ToolingTests(unittest.TestCase):
             $PSBoundParameters | ConvertTo-Json | Set-Content -LiteralPath $env:MOCK_PACKAGE_ARGUMENTS
             [void][IO.Directory]::CreateDirectory($CoverageResultsDirectory)
             $root = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
-            '<coverage><sources><source>' + $root + '</source></sources><packages><package><classes>' +
+            $report = '<coverage><sources><source>' + $root + '</source></sources><packages><package><classes>' +
                 '<class filename="src/Demo/Z.cs"><lines><line number="2" hits="0"/>' +
                 '<line number="10" hits="1"/><line number="10" hits="0"/></lines></class>' +
+                (' ' * 65536) +
                 '<class filename="src/Demo/alpha.cs"><lines><line number="3" hits="2"/></lines></class>' +
-                '</classes></package></packages></coverage>' |
-                Set-Content (Join-Path $CoverageResultsDirectory 'mock.cobertura.xml')
+                '</classes></package></packages></coverage>'
+            # The TRX attachment duplicates the collector output. A second host
+            # has the same name and size but a different line near the end.
+            foreach ($folder in 'collector', 'trx', 'other') {
+                $directory = Join-Path $CoverageResultsDirectory $folder
+                [void][IO.Directory]::CreateDirectory($directory)
+                $xml = if ($folder -eq 'other') { $report.Replace('number="3"', 'number="4"') } else { $report }
+                Set-Content (Join-Path $directory 'mock.cobertura.xml') $xml
+            }
             $global:LASTEXITCODE = 0
         ''')
         arguments = self.root / "package.json"
@@ -1188,7 +1196,9 @@ class ToolingTests(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         self.assertEqual("FullyQualifiedName~ChosenFixture", json.loads(arguments.read_text())["TestFilter"])
         rows = self.repo / "artifacts/coverage/package-0/lines.tsv"
-        self.assertEqual(b"src/Demo/alpha.cs:3\t1\nsrc/Demo/Z.cs:10\t1\nsrc/Demo/Z.cs:2\t0\n", rows.read_bytes())
+        self.assertEqual(b"src/Demo/alpha.cs:3\t1\nsrc/Demo/alpha.cs:4\t1\nsrc/Demo/Z.cs:10\t1\nsrc/Demo/Z.cs:2\t0\n",
+                         rows.read_bytes())
+        self.assertEqual([], list(rows.parent.rglob("*.cobertura.xml")))
 
     def test_coverage_lane_enforces_the_floor_on_the_merged_total(self):
         self.copy("eng/scripts/Invoke-SharpProofCoverage.ps1")
