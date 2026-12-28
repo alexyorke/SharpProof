@@ -111,6 +111,41 @@ public sealed class AnonymousFunctionCreationBranchTests
         Assert.That(lowered.IsExact, Is.False);
     }
 
+    [TestCase("IActivity", "x => new[] { x.Entry, x.Exit }")]
+    [TestCase("Activity", "x => new[] { x.First, x.Second }")]
+    public void AnonymousReferenceArrayReturnRetainsItsAllocation(string type, string lambda)
+    {
+        ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(lambda);
+        var (_, lowered) = LowerAnonymous("""
+            public interface IActivity { }
+            public class Activity : IActivity { }
+            public class State
+            {
+                public IActivity Entry { get; set; }
+                public IActivity Exit { get; set; }
+                public Activity First { get; set; }
+                public Activity Second { get; set; }
+            }
+            """ + "public class C { public System.Func<State, System.Collections.Generic.IEnumerable<" +
+            type + ">> Target() => " + lambda + "; }");
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        Assert.That(instructions.OfType<IrAllocationInstruction>().Count(), Is.EqualTo(1));
+        Assert.That(instructions.OfType<IrWriteInstruction>().Count(static write => write.Region == IrWriteRegion.Element), Is.EqualTo(2));
+    }
+
+    [TestCase("object", "x => new[] { x, x }")]
+    [TestCase("A", "x => { var values = new[] { x, x }; return values; }")]
+    public void AnonymousReferenceArrayReturnRejectsCovariantAndIndirectReturns(string type, string lambda)
+    {
+        ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(lambda);
+        var (_, lowered) = LowerAnonymous("public class A { } public class C { " +
+            "public System.Func<A, System.Collections.Generic.IEnumerable<" + type + ">> Target() => " + lambda + "; }");
+        Assert.That(lowered.IsExact, Is.False);
+    }
+
     [TestCase("implicit")]
     [TestCase("explicit")]
     public void AnonymousConversionRetainsTheSourceOperatorEffects(string conversion)
