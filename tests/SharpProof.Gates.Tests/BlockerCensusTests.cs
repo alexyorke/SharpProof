@@ -128,7 +128,8 @@ public sealed class BlockerCensusTests
     [TestCase("static async System.Collections.Generic.IAsyncEnumerator<T> Values<T>(T n) { yield return n; } public static System.Collections.Generic.IAsyncEnumerator<int> M() => Values(1);", "(lowers exactly)")]
     [TestCase("public static async System.Threading.Tasks.Task<int> M(System.Threading.Tasks.Task<int> t) { return await t.ConfigureAwait(false) + 1; }", "(lowers exactly)")]
     [TestCase("public static async System.Threading.Tasks.Task<dynamic> M() { await System.Threading.Tasks.Task.Yield(); return null!; }", "(lowers exactly)")]
-    [TestCase("public static async System.Threading.Tasks.Task<int[][]> M() { await System.Threading.Tasks.Task.Yield(); return null!; }", "ContractBinding: UnsupportedTarget: async result of array")]
+    [TestCase("public static async System.Threading.Tasks.Task<int[][]> M() { await System.Threading.Tasks.Task.Yield(); return null!; }", "(lowers exactly)")]
+    [TestCase("public static async System.Threading.Tasks.Task<int[][][]> M() { await System.Threading.Tasks.Task.Yield(); return null!; }", "ContractBinding: UnsupportedTarget: async result of array")]
     [TestCase("public static void M(int n) { System.Span<byte> s = stackalloc byte[n]; s[0] = 1; }", "(lowers exactly)")]
     [TestCase("public static void M(ref System.DateTime d) { }", "(lowers exactly)")]
     [TestCase("public static void M(out int value, ref System.DateTime d) { value = 0; }", "(lowers exactly)")]
@@ -201,6 +202,8 @@ public sealed class BlockerCensusTests
     [TestCase("[System.Runtime.InteropServices.DllImport(\"native\")] static extern void H(out int x); public static int M() { H(out var x); return x; }", "(lowers exactly)")]
     [TestCase("static T[] Empty<T>() => System.Array.Empty<T>(); public static int[] M() => Empty<int>();", "(lowers exactly)")]
     [TestCase("public static int M(object[] data, int size) { var local = data; System.Array.Resize(ref local, size); return local.Length; }", "(lowers exactly)")]
+    [TestCase("public class Box { public int[] Values; } public static void M(Box box, int size) { System.Array.Resize(ref box.Values, size); }", "(lowers exactly)")]
+    [TestCase("public class Box { private object[] values; public void M(int count) { System.Array.Resize(ref values, count == 0 ? 4 : count * 2); } }", "(lowers exactly)")]
     [TestCase("public static void M(int[] data) { System.Array.Resize(ref data, 1); }", "UnsupportedOperationKind: call System.Array static ref/out generic")]
     [TestCase("static T Get<T>() => default!; public static int? M() => Get<int?>();", "(lowers exactly)")]
     [TestCase("static System.ReadOnlySpan<T> Read<T>(T x) => default; public static System.ReadOnlySpan<int> M() => Read(1);", "(lowers exactly)")]
@@ -268,6 +271,8 @@ public sealed class BlockerCensusTests
     [TestCase("public static string[] M(string s) => s.Split('/', '\\\\');", "(lowers exactly)")]
     [TestCase("public static string[] M(string s) => s.Split('-', ':');", "(lowers exactly)")]
     [TestCase("public static string[] M(string s, char a, char b) => s.Split(a, b);", "(lowers exactly)")]
+    [TestCase("public static void M(System.Collections.Generic.List<string> pieces, string element) { pieces[^1] += element; }", "(lowers exactly)")]
+    [TestCase("public static void M(System.Collections.Generic.List<string> challenges, string part) { challenges[^1] += \", \" + part; }", "(lowers exactly)")]
     [TestCase("public static bool M(System.DateTimeOffset? d) => d is { Year: > 1 };", "UnsupportedOperationKind: IsPattern of System_Boolean on nullable [property,recursive,relational]")]
     [TestCase("public static bool M(System.DateTimeOffset? d) => d is System.DateTimeOffset x and { Year: > 1 };", "UnsupportedOperationKind: IsPattern of System_Boolean on nullable [and,declaration,property,recursive,relational]")]
     // A type pattern over a reference names the kinds it is built from and an array it tests.
@@ -275,6 +280,9 @@ public sealed class BlockerCensusTests
     [TestCase("public static bool M(object o) => o is int[][] a;", "(lowers exactly)")]
     [TestCase("public static bool M(object o) => o is int[][][] a;", "UnsupportedOperationKind: type pattern on System_Object [declaration,to-array]")]
     [TestCase("public static bool M<T>(object o) => o is T t;", "(lowers exactly)")]
+    [TestCase("public static bool M(object o) => o is int?;", "(lowers exactly)")]
+    [TestCase("public static bool M(object o) => o is System.Nullable<System.DateTime>;", "(lowers exactly)")]
+    [TestCase("public static bool M<T>(object o) where T : struct => o is T?;", "(lowers exactly)")]
     [TestCase("public static int M(System.Exception[] a) { var n = 0; foreach (var k in a) { if (k != null) { n++; } } return n; }", "(lowers exactly)")]
     [TestCase("public static int M(string[] a) { var n = 0; foreach (var k in a) { if (k != null) { n++; } } return n; }", "(lowers exactly)")]
     [TestCase("public static int M(System.Collections.ArrayList a) { var n = 0; foreach (string k in a) { n++; } return n; }", "(lowers exactly)")]
@@ -288,7 +296,7 @@ public sealed class BlockerCensusTests
     [TestCase("public static bool M(string s) => s is ['a', .. var rest] && rest.Length > 0;", "UnsupportedOperationKind: IsPattern of System_Boolean on System_String [constant,declaration,list,slice]")]
     [TestCase("public static bool M((int, int) p) => p is (1, > 2);", "(lowers exactly)")]
     [TestCase("public static object Use(object[] x) => x; public static object M(object a) => Use(new object[] { a });", "(lowers exactly)")]
-    [TestCase("public static object Use(params object[] x) => x; public static object M(object a) => Use(new object[] { a });", "UnsupportedOperationKind: ArrayCreation of array [initializer,System_Object elements]")]
+    [TestCase("public static object Use(params object[] x) => x; public static object M(object a) => Use(new object[] { a });", "(lowers exactly)")]
     [TestCase("public static object M(int n) => new string[n, 2];", "UnsupportedOperationKind: ArrayCreation of array [sized,System_String elements,multi-dimensional]")]
     [TestCase("public static object M(int n) => new int[n][];", "UnsupportedOperationKind: ArrayCreation of array [sized,array elements]")]
     [TestCase("public static object Use(string[] x) => x; public static object M(string a) => Use(new[] { a, a });", "(lowers exactly)")]
@@ -841,6 +849,21 @@ public sealed class BlockerCensusTests
             }
             """;
         var (compilation, declaration) = Compile(source);
+        var token = TestContext.CurrentContext.CancellationToken;
+        Assert.That(compilation.GetDiagnostics(token).Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        var lambda = declaration.DescendantNodes().OfType<SimpleLambdaExpressionSyntax>().Single();
+        var labels = BlockerCensus.Blockers(compilation, lambda, token);
+        Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
+    }
+
+    [TestCase("new[] { 1, 2, 4, 8 }")]
+    [TestCase("new[] { -10, 0, 10 }")]
+    public void LambdaEnumeratesItsFreshScalarArray(string sourceArray)
+    {
+        ArgumentNullException.ThrowIfNull(sourceArray);
+        var (compilation, declaration) = Compile("public class Column { public void Add(int value) { } " +
+            "public static System.Action<Column> Draw() => column => { foreach (var value in " +
+            sourceArray + ") column.Add(value); }; }");
         var token = TestContext.CurrentContext.CancellationToken;
         Assert.That(compilation.GetDiagnostics(token).Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
         var lambda = declaration.DescendantNodes().OfType<SimpleLambdaExpressionSyntax>().Single();

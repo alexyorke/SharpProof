@@ -150,15 +150,13 @@ internal sealed partial class RoslynTotalExpressionLowerer
                         IsOpaqueStructPatternTarget(opaqueAsValue)):
                 return TryCast(operation, tryCast, block, depth);
             case IIsTypeOperation { ValueOperand: var tested, TypeOperand: var typeOperand } isType when
-                IsReferenceInput(tested.Type) && typeOperand.TypeKind != TypeKind.Dynamic &&
-                (typeOperand.IsReferenceType || IsBoxableValue(typeOperand) || IsOpaqueStructPatternTarget(typeOperand) ||
-                    AllowOpaqueCalls && typeOperand is ITypeParameterSymbol { AllowsRefLikeType: false } && !IsSpecialized(typeOperand)):
+                IsReferenceInput(tested.Type) && TypeTestTarget(typeOperand) is { } matched:
                 {
                     var value = LowerBodyValue(tested, block, depth + 1);
                     if (!value.Classification.IsExact)
                     { return Approximate(operation, value.Continuation, value.Classification.Abstention); }
                     var current = value.Continuation;
-                    var test = EvaluatePatternTypeTest(operation, tested, tested.Type, typeOperand, value.Value, ref current);
+                    var test = EvaluatePatternTypeTest(operation, tested, tested.Type, matched, value.Value, ref current);
                     if (test == null)
                     { return Approximate(operation, current, FrontendAbstention.UnsupportedOperationKind); }
                     return Capture(operation, new(isType.IsNegated ? Not(test) : test, current, FrontendSubsetClassification.Exact));
@@ -582,6 +580,16 @@ internal sealed partial class RoslynTotalExpressionLowerer
             ? _factory.Binary(IrBinaryOperator.NotEqual, value, _factory.Null(value.Type))
             // The matched type is a reference or boxable value type, which has a test.
             : RuntimeTypeIs(value, matched);
+    }
+
+    // A reference tested against V? must be a box of exactly V. A nullable
+    // without a value boxes to null, which fails the test.
+    private ITypeSymbol? TypeTestTarget(ITypeSymbol type)
+    {
+        var target = CompilerIdentityBridge.GetNullableUnderlyingType(type) ?? type;
+        return target.TypeKind != TypeKind.Dynamic &&
+            (target.IsReferenceType || IsBoxableValue(target) || IsOpaqueStructPatternTarget(target) || IsOpenPatternParameter(target))
+            ? target : null;
     }
 
     private bool IsOpenPatternParameter(ITypeSymbol? type)

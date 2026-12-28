@@ -28,7 +28,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         if (ShadowCallSkeleton || !_context.Target.IsAsync || operation.Type == null ||
-            operation.Type.SpecialType != SpecialType.System_Void && !CSharpOperationSemantics.IsValueDomain(operation.Type))
+            operation.Type.SpecialType != SpecialType.System_Void && !CSharpOperationSemantics.IsValueDomain(operation.Type) &&
+            !_context.IsAsyncJaggedResult(operation.Type))
         { return null; }
         // An intercepted call runs the interceptor, not the method it names.
         var awaited = CSharpOperationSemantics.IsIntercepted(operation.Operation, _context.Compilation)
