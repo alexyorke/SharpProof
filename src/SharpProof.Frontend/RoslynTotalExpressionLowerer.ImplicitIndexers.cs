@@ -173,18 +173,26 @@ internal sealed partial class RoslynTotalExpressionLowerer
     // C# promotes uint % int to long. Every successful remainder still fits
     // in int, even with int.MinValue as divisor. Narrow only after evaluating
     // the division, so a zero divisor faults before the array is checked.
-    private bool IsBoundedRemainderRead(IArrayElementReferenceOperation access)
+    // An unsigned 64-bit value shifted right by 33 through 63 positions
+    // has at most 31 bits left. Exclude counts whose masking could wrap.
+    private bool IsBoundedWideIndexRead(IArrayElementReferenceOperation access)
     {
         access = RepositoryParameterGuard.NotNull(access, nameof(access));
         return AllowOpaqueCalls && RootBody?.Invoke() == true && InConstructionInitializer?.Invoke() != true &&
             access.ArrayReference.Type is IArrayTypeSymbol { IsSZArray: true } array &&
             CSharpOperationSemantics.IsValueDomain(array.ElementType) &&
-            access.Indices.Length == 1 && access.Indices[0] is IBinaryOperation
-            {
-                OperatorKind: BinaryOperatorKind.Remainder, OperatorMethod: null, Type.SpecialType: SpecialType.System_Int64,
-                LeftOperand: IConversionOperation { IsImplicit: true, Operand.Type.SpecialType: SpecialType.System_UInt32 },
-                RightOperand: IConversionOperation { IsImplicit: true, Operand.Type.SpecialType: SpecialType.System_Int32 }
-            } && IsElementValueUse(access);
+            access.Indices.Length == 1 && access.Indices[0] is IBinaryOperation { OperatorMethod: null } index &&
+            index is
+        {
+            OperatorKind: BinaryOperatorKind.Remainder, Type.SpecialType: SpecialType.System_Int64,
+            LeftOperand: IConversionOperation { IsImplicit: true, Operand.Type.SpecialType: SpecialType.System_UInt32 },
+            RightOperand: IConversionOperation { IsImplicit: true, Operand.Type.SpecialType: SpecialType.System_Int32 }
+        } or
+        {
+            OperatorKind: BinaryOperatorKind.RightShift, Type.SpecialType: SpecialType.System_UInt64,
+            LeftOperand.Type.SpecialType: SpecialType.System_UInt64,
+            RightOperand.ConstantValue: { HasValue: true, Value: >= 33 and <= 63 }
+        } && IsElementValueUse(access);
     }
 
     private bool IsElementValueUse(IOperation access)

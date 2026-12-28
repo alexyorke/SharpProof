@@ -29,6 +29,8 @@ public sealed class CapturedExplicitStoreTests
     [TestCase("public int M(Box b, bool x) { Contract.Requires(b != null); Contract.Ensures(Contract.Result<int>() == (x ? 1 : 0)); int i = 0; b.P = x && i++ == 0; return i; }")]
     // A null receiver faults after the right-hand side has run.
     [TestCase("public int M(Box? b, bool x) { Contract.Ensures(Contract.Result<int>() == (x ? 1 : 0)); int i = 0; try { b!.P = x && i++ == 0; } catch (System.Exception) { } return i; }")]
+    [TestCase("public int M(int?[,] a, bool x) { Contract.Ensures(Contract.Result<int>() == (x ? 3 : 2)); int i = 0; try { a[i++, i++] = x ? i++ : null; } catch (System.Exception) { } return i; }")]
+    [TestCase("public int M(int?[] a, bool x) { Contract.Ensures(Contract.Result<int>() == (x ? 2 : 1)); int i = 0; try { a[i++] = x ? i++ : null; } catch (System.Exception) { } return i; }")]
     // The receiver is the object the variable named when the statement began.
     // Storing to the variable after the right-hand side reassigns it would
     // store to a possibly null object, which can throw.

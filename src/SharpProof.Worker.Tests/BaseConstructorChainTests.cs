@@ -193,11 +193,25 @@ public sealed class BaseConstructorChainTests
     [TestCase("protected Parent() { }", true)]
     [TestCase("protected Parent() { throw new System.InvalidOperationException(); }", false)]
     [TestCase("private int value = Fail(); private static int Fail() { throw new System.InvalidOperationException(); }", false)]
-    public async Task DirectConstructorClaimsAccountForTheBaseCall(string parent, bool proven)
+    [TestCase("protected Parent(int n) { }", true,
+        "private int value = 1; [DoesNotThrow] public Child() : this(2) { value = 3; } private Child(int n) : base(n) { value = n; }")]
+    [TestCase("protected Parent() { }", false,
+        "private int value = Fail(); private static int Fail() => throw new System.ArgumentException(); [DoesNotThrow] public Child() { }")]
+    [TestCase("protected Parent() { }", false,
+        "private int value = Fail(); private static int Fail() => throw new System.ArgumentException(); [DoesNotThrow] public Child() : this(0) { } private Child(int n) { }")]
+    [TestCase("protected Parent() { throw new System.InvalidOperationException(); }", false,
+        "private int value = 1; [DoesNotThrow] public Child() : this(0) { } private Child(int n) { value = n; }")]
+    [TestCase("protected Parent() { }", true,
+        "private int value = Fail(); private static int Fail() => throw new System.ArgumentException(); " +
+        "private static int Zero() => 0; [AllowedExceptions(typeof(System.DivideByZeroException))] " +
+        "public Child() : this(1 / Zero()) { } private Child(int n) { }")]
+    public async Task DirectConstructorClaimsAccountForTheBaseCall(string parent, bool proven,
+        string child = "[DoesNotThrow] public Child() { }")
     {
         ArgumentNullException.ThrowIfNull(parent);
+        ArgumentNullException.ThrowIfNull(child);
         const string source = "using SharpProof.Attributes; public class Parent { ";
-        using var project = new ShadowTestProject(source + parent + " } public sealed class Child : Parent { [DoesNotThrow] public Child() { } }");
+        using var project = new ShadowTestProject(source + parent + " } public sealed class Child : Parent { " + child + " }");
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete), string.Join("; ", response.Errors));
