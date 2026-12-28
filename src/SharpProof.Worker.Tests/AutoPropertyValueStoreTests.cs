@@ -3,10 +3,10 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// A store into an auto-property of a type parameter or a modeled struct records
-// the write and forgets every field.
+// A store into an auto-property of a modeled struct records its value; one into
+// a type parameter records the write and forgets every field.
 [TestFixture]
-public sealed class ForgettingPropertyStoreTests
+public sealed class AutoPropertyValueStoreTests
 {
     private const string Types = """
         public struct Point { public int X; }
@@ -31,7 +31,7 @@ public sealed class ForgettingPropertyStoreTests
         """;
 
     [TestCase("public static bool Target<T>(Cell<T> c, T v) { Contract.Ensures(Contract.Result<bool>()); c.Value = v; var x = 1; return x == 1; }")]
-    [TestCase("public static bool Target(Holder h, Point p) { Contract.Ensures(Contract.Result<bool>()); h.P = p; return p.X == p.X; }")]
+    [TestCase("public static bool Target(Holder h, Point p) { Contract.Ensures(Contract.Result<bool>()); h.P = p; return h.P.X == p.X; }")]
     public async Task TheRestOfTheBodyIsStillProven(string method)
     {
         var claim = await VerifyAsync(method);

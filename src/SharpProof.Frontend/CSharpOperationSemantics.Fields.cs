@@ -92,11 +92,12 @@ internal static partial class CSharpOperationSemantics
     }
 
     // The backing field of an auto-property of a class whose value is a type
-    // parameter or a modeled struct, stored by a plain assignment. The store
-    // records the write and no field member, so it forgets every field: at a
-    // construction of the type a T slot can be a modeled one.
+    // parameter or a modeled struct, stored by a plain assignment. Only the
+    // accessor can write it, so a modeled struct is stored with its value. A T
+    // slot has no field member, so its store forgets every field: at a
+    // construction of the type it can be a modeled one.
     // readOnlyStore: the caller is an init accessor or constructor store.
-    internal static bool IsForgettingPropertyStore(IFieldSymbol field, IAssemblySymbol sourceAssembly, bool readOnlyStore = false)
+    internal static bool IsAutoPropertyValueStore(IFieldSymbol field, IAssemblySymbol sourceAssembly, bool readOnlyStore = false)
     {
         field = RepositoryParameterGuard.NotNull(field, nameof(field));
         sourceAssembly = RepositoryParameterGuard.NotNull(sourceAssembly, nameof(sourceAssembly));
