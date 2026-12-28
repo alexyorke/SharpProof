@@ -139,7 +139,9 @@ public sealed class ArrayResizeLoweringTests
 
     [TestCase("int Target<T>(T[] source) { var local = source; System.Array.Resize(ref local, 2); return local.Length; }")]
     [TestCase("int Target<T>(Container<T> box) { System.Array.Resize(ref box.Items, 2); return box.Items.Length; } public class Container<T> { public T[] Items; }")]
-    public void GenericCopiesRetainAnElementEffectWithoutInventingValues(string member)
+    [TestCase("int Target(Entry[] source) { var local = source; System.Array.Resize(ref local, 2); return local.Length; } public struct Entry { public int X; }")]
+    [TestCase("int Target(Container box) { System.Array.Resize(ref box.Items, 2); return box.Items.Length; } public class Container { public Entry[] Items; } public struct Entry { public object Value; }")]
+    public void OpaqueCopiesRetainAnElementEffectWithoutInventingValues(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
         using var subject = TypedProgramSubject.Create(member);
@@ -162,6 +164,7 @@ public sealed class ArrayResizeLoweringTests
     [TestCase("void Target() { var a = new int[1]; ref var alias = ref a; System.Array.Resize(ref alias, 2); }")]
     [TestCase("void Target() { int[][] a = null; System.Array.Resize(ref a, 1); }")]
     [TestCase("void Target() { decimal[] a = null; System.Array.Resize(ref a, 1); }")]
+    [TestCase("void Target() { int?[] a = null; System.Array.Resize(ref a, 1); }")]
     [TestCase("void Target() { int[] a = null; System.Array.Resize(ref a, 1); System.Func<int> f = () => a.Length; }")]
     [TestCase("void Target(int n) { int[] a = null; System.Array.Resize(ref a, __refvalue(__makeref(n), int)); }")]
     public void UnsupportedStorageElementsAndSizesKeepTheirRefusal(string member)
