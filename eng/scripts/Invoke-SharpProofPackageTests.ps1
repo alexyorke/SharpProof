@@ -9,7 +9,7 @@ param(
 
     [ValidateRange(0, 5)][int]$PackagePartition = 0,
 
-    [ValidateSet(1, 4, 6)][int]$PackagePartitionCount = 1,
+    [ValidateSet(1, 3, 4, 6)][int]$PackagePartitionCount = 1,
 
     [switch]$NoBuild,
 
@@ -970,9 +970,9 @@ try {
         $listings = Get-SharpProofPackageShardListings `
             -Names ([IO.File]::ReadAllLines($partitionListing)) `
             -Shards $shardBuilder.ToArray() -CategoryFilter $TestFilter
-        $secondsByName = [Collections.Generic.Dictionary[string, long]]::new([StringComparer]::Ordinal)
+        $millisecondsByName = [Collections.Generic.Dictionary[string, long]]::new([StringComparer]::Ordinal)
         foreach ($case in $universe) {
-            $secondsByName[$case.name] = Get-SharpProofPackageCaseSeconds $caseSeconds $case.method $case.name
+            $millisecondsByName[$case.name] = Get-SharpProofPackageCaseMilliseconds $caseSeconds $case.method $case.name
         }
         $partitionShards = [Collections.Immutable.ImmutableArray]::CreateBuilder[object]()
         foreach ($shard in $shardBuilder) {
@@ -983,11 +983,12 @@ try {
             $copy = [ordered]@{}
             foreach ($entry in $shard.GetEnumerator()) { $copy[$entry.Key] = $entry.Value }
             $copy['Filter'] = "($($shard.Filter))&($partitionFilter)"
-            # The estimate only orders the start: the longest shards of this
-            # partition first, so none of them is left to run alone at the end.
-            $copy['EstimatedMilliseconds'] = 1000L * [long](@($listed | ForEach-Object {
-                        if ($secondsByName.ContainsKey($_)) { $secondsByName[$_] } else { 1L }
-                    }) | Measure-Object -Sum).Sum
+            # Use the same weights as the partitioner when ordering these shards.
+            $estimate = 0L
+            foreach ($name in $listed) {
+                $estimate += if ($millisecondsByName.ContainsKey($name)) { $millisecondsByName[$name] } else { 1000L }
+            }
+            $copy['EstimatedMilliseconds'] = $estimate
             # A partition often holds one or two cases of a fixture whose slots
             # reserve a four-worker NUnit pool; such a shard would otherwise wait
             # for an idle container and then run nearly alone.
@@ -1002,29 +1003,11 @@ try {
         $shards = $shardBuilder.ToImmutable()
     }
 
-    # Start high-resource shards first so reserved lanes overlap their tails
-    # instead of leaving the containment process as the final wave.
-    $orderedShardBuilder = [Collections.Immutable.ImmutableArray]::CreateBuilder[object]()
-    foreach ($orderedShard in ($shards | Sort-Object `
-            @{ Expression     = {
-                    $slots = if ((($_ -is [Collections.IDictionary] -and $_.Keys -contains 'Slots') -or ($_ -isnot [Collections.IDictionary] -and $_.PSObject.Properties.Name -contains 'Slots'))) {
-                        [long]$_.Slots
-                    }
-                    elseif ((($_ -is [Collections.IDictionary] -and $_.Keys -contains 'Exclusive') -or ($_ -isnot [Collections.IDictionary] -and $_.PSObject.Properties.Name -contains 'Exclusive')) -and
-                        [bool]$_.Exclusive) {
-                        [long]$parallelism
-                    }
-                    else {
-                        1L
-                    }
-                    [long]$_.EstimatedMilliseconds * $slots
-                }; Descending = $true
-            }, `
-            @{ Expression = { [long]$_.EstimatedMilliseconds }; Descending = $true }, `
-            @{ Expression = { [string]$_.Name }; Descending = $false }) ) {
-        $orderedShardBuilder.Add($orderedShard)
+    $orderedShards = $shards
+    if ($shards.Length -gt 1) {
+        $orderedShards = [Collections.Immutable.ImmutableArray]::CreateRange[object](
+            [object[]]@(Get-SharpProofOrderedPackageShards -Shards $shards -Parallelism $parallelism -Partitioned:($PackagePartitionCount -gt 1)))
     }
-    $orderedShards = $orderedShardBuilder.ToImmutable()
     $testPhase = [Diagnostics.Stopwatch]::StartNew()
     $preparePackageTest = {
         param([object]$shard)

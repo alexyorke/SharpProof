@@ -994,15 +994,15 @@ class ToolingTests(unittest.TestCase):
                     [pscustomobject]@{method = "$class.$method"; filter = "$method$index"}
                 }
             })
-            foreach ($partition in 0..3) {
-                $filters = @(Get-SharpProofPackagePartitionFilters $cases $partition 4 $seconds)
+            foreach ($partition in 0..2) {
+                $filters = @(Get-SharpProofPackagePartitionFilters $cases $partition 3 $seconds)
                 $weight = 0
                 foreach ($case in $cases) {
                     if ($case.filter -in $filters) {
-                        $weight += Get-SharpProofPackageCaseSeconds $seconds $case.method
+                        $weight += Get-SharpProofPackageCaseMilliseconds $seconds $case.method
                     }
                 }
-                [pscustomobject]@{ filters = $filters; seconds = $weight } | ConvertTo-Json -Compress
+                [pscustomobject]@{ filters = $filters; milliseconds = $weight } | ConvertTo-Json -Compress
             }
         ''')
         result = self.pwsh("estimate.ps1")
@@ -1011,9 +1011,30 @@ class ToolingTests(unittest.TestCase):
         filters = [name for part in parts for name in part["filters"]]
         self.assertEqual(24, len(filters))
         self.assertEqual(24, len(set(filters)))
-        # Six serial consumer builds should precede a 30-second worker shard.
+        # Eight serial consumer builds should precede a 30-second worker shard.
+        self.assertEqual(3, len(parts))
         for part in parts:
-            self.assertGreater(part["seconds"], 30)
+            self.assertGreater(part["milliseconds"], 30_000)
+
+    def test_package_partitions_start_large_worker_pools_while_smaller_shards_can_overlap(self):
+        self.copy("eng/scripts/SharpProof.PackagePartitions.ps1")
+        self.write("eng/scripts/order.ps1", '''
+            $ErrorActionPreference = 'Stop'
+            . "$PSScriptRoot/SharpProof.PackagePartitions.ps1"
+            $shards = @(
+                @{ Name = 'serial'; Slots = 1; EstimatedMilliseconds = 80000 }
+                @{ Name = 'half'; Slots = 2; EstimatedMilliseconds = 25000 }
+                @{ Name = 'wide'; Slots = 3; EstimatedMilliseconds = 13000 }
+                @{ Name = 'full'; Slots = 4; EstimatedMilliseconds = 90000 }
+            )
+            foreach ($partitioned in $true, $false) {
+                $ordered = @(Get-SharpProofOrderedPackageShards $shards 4 -Partitioned:$partitioned)
+                ($ordered | ForEach-Object { $_.Name }) -join ','
+            }
+        ''')
+        result = self.pwsh("order.ps1")
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(["full,wide,serial,half", "full,serial,half,wide"], result.stdout.splitlines())
 
     def test_package_shards_split_one_partition_listing_and_require_unique_ownership(self):
         self.copy("eng/scripts/SharpProof.PackagePartitions.ps1")
@@ -1067,10 +1088,13 @@ class ToolingTests(unittest.TestCase):
                 'SharpProof.Package.Test.SampleTests.RenamedMethod' = 5
                 'SharpProof.Package.Test.SampleTests.CustomCaseName' = 25
             }
-            $lookup = Get-SharpProofPackageCaseSeconds $weights 'SharpProof.Package.Test.SampleTests.RenamedMethod' 'SharpProof.Package.Test.SampleTests.CustomCaseName'
+            $method = 'SharpProof.Package.Test.SampleTests.RenamedMethod'
             [pscustomobject]@{
                 filters = @($cases | ForEach-Object { $_.filter })
-                lookup = $lookup
+                lookup = Get-SharpProofPackageCaseMilliseconds $weights $method 'SharpProof.Package.Test.SampleTests.CustomCaseName'
+                fallback = Get-SharpProofPackageCaseMilliseconds $weights $method
+                unlisted = Get-SharpProofPackageCaseMilliseconds $weights 'Unlisted'
+                unweighted = Get-SharpProofPackageCaseMilliseconds @{} 'Unlisted'
             } | ConvertTo-Json -Compress
         ''')
         result = self.pwsh("check_discovery.ps1")
@@ -1079,7 +1103,10 @@ class ToolingTests(unittest.TestCase):
         self.assertIn(r"FullyQualifiedName=SharpProof.Package.Test.SampleTests.MultiSafe\(0\)", data["filters"])
         self.assertIn(r"FullyQualifiedName=SharpProof.Package.Test.SampleTests.MultiSafe\(1\)", data["filters"])
         self.assertEqual(2, data["filters"].count("FullyQualifiedName~SharpProof.Package.Test.SampleTests.MultiQuoted"))
-        self.assertEqual(25, data["lookup"])
+        self.assertEqual(25_000, data["lookup"])
+        self.assertEqual(5_000, data["fallback"])
+        self.assertEqual(100, data["unlisted"])
+        self.assertEqual(1_000, data["unweighted"])
 
     def test_links_script_retries_only_transient_http_errors_even_with_unsupported_links(self):
         self.copy("eng/scripts/Test-SharpProofLinks.sh")
@@ -1420,7 +1447,8 @@ class ToolingTests(unittest.TestCase):
         full_ids = gate_ids(self.preflight_plan("-Full"))
         self.assertIn("build", full_ids)
         self.assertIn("gates-corpus-b", full_ids)
-        self.assertIn("package-0", full_ids)
+        self.assertEqual(["package-0", "package-1", "package-2"],
+                         [lane for lane in full_ids if lane.startswith("package-")])
         self.assertIn("repository", full_ids)
         self.assertEqual("coverage", full_ids[-1])
 
@@ -1892,7 +1920,7 @@ class ToolingTests(unittest.TestCase):
         helper_res = self.pwsh("check_ci_helpers.ps1")
         self.assertEqual(0, helper_res.returncode, helper_res.stdout + helper_res.stderr)
         hdata = json.loads(helper_res.stdout)
-        self.assertEqual(12, len(hdata["lanes"]))
+        self.assertEqual(11, len(hdata["lanes"]))
         self.assertEqual(1, hdata["jobs1"])
         self.assertEqual(2, hdata["jobs2"])
         self.assertEqual(4, hdata["jobs4"])
@@ -1900,16 +1928,16 @@ class ToolingTests(unittest.TestCase):
         self.assertLess(hdata["md"].index("| repository | FAIL | 3 | 22 | 25 |"),
                         hdata["md"].index("| build | PASS | 0 | 12 | 12 |"))
 
-        # 1. Full 12-lane parallel CI + coverage merge via ./ci.sh ci --jobs 3.
+        # 1. Full 11-lane parallel CI + coverage merge via ./ci.sh ci --jobs 3.
         self.log.unlink(missing_ok=True)
         res = self.ci("ci", "--jobs", "3")
         self.assertEqual(0, res.returncode, res.stdout + res.stderr)
-        self.assertIn("Local CI passed (13 step(s)", res.stdout)
+        self.assertIn("Local CI passed (12 step(s)", res.stdout)
         self.assertTrue((self.repo / "artifacts/ci-run/timings.md").is_file())
         records = self.calls()
         compose_runs = [c for c in records if c["args"][:1] == ["compose"] and "run" in c["args"]]
         lane_projects = {c["env"]["COMPOSE_PROJECT_NAME"] for c in compose_runs}
-        self.assertGreaterEqual(len(lane_projects), 13)
+        self.assertGreaterEqual(len(lane_projects), 12)
         for c in compose_runs:
             self.assertEqual("4", c["env"]["SHARPPROOF_CONTAINER_CPU_LIMIT"])
             self.assertEqual("12g", c["env"]["SHARPPROOF_CONTAINER_MEMORY_LIMIT"])
@@ -1928,18 +1956,18 @@ class ToolingTests(unittest.TestCase):
         self.assertIn(["security", "-Configuration", "Release", "-IncludeIsolatedCoverage"], cmds)
         # Throwaway volumes for every lane were cleaned up.
         vol_removals = [c["args"] for c in records if c["args"][:3] == ["volume", "rm", "-f"]]
-        self.assertGreaterEqual(len(vol_removals), 13)
+        self.assertGreaterEqual(len(vol_removals), 12)
 
-        # 2. Full 12-lane parallel CI + coverage merge via .\ci.ps1 ci -ParallelLanes 3.
+        # 2. Full 11-lane parallel CI + coverage merge via .\ci.ps1 ci -ParallelLanes 3.
         self.log.unlink()
         ps_res = subprocess.run(["pwsh", "-NoLogo", "-NoProfile", "-File", str(self.repo / "ci.ps1"),
                                  "ci", "-ParallelLanes", "3"],
                                 env=self.env, capture_output=True, text=True, timeout=60)
         self.assertEqual(0, ps_res.returncode, ps_res.stdout + ps_res.stderr)
-        self.assertIn("Local CI passed (13 step(s)", ps_res.stdout)
+        self.assertIn("Local CI passed (12 step(s)", ps_res.stdout)
         ps_records = self.calls()
         ps_compose = [c for c in ps_records if c["args"][:1] == ["compose"] and "run" in c["args"]]
-        self.assertGreaterEqual(len({c["env"]["COMPOSE_PROJECT_NAME"] for c in ps_compose}), 13)
+        self.assertGreaterEqual(len({c["env"]["COMPOSE_PROJECT_NAME"] for c in ps_compose}), 12)
         for c in ps_compose:
             self.assertEqual("4", c["env"]["SHARPPROOF_CONTAINER_CPU_LIMIT"])
             self.assertEqual("12g", c["env"]["SHARPPROOF_CONTAINER_MEMORY_LIMIT"])
@@ -1961,6 +1989,10 @@ class ToolingTests(unittest.TestCase):
                              if "tooling" in c["args"] and c["env"]["COMPOSE_PROJECT_NAME"].endswith(lane))
                 self.assertEqual(["dev", "-c", "true"], first)
         for commands in (cmds, ps_cmds):
+            self.assertCountEqual(
+                [["coverage", "-CoveragePart", "Package", "-PackagePartitionCount", "3", "-PackagePartition", str(i)]
+                 for i in range(3)],
+                [cmd for cmd in commands if "-PackagePartitionCount" in cmd])
             self.assertEqual(1, commands.count(["coverage", "-CoveragePart", "Semantic", "-TaskGroup", "GatesCorpusB"]))
             self.assertEqual(1, commands.count(["coverage", "-CoveragePart", "Semantic", "-TaskGroup", "ProjectsWithoutFuzz"]))
             self.assertEqual(1, commands.count(["coverage", "-CoveragePart", "Semantic", "-TaskGroup", "GatesShardsCI"]))

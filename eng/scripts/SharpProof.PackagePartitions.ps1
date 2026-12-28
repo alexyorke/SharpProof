@@ -1,13 +1,14 @@
 Set-StrictMode -Version Latest
 
-function Get-SharpProofPackageCaseSeconds {
+function Get-SharpProofPackageCaseMilliseconds {
     # Include short cases whose fixture runs many consumer builds serially.
     # Renamed cases may have their own measured duration; fall back to the
     # declaring method's average duration.
     param([Collections.IDictionary]$Seconds, [string]$Method, [string]$Name = '')
-    if (-not [string]::IsNullOrEmpty($Name) -and $Seconds.Contains($Name)) { return [long]$Seconds[$Name] }
-    if ($Seconds.Contains($Method)) { return [long]$Seconds[$Method] }
-    return 1L
+    if (-not [string]::IsNullOrEmpty($Name) -and $Seconds.Contains($Name)) { return [long]$Seconds[$Name] * 1000L }
+    if ($Seconds.Contains($Method)) { return [long]$Seconds[$Method] * 1000L }
+    if ($Seconds.Count -gt 0) { return 100L }
+    return 1000L
 }
 
 function Get-SharpProofPackagePartitionFilters {
@@ -21,7 +22,6 @@ function Get-SharpProofPackagePartitionFilters {
     $classLoad = @{}
     $load = [long[]]::new($Count)
     $selected = [Collections.Generic.List[string]]::new()
-    $hasWeights = $Seconds.Count -gt 0
     $rawUnits = @($Cases | Group-Object { $_.filter } -CaseSensitive | ForEach-Object {
             $size = 0L
             foreach ($case in $_.Group) {
@@ -34,18 +34,7 @@ function Get-SharpProofPackagePartitionFilters {
                 else {
                     ''
                 }
-                if (-not [string]::IsNullOrEmpty($caseName) -and $Seconds.Contains($caseName)) {
-                    $size += [long]$Seconds[$caseName] * 1000L
-                }
-                elseif ($Seconds.Contains($case.method)) {
-                    $size += [long]$Seconds[$case.method] * 1000L
-                }
-                elseif ($hasWeights) {
-                    $size += 100L
-                }
-                else {
-                    $size += 1000L
-                }
+                $size += Get-SharpProofPackageCaseMilliseconds $Seconds $case.method $caseName
             }
             [pscustomobject]@{ filter = $_.Name; size = $size; class = $_.Group[0].method -replace '\.[^.]+$', '' }
         })
@@ -68,6 +57,20 @@ function Get-SharpProofPackagePartitionFilters {
         if ($target -eq $Partition) { $selected.Add($unit.filter) }
     }
     return $selected.ToArray()
+}
+
+function Get-SharpProofOrderedPackageShards {
+    param([object[]]$Shards, [int]$Parallelism, [switch]$Partitioned)
+    # Two shards that each need more than half the slots cannot overlap.
+    # In a partition start them while smaller shards can still fill the gaps.
+    $threshold = if ($Partitioned) { $Parallelism / 2 } else { [int]::MaxValue }
+    $priority = @(
+        @{ Expression = { $_.Slots -gt $threshold }; Descending = $true }
+        @{ Expression = { [long]$_.EstimatedMilliseconds * $_.Slots }; Descending = $true }
+        @{ Expression = { [long]$_.EstimatedMilliseconds }; Descending = $true }
+        @{ Expression = { [string]$_.Name }; Descending = $false }
+    )
+    $Shards | Sort-Object -Property $priority
 }
 
 function Get-SharpProofPackageShardListings {

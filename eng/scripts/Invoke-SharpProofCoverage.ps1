@@ -46,7 +46,7 @@ param(
     [int]$PackagePartition = 0,
 
     [Parameter()]
-    [ValidateSet(1, 4, 6)]
+    [ValidateSet(1, 3, 4, 6)]
     [int]$PackagePartitionCount = 1
 )
 
