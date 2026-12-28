@@ -157,8 +157,26 @@ public sealed class ArrayResizeLoweringTests
         Assert.That(write.Target, Is.Not.Null);
     }
 
+    [TestCase("void Target(int n) { System.Array.Resize(ref Items, n); } static int[] Items;")]
+    [TestCase("void Target(int n) { System.Array.Resize(newSize: n, array: ref Items); } static object[] Items = new object[1];")]
+    public void StaticResizeWritesOnlyOnPublication(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        var lowering = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var publish = lowering.Program.Blocks.Single(block =>
+            block.Name is { } name && subject.Factory.GetString(name) == "array-resize:publish");
+        var write = publish.Instructions.OfType<IrWriteInstruction>().Single();
+        Assert.That(write.Region, Is.EqualTo(IrWriteRegion.Static));
+        Assert.That(write.IsStore, Is.False);
+        Assert.That(lowering.Program.Blocks.SelectMany(static block => block.Instructions)
+            .OfType<IrWriteInstruction>().Count(static w => w.Region == IrWriteRegion.Static), Is.EqualTo(1));
+    }
+
     [TestCase("void Target(int[] a) { System.Array.Resize(ref a, 1); }")]
-    [TestCase("void Target() { System.Array.Resize(ref Values, 1); } static int[] Values;")]
+    [TestCase("void Target() { System.Array.Resize(ref Values, 1); } [System.ThreadStatic] static int[] Values;")]
+    [TestCase("void Target() { System.Array.Resize(ref Values, 1); } static volatile int[] Values;")]
     [TestCase("void Target(B b) { System.Array.Resize(ref b.Values, 1); } public struct B { public int[] Values; }")]
     [TestCase("void Target(B b) { System.Array.Resize(ref b.Values, 1); } public class B { public volatile int[] Values; }")]
     [TestCase("void Target(B b) { System.Array.Resize(ref __refvalue(__makeref(b), B).Values, 1); } public class B { public int[] Values; }")]
