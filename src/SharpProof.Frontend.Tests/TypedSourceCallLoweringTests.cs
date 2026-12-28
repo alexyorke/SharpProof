@@ -1530,6 +1530,19 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
     }
 
+    [TestCase("bool Target(System.Span<byte> buffer, int value, out int count) => System.Buffers.Text.Utf8Formatter.TryFormat(value, buffer, out count);", true)]
+    [TestCase("bool Target(byte[] buffer, decimal value, out int count) => System.Buffers.Text.Utf8Formatter.TryFormat(value, buffer, out count);", true)]
+    [TestCase("bool Target(System.Span<byte> buffer, System.Guid value, out int count) => System.Buffers.Text.Utf8Formatter.TryFormat(value, buffer, out count, new System.Buffers.StandardFormat('D'));", true)]
+    [TestCase("int Target(byte[] buffer, long value) { try { return System.Buffers.Text.Utf8Formatter.TryFormat(value, buffer, out var count) ? count : 0; } catch { return -1; } }", true)]
+    [TestCase("bool Target(System.Span<byte> buffer, int[] sizes) => System.Buffers.Text.Utf8Formatter.TryFormat(7, buffer, out sizes[0]);", false)]
+    public void Utf8FormattingRequiresSupportedOutputStorage(string member, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+    }
+
     [TestCase("bool Target(System.Span<char> buffer, int written, System.IFormatProvider provider, out System.DateTime value) => System.DateTime.TryParse(buffer[..written], provider, System.Globalization.DateTimeStyles.None, out value);", true)]
     [TestCase("bool Target(System.ReadOnlySpan<char> chars, string format, System.IFormatProvider provider, out System.DateTime value) => System.DateTime.TryParseExact(chars, format, provider, System.Globalization.DateTimeStyles.RoundtripKind, out value);", true)]
     [TestCase("bool Target(System.Span<char> value, int length, string[] formats, out System.DateTime timestamp) => System.DateTime.TryParseExact(value[..length], formats, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out timestamp);", true)]
