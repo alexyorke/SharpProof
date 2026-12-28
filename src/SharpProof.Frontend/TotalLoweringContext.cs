@@ -168,8 +168,12 @@ internal sealed partial class TotalLoweringContext
             }
             Parameters = bindings.MoveToImmutable();
         }
+        // The worker's result slot can hold an object reference but only one
+        // sequence dimension. A jagged async result crosses this boundary as
+        // the same object, after evaluating its operand in its original type.
         Result = ReturnedType(target) is { } returned
-            ? factory.CreateVariable("result", returned.TypeKind == TypeKind.Dynamic ? factory.ObjectType : _types.GetTypeId(returned))
+            ? factory.CreateVariable("result", returned.TypeKind == TypeKind.Dynamic ||
+                target.IsAsync && CSharpOperationSemantics.IsJaggedVector(returned) ? factory.ObjectType : _types.GetTypeId(returned))
             : null;
     }
 
@@ -483,7 +487,16 @@ internal sealed partial class TotalLoweringContext
                 binding.Parameter is { RefKind: RefKind.None, Type.TypeKind: TypeKind.Dynamic } &&
                     (UsesCallSiteArguments || Target is { MethodKind: MethodKind.Ordinary, IsAsync: false }) ||
                 UsesCallSiteArguments && binding.Parameter is { RefKind: RefKind.None, Type: IArrayTypeSymbol, HasExplicitDefaultValue: true, ExplicitDefaultValue: null })) &&
-        (ReturnsDynamicReference || ReturnedType() is not { } returned || CSharpOperationSemantics.IsValueDomain(returned));
+        (ReturnsDynamicReference || ReturnedType() is not { } returned || CSharpOperationSemantics.IsValueDomain(returned) ||
+            IsAsyncJaggedResult(returned));
+
+    // A root can carry the outer reference of a jagged result across the
+    // task boundary. This grants no access to either array's elements.
+    internal bool IsAsyncJaggedResult(ITypeSymbol? type)
+    {
+        return AdmitsAsync && Target is { IsAsync: true, MethodKind: MethodKind.Ordinary } &&
+            CSharpOperationSemantics.IsJaggedVector(type) && SymbolEqualityComparer.Default.Equals(type, ReturnedType());
+    }
 
     // A dynamic result carries an object reference. In an async root this
     // is the body result, not the task. Awaited callers keep their own

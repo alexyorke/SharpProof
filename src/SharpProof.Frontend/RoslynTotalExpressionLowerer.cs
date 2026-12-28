@@ -50,18 +50,26 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     // Whether a constructor declared here may run as an unknown call for `[]`.
     internal Func<IMethodSymbol, bool>? SourceCollectionConstruction { get; init; }
 
-    // Direct anonymous-body analysis checks effects only. Returning a fresh
-    // scalar array as IEnumerable<T> preserves its identity and ordered stores.
+    // Direct anonymous-body analysis checks effects only. Returning or
+    // enumerating a fresh array preserves its identity and ordered stores.
     private bool CanWidenArray(IConversionOperation upcast)
     {
-        return AdmitsArrayWidening ||
-            _context.AdmitsAnonymousFunction && _context.Target.MethodKind == MethodKind.AnonymousFunction &&
+        // A compiler-generated enumerator can introduce a loop into a
+        // replayable caller. Keep it out of inlined frames.
+        var enumerator = upcast.Parent is IInvocationOperation { IsImplicit: true, TargetMethod.Name: "GetEnumerator" };
+        if (AdmitsArrayWidening)
+        { return !enumerator || _context.AdmitsUnknownInitializerCalls; }
+        return _context.AdmitsAnonymousFunction && _context.Target.MethodKind == MethodKind.AnonymousFunction &&
             RootBody?.Invoke() == true && InConstructionInitializer?.Invoke() != true &&
-            upcast.Type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Collections_Generic_IEnumerable_T } &&
             upcast.Operand is IArrayCreationOperation creation &&
             CSharpOperationSemantics.IsSupportedElementwiseArrayInitializer(creation) &&
-            creation.Syntax.Parent is Microsoft.CodeAnalysis.CSharp.Syntax.LambdaExpressionSyntax or
-                Microsoft.CodeAnalysis.CSharp.Syntax.ReturnStatementSyntax;
+            (enumerator
+                ? upcast.Type?.SpecialType == SpecialType.System_Collections_IEnumerable &&
+                    creation.Syntax.Parent is Microsoft.CodeAnalysis.CSharp.Syntax.ForEachStatementSyntax &&
+                    creation.Type is IArrayTypeSymbol array && CSharpOperationSemantics.IsScalar(array.ElementType)
+                : upcast.Type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Collections_Generic_IEnumerable_T } &&
+                    creation.Syntax.Parent is Microsoft.CodeAnalysis.CSharp.Syntax.LambdaExpressionSyntax or
+                        Microsoft.CodeAnalysis.CSharp.Syntax.ReturnStatementSyntax);
     }
 
     // Whether an array of reference elements is lowered. Only the body being
@@ -510,6 +518,12 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             if (AllowOpaqueCalls && !ShadowCallSkeleton)
             { return LowerInitializingMethodGroup(operation, methodGroup, block); }
         }
+        if (depth < 256 && operation is IConversionOperation
+            {
+                IsImplicit: true, IsTryCast: false, OperatorMethod: null,
+                Operand: ILiteralOperation { ConstantValue: { HasValue: true, Value: null } }
+            } && _context.IsAsyncJaggedResult(operation.Type))
+        { return new(_factory.Null(_context.Type(operation.Type)), block, FrontendSubsetClassification.Exact); }
         if (depth < 256 && _context.ReturnsDynamicReference && operation is IConversionOperation
             {
                 IsImplicit: true, IsTryCast: false, OperatorMethod: null,
@@ -542,13 +556,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             } && _context.OwnsParameter(dynamicArgument.Parameter))
         { return LowerBodyValue(dynamicArgument, block, depth + 1); }
         if (depth < 256 && (AllowObjectWidening || AllowOpaqueCalls) && CSharpOperationSemantics.ReferenceUpcast(operation) is { } upcast &&
-            // Inlining a compiler-generated enumerator can introduce a
-            // loop into an otherwise replayable caller. Only admit this
-            // conversion in the verifier's root, never an inlined frame.
-            (upcast.Operand.Type is not IArrayTypeSymbol ||
-                (_context.AdmitsUnknownInitializerCalls ||
-                    upcast.Parent is not IInvocationOperation { IsImplicit: true, TargetMethod.Name: "GetEnumerator" }) &&
-                CanWidenArray(upcast)))
+            (upcast.Operand.Type is not IArrayTypeSymbol || CanWidenArray(upcast)))
         {
             var operand = LowerBodyValue(upcast.Operand, block, depth + 1);
             if (!operand.Classification.IsExact)
@@ -1479,7 +1487,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             IsSharpProofApi(method.ContainingNamespace) ||
             method.ReturnsByRef || method.ReturnsByRefReadonly || method.IsStatic != (instance == null) ||
             instance != null && !CSharpOperationSemantics.IsValueDomain(instance.Type) ||
-            !method.ReturnsVoid && !dynamicResult && !CSharpOperationSemantics.IsValueDomain(method.ReturnType) ||
+            !method.ReturnsVoid && !dynamicResult && !CSharpOperationSemantics.IsValueDomain(method.ReturnType) &&
+                !(operation is IInvocationOperation && _context.IsAsyncJaggedResult(method.ReturnType)) ||
             assigned != null && !CSharpOperationSemantics.IsValueDomain(assigned.Type))
         { return null; }
         var hasOutParameter = false;
