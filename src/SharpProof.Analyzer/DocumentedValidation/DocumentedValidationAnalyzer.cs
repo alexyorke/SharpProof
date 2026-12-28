@@ -282,7 +282,8 @@ internal static class DocumentedValidationAnalyzer
         ClaimReviewSidecar sidecar,
         Action<Diagnostic> report)
     {
-        if (sidecar.IsEmpty)
+        if (sidecar.IsEmpty || (method.ReturnsVoid && method.Parameters.IsEmpty) ||
+            DocumentationText.Parse(documentation) is not { } member)
         {
             return ImmutableDictionary<string, ImmutableArray<DocumentedClaim>>.Empty;
         }
@@ -291,7 +292,7 @@ internal static class DocumentedValidationAnalyzer
         foreach (var parameter in method.Parameters)
         {
             if (parameter.RefKind != RefKind.None ||
-                DocumentationText.ParameterText(documentation, parameter.Name) is not { } text)
+                DocumentationText.ParameterText(member, parameter.Name) is not { } text)
             {
                 continue;
             }
@@ -310,7 +311,7 @@ internal static class DocumentedValidationAnalyzer
         }
 
         if (!method.ReturnsVoid &&
-            DocumentationText.ReturnText(documentation) is { } returnText)
+            DocumentationText.ReturnText(member) is { } returnText)
         {
             var accepted = ReviewClaims(
                 sidecar,
