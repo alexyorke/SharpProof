@@ -280,6 +280,33 @@ public sealed class PatternChildAdmissionCoverageTests
         }
     }
 
+    [TestCase("[]")]
+    [TestCase("[true, .., false]")]
+    [TestCase("[true, ..] matched && matched.Length > 0")]
+    [TestCase("[false, _]")]
+    [TestCase("[not true, ..]")]
+    [TestCase("[true, ..] or [false, true]")]
+    public void BooleanArrayPatternsReplayAgainstCompiledCode(string pattern)
+    {
+        ArgumentNullException.ThrowIfNull(pattern);
+        using var subject = TypedProgramSubject.Create($"bool Target(bool[] a) => a is {pattern};");
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var entry = subject.Context.Parameters.Single().Entry;
+        var type = subject.Factory.GetVariableInfo(entry).Type;
+        var inputs = new bool[]?[] { null, [], [true], [false], [true, false], [false, true], [true, true, false], [false, false] };
+        foreach (var input in inputs)
+        {
+            var value = input == null ? subject.Factory.CreateNullValue(type)
+                : subject.Factory.CreateSequenceValue(type, input.Select(subject.Factory.CreateBooleanValue));
+            var replay = new IrProgramInterpreter(subject.Factory).Execute(lowering.Program,
+                ImmutableDictionary<IrVarId, IrValue>.Empty.Add(entry, value));
+            Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
+            Assert.That(replay.ConsumedApproximation, Is.False);
+            Assert.That(replay.ReturnValue!.Boolean, Is.EqualTo(subject.Invoke([input!])));
+        }
+    }
+
     [Test]
     public void ActualPatternInputKeepsUnboxingClosureAndIntegerReplayControl()
     {
