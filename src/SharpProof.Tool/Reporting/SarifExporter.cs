@@ -155,6 +155,16 @@ internal static class SarifExporter
                 callableId = claim.CallableId,
                 claimKind = claim.Kind.ToString(),
                 reason = result.Reason.ToString(),
+                resource = result.ResourceBound is { } bound ? new
+                {
+                    metric = bound.Metric.ToString(),
+                    reason = bound.UnknownReason,
+                    upper = bound.Asymptotic?.UpperBound,
+                    lower = bound.Asymptotic?.Lower?.LowerBound,
+                    tight = bound.Asymptotic?.Lower?.TightBound,
+                    input = bound.Asymptotic?.InputName,
+                    inputOrdinal = bound.Asymptotic?.InputOrdinal
+                } : null,
                 counterexample
             }
         };

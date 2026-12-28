@@ -25,7 +25,7 @@ internal static class EntryInitialization
 
     // A gap for a claim that counts allocation, or, with admitFreshValues,
     // for a claim that ignores it.
-    internal static EntryInitializationGap FindEffectGap(CSharpCompilation compilation, INamedTypeSymbol type,
+    internal static EntryInitializationGap FindEffectGap(Compilation compilation, INamedTypeSymbol type,
         CancellationToken cancellationToken, bool admitFreshValues = false)
     {
         compilation = RepositoryParameterGuard.NotNull(compilation, nameof(compilation));
@@ -39,7 +39,7 @@ internal static class EntryInitialization
 
     // All initialization the runtime may run on entry to a member of the
     // type: the type's, its enclosing types' and the module's.
-    internal static InitializationEffect ClassifyEntry(CSharpCompilation compilation, INamedTypeSymbol type,
+    internal static InitializationEffect ClassifyEntry(Compilation compilation, INamedTypeSymbol type,
         CancellationToken cancellationToken)
     {
         compilation = RepositoryParameterGuard.NotNull(compilation, nameof(compilation));
@@ -49,7 +49,7 @@ internal static class EntryInitialization
             ? InitializationEffect.Effectful : effect;
     }
 
-    internal static bool HasNoEffectTypeInitialization(CSharpCompilation compilation, INamedTypeSymbol type,
+    internal static bool HasNoEffectTypeInitialization(Compilation compilation, INamedTypeSymbol type,
         CancellationToken cancellationToken)
     {
         compilation = RepositoryParameterGuard.NotNull(compilation, nameof(compilation));
@@ -58,12 +58,22 @@ internal static class EntryInitialization
     }
 
     // The declaring type and, conservatively, every enclosing type.
-    internal static InitializationEffect ClassifyTypeInitialization(CSharpCompilation compilation, INamedTypeSymbol type,
+    internal static InitializationEffect ClassifyTypeInitialization(Compilation compilation, INamedTypeSymbol type,
         CancellationToken cancellationToken)
     {
         compilation = RepositoryParameterGuard.NotNull(compilation, nameof(compilation));
         type = RepositoryParameterGuard.NotNull(type, nameof(type));
-        return TypeInitialization.Classify(compilation, type, cancellationToken);
+        if (compilation is CSharpCompilation csharp)
+        { return TypeInitialization.Classify(csharp, type, cancellationToken); }
+        // VB field initializers can synthesize a shared constructor. The
+        // C# initializer evaluator cannot establish its effects.
+        for (var current = type; current != null; current = current.ContainingType)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!current.StaticConstructors.IsEmpty)
+            { return InitializationEffect.Effectful; }
+        }
+        return InitializationEffect.None;
     }
 
     // Every method of the assembly marked [ModuleInitializer]: ordinary
@@ -72,7 +82,7 @@ internal static class EntryInitialization
     // method member of every type rather than declarations of one syntax
     // kind. It is exact whatever the assembly's size, and runs once per
     // compilation.
-    internal static ImmutableArray<IMethodSymbol> ModuleInitializers(CSharpCompilation compilation,
+    internal static ImmutableArray<IMethodSymbol> ModuleInitializers(Compilation compilation,
         CancellationToken cancellationToken)
     {
         compilation = RepositoryParameterGuard.NotNull(compilation, nameof(compilation));

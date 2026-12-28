@@ -97,6 +97,8 @@ public sealed class ToolApplicationTests
     [TestCase("init --help", "dotnet sharpproof init")]
     [TestCase("compare --help", "dotnet sharpproof compare")]
     [TestCase("export-test --help", "dotnet sharpproof export-test")]
+    [TestCase("expect-test --help", "dotnet sharpproof expect-test")]
+    [TestCase("mcp --help", "dotnet sharpproof mcp")]
     [TestCase("conformance --help", "dotnet sharpproof conformance")]
     [TestCase("unknown --help", "SharpProof optional diagnostics tool")]
     public async Task CommandHelpPrintsUsageInsteadOfAnArgumentError(string command, string expectedSnippet)
@@ -349,7 +351,7 @@ public sealed class ToolApplicationTests
         file.SetLength(16 * 1024 * 1024 + 1);
     }
 
-    private static WorkerVerifyResponse CreateResponse()
+    internal static WorkerVerifyResponse CreateResponse()
     {
         var location = new WorkerSourceLocation { Path = "Subject.cs", Start = 10, Length = 20, Line = 2, Column = 5 };
         var manifest = new WorkerClaimManifest

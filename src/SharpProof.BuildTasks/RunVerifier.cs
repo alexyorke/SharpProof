@@ -54,6 +54,9 @@ public sealed class RunVerifier : Microsoft.Build.Utilities.Task,
     internal System.Func<Process, int, bool> WaitForExitAfterTermination { get; set; } =
         static (process, milliseconds) => process.WaitForExit(milliseconds);
 
+    internal Func<Stopwatch, long> ElapsedMilliseconds { get; set; } =
+        static operation => operation.ElapsedMilliseconds;
+
     [Output]
     public int ExitCode { get; set; }
 
@@ -184,7 +187,7 @@ public sealed class RunVerifier : Microsoft.Build.Utilities.Task,
                     : LinuxProcessControlConstants.TimeoutExitCode;
             if (publication != null && ExitCode is 0 or StructuredRefutedFailureExitCode or StructuredSemanticFailureExitCode)
             {
-                var remaining = timeout - operation.ElapsedMilliseconds;
+                var remaining = timeout - ElapsedMilliseconds(operation);
                 if (remaining <= 0)
                 { throw new TimeoutException("Verification publication exceeded the process deadline."); }
                 using var publicationDeadline = CancellationTokenSource.CreateLinkedTokenSource(_cancellation.Token);

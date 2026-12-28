@@ -11,7 +11,7 @@ internal sealed class PassiveCallableVcPlan
     private readonly IrTerm _normalCompletion;
     private readonly ImmutableArray<(IrTerm Reach, IrTerm Kind)> _exceptions;
     private readonly ImmutableArray<OperationId> _explicitSites;
-    private readonly ImmutableArray<(IrTerm Reach, OperationId Site)> _allocations;
+    private readonly ImmutableArray<(IrTerm Reach, OperationId Site, int FactCount)> _allocations;
     private readonly ImmutableArray<(IrTerm Reach, OperationId Site, IrWriteRegion Region, bool Receiver, int FactCount)> _writes;
     private readonly ImmutableArray<(IrTerm Reach, OperationId Site)> _locks;
     private readonly ImmutableArray<(int Ordinal, IrTerm Reach, IrTerm Predicate, ImmutableArray<Assumption> Facts)> _callPreconditions;
@@ -253,6 +253,15 @@ internal sealed class PassiveCallableVcPlan
                 .Concat(OpaqueCalls(effects => (effects & IrOpaqueCallEffects.Allocates) != 0))),
             ProofDiagnosticKind.EffectContract, new SourceLocationId(0)), _model)
         { RequireModel = !proofOnly };
+    }
+
+    internal VerificationQuery? FirstAllocationPrefixQuery()
+    {
+        if (_allocations.IsEmpty)
+        { return null; }
+        var first = _allocations[0];
+        return new(Factory, _entry.AddRange(_body.Take(first.FactCount)), new Goal(Factory,
+            Factory.Unary(IrUnaryOperator.Not, first.Reach), ProofDiagnosticKind.EffectContract, new SourceLocationId(0)), _entryParameters);
     }
 
     // Witness search may ignore later facts: a concretely replayed write is

@@ -28,6 +28,22 @@ internal sealed partial class SharpProofAnalyzerEngine
     internal static ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics { get; } =
         [
             .. GeneratedDiagnosticDescriptors.SupportedDiagnostics,
+            NullObligationDiagnostics.Rule,
+            NullObligationDiagnostics.BoundsRule,
+            ExternalCallDiagnostics.Rule,
+            VisualBasicDiagnostics.Rule,
+            ValueTaskDiagnostics.Rule,
+            ResourceLifetimeDiagnostics.Rule,
+            ResultDiagnostics.Rule,
+            ContinuationDiagnostics.Rule,
+            FloatingPointDiagnostics.Rule,
+            SharedAccessDiagnostics.Rule,
+            EnumSwitchDiagnostics.Rule,
+            UnionDiagnostics.Rule,
+            DomainCaseDiagnostics.Rule,
+            DbContextDiagnostics.Rule,
+            OwnershipDiagnostics.Rule,
+            DecimalScaleDiagnostics.Rule,
             .. ContractForDiagnosticDescriptors.SupportedDiagnostics,
             .. DocumentedValidationDiagnosticDescriptors.SupportedDiagnostics
         ];
@@ -42,6 +58,31 @@ internal sealed partial class SharpProofAnalyzerEngine
     private void InitializeCompilation(CompilationStartAnalysisContext context)
     {
         var configuration = CompilerConfiguration.FromOptions(context.Options);
+        if (context.Compilation.Language == LanguageNames.VisualBasic)
+        {
+            if (configuration.Profile != SharpProofProfile.Off)
+            {
+                context.RegisterOperationBlockAction(VisualBasicDiagnostics.Analyze);
+                if (configuration.Profile == SharpProofProfile.Strict)
+                {
+                    VisualBasicDiagnostics.Register(context);
+                    context.RegisterOperationBlockAction(ValueTaskDiagnostics.Analyze);
+                    context.RegisterOperationBlockAction(ResourceLifetimeDiagnostics.Analyze);
+                    ResultDiagnostics.Register(context);
+                    ContinuationDiagnostics.Register(context);
+                    FloatingPointDiagnostics.Register(context);
+                    SharedAccessDiagnostics.Register(context);
+                    EnumSwitchDiagnostics.Register(context);
+                    UnionDiagnostics.Register(context);
+                    DbContextDiagnostics.Register(context);
+                    OwnershipDiagnostics.Register(context);
+                    DecimalScaleDiagnostics.Register(context);
+                    context.RegisterOperationBlockAction(RoutineArrayAnalysis.Analyze);
+                    ExternalCallDiagnostics.Register(context, _sessionFactory.Create(context.Compilation, configuration, context.CancellationToken));
+                }
+            }
+            return;
+        }
         var configurationDiagnostics = GetConfigurationDiagnostics(
             context.Compilation,
             context.Options,
@@ -121,6 +162,21 @@ internal sealed partial class SharpProofAnalyzerEngine
         }
 
         ResourceBoundsDiagnostics.Register(context);
+        if (configuration.Profile == SharpProofProfile.Strict)
+        {
+            NullObligationDiagnostics.Register(context);
+            ResultDiagnostics.Register(context);
+            ContinuationDiagnostics.Register(context);
+            FloatingPointDiagnostics.Register(context);
+            SharedAccessDiagnostics.Register(context);
+            EnumSwitchDiagnostics.Register(context);
+            UnionDiagnostics.Register(context);
+            DomainCaseDiagnostics.Register(context);
+            DbContextDiagnostics.Register(context);
+            OwnershipDiagnostics.Register(context);
+            DecimalScaleDiagnostics.Register(context);
+            context.RegisterOperationBlockAction(RoutineArrayAnalysis.Analyze);
+        }
 
         // Documentation checks report diagnostics and prove nothing, so they run in
         // every profile that enables contracts. They do not wait for the advisory
@@ -153,6 +209,10 @@ internal sealed partial class SharpProofAnalyzerEngine
             context.Compilation,
             configuration,
             context.CancellationToken);
+        if (configuration.Profile == SharpProofProfile.Strict)
+        {
+            ExternalCallDiagnostics.Register(context, session);
+        }
         if (activation.RequiresSymbolAnalysis)
         {
             context.RegisterSyntaxNodeAction(
@@ -239,6 +299,11 @@ internal sealed partial class SharpProofAnalyzerEngine
                 context.RegisterOperationBlockAction(operationContext =>
                     {
                         RepositoryParameterGuard.RequireInitialized((operationContext.Equals(default(OperationBlockAnalysisContext))), nameof(operationContext), "Value must be initialized.");
+                        if (configuration.Profile == SharpProofProfile.Strict)
+                        {
+                            ValueTaskDiagnostics.Analyze(operationContext);
+                            ResourceLifetimeDiagnostics.Analyze(operationContext);
+                        }
                         AnalyzerFeaturePipeline.AnalyzeOperationBlock(
                         operationContext,
                         session);

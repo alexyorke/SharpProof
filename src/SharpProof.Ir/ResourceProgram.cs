@@ -39,6 +39,7 @@ internal sealed class ResourceLoopRank
     internal BigInteger Step { get; }
     internal int CounterWidth { get; }
     internal bool CheckedStep { get; }
+    internal bool UsesOuterCounter { get; init; }
 
     internal ResourceLoopRank(ResourceLoopKind kind, ResourceExpression initial,
         ResourceExpression limit, BigInteger step, int counterWidth, bool checkedStep,

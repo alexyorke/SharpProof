@@ -155,11 +155,13 @@ internal static class NativeResourceProgramVerifier
                 if (!ResourceBoundOrder.Proves(rank.LowerInitial, rank.Initial, cancellation) ||
                     !ResourceBoundOrder.Proves(rank.LowerLimit, rank.Limit, cancellation))
                 { throw new InvalidDataException("ResourceLowerRankUnproved"); }
-                var body = VisitLower(program.Children[0], cancellation);
                 // Recurrence prefixes still use the entry-size upper environment.
                 // Until a per-activation lower environment is certified, retain zero.
                 if (program.RepeatKind == ResourceRepeatKind.TailRecurrence)
-                { return Zero; }
+                {
+                    _ = VisitLower(program.Children[0], cancellation);
+                    return Zero;
+                }
                 var count = rank.Kind switch
                 {
                     ResourceLoopKind.IncreasingAdd => ResourceExpression.DivideCeiling(ResourceExpression.Difference(rank.LowerLimit, rank.Initial.Constant!.Value), rank.Step),
@@ -168,6 +170,25 @@ internal static class NativeResourceProgramVerifier
                     ResourceLoopKind.DecreasingDivide => ResourceExpression.Geometric(rank.LowerInitial, rank.Step, true, cancellation),
                     _ => throw new InvalidDataException("MalformedResourceRank")
                 };
+                var nested = program.Children[0];
+                if (rank.Kind == ResourceLoopKind.IncreasingAdd && rank.Initial.Constant == 0 && rank.Step == 1 &&
+                    nested.Kind == ResourceProgramKind.Repeat && nested.RepeatKind == ResourceRepeatKind.Loop &&
+                    nested.Rank is { UsesOuterCounter: true, Kind: ResourceLoopKind.IncreasingAdd } inner &&
+                    inner.Initial.Constant == 0 && inner.LowerInitial.Constant == 0 && inner.Step == 1 &&
+                    inner.Limit.Equals(rank.Limit) && inner.LowerLimit.Constant == 0)
+                {
+                    // In the final floor(n/2) outer entries, the inner counter
+                    // reaches at least floor(n/2). This avoids division of a
+                    // product and remains valid for n = 0 and n = 1.
+                    var half = ResourceExpression.DivideCeiling(ResourceExpression.Difference(count, 1), 2);
+                    var guaranteed = ResourceExpression.Multiply(half, half);
+                    var innerBody = VisitLower(nested.Children[0], cancellation);
+                    return new(ResourceExpression.Add(count, ResourceExpression.Multiply(guaranteed,
+                        ResourceExpression.Add(ResourceExpression.One, innerBody.LoopEntries))),
+                        ResourceExpression.Multiply(guaranteed, innerBody.Arrays),
+                        ResourceExpression.Multiply(guaranteed, innerBody.Elements));
+                }
+                var body = VisitLower(nested, cancellation);
                 return new(ResourceExpression.Multiply(count, ResourceExpression.Add(ResourceExpression.One, body.LoopEntries)),
                     ResourceExpression.Multiply(count, body.Arrays), ResourceExpression.Multiply(count, body.Elements));
             case ResourceProgramKind.CreditLoop:

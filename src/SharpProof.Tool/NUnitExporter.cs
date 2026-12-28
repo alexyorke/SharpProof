@@ -84,7 +84,7 @@ internal static class NUnitExporter
     }
 
     internal static async Task ExportAsync(string projectPath, EvidenceSet evidence, string claimId, string outputDirectory,
-        string? workspaceDirectory, RegressionTestFramework framework, CancellationToken cancellationToken)
+        string? workspaceDirectory, RegressionTestFramework framework, CancellationToken cancellationToken, bool inPlace = false, bool propertyTest = false)
     {
         ArgumentException.ThrowIfNullOrEmpty(projectPath);
         ArgumentNullException.ThrowIfNull(evidence);
@@ -97,14 +97,21 @@ internal static class NUnitExporter
             throw new ArgumentException("The consumer project does not exist.");
         }
 
-        RequireIndependentOutputDirectory(projectPath, outputDirectory);
-        if (Directory.Exists(outputDirectory) || File.Exists(outputDirectory))
+        if (inPlace)
         {
-            throw new IOException("Export requires a new output directory; existing files will not be overwritten.");
+            if (workspaceDirectory != null || !File.Exists(outputDirectory) ||
+                !outputDirectory.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
+            { throw new ArgumentException("In-place playback requires an existing C# test file and no --workspace option."); }
+        }
+        else
+        {
+            RequireIndependentOutputDirectory(projectPath, outputDirectory);
+            if (Directory.Exists(outputDirectory) || File.Exists(outputDirectory))
+            { throw new IOException("Export requires a new output directory; existing files will not be overwritten."); }
         }
 
         var workspace = workspaceDirectory == null ? null : ValidateWorkspace(workspaceDirectory, projectPath, outputDirectory, cancellationToken);
-        var projectReference = RelativeProjectPath(outputDirectory, projectPath);
+        var projectReference = inPlace ? string.Empty : RelativeProjectPath(outputDirectory, projectPath);
         var claim = evidence.Response.Manifest.Claims.SingleOrDefault(claim =>
         {
             global::SharpProof.Internal.InputValidation.Require(claim, nameof(claim));
@@ -115,9 +122,12 @@ internal static class NUnitExporter
             global::SharpProof.Internal.InputValidation.Require(value, nameof(value));
             return value.ClaimId == claimId;
         });
-        if (result.Outcome != WorkerClaimOutcome.Refuted || claim.Kind != WorkerClaimKind.Postcondition || claim.Evidence != WorkerClaimEvidence.DirectClause || result.Vacuity != WorkerVacuityKind.None)
+        var expected = propertyTest ? WorkerClaimOutcome.Unknown : WorkerClaimOutcome.Refuted;
+        if (result.Outcome != expected || claim.Kind != WorkerClaimKind.Postcondition || claim.Evidence != WorkerClaimEvidence.DirectClause || result.Vacuity != WorkerVacuityKind.None)
         {
-            throw new InvalidOperationException("Only replayed direct scalar postcondition refutations can be exported. Unknown, companion, attribute, and effect claims are not supported.");
+            throw new InvalidOperationException(propertyTest
+                ? "Property tests require a non-vacuous Unknown direct scalar postcondition."
+                : "Only replayed direct scalar postcondition refutations can be exported. Use --property-test for supported Unknown claims.");
         }
 
         var directory = Path.GetDirectoryName(projectPath)!;
@@ -190,8 +200,18 @@ internal static class NUnitExporter
         var rewriter = new ScalarContractRewriter(method.Model, symbol);
         var assertion = rewriter.Rewrite(clauses[0].ArgumentList.Arguments[0].Expression);
         var variables = new List<string>();
+        if (propertyTest && (framework != RegressionTestFramework.NUnit || ResolveTestHostTargetFramework(snapshot.TargetFramework).StartsWith("net4", StringComparison.Ordinal) ||
+            symbol.Parameters.Any(static parameter => !parameter.GetAttributes().IsEmpty) ||
+            method.Node.DescendantNodes().OfType<InvocationExpressionSyntax>().Any(invocation => IsContract(method.Model, invocation, "Requires"))))
+        { throw new InvalidOperationException("Property tests require NUnit and scalar inputs without preconditions or parameter attributes."); }
         for (var index = 0; index < symbol.Parameters.Length; index++)
         {
+            var type = symbol.Parameters[index].Type;
+            if (propertyTest)
+            {
+                variables.Add($"        {ScalarTypeName(type)} _argument{index} = default;");
+                continue;
+            }
             var values = result.Model.Where(value =>
             {
                 global::SharpProof.Internal.InputValidation.Require(value, nameof(value));
@@ -202,7 +222,6 @@ internal static class NUnitExporter
                 throw new InvalidDataException("The replay model does not contain exactly one value for every input.");
             }
 
-            var type = symbol.Parameters[index].Type;
             variables.Add($"        {ScalarTypeName(type)} _argument{index} = {ModelLiteral(values[0], type)};");
         }
 
@@ -247,7 +266,16 @@ internal static class NUnitExporter
         }
 
         var checkedKeyword = snapshot.Options.CheckOverflow ? "checked" : "unchecked";
-        var source = RenderRegressionSource(claimId, variables, resultType, call, checkedKeyword, assertion, framework);
+        var source = propertyTest
+            ? RenderPropertySource(claimId, symbol.Parameters.Select(static parameter => ScalarTypeName(parameter.Type)).ToArray(), resultType, call, checkedKeyword, assertion)
+            : RenderRegressionSource(claimId, variables, resultType, call, checkedKeyword, assertion, framework);
+        if (inPlace)
+        {
+            if (compilation.SyntaxTrees.Any(tree => Path.GetFullPath(tree.FilePath, directory).Equals(outputDirectory, StringComparison.OrdinalIgnoreCase)))
+            { throw new InvalidOperationException("Choose a test file outside the verified consumer compilation."); }
+            await InsertPlaybackAsync(outputDirectory, claimId, source, cancellationToken).ConfigureAwait(false);
+            return;
+        }
         var testFramework = ResolveTestHostTargetFramework(snapshot.TargetFramework);
         // The SDK can generate global usings from inherited build settings.
         // Keep the recorded language on the project reference itself.
@@ -293,6 +321,88 @@ internal static class NUnitExporter
             {
                 Directory.Delete(temporary, recursive: true);
             }
+        }
+    }
+
+    internal static string RenderPropertySource(string claimId, string[] types, string resultType, string call, string checkedKeyword, string assertion)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(claimId);
+        ArgumentNullException.ThrowIfNull(types);
+        ArgumentException.ThrowIfNullOrEmpty(resultType);
+        ArgumentException.ThrowIfNullOrEmpty(call);
+        ArgumentException.ThrowIfNullOrEmpty(checkedKeyword);
+        ArgumentException.ThrowIfNullOrEmpty(assertion);
+        var variables = new List<string>();
+        for (var i = 0; i < types.Length; i++)
+        {
+            var type = types[i] ?? throw new ArgumentException("Missing scalar type.", nameof(types));
+            var value = type == "bool" ? "(_sample == 0 ? false : _sample == 1 || _random.Next(2) != 0)"
+                : $"_sample switch {{ 0 => default({type}), 1 => {type}.MaxValue, 2 => {type}.MinValue, 3 => ({type})1, _ => unchecked(({type})_random.NextInt64(long.MinValue, long.MaxValue)) }}";
+            variables.Add($"            {type} _argument{i} = {value};");
+        }
+        var inputs = string.Join(", ", Enumerable.Range(0, types.Length).Select(static index => "_argument" + index.ToString(CultureInfo.InvariantCulture)));
+        return "// Samples for an Unknown claim. Passing samples do not prove the postcondition.\n" +
+            "// Claim " + System.Text.Json.JsonSerializer.Serialize(claimId) + "\n" + ConsumerImport +
+            "[global::NUnit.Framework.TestFixture]\npublic sealed class SharpProofRegression\n{\n" +
+            "    [global::NUnit.Framework.Test]\n    public void SamplePostcondition()\n    {\n" +
+            "        global::System.Random _random = new global::System.Random(1729);\n" +
+            "        for (int _sample = 0; _sample < 256; _sample++)\n        {\n" +
+            string.Join("\n", variables) + "\n            " + resultType + " _sharpProofResult = " + call + ";\n" +
+            "            string _inputs = global::System.String.Join(\", \", new object[] { " + inputs + " });\n" +
+            "            global::NUnit.Framework.Assert.That(" + checkedKeyword + "(" + assertion +
+            "), global::NUnit.Framework.Is.True, $\"Seed 1729, sample {_sample}, inputs {_inputs}\");\n        }\n    }\n}\n";
+    }
+
+    internal static async Task InsertPlaybackAsync(string path, string claimId, string source, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(path);
+        ArgumentException.ThrowIfNullOrEmpty(claimId);
+        ArgumentException.ThrowIfNullOrEmpty(source);
+        var file = new FileInfo(path);
+        if (file.LinkTarget != null || file.Length > 4 * 1024 * 1024)
+        { throw new IOException("Playback requires a regular C# test file of at most 4 MiB."); }
+        var original = await File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false);
+        var encoding = new UTF8Encoding(false, true);
+        var text = encoding.GetString(original);
+        var originalTree = CSharpSyntaxTree.ParseText(text.TrimStart('\uFEFF'), cancellationToken: cancellationToken);
+        var root = await originalTree.GetRootAsync(cancellationToken).ConfigureAwait(false);
+        if (root.ContainsDiagnostics)
+        { throw new InvalidOperationException("Playback requires a valid C# file."); }
+        var name = "SharpProofRegression_" + Convert.ToHexString(SHA256.HashData(encoding.GetBytes(claimId)));
+        var newline = text.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
+        var block = source.Replace(ConsumerImport, "", StringComparison.Ordinal)
+            .Replace(ConsumerAlias + "::", "global::", StringComparison.Ordinal)
+            .Replace("class SharpProofRegression\n", "class " + name + "\n", StringComparison.Ordinal)
+            .Replace("\n", newline, StringComparison.Ordinal);
+        if (text.Contains(block, StringComparison.Ordinal))
+        { return; }
+        if (text.Contains(name, StringComparison.Ordinal))
+        { throw new InvalidOperationException("A playback for this claim already exists with different content."); }
+        var updated = text + newline + block;
+        var updatedTree = CSharpSyntaxTree.ParseText(updated.TrimStart('\uFEFF'), cancellationToken: cancellationToken);
+        var parsed = await updatedTree.GetRootAsync(cancellationToken).ConfigureAwait(false);
+        if (parsed.ContainsDiagnostics || !parsed.DescendantNodes().OfType<ClassDeclarationSyntax>().Any(node => node.Identifier.ValueText == name))
+        { throw new InvalidOperationException("The generated playback would invalidate the test file."); }
+        await ReplaceTestSourceAsync(path, original, updated, cancellationToken).ConfigureAwait(false);
+    }
+
+    internal static async Task ReplaceTestSourceAsync(string path, byte[] original, string updated, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(path);
+        ArgumentNullException.ThrowIfNull(original);
+        ArgumentNullException.ThrowIfNull(updated);
+        var temporary = path + ".sharpproof-" + Guid.NewGuid().ToString("N");
+        try
+        {
+            await File.WriteAllTextAsync(temporary, updated, new UTF8Encoding(false, true), cancellationToken).ConfigureAwait(false);
+            if (!original.SequenceEqual(await File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false)))
+            { throw new IOException("The test file changed during playback generation."); }
+            cancellationToken.ThrowIfCancellationRequested();
+            File.Move(temporary, path, overwrite: true);
+        }
+        finally
+        {
+            File.Delete(temporary);
         }
     }
 

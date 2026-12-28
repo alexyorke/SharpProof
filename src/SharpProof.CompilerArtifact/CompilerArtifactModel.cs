@@ -442,6 +442,8 @@ internal sealed record CompilerSourceRootArtifact
 
 internal sealed record CompilerSourceBodyArtifact
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SourceSha256 { get; init; }
     public string BodyId { get; init; } = string.Empty;
     public string MethodIdentity { get; init; } = string.Empty;
     public string CallIdentity { get; init; } = string.Empty;

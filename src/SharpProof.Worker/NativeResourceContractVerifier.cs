@@ -111,6 +111,8 @@ internal static class NativeResourceContractVerifier
             { return Unknown("UnsupportedResourceContract", WorkerClaimReason.UnsupportedContract); }
             if (_target.ForkJoinProjection != null)
             {
+                if (_constraint.IsAsymptotic)
+                { return Unknown("ResourceGrowthTaskModelUnsupported", WorkerClaimReason.UnsupportedBody); }
                 try
                 { return VerifyTaskJoin(); }
                 catch (ResourceExpressionLimitException)
@@ -218,7 +220,28 @@ internal static class NativeResourceContractVerifier
                 bytes = allocationUpper;
             }
             var upper = SelectUpperBound(_constraint.Metric, check.Cost!, bytes, stackUpper);
-            if (!ResourceBoundOrder.Proves(upper, limit, _cancellation))
+            var lower = _constraint.Metric switch
+            {
+                WorkerResourceMetric.LoopBodyEntries => check.LowerCost?.LoopEntries,
+                WorkerResourceMetric.ArrayAllocations => check.LowerCost?.Arrays,
+                WorkerResourceMetric.AllocatedElements => check.LowerCost?.Elements,
+                _ => null
+            };
+            if (_constraint.IsAsymptotic)
+            {
+                var allowed = ResourceAsymptoticGrowth.Analyze(limit, _cancellation);
+                var inferred = ResourceAsymptoticGrowth.Analyze(upper, _cancellation);
+                if (!allowed.Covers(inferred))
+                {
+                    // A loose upper bound cannot establish a violation. Use only a
+                    // lower bound from the independently checked normal domain.
+                    var exceeded = check.LowerDomainVerified && lower is not null &&
+                        ResourceAsymptoticGrowth.Analyze(lower, _cancellation).Exceeds(allowed);
+                    return Unknown(exceeded ? "ResourceGrowthLimitExceeded" :
+                        inferred.UnknownReason ?? "ResourceGrowthComparisonUnproved", WorkerClaimReason.SolverIncomplete);
+                }
+            }
+            else if (!ResourceBoundOrder.Proves(upper, limit, _cancellation))
             { return Unknown("ResourceBoundComparisonUnproved", WorkerClaimReason.SolverIncomplete); }
             var result = CallableClaimResultAssembler.Create(_target, _claim.ClaimId, WorkerClaimOutcome.Proven,
                 WorkerClaimReason.None, WorkerEffectEvidenceCertainty.CompleteMayEffectSummary, projectAssumptions: false);
@@ -247,13 +270,6 @@ internal static class NativeResourceContractVerifier
                 result.ProofCore = [.. result.ProofCore, "resource-input-model:" + NativeResourceExpectedVerifier.ModelId,
                 "resource-input-record:" + WorkerProtocolJson.ComputeSha256([.. JsonSerializer.SerializeToUtf8Bytes(result.ResourceBound!.Expected, WorkerProtocolJson.Options)])];
             }
-            var lower = _constraint.Metric switch
-            {
-                WorkerResourceMetric.LoopBodyEntries => check.LowerCost?.LoopEntries,
-                WorkerResourceMetric.ArrayAllocations => check.LowerCost?.Arrays,
-                WorkerResourceMetric.AllocatedElements => check.LowerCost?.Elements,
-                _ => null
-            };
             result = result with
             {
                 ResourceBound = result.ResourceBound! with

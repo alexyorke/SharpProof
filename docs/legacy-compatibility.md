@@ -123,27 +123,27 @@ not been manually qualified by this matrix.
 
 ## VB.NET and mixed-language solutions
 
-SharpProof's Roslyn analyzers (`[DiagnosticAnalyzer(LanguageNames.CSharp)]`) and SMT
-verifier analyze **C# (`.csproj`) projects only**. The verifier MSBuild targets guard
-activation with `('$(Language)' == '' OR '$(Language)' == 'C#')`, and the analyzer
-advisory boundary returns `NotApplicable` for Visual Basic compilations (verified by
-`AnalyzerCoreAdvisoryLanguageBoundaryTests` and
-`CrossPlatformConsumerCompatibilityTests`).
+The `SharpProof` package activates the analyzer, final compilation collector and
+worker for VB.NET projects. Set `<OptionStrict>On</OptionStrict>` in the project.
+Use a build host with both Visual Basic and C# Roslyn assemblies. The
+collector shares lowering code across the two languages. The package
+reports SPB010 when it cannot locate the C# compiler on a VB build.
+SP0067 reports unsafe VB constructs. The collector resolves contracts by symbol,
+so casing differences in calls do not change the contract. Supported ordinary
+methods can prove postconditions and check preconditions at their call sites.
+An unsupported body can still produce a blocking Unknown. C# runtime guard
+generation and C# syntax-specific checks do not apply to VB.NET.
 
-This gives mixed C# + VB.NET solutions a clean interop story:
+For standalone collection, pass only `.vb` sources in a single
+`dotnet sharpproof collect` invocation. Use `--root-namespace` to match the
+VB project and `--define` for conditional compilation constants. Supply the
+project's references explicitly. Prefer the in-build collector to preserve
+the actual compiler configuration.
 
-- **Consuming verified C# libraries from VB.NET:** Put formal contracts and proofs in
-  your C# library project (using `SharpProof.Attributes` normally and
-  `SharpProof.Verifier` with `PrivateAssets="all"` when packing for downstream
-  consumers). VB.NET projects reference that C# library normally without downloading
-  or copying native Z3 payloads into runtime output.
-- **Referencing `SharpProof.Attributes` or `SharpProof` from `.vbproj`:** A VB.NET
-  project targeting `.NET Framework 3.5–4.8.1`, `.NET Standard 2.0`, or `.NET 8+` can
-  reference `SharpProof.Attributes` (or even inherit `SharpProof` from a shared
-  `Directory.Build.props`) and compile cleanly without build-target conflicts.
-- **Keep runtime validation in VB.NET callers:** Because SharpProof does not verify
-  VB.NET method bodies or VB.NET call sites, enforce input checks at runtime in VB.NET
-  before calling verified C# methods.
+A library can reference `SharpProof.Attributes` normally and keep
+`SharpProof.Verifier` private when packing. Downstream VB.NET projects that
+receive only the attributes can call the library without running the verifier.
+Validate inputs at runtime at those boundaries.
 
 ```xml
 <!-- Verified C# library (CoreMath.csproj) -->

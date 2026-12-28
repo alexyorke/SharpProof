@@ -7,6 +7,19 @@ namespace SharpProof.Frontend;
 // The bodies the Total IR lowers and their control flow graphs.
 internal static class SourceBodyGraphs
 {
+    // C# returns the entire declaration from a symbol reference. VB returns
+    // its header, while the operations and CFG belong to the enclosing block.
+    internal static SyntaxNode Declaration(IMethodSymbol method, SyntaxReference reference, CancellationToken cancellationToken)
+    {
+        method = RepositoryParameterGuard.NotNull(method, nameof(method));
+        reference = RepositoryParameterGuard.NotNull(reference, nameof(reference));
+        var syntax = reference.GetSyntax(cancellationToken);
+        return syntax.Language == LanguageNames.VisualBasic && !method.IsAbstract && !method.IsExtern &&
+            method.MethodKind is MethodKind.Ordinary or MethodKind.Constructor or MethodKind.StaticConstructor or
+                MethodKind.PropertyGet or MethodKind.PropertySet or MethodKind.UserDefinedOperator or MethodKind.Conversion &&
+            syntax.Parent is { } block ? block : syntax;
+    }
+
     // Declarations whose body the Total IR lowers: methods, operators,
     // accessors, expression-bodied properties, constructors and local
     // functions.

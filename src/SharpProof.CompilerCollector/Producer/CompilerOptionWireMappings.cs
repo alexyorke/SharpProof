@@ -4,7 +4,7 @@ namespace SharpProof.CompilerCollector;
 internal static partial class CompilerOptionWireMappings
 {
     internal static bool ReadInternalBoolean(
-        CSharpCompilationOptions options,
+        CompilationOptions options,
         string name)
     {
         name = RepositoryParameterGuard.NotNull(name, nameof(name));

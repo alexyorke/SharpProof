@@ -251,6 +251,13 @@ internal sealed class ContractClauseInventoryBuilder(Compilation compilation)
 
     private static void ScanContractTokens(SyntaxNode body, ref bool hasClause, ref bool hasIntrinsic)
     {
+        // VB identifiers are case-insensitive. Use the bound operations for
+        // this language so escaped names and aliases cannot hide a clause.
+        if (body.Language == LanguageNames.VisualBasic)
+        {
+            hasClause = true;
+            return;
+        }
         foreach (var token in body.DescendantTokens())
         {
             switch (token.ValueText)
@@ -319,6 +326,9 @@ internal sealed class ContractClauseInventoryBuilder(Compilation compilation)
             return ContractClausePlacement.NestedCallable;
         }
 
+        if (body.Language == LanguageNames.VisualBasic)
+        { return ClassifyVisualBasic(invocation, body, cancellationToken); }
+
         if (!IsReachable(invocation.Syntax, model, cancellationToken))
         {
             return ContractClausePlacement.Unreachable;
@@ -340,6 +350,27 @@ internal sealed class ContractClauseInventoryBuilder(Compilation compilation)
             .Any(IsConditional)
             ? ContractClausePlacement.Conditional
             : ContractClausePlacement.Misplaced;
+    }
+
+    private ContractClausePlacement ClassifyVisualBasic(IInvocationOperation invocation, SyntaxNode body,
+        CancellationToken cancellationToken)
+    {
+        if (invocation.Parent is not IExpressionStatementOperation { Parent: IBlockOperation block } statement ||
+            !HasSameSite(block.Syntax, body))
+        { return ContractClausePlacement.Conditional; }
+        foreach (var prior in block.Operations)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (ReferenceEquals(prior, statement))
+            { break; }
+            // The function result has compiler-created storage at entry.
+            if (prior is IVariableDeclarationGroupOperation { IsImplicit: true } ||
+                prior is IExpressionStatementOperation { Operation: IInvocationOperation call } &&
+                _api?.GetClauseKind(call.TargetMethod).HasValue == true)
+            { continue; }
+            return ContractClausePlacement.Late;
+        }
+        return ContractClausePlacement.ValidPrologue;
     }
 
     private static bool IsOwnedByCallable(
@@ -520,7 +551,10 @@ internal sealed class ContractClauseInventoryBuilder(Compilation compilation)
             return [];
         }
         cancellationToken.ThrowIfCancellationRequested();
-        return GetBody(references[0].GetSyntax(cancellationToken)) is { } body
+        var declaration = SourceBodyGraphs.Declaration(callable, references[0], cancellationToken);
+        if (declaration.Language == LanguageNames.VisualBasic)
+        { return [declaration]; }
+        return GetBody(declaration) is { } body
             ? [body]
             : [];
     }

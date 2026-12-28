@@ -283,7 +283,7 @@ internal static class WorkerProtocolMetadata
     internal static bool ResourceConstraintsEqual(WorkerResourceConstraint? left, WorkerResourceConstraint? right)
     {
         return ReferenceEquals(left, right) || left is not null && right is not null &&
-            left.Metric == right.Metric && left.CostModel == right.CostModel && left.ExpressionModel == right.ExpressionModel &&
+            left.Metric == right.Metric && left.IsAsymptotic == right.IsAsymptotic && left.CostModel == right.CostModel && left.ExpressionModel == right.ExpressionModel &&
             left.UpperBound is not null && right.UpperBound is not null && left.UpperBound.SequenceEqual(right.UpperBound);
     }
     internal static bool HasValidResourceConstraint(WorkerEffectContractKind kind, WorkerResourceConstraint? constraint)
@@ -291,6 +291,7 @@ internal static class WorkerProtocolMetadata
         if (kind != WorkerEffectContractKind.ResourceUpperBound)
         { return constraint is null; }
         return constraint is not null && WorkerProtocolJson.IsDefined(constraint.Metric, WorkerResourceMetric.Unspecified) &&
+            (!constraint.IsAsymptotic || constraint.Metric is WorkerResourceMetric.LoopBodyEntries or WorkerResourceMetric.ArrayAllocations or WorkerResourceMetric.AllocatedElements) &&
             constraint.CostModel == (constraint.Metric == WorkerResourceMetric.AllocatedBytes ? WorkerResourceModels.AllocationCostModel : constraint.Metric is WorkerResourceMetric.PeakAuxiliaryBytes or WorkerResourceMetric.RetainedBytes ? WorkerResourceModels.LifetimeCostModel : constraint.Metric is WorkerResourceMetric.SourceActivationDepth or WorkerResourceMetric.SourceStackBytes ? WorkerResourceModels.StackCostModel : WorkerResourceModels.CostModel) && constraint.ExpressionModel == WorkerResourceModels.Expression &&
             constraint.UpperBound is { Length: > 0 and <= WorkerResourceModels.MaximumExpressionBytes };
     }

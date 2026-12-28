@@ -13,7 +13,7 @@ internal static class TotalBodyLowering
     internal static AccessorDeclarationSyntax? AutoAccessor(SyntaxNode declaration)
     { declaration = RepositoryParameterGuard.NotNull(declaration, nameof(declaration)); return declaration is AccessorDeclarationSyntax { Body: null, ExpressionBody: null } accessor ? accessor : null; }
 
-    internal static FrontendProgramLoweringResult Lower(CSharpCompilation compilation, ControlFlowGraph graph,
+    internal static FrontendProgramLoweringResult Lower(Compilation compilation, ControlFlowGraph graph,
         TotalLoweringContext context, CancellationToken cancellationToken, ResolveTotalIlBody? resolveIl = null,
         Func<IMethodSymbol, TotalScalarCallModel?>? resolveScalarModel = null,
         Func<INamedTypeSymbol, bool>? initializationFree = null,
@@ -47,7 +47,7 @@ internal static class TotalBodyLowering
 
     private sealed class LoweringServices
     {
-        private LoweringServices(CSharpCompilation compilation)
+        private LoweringServices(Compilation compilation)
         {
             compilation = ArgumentNullGuard.NotNull(compilation, nameof(compilation));
             ApiSpecs = new ApiSpecResolver(ApiSpecTable.Default).Resolve(compilation);
@@ -61,14 +61,14 @@ internal static class TotalBodyLowering
         internal InvocationEmissionPolicy InvocationEmission { get; }
         internal ContractSelectionInventory Selections { get; }
 
-        internal static LoweringServices Create(CSharpCompilation compilation)
+        internal static LoweringServices Create(Compilation compilation)
         {
             compilation = RepositoryParameterGuard.NotNull(compilation, nameof(compilation));
             return new(compilation);
         }
     }
 
-    private static readonly ConditionalWeakTable<CSharpCompilation, LoweringServices> s_loweringServices = new();
+    private static readonly ConditionalWeakTable<Compilation, LoweringServices> s_loweringServices = new();
 
     // Whether each source callee without clauses has a body of at most MaximumWork operations.
     private static readonly ConditionalWeakTable<Compilation, ConcurrentDictionary<SyntaxNode, bool>> s_boundedDeclarations = new();
@@ -79,7 +79,7 @@ internal static class TotalBodyLowering
             operation.DescendantsAndSelf().Take(MaximumWork + 1).Count() <= MaximumWork;
     }
 
-    private static FrontendProgramLoweringResult LowerOnce(CSharpCompilation compilation, ControlFlowGraph graph,
+    private static FrontendProgramLoweringResult LowerOnce(Compilation compilation, ControlFlowGraph graph,
         TotalLoweringContext context, ResolveTotalIlBody? resolveIl,
         Func<IMethodSymbol, TotalScalarCallModel?>? resolveScalarModel, Func<INamedTypeSymbol, bool>? initializationFree,
         Func<TotalLoweringContext, TotalIlBody, bool>? prepareMetadata, bool opaqueCalls, bool approximateElementReads,
@@ -127,7 +127,7 @@ internal static class TotalBodyLowering
             // A native import has no body to scan for specification calls.
             if (frame.Target.IsExtern)
             { return true; }
-            var syntax = frame.Target.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken);
+            var syntax = SourceBodyGraphs.Declaration(frame.Target, frame.Target.DeclaringSyntaxReferences[0], cancellationToken);
             if (!frame.HasSpecificationCalls)
             {
                 // Without a clause there is no call to look for, only the

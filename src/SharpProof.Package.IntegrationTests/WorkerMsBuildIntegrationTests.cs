@@ -307,6 +307,32 @@ public sealed partial class WorkerMsBuildIntegrationTests
     }
 
     [Test]
+    public async Task GuardedPublicBoundaryBuildsWithTheFinalCompilerArtifact()
+    {
+        RequireContainerWorker();
+        const string source = """
+            using SharpProof.Attributes;
+            public static class Subject
+            {
+                public static int Target(int value)
+                {
+                    Contract.Requires(value > 0);
+                    Contract.Ensures(Contract.Result<int>() > 0);
+                    return value;
+                }
+            }
+            """;
+        using var project = ConsumerProject.Create(source);
+        var build = await BuildOkAsync(project.BuildAsync(verify: true,
+            [("SharpProofRuntimeGuards", "public"), ("SharpProofProfile", "strict")]));
+        Assert.That(build.Output, Does.Contain("SharpProof Proven"));
+        Assert.That(File.Exists(project.ResultPath), Is.True);
+        var guarded = Directory.GetFiles(project.VerifyOutputPath("net8.0", "guards"), "*.cs").Single();
+        Assert.That(await File.ReadAllTextAsync(guarded, TestContext.CurrentContext.CancellationToken),
+            Does.Contain("throw new global::System.ArgumentException"));
+    }
+
+    [Test]
     public async Task OptInBuildUsesFinalCompilerArtifact()
     {
         RequireContainerWorker();

@@ -38,8 +38,26 @@
           BeforeTargets="GenerateMSBuildEditorConfigFileShouldRun;GenerateMSBuildEditorConfigFile;CoreCompile">
     <PropertyGroup>
       <_SharpProofVerifyActive>false</_SharpProofVerifyActive>
-      <_SharpProofVerifyActive Condition="'$(SharpProofVerify)' == 'true' AND '$(_SharpProofProfileNormalized)' != 'off' AND '$(DesignTimeBuild)' != 'true' AND '$(BuildingProject)' != 'false' AND ('$(Language)' == '' OR '$(Language)' == 'C#')">true</_SharpProofVerifyActive>
+      <_SharpProofVerifyActive Condition="'$(SharpProofVerify)' == 'true' AND '$(_SharpProofProfileNormalized)' != 'off' AND '$(DesignTimeBuild)' != 'true' AND '$(BuildingProject)' != 'false' AND ('$(Language)' == '' OR '$(Language)' == 'C#' OR '$(Language)' == 'VB')">true</_SharpProofVerifyActive>
     </PropertyGroup>
+  </Target>
+  <UsingTask TaskName="SharpProof.BuildTasks.EmitRuntimeGuards"
+             AssemblyFile="$(_SharpProofBuildTasksPath)"
+             Condition="'$(SharpProofRuntimeGuards)' == 'public' AND '$(MSBuildRuntimeType)' == 'Core'" />
+  <Target Name="_SharpProofEmitRuntimeGuards" BeforeTargets="CoreCompile"
+          DependsOnTargets="ResolveReferences;_SharpProofSetVerifyActive"
+          Condition="'$(SharpProofRuntimeGuards)' != '' AND '$(SharpProofRuntimeGuards)' != 'off' AND '$(DesignTimeBuild)' != 'true'">
+    <Error Condition="'$(SharpProofRuntimeGuards)' != 'public' OR '$(MSBuildRuntimeType)' != 'Core' OR '$(Language)' != 'C#' OR '$(_SharpProofVerifyActive)' != 'true'"
+           Text="SharpProofRuntimeGuards=public requires a verified C# project on the .NET 10 SDK." />
+    <SharpProof.BuildTasks.EmitRuntimeGuards Sources="@(Compile)" References="@(ReferencePath)"
+        CompilerDirectory="$(RoslynTargetsPath)/bincore" OutputDirectory="$(IntermediateOutputPath)SharpProof/guards"
+        Constants="$(DefineConstants)">
+      <Output TaskParameter="GuardedSources" ItemName="_SharpProofGuardedSources" />
+    </SharpProof.BuildTasks.EmitRuntimeGuards>
+    <ItemGroup>
+      <Compile Remove="@(Compile)" />
+      <Compile Include="@(_SharpProofGuardedSources)" />
+    </ItemGroup>
   </Target>
   <UsingTask TaskName="SharpProof.BuildTasks.InvalidatePublishedResult"
              AssemblyFile="$(_SharpProofBuildTasksPath)"
@@ -426,10 +444,11 @@
       <_SharpProofOutOfProcessCollectorTool Condition="'$(_SharpProofOutOfProcessCollectorTool)' == ''">dotnet sharpproof</_SharpProofOutOfProcessCollectorTool>
       <_SharpProofOopCaptureArg Condition="Exists('$(_SharpProofCompilerCaptureRequestPath)')"> --capture-request &quot;$(_SharpProofCompilerCaptureRequestPath)&quot;</_SharpProofOopCaptureArg>
       <_SharpProofOopDefineArg Condition="'$(DefineConstants)' != ''"> --define &quot;$(DefineConstants)&quot;</_SharpProofOopDefineArg>
+      <_SharpProofOopNamespaceArg Condition="'$(Language)' == 'VB' AND '$(RootNamespace)' != ''"> --root-namespace &quot;$(RootNamespace)&quot;</_SharpProofOopNamespaceArg>
       <_SharpProofOopSourcesArg>@(Compile->'--source &quot;%(FullPath)&quot;', ' ')</_SharpProofOopSourcesArg>
       <_SharpProofOopRefsArg>@(ReferencePath->'--reference &quot;%(FullPath)&quot;', ' ')</_SharpProofOopRefsArg>
     </PropertyGroup>
-    <Exec Command="$(_SharpProofOutOfProcessCollectorTool) collect --output &quot;$(_SharpProofCompilerManifestStagingPath)&quot; --assembly-name &quot;$(AssemblyName)&quot; --target-framework &quot;$(TargetFramework)&quot; --project-directory &quot;$(MSBuildProjectDirectory)&quot;$(_SharpProofOopCaptureArg)$(_SharpProofOopDefineArg) $(_SharpProofOopSourcesArg) $(_SharpProofOopRefsArg)"
+    <Exec Command="$(_SharpProofOutOfProcessCollectorTool) collect --output &quot;$(_SharpProofCompilerManifestStagingPath)&quot; --assembly-name &quot;$(AssemblyName)&quot; --target-framework &quot;$(TargetFramework)&quot; --project-directory &quot;$(MSBuildProjectDirectory)&quot;$(_SharpProofOopCaptureArg)$(_SharpProofOopDefineArg)$(_SharpProofOopNamespaceArg) $(_SharpProofOopSourcesArg) $(_SharpProofOopRefsArg)"
           WorkingDirectory="$(MSBuildProjectDirectory)" />
   </Target>
 

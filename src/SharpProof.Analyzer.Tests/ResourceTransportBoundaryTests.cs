@@ -95,6 +95,7 @@ public sealed class ResourceTransportBoundaryTests
     [TestCase("record-type")]
     [TestCase("text-type")]
     [TestCase("noncanonical-expression")]
+    [TestCase("outer-counter")]
     public void CorruptedProgramRecordsCannotReachTheNativeChecker(string corruption)
     {
         ArgumentNullException.ThrowIfNull(corruption);
@@ -107,6 +108,9 @@ public sealed class ResourceTransportBoundaryTests
         {
             case "width":
                 node["rank"]!["width"] = 16;
+                break;
+            case "outer-counter":
+                node["rank"]!["usesOuterCounter"] = false;
                 break;
             case "step":
                 node["rank"]!["step"] = "01";

@@ -4,7 +4,7 @@ namespace SharpProof.CompilerCollector;
 // factory and is lowered once. This shadow graph does not publish proof results.
 internal static class CompilerReachableSourceCollector
 {
-    internal static CompilerReachableSourceArtifact Collect(CSharpCompilation compilation,
+    internal static CompilerReachableSourceArtifact Collect(Compilation compilation,
         IEnumerable<ManifestCallableTarget> targets, ImmutableArray<CompilerSyntaxTreeSnapshot> trees,
         CompilerSpecificationPackConfiguration specificationPackAuthority,
         CancellationToken cancellationToken)
@@ -15,9 +15,9 @@ internal static class CompilerReachableSourceCollector
         if (trees.IsDefault)
         { throw new ArgumentNullException(nameof(trees)); }
         var capturedTrees = trees;
-        if (capturedTrees.Length < compilation.SyntaxTrees.Length)
+        if (capturedTrees.Length < compilation.SyntaxTrees.Count())
         { throw new ArgumentException("Snapshot array must cover every compilation syntax tree.", nameof(trees)); }
-        var syntaxTrees = compilation.SyntaxTrees;
+        var syntaxTrees = compilation.SyntaxTrees.ToImmutableArray();
         var ordinals = new Dictionary<SyntaxTree, int>(syntaxTrees.Length);
         for (var ordinal = 0; ordinal < syntaxTrees.Length; ordinal++)
         {
@@ -47,7 +47,7 @@ internal static class CompilerReachableSourceCollector
         {
             cancellationToken.ThrowIfCancellationRequested();
             var method = pending.Dequeue();
-            var syntax = method.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken);
+            var syntax = SourceBodyGraphs.Declaration(method, method.DeclaringSyntaxReferences[0], cancellationToken);
             var body = bodies[Id(syntax)];
             body = UpdateRegisteredBody(body with
             {
@@ -101,7 +101,8 @@ internal static class CompilerReachableSourceCollector
             }
             body = UpdateRegisteredBody(body with { Callees = [.. calls.OrderBy(id => id, StringComparer.Ordinal)] });
             // Calls stay as shadow boundaries rather than expanding bodies.
-            if (syntax is MethodDeclarationSyntax declaration && method.IsStatic && !method.IsGenericMethod &&
+            if ((syntax is MethodDeclarationSyntax || syntax.Language == LanguageNames.VisualBasic && operation is IBlockOperation) &&
+                method.IsStatic && !method.IsGenericMethod &&
                 !method.ContainingType.IsGenericType &&
                 !method.ContainingType.StaticConstructors.Any(constructor => !constructor.IsImplicitlyDeclared) &&
                 method.Parameters.All(parameter => parameter.RefKind == RefKind.None &&
@@ -117,7 +118,7 @@ internal static class CompilerReachableSourceCollector
                     if (!RestoreEmittedSpecifications(operation, context, emission, cancellationToken))
                     { continue; }
                     context.DiscardSpecificationAssumptions();
-                    var graph = ControlFlowGraph.Create(declaration, model, cancellationToken);
+                    var graph = ControlFlowGraph.Create(syntax, model, cancellationToken);
                     if (graph != null)
                     {
                         var specificationPacks = new CompilerSpecificationPackProvider(context.Factory, specificationPackAuthority);
@@ -196,7 +197,7 @@ internal static class CompilerReachableSourceCollector
             var method = requested.OriginalDefinition;
             if (method.DeclaringSyntaxReferences.Length != 1)
             { return null; }
-            var syntax = method.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken);
+            var syntax = SourceBodyGraphs.Declaration(method, method.DeclaringSyntaxReferences[0], cancellationToken);
             if (!ordinals.TryGetValue(syntax.SyntaxTree, out var ordinal))
             { return null; }
             var id = Id(syntax);
@@ -208,6 +209,7 @@ internal static class CompilerReachableSourceCollector
             var body = new CompilerSourceBodyArtifact
             {
                 BodyId = id,
+                SourceSha256 = CompilerCompilationCapture.ComputeTextSha256(syntax.SyntaxTree.GetText(cancellationToken).GetSubText(syntax.Span)),
                 MethodIdentity = method.GetDocumentationCommentId() ?? method.MetadataName + "@" + id,
                 SourceTreeOrdinal = ordinal,
                 Start = syntax.SpanStart,

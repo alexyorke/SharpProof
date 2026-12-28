@@ -5,7 +5,7 @@ namespace SharpProof.CompilerCollector;
 
 internal static class CompilerManifestArtifactProducer
 {
-    internal static CompilerManifestArtifact Create(CSharpCompilation compilation, string projectDirectory,
+    internal static CompilerManifestArtifact Create(Compilation compilation, string projectDirectory,
         string targetFramework, WorkerFeatureSet features, ClaimManifestBuildResult discovery,
         int maximumExpressionDepth, CancellationToken cancellationToken,
         ImmutableArray<AdditionalText> additionalFiles = default,
@@ -229,7 +229,7 @@ internal static class CompilerManifestArtifactProducer
 
     private static CompilerDiagnosticArtifact CreateDiagnostic(
         Diagnostic diagnostic,
-        CSharpCompilation sourceCompilation,
+        Compilation sourceCompilation,
         CompilerCompilationSnapshot compilation)
     {
         var source = diagnostic.Location.IsInSource;
@@ -242,7 +242,7 @@ internal static class CompilerManifestArtifactProducer
         {
             if (diagnostic.Location.SourceTree is { } sourceTree)
             {
-                var ordinal = sourceCompilation.SyntaxTrees.IndexOf(sourceTree);
+                var ordinal = sourceCompilation.SyntaxTrees.ToImmutableArray().IndexOf(sourceTree);
                 if (ordinal >= 0)
                 {
                     CompilerSourceCoordinates.RememberTree(location, ordinal);

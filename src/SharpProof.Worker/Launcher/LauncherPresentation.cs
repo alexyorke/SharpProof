@@ -21,7 +21,7 @@ internal static partial class LauncherPresentation
         if (claim.Kind == SharpProof.Worker.Protocol.WorkerClaimKind.Effect &&
             claim.EffectContractKind == SharpProof.Worker.Protocol.WorkerEffectContractKind.ResourceUpperBound)
         {
-            return claim.ResourceUpperBound is { } resource ? "resource:" + resource.Metric :
+            return claim.ResourceUpperBound is { } resource ? (resource.IsAsymptotic ? "growth:" : "resource:") + resource.Metric :
                 throw new ArgumentException("A resource claim requires its constraint.", nameof(claim));
         }
         return claim.Kind switch

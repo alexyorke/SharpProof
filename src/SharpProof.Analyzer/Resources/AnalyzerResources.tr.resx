@@ -255,6 +255,102 @@
   <data name="SP0064_Description" xml:space="preserve">
     <value>Yerel bir modelin parametre belgelerinden önerdiği ve bir kişi tarafından henüz kabul veya reddedilmemiş ya da modelin iddia olarak okuyamadığı bir doğrulama iddiasını bildirir. Yalnızca kabul edilen iddialar denetlenir.</value>
   </data>
+  <data name="SP0080_Title" xml:space="preserve">
+    <value>Her durumu açıkça işleyin</value>
+  </data>
+  <data name="SP0080_Description" xml:space="preserve">
+    <value>Türetilmiş sınıfları sealed veya closed olarak işaretleyin ve birleşim ya da hiyerarşideki her durumu açıkça işleyin.</value>
+  </data>
+  <data name="SP0079_Title" xml:space="preserve">
+    <value>Ondalık ölçek kanıt gerektirir</value>
+  </data>
+  <data name="SP0079_Description" xml:space="preserve">
+    <value>Kesin ölçeği ve katsayı sınırını denetleyin.</value>
+  </data>
+  <data name="SP0078_Title" xml:space="preserve">
+    <value>Sahiplik ve iş parçacığı bağlılığı kanıt gerektirir</value>
+  </data>
+  <data name="SP0078_Description" xml:space="preserve">
+    <value>Yerel başvuruların kaçışını, özel sahipliği ve iş parçacığı erişimini denetleyin.</value>
+  </data>
+  <data name="SP0077_Title" xml:space="preserve">
+    <value>DbContext işlemleri özel erişim gerektirir</value>
+  </data>
+  <data name="SP0077_Description" xml:space="preserve">
+    <value>Aynı bağlamı yeniden kullanmadan önce bekleyen işlemlerin tamamlanmasını bekleyin.</value>
+  </data>
+  <data name="SP0076_Title" xml:space="preserve">
+    <value>Birleşim değerleri başlatma kanıtı gerektirir</value>
+  </data>
+  <data name="SP0076_Description" xml:space="preserve">
+    <value>Boş birleşimleri ve değer türlerinin kutulanmasını denetleyin.</value>
+  </data>
+  <data name="SP0075_Title" xml:space="preserve">
+    <value>Numaralandırma switch ifadeleri açık durumlar gerektirir</value>
+  </data>
+  <data name="SP0075_Description" xml:space="preserve">
+    <value>Bildirilen her numaralandırma değerini joker karakter kullanmadan işleyin.</value>
+  </data>
+  <data name="SP0074_Title" xml:space="preserve">
+    <value>Paylaşılan erişim eşitleme gerektirir</value>
+  </data>
+  <data name="SP0074_Description" xml:space="preserve">
+    <value>Eşzamanlı geri çağrılardaki çakışan erişimleri denetleyin.</value>
+  </data>
+  <data name="SP0073_Title" xml:space="preserve">
+    <value>Dizi dizini aralık dışında</value>
+  </data>
+  <data name="SP0073_Description" xml:space="preserve">
+    <value>Dizin, ayrılan dizinin sınırları dışında.</value>
+  </data>
+  <data name="SP0072_Title" xml:space="preserve">
+    <value>Sıralama için NaN dışlanmalıdır</value>
+  </data>
+  <data name="SP0072_Description" xml:space="preserve">
+    <value>Karşılaştırmadan önce işlenenlerin NaN olamayacağını doğrulayın.</value>
+  </data>
+  <data name="SP0071_Title" xml:space="preserve">
+    <value>Engelleyici bekleme kanıt gerektirir</value>
+  </data>
+  <data name="SP0071_Description" xml:space="preserve">
+    <value>İşin engellenen iş parçacığı olmadan tamamlanabildiğini denetleyin.</value>
+  </data>
+  <data name="SP0070_Title" xml:space="preserve">
+    <value>Sonuç için başarı denetimi gerekli</value>
+  </data>
+  <data name="SP0070_Description" xml:space="preserve">
+    <value>Her sonucu işleyin ve değeri okumadan önce başarıyı doğrulayın.</value>
+  </data>
+  <data name="SP0069_Title" xml:space="preserve">
+    <value>Kaynak sahipliği kanıt gerektirir</value>
+  </data>
+  <data name="SP0069_Description" xml:space="preserve">
+    <value>Kaynağın serbest bırakıldığını veya aktarıldığını ve başvuruların geçerliliğini denetleyin.</value>
+  </data>
+  <data name="SP0068_Title" xml:space="preserve">
+    <value>ValueTask kullanımı kanıt gerektirir</value>
+  </data>
+  <data name="SP0068_Description" xml:space="preserve">
+    <value>Sonucu okumadan önce tek kullanımı ve tamamlanmayı denetleyin.</value>
+  </data>
+  <data name="SP0066_Description" xml:space="preserve">
+    <value>API kataloğunda bu yöntem için bir model yok.</value>
+  </data>
+  <data name="SP0067_Description" xml:space="preserve">
+    <value>İşlenen değerlendirmesini, Nothing değerlerini ve tür dönüşümlerini denetleyin.</value>
+  </data>
+  <data name="SP0067_Title" xml:space="preserve">
+    <value>Visual Basic ifadesi güvenlik denetimi gerektirir</value>
+  </data>
+  <data name="SP0066_Title" xml:space="preserve">
+    <value>Dış çağrı doğrulanmış bir özet gerektirir</value>
+  </data>
+  <data name="SP0065_Title" xml:space="preserve">
+    <value>Null olmayan bir değer gerekli</value>
+  </data>
+  <data name="SP0065_Description" xml:space="preserve">
+    <value>Katı doğrulama, değerin null olamayacağının kanıtlanmasını gerektirir.</value>
+  </data>
   <data name="Intrinsic_NestedOld" xml:space="preserve">
     <value>Contract.{0}, Contract.Old içine yerleştirilemez</value>
   </data>

@@ -68,9 +68,10 @@ internal static class SmtNativeCheck
 
         meter.PollCancellation();
         var before = SmtNativeUtilities.ReadResourceCount(solver);
+        Status status;
         try
         {
-            return solver.Check(assumptions);
+            status = solver.Check(assumptions);
         }
         finally
         {
@@ -81,6 +82,12 @@ internal static class SmtNativeCheck
             }
             meter.PollCancellation();
         }
+        // QF_BV can report "sat.canceled" or no reason at the exact
+        // rlimit. Check the measured charge before interpreting that text.
+        // A definitive result at the limit remains valid.
+        if (status == Status.UNKNOWN)
+        { _ = meter.GetRemainingBudget(); }
+        return status;
     }
 }
 

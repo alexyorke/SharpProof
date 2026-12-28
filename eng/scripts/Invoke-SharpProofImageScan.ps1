@@ -48,7 +48,11 @@ function Resolve-ScanTool {
     return Join-Path $directory $Name
 }
 
-$scanTempRoot = Join-Path ([IO.Path]::GetTempPath()) ('sharpproof-image-scan-' + [Guid]::NewGuid().ToString('N'))
+# Grype expands and migrates its database alongside the downloaded archive.
+# Their combined peak can exceed the CI lane's 4 GiB /tmp mount. Use the
+# container's writable home directory, outside the separate tmpfs mounts
+# for .dotnet and .nuget. Each scan owns and removes its private directory.
+$scanTempRoot = Join-Path $HOME ('sharpproof-image-scan-' + [Guid]::NewGuid().ToString('N'))
 $syftCacheRoot = Join-Path $scanTempRoot 'syft-cache'
 $dbCacheRoot = Join-Path $scanTempRoot 'grype-db'
 $sbomPath = Join-Path $scanTempRoot 'rootfs.syft.json'

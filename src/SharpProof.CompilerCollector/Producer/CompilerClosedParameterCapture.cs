@@ -7,7 +7,7 @@ namespace SharpProof.CompilerCollector;
 // Body and metadata ownership admission remain the caller's responsibility.
 internal static class CompilerClosedParameterCapture
 {
-    internal static bool TryCapture(CSharpCompilation compilation, MetadataReader reader,
+    internal static bool TryCapture(Compilation compilation, MetadataReader reader,
         IMethodSymbol method, IEnumerable<ParameterHandle> parameters, CancellationToken cancellationToken,
         out ImmutableArray<TotalIlClosedAttribute> attributes)
     {

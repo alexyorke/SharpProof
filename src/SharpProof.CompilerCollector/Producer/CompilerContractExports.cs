@@ -8,7 +8,7 @@ namespace SharpProof.CompilerCollector;
 // callables of this compilation whose source Requires read only parameters.
 internal static class CompilerContractsExportProducer
 {
-    internal static CompilerContractsExport Create(CSharpCompilation compilation, string targetFramework,
+    internal static CompilerContractsExport Create(Compilation compilation, string targetFramework,
         CancellationToken cancellationToken)
     {
         compilation = RepositoryParameterGuard.NotNull(compilation, nameof(compilation));
@@ -74,7 +74,7 @@ internal static class CompilerContractsExportProducer
         }
     }
 
-    private static CompilerExportedCallable? Export(CSharpCompilation compilation, CompilerSemanticSession session,
+    private static CompilerExportedCallable? Export(Compilation compilation, CompilerSemanticSession session,
         ImmutableDictionary<SyntaxTree, string> trees, ImmutableDictionary<string, SyntaxTree> documents,
         IMethodSymbol method, CancellationToken cancellationToken)
     {
@@ -169,7 +169,7 @@ internal sealed class CompilerContractExports
     // compilation resolved for that assembly. A stale, forged or ambiguous
     // export is never checked: its callees' calls are counted unchecked. An
     // export that cannot be read, or names no referenced assembly, is ignored.
-    internal static CompilerContractExports Load(CSharpCompilation compilation, ImmutableArray<AdditionalText> files,
+    internal static CompilerContractExports Load(Compilation compilation, ImmutableArray<AdditionalText> files,
         string projectDirectory, CancellationToken cancellationToken)
     {
         compilation = RepositoryParameterGuard.NotNull(compilation, nameof(compilation));
@@ -254,7 +254,7 @@ internal sealed class CompilerContractExports
     }
 
     // The exported callees, for the census of call names.
-    internal IEnumerable<IMethodSymbol> Callees(CSharpCompilation compilation, CancellationToken cancellationToken)
+    internal IEnumerable<IMethodSymbol> Callees(Compilation compilation, CancellationToken cancellationToken)
     {
         compilation = RepositoryParameterGuard.NotNull(compilation, nameof(compilation));
         foreach (var assembly in compilation.SourceModule.ReferencedAssemblySymbols)

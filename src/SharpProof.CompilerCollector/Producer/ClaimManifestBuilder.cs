@@ -3,20 +3,20 @@
 namespace SharpProof.CompilerCollector;
 
 internal sealed partial class ClaimManifestBuilder(
-    CSharpCompilation compilation,
+    Compilation compilation,
     WorkerFeatureSet enabledFeatures,
     CancellationToken cancellationToken)
 {
     // The builder captures the token in lazy work; its token retains the bounded source.
 #pragma warning disable CA2000
-    internal ClaimManifestBuilder(CSharpCompilation compilation,
+    internal ClaimManifestBuilder(Compilation compilation,
         WorkerFeatureSet enabledFeatures = WorkerFeatureSet.All)
         : this(compilation, enabledFeatures, new CancellationTokenSource(TimeSpan.FromMinutes(SharpProof.Ir.AnalysisDefaults.OperationTimeoutMinutes)))
     {
         compilation = RepositoryParameterGuard.NotNull(compilation, nameof(compilation));
     }
 
-    private ClaimManifestBuilder(CSharpCompilation compilation,
+    private ClaimManifestBuilder(Compilation compilation,
         WorkerFeatureSet enabledFeatures, CancellationTokenSource cancellation)
         : this(compilation, enabledFeatures, (cancellation ?? throw new System.ArgumentNullException(nameof(cancellation))).Token)
     {
@@ -36,7 +36,7 @@ internal sealed partial class ClaimManifestBuilder(
     private const string TopLevelMainCallableId =
         "M:Program.<Main>$(System.String[])";
 
-    private readonly CSharpCompilation _compilation =
+    private readonly Compilation _compilation =
         InitializeCompilation((compilation ?? throw new System.ArgumentNullException(nameof(compilation))), cancellationToken);
     // Optional source guards must run before any semantic inventory is created.
     private readonly Lazy<ContractClauseInventoryBuilder> _lazyClauses =
@@ -55,7 +55,7 @@ internal sealed partial class ClaimManifestBuilder(
     private EffectiveContractSourceResolver _contractSources => _lazyContractSources.Value;
     private CompilerSemanticSession _effectSession => _lazyEffectSession.Value;
 
-    private static CSharpCompilation InitializeCompilation(CSharpCompilation compilation, CancellationToken cancellationToken)
+    private static Compilation InitializeCompilation(Compilation compilation, CancellationToken cancellationToken)
     {
         compilation = ArgumentNullGuard.NotNull(compilation, nameof(compilation));
         cancellationToken.ThrowIfCancellationRequested();
@@ -390,9 +390,8 @@ internal sealed partial class ClaimManifestBuilder(
             analyzerEffectsSelected && seed.Method.IsAsync &&
                 ResourceForkJoinPlan.TryCreate(seed.Method, _compilation, cancellationToken) is { ConfiguredAwait: true };
         var supported =
-            seed.Declaration is
-                MethodDeclarationSyntax or
-                ConstructorDeclarationSyntax &&
+            (seed.Declaration is MethodDeclarationSyntax or ConstructorDeclarationSyntax ||
+             seed.Declaration?.Language == LanguageNames.VisualBasic && target.MethodKind == MethodKind.Ordinary) &&
             target.MethodKind is
                 MethodKind.Ordinary or
                 MethodKind.Constructor or
@@ -408,10 +407,9 @@ internal sealed partial class ClaimManifestBuilder(
                 CompanionDeclarationLocation(resolution))
             : [];
         if (effects.Any(claim => claim.Entry.EffectContractKind == WorkerEffectContractKind.ResourceUpperBound) &&
-            seed.Declaration is MethodDeclarationSyntax resourceDeclaration && seed.Model is { } resourceModel)
+            seed.Declaration is MethodDeclarationSyntax or { Language: LanguageNames.VisualBasic } && seed.Model is { } resourceModel)
         {
-            var body = resourceDeclaration.Body is { } block ? resourceModel.GetOperation(block, cancellationToken) :
-                resourceDeclaration.ExpressionBody is { } arrow ? resourceModel.GetOperation(arrow.Expression, cancellationToken) : null;
+            var body = CompilerCallableLowerer.ResourceBody(seed.Declaration, resourceModel, cancellationToken);
             var resource = ResourceBoundsAnalysis.Analyze(target, body, cancellationToken);
             var metadataIds = new SortedSet<string>(StringComparer.Ordinal);
             var taskPlan = ResourceForkJoinPlan.TryCreate(target, _compilation, cancellationToken);
@@ -842,6 +840,7 @@ candidate = RepositoryParameterGuard.ValidateInitialized(candidate, candidate.Fi
         return constraint.ResourceUpperBound is { } resource ? new WorkerResourceConstraint
         {
             Metric = (WorkerResourceMetric)resource.Metric,
+            IsAsymptotic = resource.IsAsymptotic,
             CostModel = resource.Metric == ResourceCostMetric.AllocatedBytes ? WorkerResourceModels.AllocationCostModel : resource.Metric is ResourceCostMetric.PeakAuxiliaryBytes or ResourceCostMetric.RetainedBytes ? WorkerResourceModels.LifetimeCostModel : resource.Metric is ResourceCostMetric.SourceActivationDepth or ResourceCostMetric.SourceStackBytes ? WorkerResourceModels.StackCostModel : WorkerResourceModels.CostModel,
             UpperBound = ResourceExpressionCodec.Encode(resource.Upper, cancellationToken)
         } : null;
@@ -865,6 +864,23 @@ candidate = RepositoryParameterGuard.ValidateInitialized(candidate, candidate.Fi
     private ImmutableArray<IMethodSymbol> DiscoverMethods()
     {
         var methods = ImmutableHashSet.CreateBuilder<IMethodSymbol>(SymbolEqualityComparer.Default);
+        if (_compilation.Language == LanguageNames.VisualBasic)
+        {
+            var pending = new Stack<INamespaceOrTypeSymbol>();
+            pending.Push(_compilation.Assembly.GlobalNamespace);
+            while (pending.Count != 0)
+            {
+                foreach (var member in pending.Pop().GetMembers())
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (member is INamespaceOrTypeSymbol nested)
+                    { pending.Push(nested); }
+                    else if (member is IMethodSymbol { DeclaringSyntaxReferences.IsEmpty: false } method)
+                    { methods.Add(ContractClauseInventoryBuilder.NormalizeCallable(method)); }
+                }
+            }
+            return methods.ToImmutableArray();
+        }
         var assemblySelected = _compilation.Assembly.GetAttributes().Any(RequiresScopeDiscovery);
         var selectedTrees = SelectedScopeTrees();
         foreach (var tree in _compilation.SyntaxTrees)
@@ -1079,7 +1095,7 @@ candidate = RepositoryParameterGuard.ValidateInitialized(candidate, candidate.Fi
     {
         cancellationToken.ThrowIfCancellationRequested();
         var declaration = method.DeclaringSyntaxReferences
-            .Select(reference => reference.GetSyntax(cancellationToken))
+            .Select(reference => SourceBodyGraphs.Declaration(method, reference, cancellationToken))
             .OrderBy(static syntax => syntax.SyntaxTree.FilePath, StringComparer.Ordinal)
             .ThenBy(static syntax => syntax.SpanStart)
             .FirstOrDefault();
@@ -1320,8 +1336,8 @@ candidate = RepositoryParameterGuard.ValidateInitialized(candidate, candidate.Fi
 
         if (location.SourceTree is { } sourceTree)
         {
-            var ordinal = _compilation.SyntaxTrees.IndexOf(sourceTree);
-            if (ordinal >= 0)
+            var ordinal = _clauses.GetTreeOrdinal(sourceTree);
+            if (ordinal != int.MaxValue)
             {
                 CompilerSourceCoordinates.RememberTree(result, ordinal);
             }

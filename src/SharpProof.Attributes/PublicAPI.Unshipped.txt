@@ -1,4 +1,17 @@
 #nullable enable
+SharpProof.Attributes.DecimalScaleAttribute
+SharpProof.Attributes.DecimalScaleAttribute.DecimalScaleAttribute(int scale, long maximumUnits) -> void
+SharpProof.Attributes.DecimalScaleAttribute.MaximumUnits.get -> long
+SharpProof.Attributes.DecimalScaleAttribute.Scale.get -> int
+SharpProof.Attributes.LocalAttribute
+SharpProof.Attributes.LocalAttribute.LocalAttribute() -> void
+SharpProof.Attributes.SyncAttribute
+SharpProof.Attributes.SyncAttribute.SyncAttribute() -> void
+SharpProof.Attributes.ThreadAffineAttribute
+SharpProof.Attributes.ThreadAffineAttribute.Apartment.get -> string!
+SharpProof.Attributes.ThreadAffineAttribute.ThreadAffineAttribute(string! apartment) -> void
+SharpProof.Attributes.UniqueAttribute
+SharpProof.Attributes.UniqueAttribute.UniqueAttribute() -> void
 SharpProof.Attributes.EffectContractAttribute.PreconditionFree.get -> bool
 SharpProof.Attributes.EffectContractAttribute.PreconditionFree.set -> void
 SharpProof.Attributes.NonNullAttribute
@@ -48,6 +61,8 @@ SharpProof.Attributes.ResourceTaskRuntimeUpperBoundAttribute.UpperBound.get -> l
 SharpProof.Attributes.ResourceUpperBoundAttribute
 SharpProof.Attributes.ResourceUpperBoundAttribute.Coefficient.get -> long
 SharpProof.Attributes.ResourceUpperBoundAttribute.Constant.get -> long
+SharpProof.Attributes.ResourceUpperBoundAttribute.Growth.get -> string?
+SharpProof.Attributes.ResourceUpperBoundAttribute.Growth.set -> void
 SharpProof.Attributes.ResourceUpperBoundAttribute.Metric.get -> SharpProof.Attributes.ResourceMetric
 SharpProof.Attributes.ResourceUpperBoundAttribute.ResourceUpperBoundAttribute(SharpProof.Attributes.ResourceMetric metric, long constant, string? sizeParameter = null, long coefficient = 0) -> void
 SharpProof.Attributes.ResourceUpperBoundAttribute.SizeParameter.get -> string?

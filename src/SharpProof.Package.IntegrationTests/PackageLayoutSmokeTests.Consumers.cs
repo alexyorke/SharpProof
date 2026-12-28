@@ -740,7 +740,11 @@ public sealed partial class PackageLayoutSmokeTests
         var targets = XDocument.Parse(ReadArchiveText(archive, "build/SharpProof.Verifier.targets"));
         var root = targets.Root ?? throw new InvalidDataException("The verifier targets have no project root.");
         var registrations = root.Elements("UsingTask").ToImmutableArray();
-        Assert.That(registrations, Has.Length.EqualTo(15));
+        Assert.That(registrations, Has.Length.EqualTo(16));
+        var guards = registrations.Single(task => (string?)task.Attribute("TaskName") == "SharpProof.BuildTasks.EmitRuntimeGuards");
+        Assert.That((string?)guards.Attribute("AssemblyFile"), Is.EqualTo("$(_SharpProofBuildTasksPath)"));
+        Assert.That((string?)guards.Attribute("Condition"), Does.Contain("'$(SharpProofRuntimeGuards)' == 'public'")
+            .And.Contain("'$(MSBuildRuntimeType)' == 'Core'"));
         foreach (var taskName in ImmutableArray.Create("InvalidatePublishedResult", "RunVerifier", "ValidatePublishedVerificationResult", "ResetPublishedVerification",
             "StampContractsExport"))
         {

@@ -8,7 +8,7 @@ using System.Reflection.PortableExecutable;
 #pragma warning disable RS1035
 namespace SharpProof.CompilerCollector;
 
-internal sealed class CompilerTotalIlBodyProvider(CSharpCompilation compilation, ImmutableArray<CompilerReferenceSnapshot>? references)
+internal sealed class CompilerTotalIlBodyProvider(Compilation compilation, ImmutableArray<CompilerReferenceSnapshot>? references)
 {
     private readonly CompilerMetadataResolution.MetadataResolutionContext _resolution = new(ArgumentNullGuard.NotNull(compilation, nameof(compilation)));
     private readonly ImmutableDictionary<string, ImmutableArray<byte>>.Builder _images = ImmutableDictionary.CreateBuilder<string, ImmutableArray<byte>>(StringComparer.Ordinal);

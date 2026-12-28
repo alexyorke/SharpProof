@@ -60,9 +60,9 @@ internal static class FinalCompilationCollector
             // This project's own export is written before the capture is
             // marked complete: the stamp step trusts only a completed capture.
             var exportPath = Get(options, ContractsExportOption);
-            if (!string.IsNullOrWhiteSpace(exportPath) && context.Compilation is CSharpCompilation exporting)
+            if (!string.IsNullOrWhiteSpace(exportPath))
             {
-                var export = CompilerContractsExportProducer.Create(exporting, Get(options, TargetFrameworkOption),
+                var export = CompilerContractsExportProducer.Create(context.Compilation, Get(options, TargetFrameworkOption),
                     context.CancellationToken);
                 context.CancellationToken.ThrowIfCancellationRequested();
                 AtomicFile.WriteUtf8(exportPath, CompilerContractsExportJson.Serialize(export));
@@ -98,8 +98,7 @@ internal static class FinalCompilationCollector
         CompilationAnalysisContext context,
         AnalyzerConfigOptions options, CompilerConfiguration configuration)
     {
-        var compilation = context.Compilation as CSharpCompilation ??
-            throw new InvalidOperationException("compilation must be a C# compilation");
+        var compilation = context.Compilation;
         var targetFramework = Get(options, TargetFrameworkOption);
         var features = configuration.Features == SharpProofFeatures.Effects ? WorkerFeatureSet.Effects :
             configuration.Features == SharpProofFeatures.Contracts ? WorkerFeatureSet.Contracts : WorkerFeatureSet.All;

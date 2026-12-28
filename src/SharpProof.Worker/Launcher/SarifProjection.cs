@@ -182,6 +182,11 @@ internal static class SarifProjection
                     ? " [" + bound.Metric + " observed prefix: " + observed + " > " + bound.EvaluatedUpperBound + "; " + bound.CostModel + "]"
                     : " [resource: " + bound.UnknownReason + "]"
             : string.Empty;
+        if (result.ResourceBound?.Asymptotic is { UpperBound: { } order } growth)
+        {
+            resource += " [" + (growth.Lower?.TightBound ?? order) +
+                (growth.InputName is { } input ? " for " + input : "") + "]";
+        }
         if (result.ResourceBound?.MetadataAssumptions is { Length: > 0 } metadata)
         {
             resource += " [conditional resource metadata: " + string.Join(", ", metadata.Select(static item =>

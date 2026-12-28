@@ -36,6 +36,22 @@ Profile and feature selection are compilation-global. Use MSBuild properties or 
 | SP0062 | Warning | OpenAPI parameter bound or nullability disagrees with the handler's validation or documentation |
 | SP0063 | Info | Runtime validation enforced on a parameter is not stated in its XML documentation |
 | SP0064 | Info | A model-proposed documentation claim awaits review, or could not be read |
+| SP0065 | Error | A strict build requires evidence of a non-null value |
+| SP0066 | Error | An external call lacks proof of receiver safety, normal completion or termination |
+| SP0067 | Error | A Visual Basic expression requires a safety check |
+| SP0068 | Error | A ValueTask may be consumed twice or read before completion |
+| SP0069 | Error | Resource cleanup or ownership is unproved |
+| SP0070 | Error | A result is discarded or its payload is read without a success check |
+| SP0071 | Error | A wait may block an asynchronous path or a captured continuation |
+| SP0072 | Error | A floating-point ordering operation has an operand that may be NaN |
+| SP0073 | Error | An array index is out of bounds or its safety is unproved |
+| SP0074 | Error | Concurrent callbacks may access a shared field without synchronization |
+| SP0075 | Error | Project enum switches require explicit cases without wildcards |
+| SP0076 | Error | Union switches require evidence of initialization or a null case |
+| SP0077 | Error | A DbContext operation may overlap another operation |
+| SP0078 | Error | Ownership, synchronization or thread affinity needs evidence |
+| SP0079 | Error | Decimal scale or coefficient bound is unproved |
+| SP0080 | Error | A closed hierarchy is reopened or switch cases are incomplete |
 
 ## SP0002
 
@@ -141,6 +157,190 @@ A runtime guard, `ArgumentException` ThrowIf call, or DataAnnotations `Range` en
 ## SP0064
 
 A validation claim a local or hosted model proposed from documentation is waiting for review, or the model could not read a claim. Nothing is checked until a person accepts the claim in the review sidecar. Only an accepted claim becomes a claim of its parameter. A rejected entry is ignored. An entry is used only when its key equals the SHA-256 of its own parameter name, a newline, and the normalized documentation text. The key is written in uppercase hexadecimal.
+
+## SP0065
+
+Strict analysis checks null suppression, foreach receivers, awaited values, thrown
+exceptions and non-nullable unboxing. For example, `return value!;` requires a
+proof. A preceding `if (value is null) return null;` establishes non-nullness
+for an unchanged parameter. The diagnostic distinguishes a known null from an
+unproved value. Advisory builds omit this check.
+
+Direct event invocation requires a subscriber, and a null `params` array
+triggers a diagnostic. Each read of `WeakReference.Target` can return a new
+value. Use conditional access or save and check a single read. Direct calls
+on deserialized objects also require a null check.
+
+For a fresh array of non-nullable references, initialize each slot before
+reading it. A write on just one branch leaves the slot unproved after the
+branches join. An alias or a write through an unknown index can invalidate
+the tracked contents. Reading a non-nullable reference field from a default
+struct can also produce a null value.
+
+## SP0066
+
+Strict analysis checks external calls, constructors, property accessors, event
+subscriptions and user-defined operators against SharpProof's API catalog.
+Compound assignments can invoke both accessors. C# enumeration and await
+patterns also invoke methods without spelling their names. A `using` scope
+checks the selected cleanup method. Expressions in `nameof` execute no calls.
+A missing model produces `MissingExternalSummary`. A model must establish
+normal completion and termination. Instance calls also require a non-null
+receiver. Unproved obligations produce `ExternalCompletionUnproved`,
+`ExternalTerminationUnproved` or `ExternalReceiverUnproved`.
+The diagnostic includes the member identity. A nullable annotation alone cannot
+establish an API specification. SharpProof also checks its intrinsic models
+directly. Array and string lengths require a proven receiver. Repeated-character
+string construction requires a supported constant character and a count within
+the runtime string length limit. A selected resource claim can delegate a
+recognized task join to the required worker verification, which checks the child
+operations and runtime premises.
+
+For nullable value types, use `n.HasValue ? n.Value : 0` or
+`n.GetValueOrDefault()`. A write to `n` can invalidate a preceding guard.
+
+## SP0067
+
+Strict Visual Basic builds require effective `Option Strict On`. A file
+directive overrides the compilation setting. Array dimensions are handled
+using Roslyn's bound element count, so `Dim a(10) As Integer` admits indices
+zero through ten.
+
+In strict Visual Basic builds, `If x IsNot Nothing And x.Length > 0 Then`
+evaluates the right operand even for `Nothing`. Use `AndAlso` to guard the
+dereference. The rule also checks lifted equality, conversions from Object
+to value types, enum value membership and late binding. For a nullable
+integer, use `n.HasValue AndAlso n.Value = 1` to guard the comparison.
+
+A base constructor can dispatch to an override before the derived field
+initializers run. `DerivedFieldBeforeInitialization` identifies the virtual
+call and the field read in the override, even across files. Move the call
+out of the constructor or use `MyClass` to invoke the base implementation
+when dynamic dispatch is unnecessary.
+
+## SP0068
+
+Strict analysis tracks ValueTask parameters and local copies through branches
+and loops. Awaiting a copy consumes the same source as awaiting the original.
+`AsTask()` also consumes the value. Convert once and pass the resulting
+task to `Task.WhenAll`. Check completion before reading
+`Result`.
+
+## SP0069
+
+Strict analysis checks local disposable allocations, arrays rented from
+`ArrayPool<T>`, owners rented from `MemoryPool<T>` and objects borrowed
+from `ObjectPool<T>`. Return buffers and objects to the pool that supplied
+them. Await borrowers before returning pooled storage. Use
+`using` for disposable objects or release them in a `finally` block when work
+can throw. The analyzer also checks repeated releases and reads or writes
+through a local alias after release. Returning an owner or storing it in a
+field can produce `OwnershipTransferUnproved` when release by the recipient
+cannot be established.
+
+A synchronous static factory can transfer a fresh disposable directly or
+through a single local. The caller then owns it, including through chains of
+forwarding factories. Use `using var stream = Open();` at the call site.
+Returning a local declared with `using` releases it before the caller
+receives it. In Visual Basic, each variable in `Dim a, b As New D()` has a
+separate cleanup obligation.
+
+## SP0070
+
+When referencing `FSharp.Core`, check an option for null before reading
+`Value` and use the result's `IsOk` or `IsError` discriminator before
+reading `ResultValue` or `ErrorValue`.
+
+For a `Result<T, E>` with a Boolean `IsOk` property and a `Value` of type
+`T`, strict analysis checks discarded call results and direct payload reads.
+Saving a result to an unused local still discards it. Check the discriminator
+before reading either payload, or handle both paths with `Match`.
+For example, `return result.IsOk ? result.Value : 0;` guards the read.
+
+## SP0071
+
+Strict analysis checks synchronous waits in asynchronous methods and static
+constructors. On an STA entry point it follows direct source calls to find
+awaits that may capture the blocked context. An outer `ConfigureAwait(false)`
+does not prevent an inner method from capturing the context.
+The rule also reports blocking under a lock, redundant scheduling of a
+direct async call with `Task.Run`, and `async void` callbacks outside
+recognized event subscriptions.
+
+## SP0072
+
+Strict analysis checks ordered floating-point comparisons, `Min` and `Max`
+on `Math` and `MathF`, and floating-point arrays passed to `Array.Sort`.
+For example, `if (double.IsNaN(x)) return false;` establishes that the
+parameter is safe to compare in the next statement. A fresh zero-filled
+array contains no NaNs. An array supplied by a caller requires evidence
+about its elements.
+
+## SP0073
+
+The analyzer checks constant indices against direct allocations and tracks
+integer intervals and strict length bounds for local and parameter arrays.
+For example, `(new int[1])[1]` is out of range because the sole index is 0.
+A loop starting at zero with `i < a.Length` proves the index in the body.
+Assigning to the array or the index invalidates the corresponding relation.
+For 32-bit indices, the analyzer propagates safe ranges through addition,
+subtraction and division by a fixed nonzero integer. It distinguishes
+integer division from Visual Basic's `CInt(i / 2)`, which rounds midpoint
+ties to the even integer. Possible overflow loses the precise range.
+
+## SP0074
+
+Strict checks compare field accesses in direct `Task.Run` and `Parallel`
+callbacks. A write can conflict with another read or write. The analyzer
+recognizes access protected by the same readonly lock field.
+
+## SP0075
+
+Strict builds require an unguarded case for each declared value of a project
+enum. A discard or default arm triggers the diagnostic even when all current
+members are covered. Aliases share a case. Flags enums are excluded because
+they can represent combinations of values. The diagnostic lists missing names.
+
+## SP0076
+
+Strict builds check C# 15 union declarations and structs marked with
+`System.Runtime.CompilerServices.UnionAttribute` that expose a public object
+`Value` property. Include an unguarded null case when the value may be empty.
+In a `[ZeroAllocations]` method, wrapping an integer in a shorthand union boxes it.
+For allocation-sensitive code, use a custom union with typed fields and
+`bool TryGetValue(out int value)` for its integer case. Provide `HasValue` for
+null patterns. Reading the object-valued property can still box the payload.
+The audit tests compile C# 15 declarations with Roslyn 5.12. The portable analyzer
+continues to load on Roslyn 4.11.
+
+## SP0077
+
+Strict builds track outstanding task-returning calls on EF Core DbContext
+receivers. Await the operation before reusing the same context. Local copies,
+branches, loops and direct `ConfigureAwait` calls participate in the check.
+
+## SP0078
+
+Strict analysis checks borrowed `[Local]` parameters for escapes and captures.
+For `[Unique]` resources and local COM wrappers, use an unconditional
+release in `finally`. Chained COM calls and COM enumeration can introduce
+unnamed wrappers. The analyzer also checks mutable field access in `[Sync]`
+methods and calls to `[ThreadAffine("STA")]` methods from background tasks.
+
+## SP0079
+
+`[DecimalScale(2, 10000)]` describes exact multiples of 0.01 with absolute
+value at most 100. Apply it to parameters and return values. Strict analysis
+checks arguments and return expressions using integer coefficients. It
+supports addition, subtraction, multiplication and division by a terminating
+constant when the resulting coefficient and scale fit the CLR decimal format.
+
+## SP0080
+
+Mark every direct descendant of a C# 15 closed class `sealed` or `closed`.
+Use explicit type patterns for the direct descendants or the case types of a
+shorthand union. Guarded cases cannot establish coverage by themselves.
+A wildcard or default arm can hide a newly added case and fails this check.
 
 ## ContractFor diagnostics
 

@@ -12,13 +12,13 @@ internal sealed class CompilerTaskCarrierCollector
 {
     internal const int MaximumImageBytes = 16 * 1024 * 1024;
     internal const int MaximumCallbacks = 64;
-    private readonly CSharpCompilation _compilation;
+    private readonly Compilation _compilation;
     private IAssemblySymbol? _assembly;
     private string? _moduleHash;
     private string? _emissionFailure;
     private byte[]? _image;
 
-    internal CompilerTaskCarrierCollector(CSharpCompilation compilation)
+    internal CompilerTaskCarrierCollector(Compilation compilation)
     { _compilation = ArgumentNullGuard.NotNull(compilation, nameof(compilation)); }
 
     internal CompilerTaskSourceBodyCapture CaptureSourceBodies(IMethodSymbol method, string callableId, CancellationToken cancellation)

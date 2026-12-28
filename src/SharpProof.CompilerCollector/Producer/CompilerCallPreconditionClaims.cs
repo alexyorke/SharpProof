@@ -14,7 +14,7 @@ internal static class CompilerCallPreconditionClaims
         public CompilerCallablePreparation Preparation { get; init; } = Preparation ?? throw new ArgumentNullException(nameof(Preparation));
     }
 
-    internal static (WorkerClaimManifest Manifest, ImmutableArray<LoweredCallable> Callables) Attach(CSharpCompilation compilation,
+    internal static (WorkerClaimManifest Manifest, ImmutableArray<LoweredCallable> Callables) Attach(Compilation compilation,
         ImmutableArray<CompilerSyntaxTreeSnapshot> trees, WorkerClaimManifest manifest, ImmutableArray<LoweredCallable> lowered,
         ImmutableHashSet<ManifestCallableTarget> contractCallers, ImmutableArray<WorkerSourceLocation> callSites,
         CancellationToken cancellationToken)
@@ -26,10 +26,11 @@ internal static class CompilerCallPreconditionClaims
         RepositoryParameterGuard.RequireInitialized(lowered.IsDefault, nameof(lowered), "Array must be initialized.");
         RepositoryParameterGuard.RequireInitialized(callSites.IsDefault, nameof(callSites), "Array must be initialized.");
         var documents = ImmutableDictionary.CreateBuilder<string, SyntaxTree>(StringComparer.Ordinal);
-        for (var ordinal = 0; ordinal < compilation.SyntaxTrees.Length; ordinal++)
+        var syntaxTrees = compilation.SyntaxTrees.ToImmutableArray();
+        for (var ordinal = 0; ordinal < syntaxTrees.Length; ordinal++)
         {
             if (!documents.ContainsKey(trees[ordinal].Path))
-            { documents.Add(trees[ordinal].Path, compilation.SyntaxTrees[ordinal]); }
+            { documents.Add(trees[ordinal].Path, syntaxTrees[ordinal]); }
         }
         var sources = documents.ToImmutable();
         var verified = lowered.Where(IsVerified).Select(static callable => CompilerIdentityBridge.CreateSymbolDisplay(callable.Target.Method))
@@ -107,7 +108,7 @@ internal static class CompilerCallPreconditionClaims
     }
 
     private static (ImmutableArray<CompilerTotalCallPrecondition> Rows, ImmutableArray<WorkerClaimManifestEntry> Claims) CreateClaims(
-        CSharpCompilation compilation, ImmutableDictionary<string, SyntaxTree> documents, LoweredCallable callable,
+        Compilation compilation, ImmutableDictionary<string, SyntaxTree> documents, LoweredCallable callable,
         ImmutableHashSet<string> verified, CancellationToken cancellationToken)
     {
         var total = callable.Preparation.Total!;

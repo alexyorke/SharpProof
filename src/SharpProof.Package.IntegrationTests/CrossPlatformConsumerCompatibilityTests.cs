@@ -30,6 +30,8 @@ public sealed class CrossPlatformConsumerCompatibilityTests
             <Project Sdk="Microsoft.NET.Sdk">
               <PropertyGroup>
                 <TargetFramework>net8.0</TargetFramework>
+                <OptionStrict>On</OptionStrict>
+                <UseSharedCompilation>false</UseSharedCompilation>
               </PropertyGroup>
               <ItemGroup>
                 <PackageReference Include="SharpProof" Version="{{feed.Version}}" />
@@ -64,6 +66,39 @@ public sealed class CrossPlatformConsumerCompatibilityTests
             directory.FullName,
             ["build", vbProject, "--no-restore", "--nologo", "/nodeReuse:false"]);
         Assert.That(build.ExitCode, Is.Zero, build.CombinedOutput);
+        Assert.That(build.CombinedOutput, Does.Not.Contain("AD0001").And.Not.Contain("BC42376"));
+        Assert.That(File.Exists(Path.Combine(directory.FullName, "bin", "Debug", "net8.0", "Microsoft.CodeAnalysis.CSharp.dll")), Is.False);
+
+        // A false postcondition must be refuted by the worker on the next
+        // build, including when only the body in a .vb file has changed.
+        var path = Path.Combine(directory.FullName, "Sample.vb");
+        var original = await File.ReadAllTextAsync(path);
+        await File.WriteAllTextAsync(path, original.Replace("Return x", "Return 0L", StringComparison.Ordinal));
+        var refuted = await RunDotNetAsync(
+            directory.FullName,
+            ["build", vbProject, "--no-restore", "--nologo", "/nodeReuse:false"]);
+        Assert.That(refuted.ExitCode, Is.Not.Zero, refuted.CombinedOutput);
+        Assert.That(refuted.CombinedOutput, Does.Contain("error SP0051"), refuted.CombinedOutput);
+        await File.WriteAllTextAsync(path, original);
+
+        // A successful consumer build alone cannot show that vbc loaded
+        // the portable analyzer or applied strict mode to every source file.
+        await File.WriteAllTextAsync(
+            Path.Combine(directory.FullName, "Unsafe.vb"),
+            """
+            Option Strict Off
+            Public Class Unsafe
+                Public Function HasText(value As String) As Boolean
+                    Return value IsNot Nothing And value.Length > 0
+                End Function
+            End Class
+            """,
+            new UTF8Encoding(false));
+        var rejected = await RunDotNetAsync(
+            directory.FullName,
+            ["build", vbProject, "--no-restore", "--nologo", "/nodeReuse:false"]);
+        Assert.That(rejected.ExitCode, Is.Not.Zero, rejected.CombinedOutput);
+        Assert.That(rejected.CombinedOutput, Does.Contain("error SP0067"), rejected.CombinedOutput);
     }
 
     [TestCase("browser-wasm")]

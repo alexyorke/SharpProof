@@ -14,6 +14,43 @@ namespace SharpProof.DeveloperExperience.Tests;
 [TestFixture]
 internal sealed class DeveloperCommandsCoverageTests
 {
+    [Test]
+    public async Task CollectVisualBasicBindsConstantsAndRootNamespace()
+    {
+        using var fixture = new StoredEvidenceFixture();
+        var ct = TestContext.CurrentContext.CancellationToken;
+        var source = Path.Combine(fixture.Root, "Subject.VB");
+        var output = Path.Combine(fixture.Root, "vb-manifest.json");
+        await File.WriteAllTextAsync(source, """
+            Imports SharpProof.Attributes
+            #If Level = 2 Then
+            Public Class Subject
+                Public Shared Function Identity(x As Integer) As Integer
+                    Contract.Ensures(Contract.Result(Of Integer)() = x)
+                    Return x
+                End Function
+            End Class
+            #End If
+            """, ct);
+        var run = await RunAsync("collect", "--assembly-name", "Sample", "--target-framework", "net10.0",
+            "--output", output, "--root-namespace", "Product", "--define", "LEVEL=2", "--source", source,
+            "--reference", typeof(SharpProof.Attributes.Contract).Assembly.Location,
+            "--reference", typeof(object).Assembly.Location,
+            "--reference", Path.Combine(Path.GetDirectoryName(typeof(object).Assembly.Location)!, "System.Runtime.dll"));
+        Assert.That(run.ExitCode, Is.Zero, run.Error);
+        using var document = JsonDocument.Parse(await File.ReadAllTextAsync(output, ct));
+        var root = document.RootElement;
+        Assert.That(root.GetProperty("compilerDiagnostics").GetArrayLength(), Is.Zero, root.GetProperty("compilerDiagnostics").ToString());
+        var compilation = root.GetProperty("compilation");
+        var options = compilation.GetProperty("options").GetProperty("visualBasic");
+        Assert.That(options.GetProperty("rootNamespace").GetString(), Is.EqualTo("Product"));
+        Assert.That(options.GetProperty("optionStrict").GetString(), Is.EqualTo("On"));
+        var constants = compilation.GetProperty("syntaxTrees")[0].GetProperty("effectivePreprocessorSymbols");
+        Assert.That(constants.EnumerateArray().Select(static item => item.GetString()), Does.Contain("LEVEL:Int32=2"));
+        Assert.That(root.GetProperty("manifest").GetProperty("claims").GetArrayLength(), Is.EqualTo(1));
+        Assert.That(root.GetProperty("callables")[0].GetProperty("callableId").GetString(), Does.Contain("Product.Subject.Identity"));
+    }
+
     [TestCase(false)]
     [TestCase(true)]
     public async Task NamedExplainLoadsValidatedEvidenceWithDefaultOrExplicitCompanionPaths(bool explicitPaths)
@@ -235,6 +272,8 @@ internal sealed class DeveloperCommandsCoverageTests
     [TestCase(false, "markdown")]
     [TestCase(false, "workspace-json")]
     [TestCase(false, "workspace-invalid-xml")]
+    [TestCase(false, "playback")]
+    [TestCase(false, "samples")]
     public async Task RecordedScalarRefutationExportsThroughValidatedTransportOnlyWhileSourceStillMatches(bool changeSource, string format)
     {
         ArgumentNullException.ThrowIfNull(format);
@@ -273,9 +312,23 @@ internal sealed class DeveloperCommandsCoverageTests
                 Reason = WorkerCallableCoverageReason.None
             }]
         };
+        var samples = format == "samples";
+        if (samples)
+        {
+            recorded.Response = recorded.Response with
+            {
+                ClaimResults = [export.Result with { Outcome = WorkerClaimOutcome.Unknown, Reason = WorkerClaimReason.UnsupportedBody, Model = [] }],
+                CallableResults = [new()
+                {
+                    CallableId = claim.CallableId,
+                    Coverage = WorkerCallableCoverage.Incomplete,
+                    Reason = WorkerCallableCoverageReason.SemanticUnknown
+                }]
+            };
+        }
         recorded.Save();
         var admitted = recorded.Load();
-        Assert.That(admitted.Response.ClaimResults[0].Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted));
+        Assert.That(admitted.Response.ClaimResults[0].Outcome, Is.EqualTo(samples ? WorkerClaimOutcome.Unknown : WorkerClaimOutcome.Refuted));
         Assert.That(admitted.Artifact.Compilation.SyntaxTrees[0].Path, Is.EqualTo(export.SourcePath));
         if (changeSource)
         { await File.AppendAllTextAsync(export.SourcePath, "\n// Source changed after the recorded verification.\n", TestContext.CurrentContext.CancellationToken); }
@@ -293,6 +346,32 @@ internal sealed class DeveloperCommandsCoverageTests
             "export-test", "--project", export.ProjectPath, "--result", recorded.ResultPath,
             "--claim", claim.ClaimId, "--output", export.OutputPath
         };
+        if (samples || format == "playback")
+        {
+            var path = Path.Combine(export.Root, "Tests.cs");
+            var cancellation = TestContext.CurrentContext.CancellationToken;
+            const string original = "namespace Tests;\npublic class Existing {}\n";
+            await File.WriteAllTextAsync(path, original, cancellation);
+            arguments[^1] = path;
+            arguments.Add("--playback=inplace");
+            if (samples)
+            { arguments.Add("--property-test"); }
+            var first = await RunAsync([.. arguments]);
+            Assert.That(first.ExitCode, Is.Zero, first.Error);
+            Assert.That(first.Output, Does.Contain("playback ready"));
+            var generated = await File.ReadAllTextAsync(path, cancellation);
+            Assert.That(generated, Does.StartWith(original).And.Contain("class SharpProofRegression_"));
+            if (samples)
+            {
+                Assert.That(first.Output, Does.Contain("claim remains Unknown"));
+                Assert.That(generated, Does.Contain("SamplePostcondition"));
+                Assert.That(recorded.Load().Response.ClaimResults[0].Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
+            }
+            var second = await RunAsync([.. arguments]);
+            Assert.That(second.ExitCode, Is.Zero, second.Error);
+            Assert.That(await File.ReadAllTextAsync(path, cancellation), Is.EqualTo(generated));
+            return;
+        }
         if (workspace)
         { arguments.AddRange(["--workspace", export.Root, "--format", "json"]); }
         else if (format != "default")

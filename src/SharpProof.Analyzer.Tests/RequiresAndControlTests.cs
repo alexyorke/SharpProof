@@ -1279,9 +1279,10 @@ public sealed class RequiresAndControlTests
             profile: "strict",
             features: "contracts");
 
-        AnalyzerTestHost.AssertIds(diagnostics, ["SP0024"]);
+        AnalyzerTestHost.AssertIds(diagnostics, ["SP0066", "SP0024"]);
+        Assert.That(diagnostics[0].Properties["Reason"], Is.EqualTo("ExternalCompletionUnproved"));
         Assert.That(
-            diagnostics.Single().Severity,
+            diagnostics[1].Severity,
             Is.EqualTo(DiagnosticSeverity.Error));
     }
 

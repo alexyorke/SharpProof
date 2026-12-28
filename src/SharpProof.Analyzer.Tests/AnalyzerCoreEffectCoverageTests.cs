@@ -9,6 +9,35 @@ namespace SharpProof.Analyzer.Test;
 [TestFixture]
 public sealed class AnalyzerCoreEffectCoverageTests
 {
+    [TestCase(true)]
+    [TestCase(false)]
+    public void MismatchedOperationBlockCannotEstablishACallableOutcome(bool selected)
+    {
+        var cancellation = TestContext.CurrentContext.CancellationToken;
+        var compilation = AnalyzerTestHost.CreateCompilation(
+            "class C { int First() { return 1; } int Second() { return 2; } }", []);
+        var tree = compilation.SyntaxTrees.Single();
+        var methods = tree.GetRoot(cancellation).DescendantNodes().OfType<MethodDeclarationSyntax>().ToArray();
+        var model = compilation.GetSemanticModel(tree);
+        var first = (IMethodSymbol)model.GetDeclaredSymbol(methods[0], cancellation)!;
+        var other = model.GetOperation(methods[1].Body!, cancellation)!;
+        AnalyzerSemanticOutcome? observed = null;
+        var session = new AnalyzerSession(compilation, CompilerConfiguration.AdvisoryAll, cancellation,
+            (_, outcome) => observed = outcome);
+        // The current driver always pairs a block with its actual owner.
+        // Exercise the defensive boundary with a deliberately inconsistent pair.
+#pragma warning disable CS0618
+        var context = new Microsoft.CodeAnalysis.Diagnostics.OperationBlockAnalysisContext(
+            [other], first, compilation, new Microsoft.CodeAnalysis.Diagnostics.AnalyzerOptions([]),
+            static _ => throw new AssertionException("Unexpected diagnostic."), static _ => true, cancellation);
+#pragma warning restore CS0618
+        if (selected)
+        { AnalyzerFeaturePipeline.AnalyzeOperationBlock(context, session); }
+        else
+        { AnalyzerFeaturePipeline.AnalyzeUnselectedOperationBlock(context, session); }
+        Assert.That(observed, Is.EqualTo(AnalyzerSemanticOutcome.Abstained));
+    }
+
     [Test]
     public void AMethodWithoutEffectClaimsIsNotApplicable()
     {

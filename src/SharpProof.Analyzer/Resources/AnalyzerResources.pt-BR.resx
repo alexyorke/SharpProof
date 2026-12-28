@@ -255,6 +255,102 @@
   <data name="SP0064_Description" xml:space="preserve">
     <value>Relata uma afirmação de validação proposta por um modelo local a partir da documentação de um parâmetro que ainda não foi aceita ou rejeitada por uma pessoa, ou que o modelo não conseguiu ler como afirmação. Apenas afirmações aceitas são verificadas.</value>
   </data>
+  <data name="SP0080_Title" xml:space="preserve">
+    <value>Trate cada caso explicitamente</value>
+  </data>
+  <data name="SP0080_Description" xml:space="preserve">
+    <value>Marque as classes derivadas como sealed ou closed e trate explicitamente cada caso da união ou hierarquia.</value>
+  </data>
+  <data name="SP0079_Title" xml:space="preserve">
+    <value>A escala decimal exige comprovação</value>
+  </data>
+  <data name="SP0079_Description" xml:space="preserve">
+    <value>Verifique a escala exata e o limite do coeficiente.</value>
+  </data>
+  <data name="SP0078_Title" xml:space="preserve">
+    <value>Propriedade e afinidade de thread exigem comprovação</value>
+  </data>
+  <data name="SP0078_Description" xml:space="preserve">
+    <value>Verifique escapes locais, propriedade exclusiva e acesso de threads.</value>
+  </data>
+  <data name="SP0077_Title" xml:space="preserve">
+    <value>As operações de DbContext exigem acesso exclusivo</value>
+  </data>
+  <data name="SP0077_Description" xml:space="preserve">
+    <value>Aguarde o término das operações pendentes antes de reutilizar o contexto.</value>
+  </data>
+  <data name="SP0076_Title" xml:space="preserve">
+    <value>Valores de união exigem prova de inicialização</value>
+  </data>
+  <data name="SP0076_Description" xml:space="preserve">
+    <value>Verifique uniões vazias e o boxing de tipos de valor.</value>
+  </data>
+  <data name="SP0075_Title" xml:space="preserve">
+    <value>Seleções de enumeração exigem casos explícitos</value>
+  </data>
+  <data name="SP0075_Description" xml:space="preserve">
+    <value>Trate cada valor declarado da enumeração sem usar curingas.</value>
+  </data>
+  <data name="SP0074_Title" xml:space="preserve">
+    <value>O acesso compartilhado exige sincronização</value>
+  </data>
+  <data name="SP0074_Description" xml:space="preserve">
+    <value>Verifique os acessos conflitantes de retornos de chamada simultâneos.</value>
+  </data>
+  <data name="SP0073_Title" xml:space="preserve">
+    <value>Índice de matriz fora do intervalo</value>
+  </data>
+  <data name="SP0073_Description" xml:space="preserve">
+    <value>O índice está fora dos limites da matriz alocada.</value>
+  </data>
+  <data name="SP0072_Title" xml:space="preserve">
+    <value>A ordenação exige excluir NaN</value>
+  </data>
+  <data name="SP0072_Description" xml:space="preserve">
+    <value>Verifique se os operandos não podem ser NaN antes de compará-los.</value>
+  </data>
+  <data name="SP0071_Title" xml:space="preserve">
+    <value>A espera bloqueante exige uma prova</value>
+  </data>
+  <data name="SP0071_Description" xml:space="preserve">
+    <value>Verifique se a tarefa pode terminar sem a thread bloqueada.</value>
+  </data>
+  <data name="SP0070_Title" xml:space="preserve">
+    <value>O resultado exige uma verificação de sucesso</value>
+  </data>
+  <data name="SP0070_Description" xml:space="preserve">
+    <value>Trate cada resultado e confirme o sucesso antes de ler o valor.</value>
+  </data>
+  <data name="SP0069_Title" xml:space="preserve">
+    <value>A propriedade do recurso exige uma prova</value>
+  </data>
+  <data name="SP0069_Description" xml:space="preserve">
+    <value>Verifique a liberação ou transferência do recurso e a validade das referências.</value>
+  </data>
+  <data name="SP0068_Title" xml:space="preserve">
+    <value>O consumo de ValueTask exige uma prova</value>
+  </data>
+  <data name="SP0068_Description" xml:space="preserve">
+    <value>Verifique o consumo único e a conclusão antes de ler o resultado.</value>
+  </data>
+  <data name="SP0066_Description" xml:space="preserve">
+    <value>O catálogo de APIs não contém um modelo para este método.</value>
+  </data>
+  <data name="SP0067_Description" xml:space="preserve">
+    <value>Verifique a avaliação dos operandos, os valores Nothing e as conversões de tipo.</value>
+  </data>
+  <data name="SP0067_Title" xml:space="preserve">
+    <value>A expressão do Visual Basic exige uma verificação de segurança</value>
+  </data>
+  <data name="SP0066_Title" xml:space="preserve">
+    <value>A chamada externa exige um resumo verificado</value>
+  </data>
+  <data name="SP0065_Title" xml:space="preserve">
+    <value>É necessário um valor não nulo</value>
+  </data>
+  <data name="SP0065_Description" xml:space="preserve">
+    <value>A verificação estrita exige uma prova de que o valor não pode ser nulo.</value>
+  </data>
   <data name="Intrinsic_NestedOld" xml:space="preserve">
     <value>Contract.{0} não pode ser aninhado dentro de Contract.Old</value>
   </data>

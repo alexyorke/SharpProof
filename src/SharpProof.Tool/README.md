@@ -24,6 +24,34 @@ dotnet sharpproof doctor --format json
 dotnet sharpproof explain --result obj/Debug/net10.0/SharpProof/result.json
 ```
 
+Run `dotnet sharpproof mcp --result obj/Debug/net10.0/SharpProof/result.json`
+as a standard input/output MCP server. The `explain` tool reads the configured
+result with optional `claim`, `method` and `outcome` filters. Add
+`--project MyLibrary.csproj` to expose `verify` for that project. The result
+path must point to the build output to inspect fresh diagnostics.
+
+To add a replay to an existing test project, use
+`dotnet sharpproof export-test --project MyLibrary.csproj --result result.json --claim ID --playback=inplace --output Tests/Regression.cs`.
+The test project needs a normal reference to the consumer and the selected
+test framework. Identical replays are idempotent. A conflicting edited replay
+requires review before another insertion.
+
+For an Unknown direct scalar postcondition without preconditions, specify its
+claim ID and add `--property-test` to `export-test`. The NUnit harness runs
+256 inputs with seed 1729, including boundary values. A failure reports the
+sample index and inputs. Passing samples leave the claim Unknown.
+
+Run `dotnet sharpproof expect-test --result result.json --claim ID --output Tests/Regression.cs`
+to compare retained evidence against a comment block in the test file. A changed
+proof, witness or outcome prints a diff and exits with status 1. Add `--accept`
+to insert or update the block for that claim.
+
+Use `dotnet sharpproof compare --baseline base/result.json --current head/result.json --audit --format json`
+to gate selected methods against a retained base run. Audit mode checks changed
+method bodies and their callers. It treats missing source evidence conservatively
+and emits the decisions in the comparison output. Use the same assembly, target
+framework, proof policy and specification packs for both runs.
+
 Tool execution requires a .NET 8 or newer runtime (the tool targets `net8.0` with
 major-version roll-forward); local-manifest installation/restore also requires a
 .NET SDK. `doctor` without `--project` runs a bounded `dotnet --version`

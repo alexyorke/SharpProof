@@ -255,6 +255,102 @@
   <data name="SP0064_Description" xml:space="preserve">
     <value>Reports a validation claim that a local model proposed from a parameter's documentation and that a person has not accepted or rejected, or that the model could not read as a claim. Only accepted claims are checked.</value>
   </data>
+  <data name="SP0080_Title" xml:space="preserve">
+    <value>Handle each domain case explicitly</value>
+  </data>
+  <data name="SP0080_Description" xml:space="preserve">
+    <value>Seal or close derived classes and handle each union or hierarchy case explicitly.</value>
+  </data>
+  <data name="SP0079_Title" xml:space="preserve">
+    <value>Decimal scale requires evidence</value>
+  </data>
+  <data name="SP0079_Description" xml:space="preserve">
+    <value>Check the exact scale and coefficient bound.</value>
+  </data>
+  <data name="SP0078_Title" xml:space="preserve">
+    <value>Ownership and thread affinity require evidence</value>
+  </data>
+  <data name="SP0078_Description" xml:space="preserve">
+    <value>Check local escapes, exclusive ownership and thread access.</value>
+  </data>
+  <data name="SP0077_Title" xml:space="preserve">
+    <value>DbContext operations require exclusive access</value>
+  </data>
+  <data name="SP0077_Description" xml:space="preserve">
+    <value>Await pending operations before reusing the same context.</value>
+  </data>
+  <data name="SP0076_Title" xml:space="preserve">
+    <value>Union values need initialization evidence</value>
+  </data>
+  <data name="SP0076_Description" xml:space="preserve">
+    <value>Check for empty unions and boxing of value-type cases.</value>
+  </data>
+  <data name="SP0075_Title" xml:space="preserve">
+    <value>Enum switches require explicit cases</value>
+  </data>
+  <data name="SP0075_Description" xml:space="preserve">
+    <value>Handle each declared enum value without a wildcard.</value>
+  </data>
+  <data name="SP0074_Title" xml:space="preserve">
+    <value>Shared access needs synchronization</value>
+  </data>
+  <data name="SP0074_Description" xml:space="preserve">
+    <value>Check conflicting accesses from concurrent callbacks.</value>
+  </data>
+  <data name="SP0073_Title" xml:space="preserve">
+    <value>Array index is out of range</value>
+  </data>
+  <data name="SP0073_Description" xml:space="preserve">
+    <value>The index lies outside the bounds of the allocated array.</value>
+  </data>
+  <data name="SP0072_Title" xml:space="preserve">
+    <value>Floating-point ordering requires NaN exclusion</value>
+  </data>
+  <data name="SP0072_Description" xml:space="preserve">
+    <value>Prove that the operands cannot be NaN before comparing their order.</value>
+  </data>
+  <data name="SP0071_Title" xml:space="preserve">
+    <value>Blocking wait requires proof</value>
+  </data>
+  <data name="SP0071_Description" xml:space="preserve">
+    <value>Check that the awaited work can complete without the blocked thread.</value>
+  </data>
+  <data name="SP0070_Title" xml:space="preserve">
+    <value>Result needs a success check</value>
+  </data>
+  <data name="SP0070_Description" xml:space="preserve">
+    <value>Handle each result and prove success before reading its payload.</value>
+  </data>
+  <data name="SP0069_Title" xml:space="preserve">
+    <value>Resource ownership requires proof</value>
+  </data>
+  <data name="SP0069_Description" xml:space="preserve">
+    <value>Prove that the resource is released or transferred and that aliases remain valid.</value>
+  </data>
+  <data name="SP0068_Title" xml:space="preserve">
+    <value>ValueTask consumption requires proof</value>
+  </data>
+  <data name="SP0068_Description" xml:space="preserve">
+    <value>Check that the value is consumed at most once and is complete before reading its result.</value>
+  </data>
+  <data name="SP0066_Description" xml:space="preserve">
+    <value>The API catalog has no model for this method.</value>
+  </data>
+  <data name="SP0067_Description" xml:space="preserve">
+    <value>Check operand evaluation, Nothing values and type conversions.</value>
+  </data>
+  <data name="SP0067_Title" xml:space="preserve">
+    <value>Visual Basic expression requires a safety check</value>
+  </data>
+  <data name="SP0066_Title" xml:space="preserve">
+    <value>External call requires a verified summary</value>
+  </data>
+  <data name="SP0065_Title" xml:space="preserve">
+    <value>Non-null value required</value>
+  </data>
+  <data name="SP0065_Description" xml:space="preserve">
+    <value>Strict verification requires evidence that a suppressed or implicitly dereferenced value cannot be null.</value>
+  </data>
   <data name="Intrinsic_NestedOld" xml:space="preserve">
     <value>Contract.{0} cannot be nested inside Contract.Old</value>
   </data>

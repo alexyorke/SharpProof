@@ -52,6 +52,22 @@ internal static partial class CSharpOperationSemantics
         return type?.SpecialType is SpecialType.System_Single or SpecialType.System_Double;
     }
 
+    // These implications are independent of the operands' values and are
+    // checked for both CLR formats by the isolated floating-point solver.
+    internal static bool ExcludesNaN(BinaryOperatorKind comparison, bool taken)
+    {
+        return taken ? comparison is BinaryOperatorKind.LessThan or BinaryOperatorKind.LessThanOrEqual or
+            BinaryOperatorKind.GreaterThan or BinaryOperatorKind.GreaterThanOrEqual or BinaryOperatorKind.Equals :
+            comparison == BinaryOperatorKind.NotEquals;
+    }
+
+    internal static bool ExcludesNaN(string predicate, bool taken)
+    {
+        predicate = ArgumentNullGuard.NotNull(predicate, nameof(predicate));
+        return taken ? predicate is "IsFinite" or "IsInfinity" or "IsNegativeInfinity" or "IsPositiveInfinity" :
+            predicate == "IsNaN";
+    }
+
     // A built-in operator on two float or two double values. The result is
     // unknown to the IR, so nothing is assumed about NaN, rounding or order.
     internal static bool IsFloatingBinary(IBinaryOperation binary)

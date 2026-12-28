@@ -13,6 +13,8 @@ public sealed class ExtendedCommandRoutingTests
     [TestCase("compare --baseline --current <missing>", "Missing value for --baseline")]
     [TestCase("compare --baseline <missing> --current <missing> --fail-on-regression --fail-on-regression", "Duplicate option --fail-on-regression")]
     [TestCase("export-test", "Required option --project")]
+    [TestCase("export-test --project <missing> --result <missing> --output <missing> --property-test", "--property-test requires an explicit --claim")]
+    [TestCase("export-test --project <missing> --result <missing> --output <missing> --playback=overwrite", "--playback must be inplace")]
     [TestCase("doctor --verification portable", "Unknown option --verification")]
     [TestCase("doctor --verification portable --project", "Missing value for --project")]
     [TestCase("doctor --json --project <missing>", "Missing value for --json")]

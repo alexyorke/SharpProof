@@ -148,7 +148,7 @@ internal static class DeveloperCommands
                     presentation = CommandPresentation.CreateExplainFiltered(explained, filter, exitCode, rendered.ToString());
                     break;
                 case "compare":
-                    options.Allow("baseline", "current", "request", "compiler-manifest", "baseline-request", "baseline-compiler-manifest", "fail-on-regression", "format");
+                    options.Allow("baseline", "current", "request", "compiler-manifest", "baseline-request", "baseline-compiler-manifest", "fail-on-regression", "format", "audit");
                     var baselinePath = options.Required("baseline");
                     var currentPath = options.Required("current");
                     var baseline = EvidenceSet.Load(baselinePath, options.Get("baseline-request"), options.Get("baseline-compiler-manifest"), cancellationToken);
@@ -182,7 +182,9 @@ internal static class DeveloperCommands
                         notes.Add(ToolResources.GetString(nameof(ToolResources.Note_CompareVersionsDiffer)));
                     }
 
-                    var changes = VerificationComparison.Compare(baseline.Response, current.Response);
+                    var changes = options.Has("audit")
+                        ? VerificationAudit.Compare(baseline, current, cancellationToken)
+                        : VerificationComparison.Compare(baseline.Response, current.Response);
                     foreach (var note in notes)
                     {
                         await rendered.WriteLineAsync(note.AsMemory(), cancellationToken).ConfigureAwait(false);
@@ -195,24 +197,53 @@ internal static class DeveloperCommands
                         nameof(ToolResources.Summary_CompareResult),
                         changes.Count,
                         changes.Count(static change => { global::SharpProof.Internal.InputValidation.Require(change, nameof(change)); return change.IsRegression; })).AsMemory(), cancellationToken).ConfigureAwait(false);
-                    exitCode = options.Has("fail-on-regression") && changes.Any(static change =>
+                    exitCode = (options.Has("audit") || options.Has("fail-on-regression")) && changes.Any(static change =>
                     {
                         global::SharpProof.Internal.InputValidation.Require(change, nameof(change));
                         return change.IsRegression;
                     }) ? 1 : 0;
                     presentation = CommandPresentation.CreateCompare(changes, notes, exitCode, rendered.ToString());
                     break;
+                case "expect-test":
+                    options.Allow("result", "request", "compiler-manifest", "claim", "output", "accept", "format");
+                    var expectedEvidence = EvidenceSet.LoadExplainable(options.Required("result"), options.Get("request"), options.Get("compiler-manifest"), cancellationToken);
+                    var expectedClaim = options.Required("claim");
+                    var expectation = expectedEvidence.ClaimResults.SingleOrDefault(result => result.ClaimId == expectedClaim)
+                        ?? throw new ArgumentException("The claim is absent from the supplied result.");
+                    var testPath = Path.GetFullPath(options.Required("output"));
+                    var difference = await ExpectTest.CompareAsync(testPath, expectation, options.Has("accept"), cancellationToken).ConfigureAwait(false);
+                    exitCode = difference is null ? 0 : 1;
+                    await rendered.WriteLineAsync((difference ?? "Expectation matches the retained evidence.").AsMemory(), cancellationToken).ConfigureAwait(false);
+                    presentation = CommandPresentation.CreateMessage("expect-test", exitCode, rendered.ToString(),
+                        CommandPresentation.RetainedEvidenceScope, generatedFiles: options.Has("accept") ? [new(testPath)] : []);
+                    break;
                 case "export-test":
-                    options.Allow("project", "result", "request", "compiler-manifest", "claim", "method", "test-framework", "output", "workspace", "format");
+                    options.Allow("project", "result", "request", "compiler-manifest", "claim", "method", "test-framework", "output", "workspace", "format", "playback", "property-test");
                     var projectPath = options.Required("project");
                     var resultPath = options.Get("result") ?? DiscoverUniqueResultPath(Directory.GetCurrentDirectory());
                     var testFramework = NUnitExporter.ParseTestFramework(options.Get("test-framework"));
                     var outputPath = options.Required("output");
+                    var playback = options.Get("playback");
+                    var propertyTest = options.Has("property-test");
+                    if (propertyTest && (options.Has("method") || !options.Has("claim") || testFramework != RegressionTestFramework.NUnit))
+                    { throw new ArgumentException("--property-test requires an explicit --claim and NUnit."); }
+                    if (playback is not (null or "inplace"))
+                    { throw new ArgumentException("--playback must be inplace."); }
                     var exported = EvidenceSet.Load(resultPath, options.Get("request"), options.Get("compiler-manifest"), cancellationToken);
                     var claimId = ResolveExportClaimId(exported.Response, options.Get("claim"), options.Get("method"));
                     var workspacePath = options.Get("workspace");
-                    await NUnitExporter.ExportAsync(projectPath, exported, claimId, outputPath, workspacePath, testFramework, cancellationToken).ConfigureAwait(false);
+                    await NUnitExporter.ExportAsync(projectPath, exported, claimId, outputPath, workspacePath, testFramework, cancellationToken, playback == "inplace", propertyTest).ConfigureAwait(false);
                     var frameworkLabel = NUnitExporter.FormatFrameworkLabel(testFramework);
+                    if (propertyTest)
+                    { await rendered.WriteLineAsync("Generated deterministic samples. The claim remains Unknown.".AsMemory(), cancellationToken).ConfigureAwait(false); }
+                    if (playback == "inplace")
+                    {
+                        await rendered.WriteLineAsync($"{frameworkLabel} playback ready in {outputPath}.".AsMemory(), cancellationToken).ConfigureAwait(false);
+                        exitCode = 0;
+                        presentation = CommandPresentation.CreateMessage("export-test", exitCode, rendered.ToString(),
+                            ToolResources.GetString(nameof(ToolResources.Scope_ExportTest)), generatedFiles: [new(Path.GetFullPath(outputPath))]);
+                        break;
+                    }
                     await rendered.WriteLineAsync(ToolResources.Format(nameof(ToolResources.Summary_ExportProject), frameworkLabel).AsMemory(), cancellationToken).ConfigureAwait(false);
                     var exportedFiles = new List<CommandGeneratedFile>
                     {
@@ -343,7 +374,7 @@ internal sealed class CommandOptions
             }
 
             var value = "true";
-            var isSwitch = key is "fail-on-regression" or "apply" or "only-failures" or "no-restore";
+            var isSwitch = key is "fail-on-regression" or "apply" or "only-failures" or "no-restore" or "audit" or "property-test" or "accept";
             if (isSwitch)
             {
                 if (inlineValue != null)

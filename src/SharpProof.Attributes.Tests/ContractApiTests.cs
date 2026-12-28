@@ -14,6 +14,31 @@ namespace SharpProof.Attributes.Test;
     Justification = "NUnit instantiates test fixtures through reflection.")]
 internal sealed class ContractApiTests
 {
+    [Test]
+    public void DecimalScaleValidatesTheClrScaleAndCoefficient()
+    {
+        var smallest = new DecimalScaleAttribute(28, long.MaxValue);
+        Assert.That(smallest.Scale, Is.EqualTo(28));
+        Assert.That(smallest.MaximumUnits, Is.EqualTo(long.MaxValue));
+        Assert.That(new DecimalScaleAttribute(0, 0).MaximumUnits, Is.Zero);
+        Assert.Throws<ArgumentOutOfRangeException>((Action)(() => _ = new DecimalScaleAttribute(-1, 1)));
+        Assert.Throws<ArgumentOutOfRangeException>((Action)(() => _ = new DecimalScaleAttribute(29, 1)));
+        Assert.Throws<ArgumentOutOfRangeException>((Action)(() => _ = new DecimalScaleAttribute(2, -1)));
+    }
+
+    [Test]
+    public void OwnershipAndGrowthContractsRetainTheirMetadata()
+    {
+        Attribute[] markers = [new LocalAttribute(), new UniqueAttribute(), new SyncAttribute()];
+        var targets = markers.Select(static marker => marker.GetType().GetCustomAttribute<AttributeUsageAttribute>()!.ValidOn);
+        Assert.That(targets, Is.EqualTo(new[] { AttributeTargets.Parameter | AttributeTargets.ReturnValue,
+            AttributeTargets.Parameter | AttributeTargets.ReturnValue, AttributeTargets.Method }));
+        Assert.That(new ThreadAffineAttribute("STA").Apartment, Is.EqualTo("STA"));
+        Assert.Throws<ArgumentException>((Action)(() => _ = new ThreadAffineAttribute("MTA")));
+        var limit = new ResourceUpperBoundAttribute(ResourceMetric.LoopBodyEntries, 0, "n", 1) { Growth = "O(n)" };
+        Assert.That(limit.Growth, Is.EqualTo("O(n)"));
+    }
+
     [TestCase(1, 3)]
     [TestCase(0, 1)]
     [TestCase(1, 0)]

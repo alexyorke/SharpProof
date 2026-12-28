@@ -5,6 +5,7 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
+    <None Include="$(MSBuildSDKsPath)/../FSharp/FSharp.Core.dll" Link="FSharp.Core.dll" CopyToOutputDirectory="PreserveNewest" />
     <!-- CompilerNativeReferenceBoundaryTests reads the native PE directly from the package cache. -->
     <PackageDownload Include="Microsoft.Z3" Version="[$(MicrosoftZ3Version)]" />
   </ItemGroup>

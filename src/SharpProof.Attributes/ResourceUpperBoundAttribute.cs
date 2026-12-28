@@ -84,4 +84,12 @@ public sealed class ResourceUpperBoundAttribute : Attribute
     /// <summary>Gets the nonnegative size coefficient.</summary>
     /// <value>The positive size multiplier, or zero for a constant bound.</value>
     public long Coefficient { get; }
+
+    /// <summary>Checks a growth order instead of an exact numerical limit.</summary>
+    /// <value>The requested asymptotic upper bound, or null for a numeric bound.</value>
+    /// <remarks>
+    /// Use constant zero with no size for O(1), or constant zero and coefficient one
+    /// with a named size for O(log(n)), O(n), O(n * log(n)) or O(n^2).
+    /// </remarks>
+    public string? Growth { get; set; }
 }

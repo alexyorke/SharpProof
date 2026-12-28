@@ -252,6 +252,19 @@ internal sealed class PassiveCallableSolver : IDisposable
         }
         if (!allocations)
         { return ReplayWriteSites(witness, null, true, cancellationToken); }
+        var replayedAllocation = ReplayAllocation(witness, cancellationToken);
+        if (replayedAllocation.Outcome is RefutedOutcome || _plan.LoopSearch is null || _session is null ||
+            encoding.FirstAllocationPrefixQuery() is not { } prefixQuery)
+        { return replayedAllocation; }
+        // A bounded loop model can reach a later allocation only through a
+        // cut edge. Retry the earliest concrete prefix and require replay.
+        var prefixAllocation = await VerifyInFreshSessionAsync(prefixQuery, null, encoding, cancellationToken).ConfigureAwait(false);
+        return prefixAllocation.Outcome is RefutedOutcome ? ReplayAllocation(prefixAllocation, cancellationToken) : replayedAllocation;
+    }
+
+    private PassiveCallableCheckResult ReplayAllocation(PassiveCallableCheckResult witness, CancellationToken cancellationToken)
+    {
+        witness = ArgumentNullGuard.NotNull(witness, nameof(witness));
         OperationId? site = null;
         _plan.ReplayEffects(witness.EntryModel, cancellationToken,
             allocationPrefixObserver: (allocation, approximation) =>

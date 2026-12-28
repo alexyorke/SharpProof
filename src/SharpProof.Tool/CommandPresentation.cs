@@ -146,6 +146,23 @@ internal sealed class CommandPresentation
             }
             details.Add(new("vacuity", result.Vacuity.ToString()));
             details.Add(new("effectCertainty", result.EffectCertainty.ToString()));
+            if (result.ResourceBound is { } resource)
+            {
+                details.Add(new("resourceMetric", resource.Metric.ToString()));
+                if (resource.UnknownReason is { } reason)
+                { details.Add(new("resourceUnknownReason", reason)); }
+                if (resource.Asymptotic is { } growth)
+                {
+                    if (growth.UpperBound is { } upper)
+                    { details.Add(new("growthUpper", upper)); }
+                    if (growth.Lower?.LowerBound is { } lower)
+                    { details.Add(new("growthLower", lower)); }
+                    if (growth.Lower?.TightBound is { } tight)
+                    { details.Add(new("growthTight", tight)); }
+                    if (growth.InputName is { } input)
+                    { details.Add(new("growthInput", input)); }
+                }
+            }
             if (result.Presentation is { } presentation)
             {
                 details.Add(new("displayName", presentation.Name));

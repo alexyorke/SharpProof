@@ -255,6 +255,102 @@
   <data name="SP0064_Description" xml:space="preserve">
     <value>Сообщает об утверждении проверки, предложенном локальной моделью на основе документации параметра и ещё не принятом и не отклонённом человеком, либо не распознанном моделью как утверждение. Проверяются только принятые утверждения.</value>
   </data>
+  <data name="SP0080_Title" xml:space="preserve">
+    <value>Обработайте каждый случай явно</value>
+  </data>
+  <data name="SP0080_Description" xml:space="preserve">
+    <value>Пометьте производные классы как sealed или closed и явно обработайте каждый вариант объединения или иерархии.</value>
+  </data>
+  <data name="SP0079_Title" xml:space="preserve">
+    <value>Требуется подтвердить десятичный масштаб</value>
+  </data>
+  <data name="SP0079_Description" xml:space="preserve">
+    <value>Проверьте точный масштаб и границу коэффициента.</value>
+  </data>
+  <data name="SP0078_Title" xml:space="preserve">
+    <value>Требуется подтвердить владение и привязку к потоку</value>
+  </data>
+  <data name="SP0078_Description" xml:space="preserve">
+    <value>Проверьте утечки локальных ссылок, исключительное владение и доступ потоков.</value>
+  </data>
+  <data name="SP0077_Title" xml:space="preserve">
+    <value>Операции DbContext требуют монопольного доступа</value>
+  </data>
+  <data name="SP0077_Description" xml:space="preserve">
+    <value>Дождитесь завершения операций перед повторным использованием контекста.</value>
+  </data>
+  <data name="SP0076_Title" xml:space="preserve">
+    <value>Для значений объединения нужно подтвердить инициализацию</value>
+  </data>
+  <data name="SP0076_Description" xml:space="preserve">
+    <value>Проверьте пустые объединения и упаковку значимых типов.</value>
+  </data>
+  <data name="SP0075_Title" xml:space="preserve">
+    <value>Для перечислений в switch нужны явные варианты</value>
+  </data>
+  <data name="SP0075_Description" xml:space="preserve">
+    <value>Обработайте каждое объявленное значение перечисления без шаблона подстановки.</value>
+  </data>
+  <data name="SP0074_Title" xml:space="preserve">
+    <value>Общий доступ требует синхронизации</value>
+  </data>
+  <data name="SP0074_Description" xml:space="preserve">
+    <value>Проверьте конфликтующие обращения из параллельных вызовов.</value>
+  </data>
+  <data name="SP0073_Title" xml:space="preserve">
+    <value>Индекс массива вне диапазона</value>
+  </data>
+  <data name="SP0073_Description" xml:space="preserve">
+    <value>Индекс выходит за границы выделенного массива.</value>
+  </data>
+  <data name="SP0072_Title" xml:space="preserve">
+    <value>Для сравнения необходимо исключить NaN</value>
+  </data>
+  <data name="SP0072_Description" xml:space="preserve">
+    <value>Перед сравнением убедитесь, что операнды не могут быть NaN.</value>
+  </data>
+  <data name="SP0071_Title" xml:space="preserve">
+    <value>Блокирующее ожидание требует доказательства</value>
+  </data>
+  <data name="SP0071_Description" xml:space="preserve">
+    <value>Проверьте, может ли задача завершиться без заблокированного потока.</value>
+  </data>
+  <data name="SP0070_Title" xml:space="preserve">
+    <value>Требуется проверка успешности результата</value>
+  </data>
+  <data name="SP0070_Description" xml:space="preserve">
+    <value>Обработайте каждый результат и проверьте успешность перед чтением значения.</value>
+  </data>
+  <data name="SP0069_Title" xml:space="preserve">
+    <value>Требуется доказательство владения ресурсом</value>
+  </data>
+  <data name="SP0069_Description" xml:space="preserve">
+    <value>Проверьте освобождение или передачу ресурса и действительность ссылок.</value>
+  </data>
+  <data name="SP0068_Title" xml:space="preserve">
+    <value>Требуется доказательство корректности использования ValueTask</value>
+  </data>
+  <data name="SP0068_Description" xml:space="preserve">
+    <value>Проверьте однократное использование и завершение до чтения результата.</value>
+  </data>
+  <data name="SP0066_Description" xml:space="preserve">
+    <value>В каталоге API отсутствует модель этого метода.</value>
+  </data>
+  <data name="SP0067_Description" xml:space="preserve">
+    <value>Проверьте вычисление операндов, значения Nothing и преобразования типов.</value>
+  </data>
+  <data name="SP0067_Title" xml:space="preserve">
+    <value>Выражение Visual Basic требует проверки безопасности</value>
+  </data>
+  <data name="SP0066_Title" xml:space="preserve">
+    <value>Для внешнего вызова требуется проверенное описание</value>
+  </data>
+  <data name="SP0065_Title" xml:space="preserve">
+    <value>Требуется значение, отличное от null</value>
+  </data>
+  <data name="SP0065_Description" xml:space="preserve">
+    <value>Строгая проверка требует доказательства того, что значение не может быть null.</value>
+  </data>
   <data name="Intrinsic_NestedOld" xml:space="preserve">
     <value>Contract.{0} нельзя вкладывать внутрь Contract.Old</value>
   </data>

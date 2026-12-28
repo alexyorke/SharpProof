@@ -961,7 +961,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         // for its body and Requires, even if the parameter names differ.
         method = method.PartialImplementationPart ?? method;
         var reference = method.DeclaringSyntaxReferences[0];
-        var declaration = reference.GetSyntax(cancellationToken);
+        var declaration = SourceBodyGraphs.Declaration(method, reference, cancellationToken);
         // An expression-bodied property or indexer (`int P => 0;`) declares
         // its getter by the arrow clause itself. A class's primary
         // constructor is declared by the class itself; it has no body to
@@ -973,7 +973,10 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             method.MethodKind is MethodKind.PropertyGet or MethodKind.PropertySet &&
             declaration is AccessorDeclarationSyntax { Body: null, ExpressionBody: null } or ParameterSyntax;
         if (!_compilation.ContainsSyntaxTree(reference.SyntaxTree) ||
-            !primaryConstructor && !autoAccessor && declaration is not (MethodDeclarationSyntax or ConstructorDeclarationSyntax or OperatorDeclarationSyntax or
+            !primaryConstructor && !autoAccessor &&
+            !(declaration.Language == LanguageNames.VisualBasic && method.MethodKind == MethodKind.Ordinary &&
+              CompilationModelProvider.GetSemanticModel(_compilation, declaration.SyntaxTree).GetOperation(declaration, cancellationToken) is IBlockOperation) &&
+            declaration is not (MethodDeclarationSyntax or ConstructorDeclarationSyntax or OperatorDeclarationSyntax or
                 ConversionOperatorDeclarationSyntax or AccessorDeclarationSyntax { Body: not null } or
                 AccessorDeclarationSyntax { ExpressionBody: not null } or
                 ArrowExpressionClauseSyntax { Parent: PropertyDeclarationSyntax or IndexerDeclarationSyntax } or

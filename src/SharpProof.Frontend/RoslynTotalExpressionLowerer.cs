@@ -1359,7 +1359,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     // allocating path. That exception has no modeled kind, so a longer total
     // may fault as an approximation: no proof can rely on the concatenation,
     // and no concrete refutation is drawn from it.
-    private const int MaximumStringLength = 0x3FFFFFDF;
+    internal const int MaximumStringLength = 0x3FFFFFDF;
 
     private IrBlockId ExceedsMaximumStringLength(IOperation operation, ImmutableArray<IrTerm> operands, IrBlockId block,
         int reserved = 0, string label = "concat:beyond-maximum-length")

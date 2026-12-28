@@ -10,6 +10,10 @@ internal sealed class CallableSolverSession : ISmtBackend, IDisposable
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213", Justification = "The native runner drains checks and invokes DisposeOwned before releasing its context.")]
     private readonly Solver _solver;
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213", Justification = "The native runner drains checks and invokes DisposeOwned before releasing its context.")]
+    private Solver? _linearSolver;
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213", Justification = "The native runner drains checks and invokes DisposeOwned before releasing its context.")]
+    private Solver? _bitVectorSolver;
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213", Justification = "The native runner drains checks and invokes DisposeOwned before releasing its context.")]
     private readonly Z3ExpressionOwner _owner = new();
     private readonly BvEncoder _encoder;
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213", Justification = "The native runner drains checks and invokes DisposeOwned before releasing its context.")]
@@ -20,6 +24,13 @@ internal sealed class CallableSolverSession : ISmtBackend, IDisposable
     private readonly Dictionary<VerificationQuery, (BoolExpr Selector, string Name)> _goals = [];
     private readonly Dictionary<VerificationQuery, BoolExpr> _smallReferences = [];
     private readonly Dictionary<VerificationQuery, BoolExpr> _nominalReferences = [];
+    private readonly Dictionary<string, ImmutableArray<int>> _proofs = new(StringComparer.Ordinal);
+    internal int ProofCacheHits { get; private set; }
+    internal int LinearChecks { get; private set; }
+    internal int BitVectorChecks { get; private set; }
+    internal bool NormalizeQueries { get; init; } = true;
+    internal bool CacheProofs { get; init; } = true;
+    internal IScalarProofCache? SharedProofs { get; init; }
     private long _consumedResourceCount;
     private int _assertedReferenceFacts;
 
@@ -60,11 +71,36 @@ internal sealed class CallableSolverSession : ISmtBackend, IDisposable
         try
         {
             _encoder.ValidateQuery(query, meter, cancellationToken);
-            var active = new Dictionary<string, int>(query.Assumptions.Length, StringComparer.Ordinal);
-            var selectors = new List<BoolExpr>(query.Assumptions.Length + 2);
-            for (var index = 0; index < query.Assumptions.Length; index++)
+            // The normalizer rejects opaque terms, so the worker's provider
+            // cannot affect a scalar key even when a provider is installed.
+            var normalized = NormalizeQueries ? ScalarQueryNormalizer.Normalize(query, meter) : null;
+            if (normalized is { } cached && TryReadProof(cached.Key, cached.Order.Length, out var core))
+            {
+                // The cache stores canonical positions, never a previous caller's
+                // evidence indices or source locations.
+                ProofCacheHits++;
+                return BackendCheckResult.Unsatisfiable(core.Select(position => cached.Order[position]).OrderBy(static index => index));
+            }
+            if (normalized is { EntailingIndex: { } witnessIndex })
             {
                 meter.Consume();
+                var direct = BackendCheckResult.Unsatisfiable([witnessIndex]);
+                RememberProof(normalized.Value.Key, normalized.Value.Order, direct);
+                return direct;
+            }
+            if (normalized is { } scalar && query.ModelVariables.Any(variable =>
+                _factory.GetTypeInfo(_factory.GetVariableInfo(variable).Type).Kind == IrTypeKind.Integer) &&
+                CheckScalar(query, scalar.Order, meter) is { } linear)
+            {
+                RememberProof(scalar.Key, scalar.Order, linear);
+                return linear;
+            }
+            var active = new Dictionary<string, int>(query.Assumptions.Length, StringComparer.Ordinal);
+            var selectors = new List<BoolExpr>(query.Assumptions.Length + 2);
+            for (var position = 0; position < query.Assumptions.Length; position++)
+            {
+                meter.Consume();
+                var index = normalized?.Order[position] ?? position;
                 var assumption = query.Assumptions[index];
                 if (!_assumptions.TryGetValue(assumption, out var entry))
                 {
@@ -132,17 +168,15 @@ internal sealed class CallableSolverSession : ISmtBackend, IDisposable
                         var retry = Check(selectors, meter);
                         if (retry == Status.SATISFIABLE)
                         { return CreateModel(query, meter); }
-                        if (retry == Status.UNKNOWN)
-                        { return BackendCheckResult.Unknown(SmtNativeUtilities.ClassifyUnknown(_solver.ReasonUnknown)); }
+                        return DecodeNonSat(retry, _solver, active, null, meter);
                     }
                     return BackendCheckResult.Unknown(BackendFailureReason.UnsupportedEncoding);
                 }
             }
-            return status switch
-            {
-                Status.UNSATISFIABLE => DecodeCore(_solver.UnsatCore, active, goalEntry.Name, meter),
-                _ => BackendCheckResult.Unknown(SmtNativeUtilities.ClassifyUnknown(_solver.ReasonUnknown))
-            };
+            var result = DecodeNonSat(status, _solver, active, goalEntry.Name, meter);
+            if (normalized is { } proof)
+            { RememberProof(proof.Key, proof.Order, result); }
+            return result;
         }
         finally
         {
@@ -151,14 +185,169 @@ internal sealed class CallableSolverSession : ISmtBackend, IDisposable
         }
     }
 
+    private bool TryReadProof(string key, int assumptionCount, out ImmutableArray<int> positions)
+    {
+        key = ArgumentNullGuard.NotNull(key, nameof(key));
+        RepositoryParameterGuard.ThrowIfInvalid(assumptionCount < 0, nameof(assumptionCount));
+        if (_proofs.TryGetValue(key, out positions))
+        { return true; }
+        if (!CacheProofs || SharedProofs is null)
+        { return false; }
+        positions = SharedProofs.Read(key);
+        if (positions.IsDefault || positions.Length > assumptionCount ||
+            positions.Any(position => position < 0 || position >= assumptionCount) ||
+            positions.Distinct().Count() != positions.Length)
+        { return false; }
+        if (_proofs.Count < 512)
+        { _proofs.Add(key, positions); }
+        return true;
+    }
+
+    private void RememberProof(string key, int[] order, BackendCheckResult result)
+    {
+        key = ArgumentNullGuard.NotNull(key, nameof(key));
+        order = ArgumentNullGuard.NotNull(order, nameof(order));
+        result = ArgumentNullGuard.NotNull(result, nameof(result));
+        if (!CacheProofs || result.Status != BackendCheckStatus.Unsatisfiable || _proofs.Count >= 512)
+        { return; }
+        var positions = ImmutableArray.CreateBuilder<int>(result.UnsatCore.Length);
+        foreach (var index in result.UnsatCore)
+        { positions.Add(Array.IndexOf(order, index)); }
+        var core = positions.MoveToImmutable();
+        _proofs.Add(key, core);
+        SharedProofs?.Remember(key, core);
+    }
+
+    private BackendCheckResult? CheckScalar(VerificationQuery query, int[] order, SmtQueryResourceMeter meter)
+    {
+        query = ArgumentNullGuard.NotNull(query, nameof(query));
+        order = ArgumentNullGuard.NotNull(order, nameof(order));
+        meter = ArgumentNullGuard.NotNull(meter, nameof(meter));
+        if (query.ModelVariables.Length > 1 && order.Length > 0)
+        {
+            var relevant = ReachableAssumptions(query, order, meter);
+            if (relevant.Length < order.Length &&
+                CheckIsolated(query, relevant, meter, proofOnly: true) is { Status: BackendCheckStatus.Unsatisfiable } proof)
+            { return proof; }
+        }
+        // A satisfiable slice is not a counterexample. Independent facts
+        // can be contradictory or constrain the replay model.
+        return CheckIsolated(query, order, meter, proofOnly: false);
+    }
+
+    private static int[] ReachableAssumptions(VerificationQuery query, int[] order, SmtQueryResourceMeter meter)
+    {
+        query = ArgumentNullGuard.NotNull(query, nameof(query));
+        order = ArgumentNullGuard.NotNull(order, nameof(order));
+        meter = ArgumentNullGuard.NotNull(meter, nameof(meter));
+        var variables = IrTraversal.CollectVariables(query.Goal.Predicate).ToBuilder();
+        var dependencies = order.Select(index => IrTraversal.CollectVariables(query.Assumptions[index].Predicate)).ToArray();
+        var included = new bool[order.Length];
+        var changed = true;
+        while (changed)
+        {
+            changed = false;
+            for (var i = 0; i < order.Length; i++)
+            {
+                meter.PollCancellation();
+                if (included[i] || !variables.Overlaps(dependencies[i]))
+                { continue; }
+                included[i] = true;
+                variables.UnionWith(dependencies[i]);
+                changed = true;
+            }
+        }
+        return order.Where((_, position) => included[position]).ToArray();
+    }
+
+    private BackendCheckResult CheckIsolated(VerificationQuery query, int[] order, SmtQueryResourceMeter meter, bool proofOnly)
+    {
+        query = ArgumentNullGuard.NotNull(query, nameof(query));
+        order = ArgumentNullGuard.NotNull(order, nameof(order));
+        meter = ArgumentNullGuard.NotNull(meter, nameof(meter));
+        using var owner = new Z3ExpressionOwner();
+        var context = _runner.Context;
+        var encoder = new LinearQueryEncoder(context, _factory, owner, meter);
+        var goal = encoder.Predicate(query.Goal.Predicate);
+        var predicates = new BoolExpr[order.Length];
+        for (var i = 0; i < predicates.Length && goal is not null; i++)
+        {
+            if (encoder.Predicate(query.Assumptions[order[i]].Predicate) is not { } predicate)
+            { goal = null; break; }
+            predicates[i] = predicate;
+        }
+        // Only the normalizer's closed scalar subset reaches this point.
+        // Re-encode the entire slice in BV when one operator requires it,
+        // keeping all shared variables in a single theory.
+        var linear = goal is not null;
+        if (!linear)
+        {
+            goal = _encoder.EncodeBoolean(query.Goal.Predicate, meter);
+            for (var i = 0; i < predicates.Length; i++)
+            { predicates[i] = _encoder.EncodeBoolean(query.Assumptions[order[i]].Predicate, meter); }
+        }
+        var solver = linear ? _linearSolver ??= context.MkSolver("QF_LIA") :
+            _bitVectorSolver ??= context.MkSolver("QF_BV");
+        solver.Push();
+        try
+        {
+            if (linear)
+            {
+                LinearChecks++;
+                solver.Assert(encoder.Bounds.ToArray());
+            }
+            else
+            { BitVectorChecks++; }
+            solver.Assert(owner.Own(context.MkNot(goal)));
+            var active = new Dictionary<string, int>(order.Length, StringComparer.Ordinal);
+            var selectors = new List<BoolExpr>(order.Length);
+            for (var i = 0; i < predicates.Length; i++)
+            {
+                meter.Consume();
+                var name = "a" + i.ToString(CultureInfo.InvariantCulture);
+                var selector = owner.Own(context.MkBoolConst(name));
+                solver.Assert(owner.Own(context.MkImplies(selector, predicates[i])));
+                active.Add(name, order[i]);
+                selectors.Add(selector);
+            }
+            var status = Check(solver, selectors, meter);
+            if (status != Status.SATISFIABLE)
+            { return DecodeNonSat(status, solver, active, "goal", meter); }
+            if (proofOnly || !query.RequireModel)
+            { return BackendCheckResult.Unknown(BackendFailureReason.Incomplete); }
+            using var model = solver.Model;
+            var original = DecodeModel(query, model, meter, linear ? encoder : null);
+            if (!linear)
+            { return original; }
+            if (encoder.SmallWitness(query, original) is not { } preference)
+            { return original; }
+            // This is only a model preference. An unsatisfiable restricted
+            // query must never turn into a proof of the unrestricted goal.
+            selectors.Add(preference);
+            if (Check(solver, selectors, meter) != Status.SATISFIABLE)
+            { return original; }
+            using var smaller = solver.Model;
+            return smaller is null ? original : encoder.Decode(query, smaller);
+        }
+        finally
+        {
+            solver.Pop();
+        }
+    }
+
     private Status Check(List<BoolExpr> selectors, SmtQueryResourceMeter meter)
+    {
+        return Check(_solver, selectors, meter);
+    }
+
+    private Status Check(Solver solver, List<BoolExpr> selectors, SmtQueryResourceMeter meter)
     {
         using var parameters = _runner.Context.MkParams();
         parameters.Add(_rlimitSymbol, meter.GetRemainingBudget());
         // The host owns SIGINT and forwards cancellation through Context.Interrupt().
         parameters.Add(_ctrlCSymbol, false);
-        _solver.Parameters = parameters;
-        return SmtNativeCheck.Run(_solver, selectors, meter);
+        solver.Parameters = parameters;
+        return SmtNativeCheck.Run(solver, selectors, meter);
     }
 
     // A model preference for string and array lengths, inactive in proof checks.
@@ -226,13 +415,34 @@ internal sealed class CallableSolverSession : ISmtBackend, IDisposable
         }
     }
 
+    // A missing goal selector denotes a witness preference. A failed
+    // preference cannot establish that the original goal holds.
+    internal static BackendCheckResult DecodeNonSat(Status status, Solver solver, IReadOnlyDictionary<string, int> active,
+        string? goal, SmtQueryResourceMeter meter)
+    {
+        solver = ArgumentNullGuard.NotNull(solver, nameof(solver));
+        active = ArgumentNullGuard.NotNull(active, nameof(active));
+        meter = ArgumentNullGuard.NotNull(meter, nameof(meter));
+        if (status != Status.UNSATISFIABLE)
+        { return BackendCheckResult.Unknown(SmtNativeUtilities.ClassifyUnknown(solver.ReasonUnknown)); }
+        if (goal is null)
+        { return BackendCheckResult.Unknown(BackendFailureReason.UnsupportedEncoding); }
+        return DecodeCore(solver.UnsatCore, active, goal, meter);
+    }
+
     private BackendCheckResult CreateModel(VerificationQuery query, SmtQueryResourceMeter meter)
     {
         using var model = _solver.Model;
-        // Z3 reports SAT without a retrievable model only on a malformed backend result.
-        var values = model is null ? null : _encoder.DecodeModel(query, model, meter);
-        return values == null ? BackendCheckResult.Unknown(BackendFailureReason.MalformedResult)
-            : BackendCheckResult.Satisfiable(new BackendModel(values));
+        return DecodeModel(query, model, meter, null);
+    }
+
+    internal BackendCheckResult DecodeModel(VerificationQuery query, Model? model, SmtQueryResourceMeter meter, LinearQueryEncoder? linear)
+    {
+        query = ArgumentNullGuard.NotNull(query, nameof(query));
+        meter = ArgumentNullGuard.NotNull(meter, nameof(meter));
+        if (model is null)
+        { return BackendCheckResult.Unknown(BackendFailureReason.MalformedResult); }
+        return linear?.Decode(query, model) ?? BackendCheckResult.Satisfiable(new BackendModel(_encoder.DecodeModel(query, model, meter)));
     }
 
     private void DisposeOwned()
@@ -240,6 +450,8 @@ internal sealed class CallableSolverSession : ISmtBackend, IDisposable
         try
         {
             _solver?.Dispose();
+            _linearSolver?.Dispose();
+            _bitVectorSolver?.Dispose();
         }
         finally
         {

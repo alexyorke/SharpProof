@@ -63,7 +63,7 @@ public sealed class ResourceAnalysisCompilerSemanticsCoverageTests
         ArgumentNullException.ThrowIfNull(size);
         var source = Source("[SharpProof.Attributes.ResourceUpperBound(SharpProof.Attributes.ResourceMetric.ArrayAllocations, 0, \"" +
             size + "\", 1)] public static void Target(" + parameter + ") {}");
-        Assert.That(ResourceUpperBoundContract.Decode(source.Method, source.Method.GetAttributes().Single()), Is.Null);
+        Assert.That(ResourceUpperBoundContract.Decode(source.Method, source.Method.GetAttributes().Single(), TestContext.CurrentContext.CancellationToken), Is.Null);
     }
 
     [TestCase("ref int value")]

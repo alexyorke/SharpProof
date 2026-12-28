@@ -19,7 +19,7 @@ internal static class CompilerCompilationCapture
     private sealed class SyntaxTreeCache
     {
         internal SyntaxTreeCache(
-            CSharpCompilation compilation,
+            Compilation compilation,
             int capturedTreeOrdinal,
             SourceText? capturedText,
             CancellationToken cancellationToken)
@@ -57,7 +57,7 @@ internal static class CompilerCompilationCapture
     private sealed class ResolverDirectiveCache
     {
         internal ResolverDirectiveCache(
-            CSharpCompilation compilation,
+            Compilation compilation,
             CancellationToken cancellationToken)
         {
             compilation = RepositoryParameterGuard.NotNull(compilation, nameof(compilation));
@@ -68,9 +68,9 @@ internal static class CompilerCompilationCapture
         internal bool HasDirective { get; }
     }
 
-    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<CSharpCompilation, SyntaxTreeCache>
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Compilation, SyntaxTreeCache>
         SyntaxTreeCaches = new();
-    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<CSharpCompilation, ResolverDirectiveCache>
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Compilation, ResolverDirectiveCache>
         ResolverDirectiveCaches = new();
 
     // GetMetadata returns a new copy on every call, but every copy reads through
@@ -160,7 +160,7 @@ internal static class CompilerCompilationCapture
         CapturedModuleFiles = new();
 
     internal static ImmutableList<CompilerSyntaxTreeSnapshot> CaptureTrees(
-        CSharpCompilation compilation,
+        Compilation compilation,
         CancellationToken cancellationToken,
         int capturedTreeOrdinal = -1,
         SourceText? capturedText = null)
@@ -176,7 +176,7 @@ internal static class CompilerCompilationCapture
     }
 
     internal static bool TryGetCapturedTreeTextLength(
-        CSharpCompilation compilation,
+        Compilation compilation,
         int treeOrdinal,
         out int textLength)
     {
@@ -221,7 +221,7 @@ internal static class CompilerCompilationCapture
             CompilerReferenceLimits.MaximumModuleCount);
     }
 
-    internal static CompilerCompilationSnapshot Capture(CSharpCompilation compilation, string projectDirectory,
+    internal static CompilerCompilationSnapshot Capture(Compilation compilation, string projectDirectory,
         string targetFramework, ImmutableArray<AdditionalText> additionalFiles, CancellationToken cancellationToken)
     {
 
@@ -253,6 +253,20 @@ internal static class CompilerCompilationCapture
             "Reference supersession and resolver directives are unsupported.");
         }
 
+        CompilerVisualBasicOptionsSnapshot? visualBasic = null;
+        if (compilation.Language == LanguageNames.VisualBasic)
+        {
+            var settings = SharpProof.Compiler.Semantics.VisualBasicBinding.Settings(options);
+            visualBasic = new CompilerVisualBasicOptionsSnapshot
+            {
+                RootNamespace = settings.RootNamespace,
+                OptionStrict = settings.Strict,
+                OptionExplicit = settings.Explicit,
+                OptionInfer = settings.Infer,
+                OptionCompareText = settings.CompareText
+            };
+        }
+
         return new CompilerCompilationSnapshot
         {
             ProjectDirectory = normalizedProject,
@@ -264,9 +278,9 @@ internal static class CompilerCompilationCapture
             CompilerMvid = CompilerCaptureIdentity.CaptureMvid(
                 typeof(Compilation)),
             CSharpCompilerVersion = CompilerCaptureIdentity.CaptureVersion(
-                typeof(CSharpCompilation)),
+                compilation.GetType()),
             CSharpCompilerMvid = CompilerCaptureIdentity.CaptureMvid(
-                typeof(CSharpCompilation)),
+                compilation.GetType()),
             Options = new CompilerCompilationOptionsSnapshot
             {
                 OutputKind = CompilerOptionWireMappings.Map(options.OutputKind),
@@ -287,11 +301,12 @@ internal static class CompilerCompilationCapture
                     })],
                 ReportSuppressedDiagnostics = options.ReportSuppressedDiagnostics,
                 CheckOverflow = options.CheckOverflow,
-                AllowUnsafe = options.AllowUnsafe,
+                AllowUnsafe = options is CSharpCompilationOptions { AllowUnsafe: true },
                 Deterministic = options.Deterministic,
                 ReferencesSupersedeLowerVersions = supersedes,
                 AssemblyIdentityComparer = CompilerOptionWireMappings.Map(options.AssemblyIdentityComparer),
-                Usings = options.Usings,
+                Usings = options is CSharpCompilationOptions cs ? cs.Usings : SharpProof.Compiler.Semantics.VisualBasicBinding.Imports(options),
+                VisualBasic = visualBasic,
                 ResolverPolicy = CompilerResolverPolicy.EvidenceOnly
             },
             SyntaxTrees = CaptureTrees(compilation, cancellationToken).ToImmutableArray(),
@@ -309,9 +324,9 @@ internal static class CompilerCompilationCapture
         CancellationToken cancellationToken,
         SourceText? capturedText = null)
     {
+        tree = ArgumentNullGuard.NotNull(tree, nameof(tree));
         cancellationToken.ThrowIfCancellationRequested();
-        var parse = tree.Options as CSharpParseOptions ??
-            throw new InvalidDataException("A compiler syntax tree has no C# parse options.");
+        var parse = tree.Options;
         var text = capturedText ?? tree.GetText(cancellationToken);
         var characterOffsets = ImmutableDictionary.CreateBuilder<int, int>();
         foreach (var mapping in tree.GetLineMappings(cancellationToken))
@@ -355,14 +370,13 @@ RepositoryParameterGuard.RequireInitialized(line.Equals(default(Microsoft.CodeAn
             LineMapSha256 = CompilerReportingIdentity.ComputeLineMapSha256(lineMap),
             TextLength = text.Length,
             LineMap = lineMap,
-            LanguageVersion = parse.LanguageVersion.ToString(),
+            LanguageVersion = parse is CSharpParseOptions csharp ? csharp.LanguageVersion.ToString() : SharpProof.Compiler.Semantics.VisualBasicBinding.Version(parse),
             DocumentationMode = parse.DocumentationMode.ToString(),
             Kind = parse.Kind.ToString(),
             PreprocessorSymbols = [.. parse.PreprocessorSymbolNames.OrderBy(static value => value, StringComparer.Ordinal)],
-            EffectivePreprocessorSymbols = [
-                .. CSharpPreprocessorSymbols.GetDefined(tree, cancellationToken)
-                    .OrderBy(static value => value, StringComparer.Ordinal)
-            ],
+            EffectivePreprocessorSymbols = parse is CSharpParseOptions
+                ? [.. CSharpPreprocessorSymbols.GetDefined(tree, cancellationToken).OrderBy(static value => value, StringComparer.Ordinal)]
+                : SharpProof.Compiler.Semantics.VisualBasicBinding.Constants(parse),
             Features = [.. parse.Features.OrderBy(static value => value.Key, StringComparer.Ordinal)
                 .Select(static value => new CompilerFeatureSnapshot { Key = value.Key, Value = value.Value })]
         };

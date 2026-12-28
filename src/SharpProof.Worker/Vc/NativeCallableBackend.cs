@@ -24,6 +24,7 @@ internal sealed class NativeCallableBackend : ISmtBackend, IDisposable
     }
 
     internal long ConsumedResourceCount => _completedResourceCount + (_session?.ConsumedResourceCount ?? 0);
+    internal IScalarProofCache? SharedProofs { get; set; }
 
     public Task<BackendCheckResult> CheckAsync(VerificationQuery query, CancellationToken cancellationToken)
     {
@@ -43,6 +44,7 @@ internal sealed class NativeCallableBackend : ISmtBackend, IDisposable
             var factory = query.Factory;
             _session = new CallableSolverSession(factory, _options)
             {
+                SharedProofs = SharedProofs,
                 ConcreteOpaqueValueProvider = term => PassiveCallableVcPlan.ObserveDefaultComparerValue(factory, term, PassiveCallableVcPlan.ReadDefaultComparer)
             };
             _factory = factory;

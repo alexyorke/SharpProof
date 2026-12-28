@@ -10,6 +10,10 @@
     <_SharpProofCompilerCollectorPath>$(_SharpProofCollectorDirectory)/SharpProof.CompilerCollector.dll</_SharpProofCompilerCollectorPath>
     <_SharpProofCompilerCollectorPath Condition="'$(_SharpProofTestCompilerCollectorPath)' != ''">$([System.IO.Path]::GetFullPath('$(_SharpProofTestCompilerCollectorPath)'))</_SharpProofCompilerCollectorPath>
     <_SharpProofConsumerContractPath>$([MSBuild]::Escape('$(MSBuildThisFileDirectory)SharpProof.ConsumerContract.props'))</_SharpProofConsumerContractPath>
+    <!-- Standalone vbc does not preload the sibling C# compiler. Resolve
+         the matching host assembly in the analyzer context only. -->
+    <_SharpProofCSharpCompiler>$(RoslynTargetsPath)/bincore/Microsoft.CodeAnalysis.CSharp.dll</_SharpProofCSharpCompiler>
+    <_SharpProofCSharpCompiler Condition="!Exists('$(_SharpProofCSharpCompiler)')">$(RoslynTargetsPath)/Microsoft.CodeAnalysis.CSharp.dll</_SharpProofCSharpCompiler>
   </PropertyGroup>
   <Import Project="$(_SharpProofConsumerContractPath)" />
   <ItemGroup Condition="'$(_SharpProofProfileNormalized)' != 'off'">
@@ -19,6 +23,10 @@
     </Analyzer>
     <Analyzer Include="$(_SharpProofAnalyzerPath)">
       <SharpProofAnalyzerRole>EntryPoint</SharpProofAnalyzerRole>
+    </Analyzer>
+    <Analyzer Include="$(_SharpProofCSharpCompiler)" Condition="'$(Language)' == 'VB' AND Exists('$(_SharpProofCSharpCompiler)')">
+      <SharpProofAnalyzerRole>Dependency</SharpProofAnalyzerRole>
+      <Visible>false</Visible>
     </Analyzer>
     <Analyzer Include="
         $(_SharpProofSharedDirectory)/SharpProof.Compiler.Semantics.dll;
@@ -58,6 +66,8 @@
           BeforeTargets="CoreCompile"
           DependsOnTargets="_SharpProofValidateConsumerConfiguration"
           Condition="'$(DesignTimeBuild)' != 'true'">
+    <Error Code="SPB010" Condition="'$(_SharpProofProfileNormalized)' != 'off' AND '$(Language)' == 'VB' AND !Exists('$(_SharpProofCSharpCompiler)')"
+           Text="SharpProof VB verification requires a Roslyn host with both Visual Basic and C# compiler assemblies." />
     <Error Code="SPB010" Condition="'$(_SharpProofProfileNormalized)' != 'off' AND '$(NETCoreSdkVersion)' == '' AND !(('$(MSBuildRuntimeType)' == 'Full' OR '$(MSBuildRuntimeType)' == 'Mono') AND $([MSBuild]::VersionGreaterThanOrEquals('$(MSBuildVersion)', '17.11')))"
            Text="SharpProof could not verify the compiler host because NETCoreSdkVersion is unset. SharpProof analysis requires .NET SDK 8.0.400 or newer (Roslyn 4.11 or newer), or Full/Mono MSBuild 17.11 or newer. Set SharpProofProfile=off to omit the analyzer when the compiler host cannot be verified." />
     <Error Code="SPB011" Condition="'$(_SharpProofProfileNormalized)' != 'off' AND '$(NETCoreSdkVersion)' != '' AND $([MSBuild]::VersionLessThan('$(NETCoreSdkVersion)', '8.0.400'))"

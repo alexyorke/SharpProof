@@ -255,6 +255,102 @@
   <data name="SP0064_Description" xml:space="preserve">
     <value>ローカル モデルがパラメーターのドキュメントから提案したものの人がまだ承認または却下していない検証の主張、あるいはモデルが主張として読み取れなかった内容を報告します。承認された主張のみがチェックされます。</value>
   </data>
+  <data name="SP0080_Title" xml:space="preserve">
+    <value>各ケースを明示的に処理してください</value>
+  </data>
+  <data name="SP0080_Description" xml:space="preserve">
+    <value>派生クラスに sealed または closed を指定し、共用体または階層の各ケースを明示的に処理してください。</value>
+  </data>
+  <data name="SP0079_Title" xml:space="preserve">
+    <value>10 進数のスケールには証明が必要です</value>
+  </data>
+  <data name="SP0079_Description" xml:space="preserve">
+    <value>正確なスケールと係数の上限を確認してください。</value>
+  </data>
+  <data name="SP0078_Title" xml:space="preserve">
+    <value>所有権とスレッドの関連付けには証明が必要です</value>
+  </data>
+  <data name="SP0078_Description" xml:space="preserve">
+    <value>ローカル参照の流出、排他的所有権、スレッドアクセスを確認してください。</value>
+  </data>
+  <data name="SP0077_Title" xml:space="preserve">
+    <value>DbContext の操作には排他アクセスが必要です</value>
+  </data>
+  <data name="SP0077_Description" xml:space="preserve">
+    <value>同じコンテキストを再利用する前に、保留中の操作の完了を待ってください。</value>
+  </data>
+  <data name="SP0076_Title" xml:space="preserve">
+    <value>共用体の値には初期化の証明が必要です</value>
+  </data>
+  <data name="SP0076_Description" xml:space="preserve">
+    <value>空の共用体と値型のボックス化を確認してください。</value>
+  </data>
+  <data name="SP0075_Title" xml:space="preserve">
+    <value>列挙型の switch には明示的なケースが必要です</value>
+  </data>
+  <data name="SP0075_Description" xml:space="preserve">
+    <value>ワイルドカードを使わずに、宣言された列挙値をすべて処理してください。</value>
+  </data>
+  <data name="SP0074_Title" xml:space="preserve">
+    <value>共有アクセスには同期が必要です</value>
+  </data>
+  <data name="SP0074_Description" xml:space="preserve">
+    <value>並行コールバックからの競合するアクセスを確認してください。</value>
+  </data>
+  <data name="SP0073_Title" xml:space="preserve">
+    <value>配列インデックスが範囲外です</value>
+  </data>
+  <data name="SP0073_Description" xml:space="preserve">
+    <value>インデックスが割り当てられた配列の範囲外にあります。</value>
+  </data>
+  <data name="SP0072_Title" xml:space="preserve">
+    <value>浮動小数点の比較には NaN の除外が必要です</value>
+  </data>
+  <data name="SP0072_Description" xml:space="preserve">
+    <value>比較する前に、オペランドが NaN にならないことを確認してください。</value>
+  </data>
+  <data name="SP0071_Title" xml:space="preserve">
+    <value>ブロッキング待機には証明が必要です</value>
+  </data>
+  <data name="SP0071_Description" xml:space="preserve">
+    <value>ブロックされたスレッドなしで処理が完了できることを確認してください。</value>
+  </data>
+  <data name="SP0070_Title" xml:space="preserve">
+    <value>結果の成功を確認する必要があります</value>
+  </data>
+  <data name="SP0070_Description" xml:space="preserve">
+    <value>各結果を処理し、値を読み取る前に成功を確認してください。</value>
+  </data>
+  <data name="SP0069_Title" xml:space="preserve">
+    <value>リソースの所有権には証明が必要です</value>
+  </data>
+  <data name="SP0069_Description" xml:space="preserve">
+    <value>リソースの解放または移譲と参照の有効性を確認してください。</value>
+  </data>
+  <data name="SP0068_Title" xml:space="preserve">
+    <value>ValueTask の使用には証明が必要です</value>
+  </data>
+  <data name="SP0068_Description" xml:space="preserve">
+    <value>使用が一度だけで、結果を読み取る前に完了していることを確認してください。</value>
+  </data>
+  <data name="SP0066_Description" xml:space="preserve">
+    <value>API カタログにこのメソッドのモデルがありません。</value>
+  </data>
+  <data name="SP0067_Description" xml:space="preserve">
+    <value>オペランドの評価、Nothing の値、型変換を確認してください。</value>
+  </data>
+  <data name="SP0067_Title" xml:space="preserve">
+    <value>Visual Basic 式には安全性の確認が必要です</value>
+  </data>
+  <data name="SP0066_Title" xml:space="preserve">
+    <value>外部呼び出しには検証済みの要約が必要です</value>
+  </data>
+  <data name="SP0065_Title" xml:space="preserve">
+    <value>null 以外の値が必要です</value>
+  </data>
+  <data name="SP0065_Description" xml:space="preserve">
+    <value>厳密な検証では、値が null にならないことの証明が必要です。</value>
+  </data>
   <data name="Intrinsic_NestedOld" xml:space="preserve">
     <value>Contract.{0} は Contract.Old 内に入れ子にできません</value>
   </data>

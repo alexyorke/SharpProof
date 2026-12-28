@@ -281,9 +281,13 @@ internal sealed class SharpProofWorker : IDisposable
             ThrowIfProjectInterrupted();
             var orderedTargets = targets.OrderBy(
                 static target => target.Entry.CallableId, StringComparer.Ordinal).ToImmutableArray();
+            var scalarProofs = cache != null && _configuredQueryRlimit.HasValue
+                ? await cache.ReadScalarProofsAsync(request.Budgets.QueryRlimit, projectBoundary.Token).ConfigureAwait(false)
+                : null;
             var laneCreation = TryCreateLanes(
                 request.Budgets,
                 CountSolverTargets(orderedTargets),
+                scalarProofs,
                 out solverLanes,
                 out var laneError);
             if (laneCreation != LaneCreationResult.Success)
@@ -426,6 +430,8 @@ internal sealed class SharpProofWorker : IDisposable
                     snapshot.InputHash,
                     manifest))
             {
+                if (scalarProofs != null)
+                { await cache.WriteScalarProofsAsync(scalarProofs, request.Budgets.QueryRlimit, projectBoundary.Token).ConfigureAwait(false); }
                 var written = await cache.TryWriteAsync(
                     response, snapshot.InputHash, manifest, projectBoundary.Token).ConfigureAwait(false);
                 ThrowIfProjectInterrupted();
@@ -576,6 +582,7 @@ internal sealed class SharpProofWorker : IDisposable
     private LaneCreationResult TryCreateLanes(
         WorkerBudgets budgets,
         int targetCount,
+        ScalarProofStore? scalarProofs,
         out ImmutableArray<VerificationLane> lanes, out string? error)
     {
         lanes = [];
@@ -611,7 +618,7 @@ internal sealed class SharpProofWorker : IDisposable
                 }
 
                 created.Add(new VerificationLane(backend,
-                    backend as IDisposable, _backendFactory));
+                    backend as IDisposable, _backendFactory, scalarProofs: scalarProofs));
             }
             lanes = created.ToImmutable();
             return LaneCreationResult.Success;
@@ -723,13 +730,22 @@ internal sealed class SharpProofWorker : IDisposable
 
     private sealed class VerificationLane(
         ISmtBackend backend,
-        IDisposable? ownedBackend, Func<ISmtBackend>? backendFactory, Func<long>? resourceReader = null)
+        IDisposable? ownedBackend, Func<ISmtBackend>? backendFactory, Func<long>? resourceReader = null,
+        ScalarProofStore? scalarProofs = null)
     {
         private readonly Func<ISmtBackend>? _backendFactory = backendFactory;
         private IDisposable? _ownedBackend = ownedBackend;
         private (ISmtBackend Backend, Func<long>? ResourceReader)
             _backend = ProjectBackend((backend ?? throw new System.ArgumentNullException(nameof(backend))), resourceReader);
-        internal ISmtBackend Backend => _backend.Backend;
+        internal ISmtBackend Backend
+        {
+            get
+            {
+                if (_backend.Backend is NativeCallableBackend native)
+                { native.SharedProofs = scalarProofs; }
+                return _backend.Backend;
+            }
+        }
         internal Func<long>? ReadConsumedResourceCount => _backend.ResourceReader;
         internal LaneRenewalResult Renew(ImmutableArray<VerificationLane> lanes, object renewalGate)
         {

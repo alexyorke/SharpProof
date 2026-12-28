@@ -77,6 +77,21 @@ public sealed class ContractApiCatalogParityTests
                     Assert.That(usage.AllowMultiple, Is.EqualTo(isQuantityModel));
                     Assert.That(descriptor.Selection, Is.EqualTo(ContractApiSelectionFeature.None));
                     break;
+                case ContractApiAttributeCategory.Ownership:
+                    var targets = descriptor.MetadataName switch
+                    {
+                        ContractApiCatalog.Local or ContractApiCatalog.Unique => AttributeTargets.Parameter | AttributeTargets.ReturnValue,
+                        ContractApiCatalog.Sync => AttributeTargets.Method,
+                        ContractApiCatalog.ThreadAffine => AttributeTargets.Method | AttributeTargets.Class | AttributeTargets.Interface,
+                        _ => throw new InvalidOperationException(descriptor.MetadataName)
+                    };
+                    Assert.That(usage!.ValidOn, Is.EqualTo(targets));
+                    Assert.That(descriptor.Selection, Is.EqualTo(ContractApiSelectionFeature.All));
+                    break;
+                case ContractApiAttributeCategory.DecimalScale:
+                    Assert.That(usage!.ValidOn, Is.EqualTo(AttributeTargets.Parameter | AttributeTargets.ReturnValue));
+                    Assert.That(descriptor.Selection, Is.EqualTo(ContractApiSelectionFeature.All));
+                    break;
                 case ContractApiAttributeCategory.Closed:
                     Assert.That(
                         usage!.ValidOn,

@@ -255,6 +255,102 @@
   <data name="SP0064_Description" xml:space="preserve">
     <value>Meldet eine Validierungsaussage, die ein lokales Modell aus der Parameterdokumentation vorgeschlagen hat und die noch nicht von einer Person angenommen oder abgelehnt wurde, oder die das Modell nicht als Aussage lesen konnte. Nur angenommene Aussagen werden geprüft.</value>
   </data>
+  <data name="SP0080_Title" xml:space="preserve">
+    <value>Jeden Fall explizit behandeln</value>
+  </data>
+  <data name="SP0080_Description" xml:space="preserve">
+    <value>Abgeleitete Klassen als sealed oder closed markieren und alle Fälle der Union oder Hierarchie explizit behandeln.</value>
+  </data>
+  <data name="SP0079_Title" xml:space="preserve">
+    <value>Die Dezimalskala benötigt einen Nachweis</value>
+  </data>
+  <data name="SP0079_Description" xml:space="preserve">
+    <value>Prüfen Sie die exakte Skala und die Koeffizientengrenze.</value>
+  </data>
+  <data name="SP0078_Title" xml:space="preserve">
+    <value>Besitz und Threadaffinität benötigen einen Nachweis</value>
+  </data>
+  <data name="SP0078_Description" xml:space="preserve">
+    <value>Prüfen Sie lokale Referenzen, exklusiven Besitz und Threadzugriffe.</value>
+  </data>
+  <data name="SP0077_Title" xml:space="preserve">
+    <value>DbContext-Vorgänge benötigen exklusiven Zugriff</value>
+  </data>
+  <data name="SP0077_Description" xml:space="preserve">
+    <value>Warten Sie vor der Wiederverwendung des Kontexts auf laufende Vorgänge.</value>
+  </data>
+  <data name="SP0076_Title" xml:space="preserve">
+    <value>Union-Werte benötigen einen Initialisierungsnachweis</value>
+  </data>
+  <data name="SP0076_Description" xml:space="preserve">
+    <value>Prüfen Sie leere Unions und das Boxing von Werttypen.</value>
+  </data>
+  <data name="SP0075_Title" xml:space="preserve">
+    <value>Enum-Verzweigungen erfordern explizite Fälle</value>
+  </data>
+  <data name="SP0075_Description" xml:space="preserve">
+    <value>Behandeln Sie jeden deklarierten Enum-Wert ohne Platzhalter.</value>
+  </data>
+  <data name="SP0074_Title" xml:space="preserve">
+    <value>Gemeinsamer Zugriff erfordert Synchronisierung</value>
+  </data>
+  <data name="SP0074_Description" xml:space="preserve">
+    <value>Prüfen Sie konkurrierende Zugriffe aus parallelen Rückrufen.</value>
+  </data>
+  <data name="SP0073_Title" xml:space="preserve">
+    <value>Arrayindex außerhalb des Bereichs</value>
+  </data>
+  <data name="SP0073_Description" xml:space="preserve">
+    <value>Der Index liegt außerhalb der Grenzen des zugewiesenen Arrays.</value>
+  </data>
+  <data name="SP0072_Title" xml:space="preserve">
+    <value>Die Reihenfolge erfordert den Ausschluss von NaN</value>
+  </data>
+  <data name="SP0072_Description" xml:space="preserve">
+    <value>Prüfen Sie vor dem Vergleich, dass die Operanden nicht NaN sein können.</value>
+  </data>
+  <data name="SP0071_Title" xml:space="preserve">
+    <value>Blockierendes Warten erfordert einen Nachweis</value>
+  </data>
+  <data name="SP0071_Description" xml:space="preserve">
+    <value>Prüfen Sie, ob die Aufgabe ohne den blockierten Thread abgeschlossen werden kann.</value>
+  </data>
+  <data name="SP0070_Title" xml:space="preserve">
+    <value>Ergebnis erfordert Erfolgsprüfung</value>
+  </data>
+  <data name="SP0070_Description" xml:space="preserve">
+    <value>Verarbeiten Sie jedes Ergebnis und prüfen Sie den Erfolg vor dem Lesen des Werts.</value>
+  </data>
+  <data name="SP0069_Title" xml:space="preserve">
+    <value>Ressourcenbesitz erfordert einen Nachweis</value>
+  </data>
+  <data name="SP0069_Description" xml:space="preserve">
+    <value>Prüfen Sie die Freigabe oder Übergabe der Ressource und die Gültigkeit der Verweise.</value>
+  </data>
+  <data name="SP0068_Title" xml:space="preserve">
+    <value>ValueTask-Verwendung erfordert einen Nachweis</value>
+  </data>
+  <data name="SP0068_Description" xml:space="preserve">
+    <value>Prüfen Sie die einmalige Verwendung und den Abschluss vor dem Lesen des Ergebnisses.</value>
+  </data>
+  <data name="SP0066_Description" xml:space="preserve">
+    <value>Im API-Katalog fehlt eine Beschreibung dieser Methode.</value>
+  </data>
+  <data name="SP0067_Description" xml:space="preserve">
+    <value>Prüfen Sie die Auswertung der Operanden, Nothing-Werte und Typkonvertierungen.</value>
+  </data>
+  <data name="SP0067_Title" xml:space="preserve">
+    <value>Visual-Basic-Ausdruck erfordert eine Sicherheitsprüfung</value>
+  </data>
+  <data name="SP0066_Title" xml:space="preserve">
+    <value>Externer Aufruf erfordert eine geprüfte Zusammenfassung</value>
+  </data>
+  <data name="SP0065_Title" xml:space="preserve">
+    <value>Wert ungleich null erforderlich</value>
+  </data>
+  <data name="SP0065_Description" xml:space="preserve">
+    <value>Die strenge Prüfung erfordert einen Nachweis, dass der Wert nicht null sein kann.</value>
+  </data>
   <data name="Intrinsic_NestedOld" xml:space="preserve">
     <value>Contract.{0} darf nicht innerhalb von Contract.Old geschachtelt werden</value>
   </data>

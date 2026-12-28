@@ -94,6 +94,18 @@ public sealed class CollectCommandTests
     }
 
     [Test]
+    public async Task CollectRejectsMixedLanguagesAndMalformedVisualBasicOptions()
+    {
+        var ct = TestContext.CurrentContext.CancellationToken;
+        using var stdout = new StringWriter();
+        using var stderr = new StringWriter();
+        string[] common = ["collect", "--output", "invalid.json", "--assembly-name", "Bad", "--source"];
+        Assert.That(await DeveloperCommands.RunAsync([.. common, "First.vb", "--source", "Second.cs"], stdout, stderr, ct), Is.EqualTo(2));
+        Assert.That(await DeveloperCommands.RunAsync([.. common, "First.cs", "--root-namespace", "App"], stdout, stderr, ct), Is.EqualTo(2));
+        Assert.That(await DeveloperCommands.RunAsync([.. common, "First.vb", "--define", "X=)"], stdout, stderr, ct), Is.EqualTo(2));
+    }
+
+    [Test]
     public async Task CollectRejectsInvalidOptionsMissingRequiredArgsAndBadNonce()
     {
         var ct = TestContext.CurrentContext.CancellationToken;

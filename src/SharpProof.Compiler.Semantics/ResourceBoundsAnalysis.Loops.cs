@@ -345,7 +345,14 @@ internal sealed partial class ResourceBoundsAnalysis
             _ => ResourceLoopKind.DecreasingDivide
         };
         var rank = new ResourceLoopRank(rankKind, initial.Expression, comparison.Expression, amount,
-            declaration.Symbol.Type.SpecialType == SpecialType.System_Int32 ? 32 : 64, checkedStep, initial.Lower, comparison.Lower);
+            declaration.Symbol.Type.SpecialType == SpecialType.System_Int32 ? 32 : 64, checkedStep, initial.Lower, comparison.Lower)
+        {
+            UsesOuterCounter = rankKind == ResourceLoopKind.IncreasingAdd && start == 0 && amount == 1 &&
+                condition.RightOperand is ILocalReferenceOperation index &&
+                (loop.Parent is IBlockOperation { Operations.Length: 1 } block ? block.Parent : loop.Parent)
+                    is IForLoopOperation { Condition: IBinaryOperation { LeftOperand: ILocalReferenceOperation outer } } &&
+                SymbolEqualityComparer.Default.Equals(index.Local, outer.Local)
+        };
         _counters.Add(declaration.Symbol, new Bound(envelope.Expression, ResourceExpression.Zero));
         try
         {

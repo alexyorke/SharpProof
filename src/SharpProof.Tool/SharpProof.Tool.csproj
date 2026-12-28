@@ -46,6 +46,7 @@
     <ProjectReference Include="../SharpProof.Specs/SharpProof.Specs.csproj" />
     <ProjectReference Include="../SharpProof.Frontend/SharpProof.Frontend.csproj" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
+    <PackageReference Include="Microsoft.CodeAnalysis.VisualBasic" />
     <PackageReference Include="NuGet.Configuration" />
     <InternalsVisibleTo Include="SharpProof.DeveloperExperience.Tests" />
   </ItemGroup>

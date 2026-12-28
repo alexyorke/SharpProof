@@ -72,7 +72,7 @@ internal sealed class PassiveCallableVcBuilder
     private readonly Dictionary<IrBlockId, List<Edge>> _incoming = [];
     private readonly List<Exit> _returns = [];
     private readonly ImmutableArray<(IrTerm Reach, IrTerm Kind)>.Builder _exceptions = ImmutableArray.CreateBuilder<(IrTerm Reach, IrTerm Kind)>();
-    private readonly ImmutableArray<(IrTerm Reach, OperationId Site)>.Builder _allocations = ImmutableArray.CreateBuilder<(IrTerm Reach, OperationId Site)>();
+    private readonly ImmutableArray<(IrTerm Reach, OperationId Site, int FactCount)>.Builder _allocations = ImmutableArray.CreateBuilder<(IrTerm Reach, OperationId Site, int FactCount)>();
     private readonly ImmutableArray<(IrTerm Reach, OperationId Site, IrWriteRegion Region, bool Receiver, int FactCount)>.Builder _writes = ImmutableArray.CreateBuilder<(IrTerm Reach, OperationId Site, IrWriteRegion Region, bool Receiver, int FactCount)>();
     private readonly ImmutableArray<(IrTerm Reach, OperationId Site)>.Builder _locks = ImmutableArray.CreateBuilder<(IrTerm Reach, OperationId Site)>();
     private readonly ImmutableArray<(int Ordinal, IrTerm Reach, IrTerm Predicate, ImmutableArray<Assumption> Facts)>.Builder _callPreconditions = ImmutableArray.CreateBuilder<(int Ordinal, IrTerm Reach, IrTerm Predicate, ImmutableArray<Assumption> Facts)>();
@@ -124,7 +124,7 @@ internal sealed class PassiveCallableVcBuilder
     internal const int ExplicitSiteCode = 1024;
     private readonly ImmutableArray<OperationId>.Builder _explicitSites = ImmutableArray.CreateBuilder<OperationId>();
     internal ImmutableArray<OperationId> ExplicitSites => _explicitSites.ToImmutable();
-    internal ImmutableArray<(IrTerm Reach, OperationId Site)> Allocations => _allocations.ToImmutable();
+    internal ImmutableArray<(IrTerm Reach, OperationId Site, int FactCount)> Allocations => _allocations.ToImmutable();
     internal ImmutableArray<(IrTerm Reach, OperationId Site, IrWriteRegion Region, bool Receiver, int FactCount)> Writes => _writes.ToImmutable();
     internal ImmutableArray<(IrTerm Reach, OperationId Site)> Locks => _locks.ToImmutable();
     internal ImmutableArray<(int Ordinal, IrTerm Reach, IrTerm Predicate, ImmutableArray<Assumption> Facts)> CallPreconditions =>
@@ -438,7 +438,7 @@ internal sealed class PassiveCallableVcBuilder
                         }
                         var allocationReach = stringAllocation && arrayLength != null
                             ? And(reach, _factory.Binary(IrBinaryOperator.GreaterThan, arrayLength, _factory.Integer(0))) : reach;
-                        _allocations.Add((allocationReach, allocation.Operation));
+                        _allocations.Add((allocationReach, allocation.Operation, _facts.Count));
                         if (allocation.Target is { } allocatedTarget)
                         {
                             if (_inputBindings.TryGetValue(allocatedTarget, out var allocatedInput) && allocatedInput == allocatedTarget)

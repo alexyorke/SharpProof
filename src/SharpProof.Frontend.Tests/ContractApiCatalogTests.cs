@@ -35,6 +35,11 @@ public sealed class ContractApiCatalogTests
                 "SharpProof.Attributes.NonNullAttribute",
                 "SharpProof.Attributes.PositiveAttribute",
                 "SharpProof.Attributes.InRangeAttribute",
+                "SharpProof.Attributes.LocalAttribute",
+                "SharpProof.Attributes.UniqueAttribute",
+                "SharpProof.Attributes.SyncAttribute",
+                "SharpProof.Attributes.ThreadAffineAttribute",
+                "SharpProof.Attributes.DecimalScaleAttribute",
                 "SharpProof.Attributes.SharpProofSuppressAttribute",
                 "SharpProof.Attributes.SharpProofTrustedAttribute"]));
         Assert.That(

@@ -255,6 +255,102 @@
   <data name="SP0064_Description" xml:space="preserve">
     <value>報告本機模型根據參數文件提出且尚未經人工接受或拒絕的驗證宣告，或模型無法讀取為宣告的內容。僅檢查已接受的宣告。</value>
   </data>
+  <data name="SP0080_Title" xml:space="preserve">
+    <value>明確處理每種情況</value>
+  </data>
+  <data name="SP0080_Description" xml:space="preserve">
+    <value>將衍生類別標記為 sealed 或 closed，並明確處理聯合型別或階層中的每種情況。</value>
+  </data>
+  <data name="SP0079_Title" xml:space="preserve">
+    <value>十進位小數位數需要證明</value>
+  </data>
+  <data name="SP0079_Description" xml:space="preserve">
+    <value>檢查精確的小數位數和係數上限。</value>
+  </data>
+  <data name="SP0078_Title" xml:space="preserve">
+    <value>擁有權和執行緒關聯需要證明</value>
+  </data>
+  <data name="SP0078_Description" xml:space="preserve">
+    <value>檢查區域參考逸出、獨佔擁有權和執行緒存取。</value>
+  </data>
+  <data name="SP0077_Title" xml:space="preserve">
+    <value>DbContext 作業需要獨佔存取</value>
+  </data>
+  <data name="SP0077_Description" xml:space="preserve">
+    <value>再次使用相同的內容之前，請等待未完成的作業結束。</value>
+  </data>
+  <data name="SP0076_Title" xml:space="preserve">
+    <value>聯集型別的值需要初始化證明</value>
+  </data>
+  <data name="SP0076_Description" xml:space="preserve">
+    <value>檢查空聯集值和值型別的裝箱。</value>
+  </data>
+  <data name="SP0075_Title" xml:space="preserve">
+    <value>列舉 switch 必須明確列出各個分支</value>
+  </data>
+  <data name="SP0075_Description" xml:space="preserve">
+    <value>請處理每個已宣告的列舉值，避免使用萬用字元。</value>
+  </data>
+  <data name="SP0074_Title" xml:space="preserve">
+    <value>共用存取需要同步</value>
+  </data>
+  <data name="SP0074_Description" xml:space="preserve">
+    <value>檢查並行回呼中的衝突存取。</value>
+  </data>
+  <data name="SP0073_Title" xml:space="preserve">
+    <value>陣列索引超出範圍</value>
+  </data>
+  <data name="SP0073_Description" xml:space="preserve">
+    <value>索引超出了已配置陣列的界限。</value>
+  </data>
+  <data name="SP0072_Title" xml:space="preserve">
+    <value>浮點排序需要排除 NaN</value>
+  </data>
+  <data name="SP0072_Description" xml:space="preserve">
+    <value>比較之前，請證明運算元不可能為 NaN。</value>
+  </data>
+  <data name="SP0071_Title" xml:space="preserve">
+    <value>阻塞等待需要證明</value>
+  </data>
+  <data name="SP0071_Description" xml:space="preserve">
+    <value>檢查工作能否在不使用阻塞執行緒的情況下完成。</value>
+  </data>
+  <data name="SP0070_Title" xml:space="preserve">
+    <value>需要檢查結果是否成功</value>
+  </data>
+  <data name="SP0070_Description" xml:space="preserve">
+    <value>處理每個結果，並在讀取值之前確認成功。</value>
+  </data>
+  <data name="SP0069_Title" xml:space="preserve">
+    <value>資源所有權需要證明</value>
+  </data>
+  <data name="SP0069_Description" xml:space="preserve">
+    <value>確認資源已釋放或轉移，並檢查參考是否有效。</value>
+  </data>
+  <data name="SP0068_Title" xml:space="preserve">
+    <value>使用 ValueTask 需要證明</value>
+  </data>
+  <data name="SP0068_Description" xml:space="preserve">
+    <value>確認只使用一次，並在讀取結果前完成。</value>
+  </data>
+  <data name="SP0066_Description" xml:space="preserve">
+    <value>API 目錄中沒有此方法的模型。</value>
+  </data>
+  <data name="SP0067_Description" xml:space="preserve">
+    <value>檢查運算元求值、Nothing 值和型別轉換。</value>
+  </data>
+  <data name="SP0067_Title" xml:space="preserve">
+    <value>Visual Basic 運算式需要安全檢查</value>
+  </data>
+  <data name="SP0066_Title" xml:space="preserve">
+    <value>外部呼叫需要經過驗證的摘要</value>
+  </data>
+  <data name="SP0065_Title" xml:space="preserve">
+    <value>需要非 null 值</value>
+  </data>
+  <data name="SP0065_Description" xml:space="preserve">
+    <value>嚴格驗證要求證明該值不可能為 null。</value>
+  </data>
   <data name="Intrinsic_NestedOld" xml:space="preserve">
     <value>Contract.{0} 無法巢狀置於 Contract.Old 內部</value>
   </data>

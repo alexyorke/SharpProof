@@ -9,6 +9,7 @@ namespace SharpProof.Worker;
 internal sealed partial class VerificationCache(string directory, long maximumBytes, Action<string>? deleteFile = null)
 {
     internal const string CacheFileSuffix = ".sharp-proof-cache.json";
+    private const string ScalarSuffix = ".scalar-proof-cache";
     private readonly string _directory = Path.GetFullPath(
         ArgumentNullGuard.NotNull(directory, nameof(directory)));
     private readonly long _maximumBytes = ArgumentNullGuard.RequirePositive(
@@ -152,10 +153,54 @@ internal sealed partial class VerificationCache(string directory, long maximumBy
                 !detail.StartsWith(IrOpaqueCallSite.ExceptionResourceLockPrefix, StringComparison.Ordinal));
     }
 
+    private static string ScalarScope(uint queryRlimit)
+    {
+        var identity = WorkerCacheIdentity.Current;
+        var scope = "scalar-v1|" + identity.WorkerBinarySha256 + "|" + identity.ApiSpecContentSha256 +
+            "|" + queryRlimit.ToString(CultureInfo.InvariantCulture);
+        return WorkerProtocolJson.ComputeSha256([.. Encoding.UTF8.GetBytes(scope)]);
+    }
+
+    internal async Task<ScalarProofStore> ReadScalarProofsAsync(uint queryRlimit, CancellationToken cancellationToken)
+    {
+        var scope = ScalarScope(queryRlimit);
+        var path = Path.Combine(_directory, scope + ScalarSuffix);
+        try
+        {
+            var file = new FileInfo(path);
+            if (file.Exists && file.Length <= Math.Min(_maximumBytes, 256 * 1024))
+            {
+                var contents = await WorkerProtocolJson.ReadUtf8FileAsync(path, cancellationToken).ConfigureAwait(false);
+                return ScalarProofStore.Deserialize(scope, contents);
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
+        { }
+        return new ScalarProofStore();
+    }
+
+    internal async Task WriteScalarProofsAsync(ScalarProofStore proofs, uint queryRlimit, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(proofs);
+        var scope = ScalarScope(queryRlimit);
+        var payload = proofs.Serialize(scope);
+        if (payload is null || Encoding.UTF8.GetByteCount(payload) > Math.Min(_maximumBytes, 256 * 1024))
+        { return; }
+        try
+        {
+            Directory.CreateDirectory(_directory);
+            var path = Path.Combine(_directory, scope + ScalarSuffix);
+            await AtomicFile.WriteUtf8Async(path, payload, cancellationToken).ConfigureAwait(false);
+            EvictOldest(path);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or OverflowException)
+        { }
+    }
+
     private bool EvictOldest(string protectedPath)
     {
         var entries = new DirectoryInfo(_directory)
-            .EnumerateFiles("*" + CacheFileSuffix, SearchOption.TopDirectoryOnly)
+            .EnumerateFiles("*", SearchOption.TopDirectoryOnly)
             .Where(static file => file is not null && IsCacheFileName(file.Name))
             .OrderBy(static file => file.LastWriteTimeUtc)
             .ThenBy(static file => file.Name, StringComparer.Ordinal)
@@ -182,8 +227,8 @@ internal sealed partial class VerificationCache(string directory, long maximumBy
 
     private static bool IsCacheFileName(string name)
     {
-        return name.Length == 64 + CacheFileSuffix.Length &&
-            name.EndsWith(CacheFileSuffix, StringComparison.Ordinal) &&
+        return (name.Length == 64 + CacheFileSuffix.Length && name.EndsWith(CacheFileSuffix, StringComparison.Ordinal) ||
+            name.Length == 64 + ScalarSuffix.Length && name.EndsWith(ScalarSuffix, StringComparison.Ordinal)) &&
             WorkerProtocolJson.IsSha256(name.Substring(0, 64));
     }
 

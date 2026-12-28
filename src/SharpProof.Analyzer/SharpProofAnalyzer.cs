@@ -4,7 +4,11 @@ using Microsoft.CodeAnalysis.Diagnostics;
 
 namespace SharpProof.Analyzer;
 
-[DiagnosticAnalyzer(LanguageNames.CSharp)]
+// The VB entry point is supported on dual-compiler hosts only. The package
+// checks the host before compilation. Keep VB APIs behind VisualBasicBinding.
+#pragma warning disable RS1038
+[DiagnosticAnalyzer(LanguageNames.CSharp, LanguageNames.VisualBasic)]
+#pragma warning restore RS1038
 public sealed class SharpProofAnalyzer : DiagnosticAnalyzer
 {
     private readonly SharpProofAnalyzerEngine _engine;

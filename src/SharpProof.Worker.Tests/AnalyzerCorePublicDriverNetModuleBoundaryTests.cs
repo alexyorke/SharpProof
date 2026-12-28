@@ -117,7 +117,7 @@ public sealed class AnalyzerCorePublicDriverNetModuleBoundaryTests
         }
         var telemetry = await driver.GetAnalyzerTelemetryInfoAsync(analyzer, TestContext.CurrentContext.CancellationToken);
         Assert.That(telemetry.CompilationStartActionsCount, Is.EqualTo(1));
-        Assert.That(telemetry.SymbolActionsCount, Is.EqualTo(2));
+        Assert.That(telemetry.SymbolActionsCount, Is.EqualTo(3));
     }
 
     private sealed class OptionsProvider : AnalyzerConfigOptionsProvider

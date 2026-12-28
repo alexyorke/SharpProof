@@ -52,7 +52,9 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var initialValues = arrayCreation.Initializer == null ? ImmutableArray<IrTerm>.Empty
             : arrayCreation.Initializer.ElementValues.Select(element =>
                 CSharpOperationSemantics.Literal(_factory, element.Type, element.ConstantValue.Value)).ToImmutableArray();
-        var length = arrayCreation.Initializer == null ? dimension.Value : _factory.Integer(initialValues.Length);
+        // VB permits New Integer(10) {}. An empty initializer leaves the
+        // compiler-computed length intact and stores no explicit values.
+        var length = initialValues.IsEmpty ? dimension.Value : _factory.Integer(initialValues.Length);
         var arraySite = _context.Site(operation);
         _builder!.Allocate(block, arraySite, type, target, length, initialValues);
         if (TryAllocationRuntimeType(arrayCreation, out var arrayRuntime) && _context.Type(arrayRuntime) == type)

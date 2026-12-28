@@ -121,7 +121,9 @@ public sealed class CountUpHoudiniResourceBoundaryTests
         }
         """;
 
-    private const uint BoundaryMethodRlimit = 3_096_189;
+    // The normalized first pass consumes 90,336 resource units. One unit
+    // below the combined recheck reservation keeps the boundary observable.
+    private const uint BoundaryMethodRlimit = 3_045_400;
 
     private static readonly ImmutableArray<int> RuntimeInputs = [0, 1, 2, 4, 16];
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };

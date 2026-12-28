@@ -1,6 +1,10 @@
 namespace SharpProof.CompilerCollector;
 
-[DiagnosticAnalyzer(LanguageNames.CSharp)]
+// VB verification needs both Roslyn languages for the shared lowering code.
+// SharpProof.targets checks this prerequisite before invoking the compiler.
+#pragma warning disable RS1038
+[DiagnosticAnalyzer(LanguageNames.CSharp, LanguageNames.VisualBasic)]
+#pragma warning restore RS1038
 public sealed class FinalCompilationCollectorAnalyzer : DiagnosticAnalyzer
 {
     private static readonly ImmutableArray<DiagnosticDescriptor> s_supportedDiagnostics =

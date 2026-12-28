@@ -157,6 +157,10 @@ internal sealed partial class NativeResourceContractTests
 
     [TestCase("[ResourceUpperBound((ResourceMetric)99, 0)]")]
     [TestCase("[ResourceUpperBound(ResourceMetric.ArrayAllocations, -1)]")]
+    [TestCase("[ResourceUpperBound(ResourceMetric.ArrayAllocations, 1, Growth = \"O(1)\")]")]
+    [TestCase("[ResourceUpperBound(ResourceMetric.LoopBodyEntries, 0, Growth = \"O(n)\")]")]
+    [TestCase("[ResourceUpperBound(ResourceMetric.LoopBodyEntries, 0, \"n\", 2, Growth = \"O(n)\")]")]
+    [TestCase("[ResourceUpperBound(ResourceMetric.LoopBodyEntries, 0, \"n\", 1, Growth = \"O(n!)\")]")]
     [TestCase("[ResourceUpperBound(ResourceMetric.ArrayAllocations, 0, \"missing\", 1)]")]
     [TestCase("[ResourceUpperBound(ResourceMetric.ArrayAllocations, 0, \"n.Length\", 1)]")]
     [TestCase("[ResourceUpperBound(ResourceMetric.ArrayAllocations, 0, \"n\", 0)]")]
@@ -414,6 +418,26 @@ internal sealed partial class NativeResourceContractTests
             Assert.That(result.ResourceBound.MetadataAssumptions, Is.Empty);
             Assert.That(result.EffectWitness, Is.Null);
         }
+    }
+
+    [Test]
+    public async Task TaskJoinCannotReuseSequentialGrowthEvidence()
+    {
+        var artifact = CreateArtifact("""
+            using SharpProof.Attributes;
+            using System.Threading.Tasks;
+            public static class C {
+                [ResourceUpperBound(ResourceMetric.LoopBodyEntries, 0, nameof(n), 1, Growth = "O(n)")]
+                public static Task Target(int n) => Task.WhenAll(Task.Run(()=>Child(n)),Task.Run(()=>Child(0)));
+                static void Child(int count) { for(int i=0;i<count;i++) {} }
+            }
+            """, reviewedRuntime: true);
+        var preparation = Read(artifact);
+        Assert.That(preparation.ForkJoinProjection, Is.Not.Null, preparation.ResourceUnknownReason);
+        var result = (await NativeEffectClaims.VerifyAsync(preparation, CallableEntryFeasibility.Feasible,
+            new WorkerBudgets(), TestContext.CurrentContext.CancellationToken)).Single();
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
+        Assert.That(result.ResourceBound?.UnknownReason, Is.EqualTo("ResourceGrowthTaskModelUnsupported"));
     }
 
     [TestCase(false)]

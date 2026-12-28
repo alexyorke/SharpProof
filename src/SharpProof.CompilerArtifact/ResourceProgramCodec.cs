@@ -107,6 +107,8 @@ internal static class ResourceProgramCodec
             writer.WriteString("step", rank.Step.ToString(CultureInfo.InvariantCulture));
             writer.WriteNumber("width", rank.CounterWidth);
             writer.WriteBoolean("checked", rank.CheckedStep);
+            if (rank.UsesOuterCounter)
+            { writer.WriteBoolean("usesOuterCounter", true); }
             writer.WriteEndObject();
         }
         else
@@ -255,7 +257,15 @@ internal static class ResourceProgramCodec
         }
         if (kind is ResourceProgramKind.Repeat or ResourceProgramKind.CreditLoop)
         {
-            Fields(rank, "kind", "initial", "limit", "lowerInitial", "lowerLimit", "step", "width", "checked");
+            var dependent = rank.TryGetProperty("usesOuterCounter", out var outerCounter);
+            if (dependent)
+            {
+                Fields(rank, "kind", "initial", "limit", "lowerInitial", "lowerLimit", "step", "width", "checked", "usesOuterCounter");
+                if (outerCounter.ValueKind != JsonValueKind.True || kind != ResourceProgramKind.Repeat || repeat != ResourceRepeatKind.Loop)
+                { throw new InvalidDataException("Invalid dependent loop rank."); }
+            }
+            else
+            { Fields(rank, "kind", "initial", "limit", "lowerInitial", "lowerLimit", "step", "width", "checked"); }
             var rankKind = (ResourceLoopKind)Integer(rank.GetProperty("kind"));
             var width = Integer(rank.GetProperty("width"));
             var stepText = Text(rank.GetProperty("step"));
@@ -268,7 +278,8 @@ internal static class ResourceProgramCodec
             { throw new InvalidDataException("Resource rank overflow mode is invalid."); }
             var decodedRank = new ResourceLoopRank(rankKind, Expression(rank.GetProperty("initial"), cancellation),
                 Expression(rank.GetProperty("limit"), cancellation), new BigInteger(step), width, checkedNode.GetBoolean(),
-                Expression(rank.GetProperty("lowerInitial"), cancellation), Expression(rank.GetProperty("lowerLimit"), cancellation));
+                Expression(rank.GetProperty("lowerInitial"), cancellation), Expression(rank.GetProperty("lowerLimit"), cancellation))
+            { UsesOuterCounter = dependent };
             if (kind == ResourceProgramKind.CreditLoop)
             {
                 Fields(creditNode, "initial", "deposit", "width", "checked");

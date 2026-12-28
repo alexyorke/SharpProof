@@ -1621,10 +1621,6 @@ public sealed class BuildTaskTests
             start.ArgumentList.Add(Environment.GetCommandLineArgs()[0]);
             start.ArgumentList.Add("descendant");
             using var descendant = Process.Start(start)!;
-            var completion = long.Parse(File.ReadAllText("completion-deadline.txt"), CultureInfo.InvariantCulture);
-            var remaining = completion - Stopwatch.GetTimestamp();
-            if (remaining > 0)
-            { Thread.Sleep(TimeSpan.FromSeconds(remaining / (double)Stopwatch.Frequency)); }
             File.WriteAllText("completed.txt", "completed");
             return 0;
             """);
@@ -1643,10 +1639,17 @@ public sealed class BuildTaskTests
             new TaskItem("--publish-compiler-manifest"), new TaskItem(stable[2])];
         try
         {
-            // Anchor completion to the parent operation so helper startup consumes
-            // the sleep interval rather than delaying completion past the deadline.
-            File.WriteAllText(Path.Combine(directory.FullName, "completion-deadline.txt"),
-                (Stopwatch.GetTimestamp() + Stopwatch.Frequency * 29).ToString(CultureInfo.InvariantCulture));
+            // Leave half the drain window on the publication clock at process exit.
+            // The real pipe drain must consume that time regardless of startup latency.
+            var drain = new Stopwatch();
+            task.WaitForExitAfterTermination = (process, milliseconds) =>
+            {
+                var exited = process.WaitForExit(milliseconds);
+                drain.Start();
+                return exited;
+            };
+            var timeout = RunVerifier.ComputeProcessTimeout(1, 1);
+            task.ElapsedMilliseconds = _ => timeout - RunVerifier.OutputDrainMilliseconds / 2 + drain.ElapsedMilliseconds;
             Assert.That(task.Execute(), Is.True);
             Assert.That(File.ReadAllText(Path.Combine(directory.FullName, "completed.txt")), Is.EqualTo("completed"),
                 "The verifier child must exit successfully before its process wait times out.");

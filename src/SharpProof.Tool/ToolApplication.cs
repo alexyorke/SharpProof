@@ -38,6 +38,8 @@ internal static class ToolApplication
                 """,
             "compare" => ToolResources.GetString(nameof(ToolResources.Help_Compare)),
             "export-test" => ToolResources.GetString(nameof(ToolResources.Help_ExportTest)),
+            "expect-test" => "dotnet sharpproof expect-test --result <result.json> --claim <id> --output <test.cs> [--accept]\nCompare inline evidence or accept the current result.",
+            "mcp" => "dotnet sharpproof mcp --result <result.json> [--project <csproj>]\nServe SharpProof diagnostics over MCP on standard input and output. Supplying a project enables verification builds.",
             "conformance" => ToolResources.GetString(nameof(ToolResources.Help_Conformance)),
             _ => Help
         };
@@ -68,6 +70,10 @@ internal static class ToolApplication
                 typeof(ToolApplication).Assembly)?.InformationalVersion;
             await output.WriteLineAsync((version ?? "unknown").AsMemory(), cancellationToken).ConfigureAwait(false);
             return 0;
+        }
+        if (args[0] == "mcp")
+        {
+            return await DiagnosticMcpServer.RunAsync([.. args], Console.In, output, error, cancellationToken).ConfigureAwait(false);
         }
         return await DeveloperCommands.RunAsync([.. args], output, error, discoverSdk, cancellationToken).ConfigureAwait(false);
     }

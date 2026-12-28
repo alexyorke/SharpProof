@@ -18,13 +18,13 @@ internal static class CompilerMetadataResolution
         internal string Path { get; } = (path ?? throw new System.ArgumentNullException(nameof(path)));
     }
 
-    internal sealed class MetadataResolutionContext(CSharpCompilation compilation)
+    internal sealed class MetadataResolutionContext(Compilation compilation)
     {
-        private readonly CSharpCompilation _compilation =
+        private readonly Compilation _compilation =
             ArgumentNullGuard.NotNull(compilation, nameof(compilation));
         private readonly ImmutableDictionary<PortableExecutableReference, ISymbol?>.Builder _symbols =
             ImmutableDictionary.CreateBuilder<PortableExecutableReference, ISymbol?>(ReferenceComparer<PortableExecutableReference>.Instance);
-        private CSharpCompilation? _metadataCompilation;
+        private Compilation? _metadataCompilation;
         private readonly ImmutableDictionary<
             (AssemblyIdentity Identity, string ModuleName),
             ImmutableArray<ReferenceModule>>.Builder _referenceModules = ImmutableDictionary.CreateBuilder<(AssemblyIdentity Identity, string ModuleName), ImmutableArray<ReferenceModule>>();

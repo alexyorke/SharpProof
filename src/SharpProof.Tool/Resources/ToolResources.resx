@@ -20,6 +20,7 @@ Usage:
   dotnet sharpproof explain [--result &lt;result.json&gt;] [--claim &lt;id&gt;] [--only-failures] [--outcome &lt;proven|refuted|unknown&gt;] [--method &lt;name&gt;] [--request &lt;json&gt;] [--compiler-manifest &lt;json&gt;]
   dotnet sharpproof compare --baseline &lt;result.json&gt; --current &lt;result.json&gt; [--fail-on-regression]
         [--request &lt;json&gt;] [--compiler-manifest &lt;json&gt;] [--baseline-request &lt;json&gt;] [--baseline-compiler-manifest &lt;json&gt;]
+  dotnet sharpproof expect-test --result &lt;result.json&gt; --claim &lt;id&gt; --output &lt;test.cs&gt; [--accept]
   dotnet sharpproof export-test --project &lt;csproj&gt; --result &lt;result.json&gt; (--claim &lt;id&gt; | --method &lt;name&gt;) --output &lt;new-directory&gt; [--workspace &lt;root&gt;]
         [--test-framework nunit|xunit|mstest] [--request &lt;json&gt;] [--compiler-manifest &lt;json&gt;]
   dotnet sharpproof conformance --document &lt;openapi.json&gt; --base-url &lt;local-url&gt; [--header "Name: value"]... [--timeout &lt;seconds&gt;] [--allow-writes] [--allow-remote] [--output &lt;report.json&gt;]
@@ -75,6 +76,7 @@ Options:
   --baseline &lt;json&gt;                Baseline result.json (required).
   --current &lt;json&gt;                 Current result.json (required).
   --fail-on-regression             Exit 1 if any regression is detected.
+  --audit                          Enforce proof on changed selected methods and their callers. Use --format json for the decision log.
   -f, --format &lt;fmt&gt;               text (default), json, or markdown.
 Example:
   dotnet sharpproof compare --baseline base/result.json --current artifacts/sharpproof/result.json --fail-on-regression</value>
@@ -88,6 +90,8 @@ Options:
   -c, --claim &lt;id&gt;                 Exact refuted claim ID to export.
   -m, --method &lt;name&gt;              Select a unique refuted claim by method name.
   -o, --output &lt;dir&gt;               New output directory for the regression project (required).
+  --playback=inplace               Use --output for an existing C# test file instead. The test project must reference the consumer normally.
+  --property-test                  Generate deterministic NUnit samples for an explicit Unknown scalar postcondition without preconditions.
   --workspace &lt;root&gt;               Canonical container workspace root.
   --test-framework &lt;fw&gt;            nunit (default), xunit, or mstest.
   -f, --format &lt;fmt&gt;               text (default), json, or markdown.

@@ -11,6 +11,22 @@ namespace SharpProof.Frontend.Test;
 public sealed class ContractApiIdentityResolverTests
 {
     [Test]
+    public void VisualBasicResolvesThePackagedContractAndItsIdentityMethods()
+    {
+        var compilation = Microsoft.CodeAnalysis.VisualBasic.VisualBasicCompilation.Create(
+            "VisualBasicContractConsumer", references: TestMetadataReferences.WithSharpProof);
+        var contract = compilation.GetTypeByMetadataName(ContractApiMetadata.Contract)!;
+        var resolver = ContractApiIdentityResolver.ForCompilation(compilation);
+        Assert.That(resolver.Contract, Is.EqualTo(contract),
+            $"Static={contract.IsStatic}, abstract={contract.IsAbstract}, sealed={contract.IsSealed}, kind={contract.TypeKind}, reason={resolver.UnreadableContractApiReason}");
+        Assert.That(resolver.Result, Is.Not.Null);
+        Assert.That(resolver.Old, Is.Not.Null);
+        var withoutMetadata = new ContractApiShapeValidator(null, new ContractApiMetadataNameMatcher(), null);
+        Assert.That(withoutMetadata.TryResolve(contract), Is.Null,
+            "An imported NotInheritable class alone cannot establish the CLR static-class shape.");
+    }
+
+    [Test]
     public async Task ConcurrentResolutionRetainsOneCompilationOwnerAndAllAttributeResults()
     {
         var compilation = CreateConsumer(MetadataReference.CreateFromFile(typeof(SharpProof.Attributes.Contract).Assembly.Location));

@@ -22,6 +22,7 @@ internal static partial class CSharpOperationSemantics
         return creation is { Type: IArrayTypeSymbol { IsSZArray: true }, DimensionSizes.Length: 1 } &&
             creation.DimensionSizes[0].Type?.SpecialType == SpecialType.System_Int32 && IsReferenceDomain(creation.Type) &&
             (creation.Initializer == null ||
+                creation.Language == LanguageNames.VisualBasic && creation.Initializer.ElementValues.IsEmpty ||
                 creation.DimensionSizes[0].ConstantValue is { HasValue: true, Value: int length } &&
                 length == creation.Initializer.ElementValues.Length &&
                 creation.Initializer.ElementValues.All(IsConstantArrayElement));

@@ -45,6 +45,7 @@ internal static class CompilerReachableSourceValidator
             cancellationToken.ThrowIfCancellationRequested();
             Require(body != null && !string.IsNullOrWhiteSpace(body.MethodIdentity) &&
                 documents.ContainsKey(body.SourceTreeOrdinal));
+            Require(body!.SourceSha256 is null || SharpProof.Worker.Protocol.WorkerProtocolJson.IsSha256(body.SourceSha256));
             Require(body!.Start >= 0 && body.Length > 0 &&
                 body.Start <= documents[body.SourceTreeOrdinal].MaximumBodyEnd - body.Length &&
                 body.BodyId == BodyId(body.SourceTreeOrdinal, body.Start, body.Length) &&

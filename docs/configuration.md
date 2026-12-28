@@ -19,7 +19,7 @@ The implementation authority is [the consumer contract](../src/SharpProof.Packag
 | `SharpProofTrustExceptionMessages` | `false` | `true`, `false`; assumes framework exception message lookup has no effects (see below) |
 | `SharpProofOutOfProcessCollector` | `false` | `true`, `false`; opts into the out-of-process Roslyn 4.14 collector (`dotnet sharpproof collect`) for pre-VS 2019, .NET 6/7 SDK, Mono `mcs`, or locked-down compiler hosts |
 
-`strict` requires `SharpProofVerify=true`; explicitly setting it false is a configuration error. Strict defaults can be overridden for verifier and assumption policies. `off` omits the portable analyzer and disables verification. An enabled worker requires the matching Verifier package, SDK 8.0.400+, Core MSBuild or Visual Studio 2022 17.11+ / Visual Studio 2026 (`MSBuild.exe` 17.11+) / Mono MSBuild 17.11+, and a host/filesystem in the [support matrix](preview-support.md): the canonical Linux amd64 container or native Windows (x64, ARM64, x86), macOS (ARM64, x64), Linux (`glibc` 2.17+ and Alpine/`musl`, x64 and ARM64), or FreeBSD 14+ (x64, ARM64). Design-time builds and non-C# projects (such as VB.NET `.vbproj`) do not run the worker.
+`strict` requires `SharpProofVerify=true`; explicitly setting it false is a configuration error. Strict defaults can be overridden for verifier and assumption policies. `off` omits the portable analyzer and disables verification. An enabled worker requires the matching Verifier package, SDK 8.0.400+, Core MSBuild or Visual Studio 2022 17.11+ / Visual Studio 2026 (`MSBuild.exe` 17.11+) / Mono MSBuild 17.11+, and a host/filesystem in the [support matrix](preview-support.md): the canonical Linux amd64 container or native Windows (x64, ARM64, x86), macOS (ARM64, x64), Linux (`glibc` 2.17+ and Alpine/`musl`, x64 and ARM64), or FreeBSD 14+ (x64, ARM64). The worker runs for C# and VB.NET project builds. Design-time builds skip worker execution. See [VB.NET and mixed-language solutions](legacy-compatibility.md#vbnet-and-mixed-language-solutions) for the supported contract checks.
 
 Feature selection does not mean that every method receives every possible proof. Effect annotations select effect obligations; postconditions and return contracts select normal-return obligations. A precondition describes an entry/call obligation and does not by itself assert a return relationship. Selected unsupported callables remain accountable through incomplete coverage and typed Unknown results. See [coverage and limits](coverage-and-limits.md) and [public API](public-api.md).
 
@@ -69,6 +69,7 @@ Let the intermediate verification directory mean `$(IntermediateOutputPath)Sharp
 | Property | Default | Purpose |
 | --- | --- | --- |
 | `SharpProofVerifyCacheEnabled` | `true` | `true` or `false`; enables response caching |
+| `SharpProofRuntimeGuards` | `off` | `public` emits runtime entry guards for supported public C# methods on the .NET 10 SDK |
 | `SharpProofVerifyCacheMaximumBytes` | 536870912 | Positive byte count up to 536870912 (512 MiB) |
 | `SharpProofVerifyCacheDirectory` | `cache` beneath the intermediate verification directory | Dedicated local cache storage |
 | `SharpProofVerifyRequestFile` | `request.json` beneath that directory | Published worker request |

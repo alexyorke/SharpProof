@@ -21,6 +21,8 @@ internal enum ContractApiAttributeCategory
     Companion,
     InputModel,
     Closed,
+    Ownership,
+    DecimalScale,
     Effect,
     Control,
 }
@@ -81,6 +83,11 @@ internal static class ContractApiCatalog
     internal const string NonNull = AttributesNamespace + ".NonNullAttribute";
     internal const string Positive = AttributesNamespace + ".PositiveAttribute";
     internal const string InRange = AttributesNamespace + ".InRangeAttribute";
+    internal const string Local = AttributesNamespace + ".LocalAttribute";
+    internal const string Unique = AttributesNamespace + ".UniqueAttribute";
+    internal const string Sync = AttributesNamespace + ".SyncAttribute";
+    internal const string ThreadAffine = AttributesNamespace + ".ThreadAffineAttribute";
+    internal const string DecimalScale = AttributesNamespace + ".DecimalScaleAttribute";
     internal const string Suppress = AttributesNamespace + ".SharpProofSuppressAttribute";
     internal const string Trusted = AttributesNamespace + ".SharpProofTrustedAttribute";
 
@@ -184,6 +191,11 @@ internal static class ContractApiCatalog
                 "InRangeAttribute",
                 ContractApiAttributeCategory.Closed,
                 ContractApiSelectionFeature.Contracts),
+            new(Local, "LocalAttribute", ContractApiAttributeCategory.Ownership, ContractApiSelectionFeature.All),
+            new(Unique, "UniqueAttribute", ContractApiAttributeCategory.Ownership, ContractApiSelectionFeature.All),
+            new(Sync, "SyncAttribute", ContractApiAttributeCategory.Ownership, ContractApiSelectionFeature.All),
+            new(ThreadAffine, "ThreadAffineAttribute", ContractApiAttributeCategory.Ownership, ContractApiSelectionFeature.All),
+            new(DecimalScale, "DecimalScaleAttribute", ContractApiAttributeCategory.DecimalScale, ContractApiSelectionFeature.All),
             new(
                 Suppress,
                 "SharpProofSuppressAttribute",

@@ -17,7 +17,7 @@ public sealed class ProjectDagTests
             new("SharpProof.Analyzer", ["SharpProof.Compiler.Semantics", "SharpProof.Dataflow"]),
             new("SharpProof.Compiler.Semantics", ["SharpProof.Dataflow", "SharpProof.Frontend", "SharpProof.Specs"]),
             new("SharpProof.Attributes", []),
-            new("SharpProof.BuildTasks", ["SharpProof.Host", "SharpProof.Worker.Protocol"]),
+            new("SharpProof.BuildTasks", ["SharpProof.Frontend", "SharpProof.Host", "SharpProof.Worker.Protocol"]),
             new("SharpProof.CodeFixes", ["SharpProof.EditorSuggestions"]),
             new("SharpProof.CompilerArtifact", ["SharpProof.Ir", "SharpProof.Worker.Protocol"]),
             new("SharpProof.CompilerCollector", [

@@ -214,9 +214,9 @@ internal sealed partial class BvEncoder(Context context, IrFactory factory, Z3Ex
                         case IrBinaryOperator.LessThanOrEqual:
                             return owner.Own(signed ? context.MkBVSLE(x, y) : context.MkBVULE(x, y));
                         case IrBinaryOperator.GreaterThan:
-                            return owner.Own(signed ? context.MkBVSGT(x, y) : context.MkBVUGT(x, y));
+                            return owner.Own(signed ? context.MkBVSLT(y, x) : context.MkBVULT(y, x));
                         case IrBinaryOperator.GreaterThanOrEqual:
-                            return owner.Own(signed ? context.MkBVSGE(x, y) : context.MkBVUGE(x, y));
+                            return owner.Own(signed ? context.MkBVSLE(y, x) : context.MkBVULE(y, x));
                     }
                 }
             }

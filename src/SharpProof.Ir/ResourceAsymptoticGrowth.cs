@@ -27,6 +27,28 @@ internal sealed class ResourceAsymptoticGrowth
         IsZero = isZero;
     }
 
+    internal bool Covers(ResourceAsymptoticGrowth inferred)
+    {
+        inferred = ArgumentNullGuard.NotNull(inferred, nameof(inferred));
+        return Order is not null && inferred.Order is not null &&
+            (inferred.Input is null || inferred.Input.Equals(Input)) &&
+            (inferred.IsZero == true || IsZero != true && CompareDegrees(inferred) >= 0);
+    }
+
+    internal bool Exceeds(ResourceAsymptoticGrowth allowed)
+    {
+        allowed = ArgumentNullGuard.NotNull(allowed, nameof(allowed));
+        return Order is not null && allowed.Order is not null && IsZero != true &&
+            (allowed.Input is null || allowed.Input.Equals(Input)) && CompareDegrees(allowed) > 0;
+    }
+
+    private int CompareDegrees(ResourceAsymptoticGrowth other)
+    {
+        other = ArgumentNullGuard.NotNull(other, nameof(other));
+        var polynomial = Nullable.Compare(PolynomialDegree, other.PolynomialDegree);
+        return polynomial != 0 ? polynomial : Nullable.Compare(LogarithmicDegree, other.LogarithmicDegree);
+    }
+
     internal static ResourceAsymptoticGrowth Analyze(ResourceExpression expression, CancellationToken cancellation)
     {
         expression = ArgumentNullGuard.NotNull(expression, nameof(expression));

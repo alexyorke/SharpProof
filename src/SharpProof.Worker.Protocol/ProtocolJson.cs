@@ -673,9 +673,11 @@ internal static partial class WorkerProtocolJson
         string prefix,
         Validator errors)
     {
-        var expected = claims
-            .OrderBy(static value => value.Ordinal)
-            .ThenBy(static value => value.ClaimId, s_ordinal).ToImmutableArray();
+        // Avoid sorting the common single-claim group.
+        var expected = claims is ICollection<WorkerClaimManifestEntry> { Count: 1 } single
+            ? ImmutableArray.Create(single.First())
+            : claims.OrderBy(static value => value.Ordinal)
+                .ThenBy(static value => value.ClaimId, s_ordinal).ToImmutableArray();
         var denseOrdinals = true;
         var claimMembership = !callable.ClaimIds.IsDefault &&
             callable.ClaimIds.Length == expected.Length;
@@ -1026,14 +1028,13 @@ internal static partial class WorkerProtocolJson
             return false;
         }
 
-        var seen = ImmutableHashSet.CreateBuilder<T>();
+        var seen = new HashSet<T>();
         foreach (var value in values)
         {
-            if (!IsDefined(value, unspecified) || seen.Contains(value))
+            if (!IsDefined(value, unspecified) || !seen.Add(value))
             {
                 return false;
             }
-            seen.Add(value);
         }
 
         return true;
@@ -1131,7 +1132,7 @@ internal static partial class WorkerProtocolJson
             return false;
         }
 
-        var seen = ImmutableHashSet.CreateBuilder<string?>(s_ordinal);
+        var seen = new HashSet<string?>(s_ordinal);
         foreach (var value in values)
         {
             if (value == null || !complete(value))
@@ -1139,9 +1140,8 @@ internal static partial class WorkerProtocolJson
                 return false;
             }
             var identity = key(value);
-            if (seen.Contains(identity))
+            if (!seen.Add(identity))
             { return false; }
-            seen.Add(identity);
         }
 
         return true;

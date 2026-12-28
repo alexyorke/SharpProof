@@ -6,6 +6,30 @@ namespace SharpProof.Worker.Test;
 
 internal sealed partial class NativeResourceContractTests
 {
+    [TestCase("O(1)", "", "for(int i=0;i<3;i++) {}", null)]
+    [TestCase("O(log(n))", "n", "for(int i=n;i>0;i/=2) {}", null)]
+    [TestCase("O(n)", "n", "for(int i=0;i<n;i++) {}", null)]
+    [TestCase("O(n * log(n))", "n", "for(int i=0;i<n;i++) { for(int j=n;j>0;j/=2) {} }", null)]
+    [TestCase("O(n^2)", "n", "for(int i=0;i<n;i++) { for(int j=0;j<n;j++) {} }", null)]
+    [TestCase("O(n)", "n", "for(int i=0;i<n;i++) { for(int j=0;j<n;j++) {} }", "ResourceGrowthLimitExceeded")]
+    [TestCase("O(n)", "n", "for(int i=0;i<n;i++) { for(int j=0;j<i;j++) {} }", "ResourceGrowthLimitExceeded")]
+    [TestCase("O(n)", "n", "for(int i=0;i<n;i++) { for(int j=i;j<n;j++) {} }", "UnsupportedLoopStart")]
+    [TestCase("O(n)", "values.Length", "for(int i=0;i<n;i++) {}", "ResourceGrowthComparisonUnproved")]
+    public async Task DeclaredGrowthUsesTheBoundInputAndIndependentLowerEvidence(string growth, string size, string body, string? reason)
+    {
+        ArgumentNullException.ThrowIfNull(growth);
+        ArgumentNullException.ThrowIfNull(size);
+        ArgumentNullException.ThrowIfNull(body);
+        var term = size.Length == 0 ? "0" : $"0, \"{size}\", 1";
+        var attribute = $"[ResourceUpperBound(ResourceMetric.LoopBodyEntries, {term}, Growth = \"{growth}\")]";
+        var target = Read(CreateArtifact(Source(attribute, body)));
+        var result = (await NativeEffectClaims.VerifyAsync(target, CallableEntryFeasibility.Feasible,
+            new WorkerBudgets(), TestContext.CurrentContext.CancellationToken)).Single();
+        Assert.That(result.Outcome, Is.EqualTo(reason is null ? WorkerClaimOutcome.Proven : WorkerClaimOutcome.Unknown),
+            result.ResourceBound?.UnknownReason);
+        Assert.That(result.ResourceBound!.UnknownReason, Is.EqualTo(reason));
+    }
+
     [TestCase("LoopBodyEntries", "for(int i=0;i<n;i++) {}", "Omega(n)", "Theta(n)")]
     [TestCase("LoopBodyEntries", "for(int i=0;i<n;i++) { for(int j=0;j<n;j++) {} }", "Omega(n^2)", "Theta(n^2)")]
     [TestCase("LoopBodyEntries", "for(int i=n;i>0;i/=2) {}", "Omega(log(n))", "Theta(log(n))")]
@@ -13,7 +37,7 @@ internal sealed partial class NativeResourceContractTests
     [TestCase("ArrayAllocations", "for(int i=0;i<n;i++) { var a=new int[1]; }", "Omega(n)", "Theta(n)")]
     [TestCase("AllocatedElements", "for(int i=0;i<n;i++) { var a=new int[2]; }", "Omega(n)", "Theta(n)")]
     [TestCase("AllocatedElements", "var a=new int[n];", "Omega(n)", "Theta(n)")]
-    [TestCase("LoopBodyEntries", "for(int i=0;i<n;i++) { for(int j=0;j<i;j++) {} }", "Omega(n)", null)]
+    [TestCase("LoopBodyEntries", "for(int i=0;i<n;i++) { for(int j=0;j<i;j++) {} }", "Omega(n^2)", "Theta(n^2)")]
     public async Task NativeLowerAndTightGrowthRequireBothBoundsAndAnAdmittedDomain(string metric, string body, string expectedLower, string? expectedTight)
     {
         ArgumentNullException.ThrowIfNull(metric);
@@ -99,7 +123,7 @@ internal sealed partial class NativeResourceContractTests
     }
 
     [TestCase("for(int i=0;i<n;i++) { for(int j=0;j<n;j++) { var a=new int[1]; } }", 20, 16, 16)]
-    [TestCase("for(int i=0;i<n;i++) { for(int j=0;j<i;j++) { var a=new int[1]; } }", 4, 0, 0)]
+    [TestCase("for(int i=0;i<n;i++) { for(int j=0;j<i;j++) { var a=new int[1]; } }", 8, 4, 4)]
     [TestCase("for(int i=0;i<n;i++) { Walk(i); }", 4, 0, 0)]
     [TestCase("for(int i=0;i<n;i++) { var a=new int[i]; }", 4, 4, 0)]
     [TestCase("checked { for(int i=0;i<n;i+=2) { var a=new int[1]; } }", 2, 2, 2)]

@@ -91,6 +91,8 @@ internal static class WorkerResourceModels
 
 internal sealed record WorkerResourceConstraint
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool IsAsymptotic { get; init; }
     [JsonRequired]
     public WorkerResourceMetric Metric { get; init; }
     [JsonRequired]

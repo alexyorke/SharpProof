@@ -52,6 +52,15 @@ internal enum CompilerReportDiagnostic
     Suppress = 5
 }
 
+internal sealed record CompilerVisualBasicOptionsSnapshot
+{
+    public string RootNamespace { get; init; } = string.Empty;
+    public string OptionStrict { get; init; } = string.Empty;
+    public bool OptionExplicit { get; init; }
+    public bool OptionInfer { get; init; }
+    public bool OptionCompareText { get; init; }
+}
+
 internal sealed record CompilerCompilationOptionsSnapshot
 {
     public CompilerOutputKind OutputKind { get; init; }
@@ -70,6 +79,8 @@ internal sealed record CompilerCompilationOptionsSnapshot
     public bool ReferencesSupersedeLowerVersions { get; init; }
     public CompilerAssemblyIdentityComparer AssemblyIdentityComparer { get; init; }
     public ImmutableArray<string> Usings { get; init; } = [];
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CompilerVisualBasicOptionsSnapshot? VisualBasic { get; init; }
     public CompilerResolverPolicy ResolverPolicy { get; init; }
 }
 

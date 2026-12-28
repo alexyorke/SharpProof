@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using VB = Microsoft.CodeAnalysis.VisualBasic;
 using SharpProof.Compiler.Semantics;
 using SharpProof.CompilerArtifact;
 using SharpProof.CompilerCollector;
@@ -13,6 +14,15 @@ namespace SharpProof.Tool;
 
 internal static class CollectCommand
 {
+    private static VB.VisualBasicParseOptions VisualBasicOptions(List<string> defines)
+    {
+        ArgumentNullException.ThrowIfNull(defines);
+        var symbols = VB.VisualBasicCommandLineParser.ParseConditionalCompilationSymbols(string.Join(",", defines), out var diagnostics);
+        if (diagnostics.Any(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error))
+        { throw new ArgumentException("Invalid Visual Basic conditional compilation constants."); }
+        return new VB.VisualBasicParseOptions(preprocessorSymbols: symbols);
+    }
+
     internal static async Task<int> RunAsync(string[] args, TextWriter output, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(args);
@@ -26,6 +36,7 @@ internal static class CollectCommand
         string? projectDirectory = null;
         string? captureRequest = null;
         string? contractsExportPath = null;
+        string? rootNamespace = null;
         var maxDepth = WorkerBudgets.DefaultMaximumExpressionDepth;
         var trustExceptionMessages = false;
         var sources = new List<string>();
@@ -69,14 +80,14 @@ internal static class CollectCommand
                 case "--source":
                     sources.Add(RequireValue(expanded, ref i, token));
                     break;
+                case "--root-namespace":
+                    rootNamespace = RequireValue(expanded, ref i, token);
+                    break;
                 case "--reference":
                     references.Add(RequireValue(expanded, ref i, token));
                     break;
                 case "--define":
-                    foreach (var sym in RequireValue(expanded, ref i, token).Split([';', ','], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-                    {
-                        defines.Add(sym);
-                    }
+                    defines.Add(RequireValue(expanded, ref i, token));
                     break;
                 default:
                     throw new ArgumentException("Unknown collect option: " + token);
@@ -92,13 +103,23 @@ internal static class CollectCommand
         var resolvedProjectDir = string.IsNullOrWhiteSpace(projectDirectory)
             ? Path.GetDirectoryName(fullOutput)!
             : Path.GetFullPath(projectDirectory);
-        var parseOptions = new CSharpParseOptions(LanguageVersion.Preview, preprocessorSymbols: defines);
+        var visualBasic = sources[0].EndsWith(".vb", StringComparison.OrdinalIgnoreCase);
+        if (sources.Any(path => path.EndsWith(".vb", StringComparison.OrdinalIgnoreCase) != visualBasic))
+        { throw new ArgumentException("Collect C# and Visual Basic sources in separate compilations."); }
+        if (!visualBasic && rootNamespace != null)
+        { throw new ArgumentException("--root-namespace requires Visual Basic sources."); }
+        ParseOptions parseOptions = visualBasic
+            ? VisualBasicOptions(defines)
+            : new CSharpParseOptions(LanguageVersion.Preview, preprocessorSymbols: defines.SelectMany(static value =>
+                value.Split([';', ','], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)));
         var syntaxTrees = new List<SyntaxTree>(sources.Count);
         foreach (var source in sources)
         {
             var fullSource = Path.GetFullPath(source);
             var text = await File.ReadAllTextAsync(fullSource, cancellationToken).ConfigureAwait(false);
-            syntaxTrees.Add(CSharpSyntaxTree.ParseText(text, parseOptions, fullSource, Encoding.UTF8, cancellationToken));
+            syntaxTrees.Add(parseOptions is VB.VisualBasicParseOptions vb
+                ? VB.VisualBasicSyntaxTree.ParseText(text, vb, fullSource, Encoding.UTF8, cancellationToken)
+                : CSharpSyntaxTree.ParseText(text, (CSharpParseOptions)parseOptions, fullSource, Encoding.UTF8, cancellationToken));
         }
 
         var metadataReferences = new List<MetadataReference>(references.Count);
@@ -107,11 +128,12 @@ internal static class CollectCommand
             metadataReferences.Add(MetadataReference.CreateFromFile(Path.GetFullPath(reference)));
         }
 
-        var compilation = CSharpCompilation.Create(
-            assemblyName,
-            syntaxTrees,
-            metadataReferences,
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        Compilation compilation = visualBasic
+            ? VB.VisualBasicCompilation.Create(assemblyName, syntaxTrees, metadataReferences,
+                new VB.VisualBasicCompilationOptions(OutputKind.DynamicallyLinkedLibrary, rootNamespace: rootNamespace ?? string.Empty,
+                    optionStrict: VB.OptionStrict.On))
+            : CSharpCompilation.Create(assemblyName, syntaxTrees, metadataReferences,
+                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
 
         string? invocation = null;
         if (!string.IsNullOrWhiteSpace(captureRequest))

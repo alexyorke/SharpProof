@@ -215,6 +215,13 @@ internal sealed partial class ResourceBoundsAnalysis
                 break;
             case IVariableDeclarationOperation declaration:
                 result = Sequence(declaration.Declarators, depth);
+                // VB binds a shared initializer to the declaration. It can run
+                // once per declarator, so never charge a group just once.
+                if (declaration.Initializer is { } shared)
+                {
+                    result = declaration.Declarators.Length == 1
+                        ? result.Add(Visit(shared, depth + 1)) : Unknown("SharedDeclarationInitializer");
+                }
                 break;
             case IVariableDeclaratorOperation variable:
                 _localProgress.Remove(variable.Symbol);
@@ -278,7 +285,8 @@ internal sealed partial class ResourceBoundsAnalysis
                 result = Cost.Zero;
                 break;
             case IArrayCreationOperation array when array.Type is IArrayTypeSymbol type &&
-                type is { Rank: 1, IsSZArray: true } && Primitive(type.ElementType) && array.DimensionSizes.Length == 1 && array.Initializer is null:
+                type is { Rank: 1, IsSZArray: true } && Primitive(type.ElementType) && array.DimensionSizes.Length == 1 &&
+                array.Initializer is null or { ElementValues.IsEmpty: true }:
                 var size = Size(array.DimensionSizes[0]);
                 result = size is null ? Unknown("UnsupportedAllocationSize") : new(Bound.Zero, Bound.One, size, ResourceProgram.TypedArray(ResourceAllocationShape.Array(Storage(type.ElementType), size.Expression), size.Lower));
                 break;
@@ -328,6 +336,7 @@ internal sealed partial class ResourceBoundsAnalysis
                 break;
             case ILocalReferenceOperation local when SupportedType(local.Local.Type):
             case IParameterReferenceOperation parameter when SupportedType(parameter.Parameter.Type):
+            case ILabeledOperation { IsImplicit: true, Operation: null }:
             case ILiteralOperation literal when literal.Type is { } literalType && SupportedType(literalType):
             case IEmptyOperation:
                 result = Cost.Zero;
@@ -393,6 +402,13 @@ internal sealed partial class ResourceBoundsAnalysis
         operation = ArgumentNullGuard.NotNull(operation, nameof(operation));
         return operation switch
         {
+            // For a VB array upper bound the compiler inserts an addition of
+            // one. Use its folded size only when it is a built-in constant.
+            IBinaryOperation
+            {
+                IsImplicit: true, OperatorKind: BinaryOperatorKind.Add, OperatorMethod: null,
+                ConstantValue: { HasValue: true, Value: int count }
+            } => Bound.Number(Math.Max(0, count)),
             ILiteralOperation { ConstantValue: { HasValue: true, Value: int value } } => Bound.Number(Math.Max(0, value)),
             ILiteralOperation { ConstantValue: { HasValue: true, Value: long value } } => Bound.Number(Math.Max(0, value)),
             IUnaryOperation

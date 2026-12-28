@@ -6,7 +6,7 @@ namespace SharpProof.CompilerCollector;
 // UnsupportedBody.
 internal sealed class CompilerCallableLowerer
 {
-    private readonly CSharpCompilation _compilation;
+    private readonly Compilation _compilation;
     private readonly CompilerTaskCarrierCollector _taskCarriers;
     private readonly ImmutableArray<CompilerSyntaxTreeSnapshot>? _capturedTrees;
     private readonly ImmutableArray<CompilerReferenceSnapshot>? _capturedReferences;
@@ -16,7 +16,7 @@ internal sealed class CompilerCallableLowerer
     private readonly CompilerContractExports _contractExports;
 
     internal CompilerCallableLowerer(
-        CSharpCompilation compilation,
+        Compilation compilation,
         IEnumerable<string>? specificationPacks = null)
         : this(
             compilation,
@@ -26,7 +26,7 @@ internal sealed class CompilerCallableLowerer
     }
 
     internal CompilerCallableLowerer(
-        CSharpCompilation compilation,
+        Compilation compilation,
         CompilerSpecificationPackConfiguration specificationPackAuthority,
         ImmutableArray<CompilerSyntaxTreeSnapshot>? capturedTrees = null,
         ImmutableArray<CompilerReferenceSnapshot>? capturedReferences = null,
@@ -42,6 +42,18 @@ internal sealed class CompilerCallableLowerer
         _capturedDocuments = capturedDocuments;
         _specificationPackAuthority = ArgumentNullGuard.NotNull(specificationPackAuthority, nameof(specificationPackAuthority));
         _contracts = new ContractBinder(compilation);
+    }
+
+    internal static IOperation? ResourceBody(SyntaxNode declaration, SemanticModel model, CancellationToken cancellationToken)
+    {
+        declaration = ArgumentNullGuard.NotNull(declaration, nameof(declaration));
+        model = ArgumentNullGuard.NotNull(model, nameof(model));
+        if (declaration is MethodDeclarationSyntax method)
+        {
+            return method.Body is { } block ? model.GetOperation(block, cancellationToken) :
+                method.ExpressionBody is { } arrow ? model.GetOperation(arrow.Expression, cancellationToken) : null;
+        }
+        return model.GetOperation(declaration, cancellationToken) as IBlockOperation;
     }
 
     internal CompilerCallablePreparation Prepare(ManifestCallableTarget target, CancellationToken cancellationToken)
@@ -66,15 +78,15 @@ internal sealed class CompilerCallableLowerer
             if (total is null || total.IsBodyAbstraction)
             {
                 resourceUnknown = "ResourceOwnerUnavailable";
-                if (entry != null && ResourceForkJoinPlan.TryCreate(target.Method, _compilation, cancellationToken) != null)
-                { forkJoin = CompilerForkJoinResourceLowering.Lower(target.Method, _compilation, target.Entry.CallableId, cancellationToken).Projection; }
+                if (entry != null && _compilation is CSharpCompilation csharp && ResourceForkJoinPlan.TryCreate(target.Method, csharp, cancellationToken) != null)
+                { forkJoin = CompilerForkJoinResourceLowering.Lower(target.Method, csharp, target.Entry.CallableId, cancellationToken).Projection; }
             }
-            else if (target.Declaration is not MethodDeclarationSyntax declaration || target.SemanticModel is null || target.Method.MethodKind != MethodKind.Ordinary)
+            else if (target.Declaration is not MethodDeclarationSyntax and not { Language: LanguageNames.VisualBasic } ||
+                target.SemanticModel is null || target.Method.MethodKind != MethodKind.Ordinary)
             { resourceUnknown = "UnsupportedResourceCallable"; }
             else
             {
-                var body = declaration.Body is { } block ? target.SemanticModel.GetOperation(block, cancellationToken) :
-                    declaration.ExpressionBody is { } arrow ? target.SemanticModel.GetOperation(arrow.Expression, cancellationToken) : null;
+                var body = ResourceBody(target.Declaration, target.SemanticModel, cancellationToken);
                 var resource = ResourceBoundsAnalysis.Analyze(target.Method, body, cancellationToken);
                 resourceProgram = resource.Bounds?.Program;
                 resourceUnknown = resource.UnknownReason;
@@ -136,7 +148,7 @@ internal sealed class CompilerCallableLowerer
     private WorkerClaimReason Classify(ManifestCallableTarget target, bool hasTotal, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (!target.IsVerifierSupported || target.Declaration is not BaseMethodDeclarationSyntax || target.SemanticModel == null)
+        if (!target.IsVerifierSupported || target.Declaration is not BaseMethodDeclarationSyntax and not { Language: LanguageNames.VisualBasic } || target.SemanticModel == null)
         {
             return WorkerClaimReason.UnsupportedCallable;
         }

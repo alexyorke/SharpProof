@@ -53,7 +53,7 @@ internal static class EffectClaimDeclarations
             contract.Kind != EffectContractResolutionKind.Invalid, true);
         foreach (var attribute in Select(attributes, session.Attributes.ResourceUpperBound))
         {
-            var resource = ResourceUpperBoundContract.Decode(method, attribute);
+            var resource = ResourceUpperBoundContract.Decode(method, attribute, cancellationToken);
             var constraint = EffectClaimConstraint.Empty with
             {
                 ResourceUpperBound = resource ?? new ResourceBoundConstraint(ResourceCostMetric.LoopBodyEntries, ResourceExpression.Zero)

@@ -691,6 +691,30 @@ bound alone is never used as an observed violating cost.
 
 ## Asymptotic upper bounds of resource formulas
 
+To enforce a growth limit, declare a resource contract with a named `Growth` argument.
+
+```csharp
+using SharpProof.Attributes;
+
+public static class Example
+{
+    [ResourceUpperBound(ResourceMetric.LoopBodyEntries, 0, "n", 1, Growth = "O(n)")]
+    public static void Scan(int n)
+    {
+        for (int i = 0; i < n; i++) { }
+    }
+}
+```
+
+Use `O(1)` with a zero constant and no size. For `O(log(n))`, `O(n)`,
+`O(n * log(n))` or `O(n^2)`, supply a zero constant, the size parameter
+and coefficient one. Growth contracts cover loop entries, array allocations
+and allocated elements. The worker compares the inferred order for the selected
+size, including its parameter identity. It reports `ResourceGrowthLimitExceeded`
+when a validated lower bound exceeds the limit. A loose upper bound produces
+`ResourceGrowthComparisonUnproved` when the lower bound cannot establish a violation.
+Both reasons currently yield a blocking Unknown in strict verification.
+
 Opt-in SP0060 diagnostics also classify each proven loop-entry, array-count and
 element-count upper formula under
 single-input-unbounded-expression-extension-v1. Supported orders include zero,
@@ -779,9 +803,10 @@ CLR limit.
 For admitted loop-entry, array-count and element-count claims, the record includes
 the inferred lower formula and an Omega order. Matching lower and upper orders
 produce Theta. Independent nesting proves Theta(n^2); decreasing division proves
-Theta(log(n)); combined independent loops prove Theta(n * log(n)). A dependent
-triangular loop currently proves Omega(n) against O(n^2), with
-ResourceTightnessUnproved instead of a Theta claim. The bound counts logical cost
+Theta(log(n)); combined independent loops prove Theta(n * log(n)). For a triangular
+loop with unit increments from zero and an inner limit equal to the outer counter,
+the final floor(n/2) outer iterations each contribute at least floor(n/2) inner
+entries. This gives Theta(n^2). The bound counts logical cost
 units under the selected metric. It does not measure elapsed time.
 
 The lower formula's nested growth descriptor uses the same canonical expression

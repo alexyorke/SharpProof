@@ -20,7 +20,7 @@ SharpProof has a portable compiler analysis surface and a native build-verificat
 | `SharpProof.Smt` | Native solver abstraction, typed encoding and result evidence |
 | `SharpProof.Worker` | Artifact preparation, native claims, VC checks, replay, response cache |
 | `SharpProof.Host` | Container/native loading and host infrastructure |
-| `SharpProof.BuildTasks` | MSBuild integration and verifier orchestration |
+| `SharpProof.BuildTasks` | MSBuild integration, verifier orchestration and opt-in C# entry guards using the frontend semantic-model provider |
 | `SharpProof.Package` | Metadata-only standard package facade with exact verifier dependency |
 | `SharpProof.Verifier` | Analyzer/collector, MSBuild integration, managed worker and native solver package assets |
 | `SharpProof.Tool` | Optional separately packaged doctor and stored-evidence explanation commands |
@@ -42,6 +42,35 @@ The build integration also checks that the artifact belongs to the current compi
 
 The public contract assembly is checked by exact supported identity and payload evidence. Attributes is fully strong-named with a deliberately public, stable open-source identity key; that provides Framework reference compatibility, not publisher authentication. Package/repository signatures and release attestations have separate verification scopes described in the [release process](../eng/release/README.md). Lookalikes do not create assumptions.
 
+### Visual Basic compilation
+
+VB.NET and C# feed the same worker. The VB collector walks declared symbols,
+binds contract calls in operation trees and builds the graph from the enclosing
+method block. The compiler snapshot includes the VB root namespace, strictness,
+inference, explicit declarations, comparison mode, global imports and typed
+conditional constants. The array dimension comes from the bound operation.
+For example, both `Dim a(10) As Integer` and `New Integer(10) {}` allocate
+11 elements. An unverified shared initializer can block an exception proof.
+
+Walking the declaration tree takes linear time in the number of declared
+symbols. With a precondition census, the operation walk takes linear time in
+the nodes visited after binding. The collector retains the set of visited
+roots, selected methods and call sites. Checking a clause's prologue scans its
+preceding siblings, which can take quadratic time in the number of consecutive
+clauses in one method.
+
+### Closed domains
+
+The analyzer reads the host compiler's union and closed-type features when
+available. For each closed root encountered in a switch, it caches the direct
+descendants found in the declaring assembly. The initial walk takes linear
+time in the assembly's symbol count per root. The retained index stores the
+direct child symbols. For a switch with C cases, P pattern nodes and M
+missing cases, coverage takes expected O(C + P + M log M) time, including
+sorting missing names, and O(C + P) temporary space. Guarded arms cannot
+discharge an unconditional obligation. SP0076 checks empty values separately
+from SP0080's case coverage.
+
 ## Native verification
 
 Typed Total IR is the worker's current program representation. Passive VC construction derives guarded scalar SSA and heap constraints from owned instructions. Normal returns, exception paths, effect sites, call preconditions, and checkpoints are explicit.
@@ -51,6 +80,19 @@ Loops use checked invariants in the proof encoding and separate bounded witness 
 The native effect pipeline handles all worker effect contract kinds through `NativeEffectClaims`, `NativeExceptionEffectVerifier`, and `NativeEffectSiteVerifier`. Proof and witness evidence must survive projection and protocol validation. See [semantics](../SEMANTICS.md).
 
 ## Solver and replay boundary
+
+The callable solver normalizes supported Boolean and integer queries before
+looking up a proof. It sorts commutative operands, uses the positions of
+variable occurrences to assign names, and orders the resulting assertions.
+The scalar path accepts at most 64 assumptions. The general tree walk has
+a budget of 256 nodes. Larger queries use the regular encoder.
+
+The solver first tries assumptions connected to the goal through shared
+variables. A proof from that subset suffices. A satisfiable subset requires
+a second check with every assumption before replay. Linear integer queries
+include the CLR type bounds. If one operation requires bit-vector semantics,
+the solver encodes the whole connected query in that theory so the same
+variable retains one interpretation.
 
 Z3 establishes unsatisfiability or supplies a candidate model under bounded resources. Satisfiable is not synonymous with Refuted. Replay checks the candidate against the original typed program and entry domain. Approximation values and impossible sealed-type heap aliases cannot stand in for concrete executions.
 
@@ -69,6 +111,14 @@ The launcher bounds wall time and termination grace and validates worker output.
 ## Cache
 
 `src/SharpProof.Worker/VerificationCache.cs` stores eligible complete responses by content-addressed input identity. Keys bind artifact bytes, worker binary, API specifications, protocol, and budgets. Reads revalidate schema and manifest. Atomic writes and bounded eviction manage storage; cache failures become misses.
+
+With response caching enabled, native worker lanes also share a bounded cache
+of canonical scalar proof cores. Its keys include semantic integer widths,
+signedness, operators, literals and variable sharing. A separate scope binds
+the worker and solver binaries, API specifications and query resource limit.
+On reuse, canonical positions map to the current assumptions. The store
+retains no source locations or counterexamples. It shares the response
+cache's storage limit and uses a checksum to detect accidental corruption.
 
 A cache hit does not introduce a new proof rule. Transient timeouts, cancellation, unavailable backends, infrastructure failures, and malformed results are not durable semantic evidence.
 

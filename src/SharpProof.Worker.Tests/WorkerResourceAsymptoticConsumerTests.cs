@@ -211,9 +211,9 @@ internal sealed partial class WorkerTests
         Assert.That(WorkerProtocolJson.ValidateForRequest(second, WorkerProtocolJson.ComputeRequestHash(request), second.InputHash,
             second.Manifest, request, second.Summary.Versions).IsValid, Is.True);
         var lower = second.ClaimResults.Single().ResourceBound!.Asymptotic!.Lower!;
-        Assert.That(lower.LowerBound, Is.EqualTo(dependent ? "Omega(n)" : "Omega(n^2)"), lower.UnknownReason);
-        Assert.That(lower.TightBound, Is.EqualTo(dependent ? null : "Theta(n^2)"));
-        Assert.That(lower.TightUnknownReason, Is.EqualTo(dependent ? "ResourceTightnessUnproved" : null));
+        Assert.That(lower.LowerBound, Is.EqualTo("Omega(n^2)"), lower.UnknownReason);
+        Assert.That(lower.TightBound, Is.EqualTo("Theta(n^2)"));
+        Assert.That(lower.TightUnknownReason, Is.Null);
         using var sarif = JsonDocument.Parse(Launcher.SarifProjection.Serialize(request, second, project.DirectoryPath));
         var row = sarif.RootElement.GetProperty("runs")[0].GetProperty("results").EnumerateArray()
             .Single(result => result.GetProperty("ruleId").GetString() == "SharpProof.Proven");

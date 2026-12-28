@@ -6,6 +6,7 @@ internal sealed class ResourceBoundConstraint
 {
     internal ResourceCostMetric Metric { get; }
     internal ResourceExpression Upper { get; }
+    internal bool IsAsymptotic { get; init; }
 
     internal ResourceBoundConstraint(ResourceCostMetric metric, ResourceExpression upper)
     {

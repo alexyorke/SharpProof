@@ -22,6 +22,37 @@ public sealed class NUnitExportCoverageTests
 
     [TestCase(false)]
     [TestCase(true)]
+    public void PlaybackCannotReplaceConsumerCodeOrCreateAnUnrequestedFile(bool consumer)
+    {
+        using var fixture = new ExportFixture();
+        var file = consumer ? fixture.SourcePath : Path.Combine(fixture.Root, "Missing.cs");
+        Func<Task> export = () => NUnitExporter.ExportAsync(fixture.ProjectPath, fixture.Evidence, fixture.Claim.ClaimId,
+            file, null, RegressionTestFramework.NUnit, TestContext.CurrentContext.CancellationToken, inPlace: true);
+        if (consumer)
+        {
+            Assert.ThrowsAsync<InvalidOperationException>(export);
+            Assert.That(File.ReadAllText(file), Is.EqualTo(DefaultSource));
+        }
+        else
+        {
+            Assert.ThrowsAsync<ArgumentException>(export);
+            Assert.That(File.Exists(file), Is.False);
+        }
+    }
+
+    [Test]
+    public void SamplingRejectsAParameterWithAnUnmodeledDomain()
+    {
+        using var fixture = new ExportFixture(DefaultSource.Replace("int value", "[Positive] int value", StringComparison.Ordinal));
+        fixture.Result = fixture.Result with { Outcome = WorkerClaimOutcome.Unknown, Reason = WorkerClaimReason.UnsupportedBody, Model = [] };
+        Func<Task> export = () => NUnitExporter.ExportAsync(fixture.ProjectPath, fixture.Evidence, fixture.Claim.ClaimId,
+            fixture.OutputPath, null, RegressionTestFramework.NUnit, TestContext.CurrentContext.CancellationToken, propertyTest: true);
+        Assert.That(Assert.ThrowsAsync<InvalidOperationException>(export)!.Message, Does.Contain("parameter attributes"));
+        Assert.That(Directory.Exists(fixture.OutputPath), Is.False);
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
     public async Task TransitiveDependencyCannotShadowTestFrameworkTypes(bool package)
     {
         using var fixture = new ExportFixture();

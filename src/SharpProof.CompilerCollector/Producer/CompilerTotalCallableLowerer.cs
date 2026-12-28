@@ -4,12 +4,12 @@ namespace SharpProof.CompilerCollector;
 // preserved and does not suppress exact typed candidate evidence.
 internal static class CompilerTotalCallableLowerer
 {
-    internal static Dictionary<SyntaxTree, string> BuildDocumentMap(CSharpCompilation compilation,
+    internal static Dictionary<SyntaxTree, string> BuildDocumentMap(Compilation compilation,
         ImmutableArray<CompilerSyntaxTreeSnapshot> capturedTrees)
     {
         compilation = RepositoryParameterGuard.NotNull(compilation, nameof(compilation));
         RepositoryParameterGuard.ThrowIfMissing(capturedTrees.IsDefault, nameof(capturedTrees));
-        var trees = compilation.SyntaxTrees;
+        var trees = compilation.SyntaxTrees.ToImmutableArray();
         var documents = new Dictionary<SyntaxTree, string>(trees.Length);
         for (var ordinal = 0; ordinal < trees.Length; ordinal++)
         {
@@ -19,7 +19,7 @@ internal static class CompilerTotalCallableLowerer
         return documents;
     }
 
-    internal static CompilerTotalEntryPreparation? PrepareEntry(CSharpCompilation compilation,
+    internal static CompilerTotalEntryPreparation? PrepareEntry(Compilation compilation,
         ManifestCallableTarget target, ImmutableArray<CompilerSyntaxTreeSnapshot> capturedTrees, CancellationToken cancellationToken,
         Dictionary<SyntaxTree, string>? documents = null)
     {
@@ -27,7 +27,7 @@ internal static class CompilerTotalCallableLowerer
         compilation = RepositoryParameterGuard.NotNull(compilation, nameof(compilation));
         target = RepositoryParameterGuard.NotNull(target, nameof(target));
         RepositoryParameterGuard.ThrowIfMissing(capturedTrees.IsDefault, nameof(capturedTrees));
-        if (target.Declaration is not MethodDeclarationSyntax || target.SemanticModel == null ||
+        if (target.Declaration is not MethodDeclarationSyntax and not { Language: LanguageNames.VisualBasic } || target.SemanticModel == null ||
             target.Method.Parameters.Length > CompilerArtifactLimits.MaximumInstructions)
         { return null; }
         RequireCapturedTrees(compilation, capturedTrees);
@@ -68,7 +68,7 @@ internal static class CompilerTotalCallableLowerer
         { HasReceiver = context.Receiver != null };
     }
 
-    internal static CompilerTotalCallablePreparation? Prepare(CSharpCompilation compilation,
+    internal static CompilerTotalCallablePreparation? Prepare(Compilation compilation,
         ManifestCallableTarget target, ImmutableArray<CompilerSyntaxTreeSnapshot> capturedTrees,
         ImmutableArray<CompilerReferenceSnapshot>? capturedReferences, CompilerSpecificationPackConfiguration specificationPackAuthority,
         CancellationToken cancellationToken, Action<WorkerDiagnosticContext>? reportDiagnostic = null,
@@ -80,7 +80,9 @@ internal static class CompilerTotalCallableLowerer
         target = RepositoryParameterGuard.NotNull(target, nameof(target));
         RepositoryParameterGuard.ThrowIfMissing(capturedTrees.IsDefault, nameof(capturedTrees));
         RepositoryParameterGuard.ThrowIfMissing(capturedReferences is { IsDefault: true }, nameof(capturedReferences));
-        if (!SourceBodyGraphs.IsBodyDeclaration(target.Declaration) || target.SemanticModel == null ||
+        if (!(SourceBodyGraphs.IsBodyDeclaration(target.Declaration) ||
+              target.Declaration?.Language == LanguageNames.VisualBasic && target.IsVerifierSupported &&
+              target.SemanticModel?.GetOperation(target.Declaration, cancellationToken) is IBlockOperation) || target.SemanticModel == null ||
             target.Method.Parameters.Length > CompilerArtifactLimits.MaximumInstructions)
         { return null; }
         var declaration = target.Declaration!;
@@ -298,7 +300,7 @@ internal static class CompilerTotalCallableLowerer
     // A body over locals, parameters and constants alone: no field, element,
     // property, object, call or exception object. Contract clauses are
     // bound separately and not executed.
-    private static bool IsMemoryFree(IOperation body, CSharpCompilation compilation)
+    private static bool IsMemoryFree(IOperation body, Compilation compilation)
     {
         var contract = ContractApiIdentityResolver.ForCompilation(compilation).Contract;
         var pending = new Stack<IOperation>();
@@ -326,9 +328,9 @@ internal static class CompilerTotalCallableLowerer
 
     // Captured snapshots are indexed by compilation tree ordinal; a mismatch
     // is a caller contract violation, not an admission decision.
-    private static void RequireCapturedTrees(CSharpCompilation compilation, ImmutableArray<CompilerSyntaxTreeSnapshot> capturedTrees)
+    private static void RequireCapturedTrees(Compilation compilation, ImmutableArray<CompilerSyntaxTreeSnapshot> capturedTrees)
     {
-        if (capturedTrees.Length != compilation.SyntaxTrees.Length)
+        if (capturedTrees.Length != compilation.SyntaxTrees.Count())
         {
             throw new ArgumentException(
                 "Captured source snapshots must match the compilation syntax trees.",
@@ -463,7 +465,7 @@ internal static class CompilerTotalCallableLowerer
             })];
     }
 
-    private static FrontendProgramLoweringResult LowerBody(CSharpCompilation compilation,
+    private static FrontendProgramLoweringResult LowerBody(Compilation compilation,
         ControlFlowGraph graph, TotalLoweringContext context, ImmutableArray<CompilerReferenceSnapshot>? capturedReferences,
         CompilerSpecificationPackConfiguration specificationPackAuthority, CancellationToken cancellationToken,
         Func<INamedTypeSymbol, bool>? initializationFree = null, bool enableMetadataRequires = false, bool opaqueCalls = false,
@@ -511,7 +513,7 @@ internal static class CompilerTotalCallableLowerer
         };
     }
 
-    internal static bool HasNoEffectEntryInitialization(CSharpCompilation compilation, INamedTypeSymbol type,
+    internal static bool HasNoEffectEntryInitialization(Compilation compilation, INamedTypeSymbol type,
         CancellationToken cancellationToken)
     {
         compilation = RepositoryParameterGuard.NotNull(compilation, nameof(compilation));
@@ -687,7 +689,7 @@ internal static class CompilerTotalCallableLowerer
                 operation.ConstantValue.Value == null && (operation.Type == null || operation.Type.IsReferenceType);
         }
     }
-    private static ImmutableArray<CompilerTotalExceptionConstraint> ExceptionConstraints(CSharpCompilation compilation,
+    private static ImmutableArray<CompilerTotalExceptionConstraint> ExceptionConstraints(Compilation compilation,
         ManifestCallableTarget target, CancellationToken cancellationToken)
     {
         // Async void delivers faults through the ambient context, whose
@@ -710,7 +712,9 @@ internal static class CompilerTotalCallableLowerer
                 { continue; }
                 if (evidence.ContractKind is WorkerEffectContractKind.DoesNotThrow or WorkerEffectContractKind.AllowedExceptions)
                 {
-                    initializationSafe ??= new ExceptionEntryInitialization(compilation, cancellationToken).NoFault(target.Method.ContainingType);
+                    initializationSafe ??= compilation is CSharpCompilation csharp
+                        ? new ExceptionEntryInitialization(csharp, cancellationToken).NoFault(target.Method.ContainingType)
+                        : HasNoEffectEntryInitialization(compilation, target.Method.ContainingType, cancellationToken);
                     if (initializationSafe != true)
                     { continue; }
                 }
@@ -732,7 +736,7 @@ internal static class CompilerTotalCallableLowerer
             evidence.Kind, evidence.Minimum, evidence.Maximum, evidence.ConstructorSignature, evidence.ValueBlob);
     }
 
-    private static bool PrepareMetadataRequires(CSharpCompilation compilation, TotalLoweringContext frame,
+    private static bool PrepareMetadataRequires(Compilation compilation, TotalLoweringContext frame,
         TotalIlBody body, CancellationToken cancellationToken)
     {
         var binding = new TotalContractBinder(compilation, frame.Factory).BindTotalMetadataRequires(frame, cancellationToken);
@@ -772,7 +776,7 @@ internal static class CompilerTotalCallableLowerer
     // and the Requires its project exported for the exact image bound here.
     // Either all of them are recorded at a call or none is, so a call is never
     // counted as checked while one of its clauses is not.
-    private static bool PrepareMetadataCallee(CSharpCompilation compilation, CompilerTotalIlBodyProvider images,
+    private static bool PrepareMetadataCallee(Compilation compilation, CompilerTotalIlBodyProvider images,
         TotalLoweringContext frame, CompilerContractExports contractExports, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();

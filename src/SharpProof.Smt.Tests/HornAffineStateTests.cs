@@ -6,8 +6,9 @@ namespace SharpProof.Smt.Test;
 [TestFixture]
 public sealed class HornAffineStateTests
 {
-    [Test]
-    public async Task TwoStateCounterPreservesItsDoubledAffineRelation()
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task TwoStateCounterPreservesItsDoubledAffineRelation(bool widenedGuard)
     {
         var factory = new IrFactory();
         var first = factory.CreateVariable("first", factory.IntegerType);
@@ -19,8 +20,11 @@ public sealed class HornAffineStateTests
         var atom = factory.PureOpaque(relation, null, x, y);
         var initialX = factory.Binary(IrBinaryOperator.Equal, x, factory.Integer(0));
         var initialY = factory.Binary(IrBinaryOperator.Equal, y, factory.Integer(0));
-        var guard = factory.Binary(IrBinaryOperator.LessThan, x, factory.Integer(3));
         var nextX = factory.Binary(IrBinaryOperator.Add, x, factory.Integer(1));
+        var wide = factory.GetOrCreateIntegerType(64, true);
+        var guard = widenedGuard
+            ? factory.Binary(IrBinaryOperator.LessThan, factory.Cast(wide, nextX), factory.IntegerBits(wide, 4))
+            : factory.Binary(IrBinaryOperator.LessThan, x, factory.Integer(3));
         var nextY = factory.Binary(IrBinaryOperator.Add, y, factory.Integer(2));
         var safety = factory.Binary(IrBinaryOperator.Equal, y,
             factory.Binary(IrBinaryOperator.Multiply, x, factory.Integer(2)));

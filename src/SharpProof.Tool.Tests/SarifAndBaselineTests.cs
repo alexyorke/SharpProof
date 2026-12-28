@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text.Json;
 using NUnit.Framework;
 using SharpProof.Tool;
+using SharpProof.CompilerArtifact;
 using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Tool.Tests;
@@ -10,6 +11,74 @@ namespace SharpProof.Tool.Tests;
 [TestFixture]
 public sealed class SarifAndBaselineTests
 {
+    [Test]
+    public void AuditRequiresCompleteEvidenceForChangedMethodsAndInvalidatedInputs()
+    {
+        var cancellation = TestContext.CurrentContext.CancellationToken;
+        var response = CreateResponse("C.cs", [("claim", WorkerClaimOutcome.Proven, WorkerClaimReason.None, [])]);
+        var method = response.Manifest.Callables.Single().CallableId;
+        var source = new CompilerReachableSourceArtifact
+        {
+            CollectionComplete = true,
+            Roots = [new() { CallableId = method, BodyId = "1" }],
+            Bodies = [new() { BodyId = "1", MethodIdentity = method, CallsComplete = true, SourceSha256 = "before" }]
+        };
+        var artifact = new CompilerManifestArtifact { ReachableSource = source };
+        var baseline = new EvidenceSet(response, new(), artifact);
+        Assert.That(VerificationAudit.Compare(baseline, baseline, cancellation), Is.Empty);
+        var changed = artifact with
+        {
+            ReachableSource = source with { Bodies = [source.Bodies[0] with { SourceSha256 = "after" }] }
+        };
+        var verified = VerificationAudit.Compare(baseline, new(response, new(), changed), cancellation);
+        Assert.That(verified.Single().Kind, Is.EqualTo("Changed method verified"));
+        var trusted = response with
+        {
+            ClaimResults = [response.ClaimResults[0] with
+            {
+                Assumptions = [new() { Id = "assume", Kind = WorkerAssumptionKind.UserAssume, Used = true }]
+            }]
+        };
+        var incomplete = VerificationAudit.Compare(baseline, new(trusted, new(), changed), cancellation);
+        Assert.That(incomplete.Where(change => change.IsRegression).Select(change => change.Identity),
+            Is.EquivalentTo(new[] { "claim", method }));
+        var upgraded = CreateResponse("C.cs", [("claim", WorkerClaimOutcome.Proven, WorkerClaimReason.None, [])], "2.0.0");
+        Assert.That(VerificationAudit.Compare(baseline, new(upgraded, new(), artifact), cancellation)
+            .Any(change => change.Kind == "Changed method verified"), Is.True);
+        Assert.That(VerificationAudit.ChangedRoots(source, source with { Roots = [] }, cancellation), Is.Null);
+    }
+
+    [Test]
+    public void AuditTracksChangedDependenciesAcrossLineShiftsAndCycles()
+    {
+        var baseline = new CompilerReachableSourceArtifact
+        {
+            CollectionComplete = true,
+            Roots = [new() { CallableId = "A", BodyId = "1" }, new() { CallableId = "C", BodyId = "3" }],
+            Bodies =
+            [
+                new() { MethodIdentity = "A", BodyId = "1", SourceSha256 = "a", CallsComplete = true, Callees = ["2"] },
+                new() { MethodIdentity = "B", BodyId = "2", SourceSha256 = "b", CallsComplete = true, Callees = ["1"] },
+                new() { MethodIdentity = "C", BodyId = "3", SourceSha256 = "c", CallsComplete = true }
+            ]
+        };
+        var moved = baseline with
+        {
+            Roots = [new() { CallableId = "A", BodyId = "4" }, new() { CallableId = "C", BodyId = "6" }],
+            Bodies =
+            [
+                baseline.Bodies[0] with { BodyId = "4", Callees = ["5"] },
+                baseline.Bodies[1] with { BodyId = "5", Callees = ["4"] },
+                baseline.Bodies[2] with { BodyId = "6" }
+            ]
+        };
+        var cancellation = TestContext.CurrentContext.CancellationToken;
+        Assert.That(VerificationAudit.ChangedRoots(baseline, moved, cancellation), Is.Empty);
+        var changed = moved with { Bodies = moved.Bodies.SetItem(1, moved.Bodies[1] with { SourceSha256 = "updated" }) };
+        Assert.That(VerificationAudit.ChangedRoots(baseline, changed, cancellation)!.Single(), Is.EqualTo("A"));
+        Assert.That(VerificationAudit.ChangedRoots(null, changed, cancellation), Is.Null);
+    }
+
     [Test]
     public async Task SarifExporterProducesValidSarif210WithRulesLocationsAndCounterexamples()
     {

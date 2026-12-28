@@ -37,13 +37,14 @@ internal sealed partial class ClaimManifestBuilder
             foreach (var node in nodes)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (!calls.Unspelled && !MayCallPrecondition(node, calls))
+                var visualBasic = tree.Options.Language == LanguageNames.VisualBasic;
+                if (visualBasic ? !SharpProof.Compiler.Semantics.VisualBasicBinding.IsOperationRoot(node) : !calls.Unspelled && !MayCallPrecondition(node, calls))
                 { continue; }
                 model ??= SharpProof.Frontend.Host.CompilationModelProvider.GetSemanticModel(_compilation, tree);
                 bound.Add(node);
                 if (model.GetOperation(node, cancellationToken) is not { } operation)
                 { continue; }
-                if (!calls.Unspelled)
+                if (!visualBasic && !calls.Unspelled)
                 {
                     if (CallsPrecondition(operation, calls, preconditions))
                     { Record(model, operation); }
@@ -57,7 +58,7 @@ internal sealed partial class ClaimManifestBuilder
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     if (CallsPrecondition(child, calls, preconditions) ||
-                        UnspelledCallees(child, model).Any(callee => Has(callee, calls, preconditions)))
+                        !visualBasic && UnspelledCallees(child, model).Any(callee => Has(callee, calls, preconditions)))
                     { Record(model, child); }
                 }
             }
@@ -237,10 +238,13 @@ internal sealed partial class ClaimManifestBuilder
     // would renumber their siblings.
     private bool IsCallRoot(IMethodSymbol method)
     {
+        var seed = CreateSeed(method);
         return method.MethodKind is MethodKind.Ordinary or MethodKind.Constructor or MethodKind.ExplicitInterfaceImplementation &&
-            CreateSeed(method).Declaration is MethodDeclarationSyntax or ConstructorDeclarationSyntax &&
-            CreateSeed(method).Declaration is BaseMethodDeclarationSyntax { } declaration &&
-            (declaration.Body != null || declaration.ExpressionBody != null) &&
+            seed.Declaration is { } declaration &&
+            (declaration is MethodDeclarationSyntax or ConstructorDeclarationSyntax &&
+             declaration is BaseMethodDeclarationSyntax member && (member.Body != null || member.ExpressionBody != null) ||
+             declaration.Language == LanguageNames.VisualBasic && method.MethodKind == MethodKind.Ordinary &&
+             seed.Model?.GetOperation(declaration, cancellationToken) is IBlockOperation) &&
             CallableSubset.IsSupported(method, declaration, allowAsync: true, allowRefLikeInputs: true) &&
             !ContractForSymbolMatcher.IsCompanionType(_contractSources.Companions, method.ContainingType);
     }

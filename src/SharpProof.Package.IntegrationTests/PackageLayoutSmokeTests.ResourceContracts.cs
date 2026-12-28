@@ -468,8 +468,8 @@ public sealed partial class PackageLayoutSmokeTests
         var inner = dependent ? "i" : "n";
         var metric = kind == 2 ? "AllocatedElements" : "LoopBodyEntries";
         var body = kind == 2 ? "var a=new int[n];" : "for(int i=0;i<n;i++) { for(int j=0;j<" + inner + ";j++) {} }";
-        var expectedLower = kind == 0 ? "Omega(n^2)" : "Omega(n)";
-        var expectedTight = kind == 0 ? "Theta(n^2)" : "Theta(n)";
+        var expectedLower = kind == 2 ? "Omega(n)" : "Omega(n^2)";
+        var expectedTight = kind == 2 ? "Theta(n)" : "Theta(n^2)";
         workspace.WriteAnalyzerConsumer(feed.Version, PackagedProductFeed.MainPackageId, "using SharpProof.Attributes; public static class Subject { " +
             "[ResourceUpperBound(ResourceMetric." + metric + ",long.MaxValue)] public static void Target(int n) { " + body + " } }", "all", []);
         _ = await BuildOkAsync(RestoreConsumerAsync(workspace, feed));
@@ -481,13 +481,7 @@ public sealed partial class PackageLayoutSmokeTests
         var lower = claim.GetProperty("resourceBound").GetProperty("asymptotic").GetProperty("lower");
         JsonAssert.Equal(lower, "model", SharpProof.Worker.Protocol.WorkerResourceModels.NormalDomain);
         JsonAssert.Equal(lower, "lowerBound", expectedLower);
-        if (dependent)
-        {
-            Assert.That(lower.GetProperty("tightBound").ValueKind, Is.EqualTo(JsonValueKind.Null));
-            JsonAssert.Equal(lower, "tightUnknownReason", "ResourceTightnessUnproved");
-        }
-        else
-        { JsonAssert.Equal(lower, "tightBound", expectedTight); }
+        JsonAssert.Equal(lower, "tightBound", expectedTight);
         using var sarif = JsonDocument.Parse(await File.ReadAllTextAsync(workspace.SarifPath, TestContext.CurrentContext.CancellationToken));
         var row = sarif.RootElement.GetProperty("runs")[0].GetProperty("results").EnumerateArray()
             .Single(item => item.GetProperty("ruleId").GetString() == "SharpProof.Proven");
@@ -525,7 +519,7 @@ public sealed partial class PackageLayoutSmokeTests
             "for(int i=0;i<n;i++) { for(int j=0;j<n;j++) {} }";
         if (kind == 2)
         { body = "for(int i=0;i<text.Length;i++) {}"; }
-        var parameters = kind == 2 ? "string text" : "int n,int m";
+        var parameters = kind == 2 ? "[NonNull] string text" : "int n,int m";
         var bound = kind == 2 ? "0," + JsonSerializer.Serialize("text.Length") + ",1" : "long.MaxValue";
         workspace.WriteAnalyzerConsumer(feed.Version, PackagedProductFeed.MainPackageId, "using SharpProof.Attributes; public static class Subject { [ResourceUpperBound(ResourceMetric.LoopBodyEntries," + bound +
             ")] public static void Target(" + parameters + ") { " + body + " } }", "all", []);
@@ -822,7 +816,7 @@ public sealed partial class PackageLayoutSmokeTests
         var upper = allocationKind switch { 27 => 88, 28 => 144, 29 => 152, 24 => 88, 25 => 120, 26 => 32, 21 or 22 => 64, 23 => 24, 19 => 32, 20 => 24, 17 => 24, 18 => 40, 15 => 32, 16 => 48, 13 => 32, 14 => 64, 11 => 56, 12 => 32, 9 => 0, 10 => 32, 7 => 32, 8 => 40, 1 or 4 or 5 => 64, 6 => 88, 2 => 72, 3 => 32, _ => 120 };
         var boundLimit = violates ? allocationKind switch { 27 => 87, 28 => 143, 29 => 151, 24 => 87, 25 => 119, 26 => 31, 21 or 22 => 63, 23 => 23, 19 => 31, 20 => 23, 17 => 23, 18 => 39, 15 => 31, 16 => 47, 13 => 31, 14 => 63, 11 => 55, 12 => 31, 7 or 10 => 31, 8 => 39, 1 or 4 => 50, 5 => 63, 6 => 87, 2 => 48, 3 => 31, _ => 80 } : upper;
         var body = allocationKind switch { 30 => "int[] captured=new int[1]; return () => captured.Length;", 27 => "return () => n;", 28 => "var root=new ClosureBox(); return ClosureFactory.Make(root);", 29 => "var root=new ClosureBox(); return ClosureFactory.Share(root,root);", 24 => "var root=new Callback(); return new System.Action(root.Work);", 25 => "var root=new Callback(); root.Child=new int[1]; return new System.Action(root.Work);", 26 => "var dead=new int[1]; var root=new Callback(); return new System.Action(root.Work);", 21 => "return new System.Action(Callbacks.Run);", 22 => "object first=new System.Action(Callbacks.Run); object second=new System.Action(Callbacks.Run); if(first==second) return null; return second;", 23 => "return (object)long.MaxValue;", 19 or 20 => "var root=new Node(); return new int[root.Count];", 17 => "var root=new Node(); return root.Child;", 18 => "var root=new Node(); root.Count=3; return new int[root.Count];", 15 => "return new string('x',3);", 16 => "object first=new string('x',1); object second=new string('x',1); if(first==second) return null; return null;", 13 => "var root=new Node(); root.Child=new int[1]; return root.Child;", 14 => "var root=new Node(); root.Child=new int[1]; var saved=root.Child; root.Child=new int[3]; return saved;", 11 => "var root=new Node(); root.Child=new int[1]; return root;", 12 => "var root=new Node(); root.Child=new int[1]; root.Child=new int[3]; return root;", 9 or 10 => "var size=1; return new int[size];", 7 or 8 => "var dead=new int[1]; return new int[3];", 1 or 4 => "var item=new Cell();", 2 => "object last=null; for(int i=0;i<3;i++) { last=i; } return last;", 3 => "var value=new string('x', 3);", 5 => "return new System.Action(Callbacks.Run);", 6 => "return () => n;", _ => "for(int i=0;i<3;i++) { var a=new int[3]; }" };
-        var declarations = allocationKind switch { 28 or 29 => "public class ClosureBox { public int[] Child=new int[1]; public int Read() => Child.Length; } public static class ClosureFactory { public static System.Func<int> Make(ClosureBox value) => () => value.Read(); public static System.Func<int> Share(ClosureBox first,ClosureBox second) => () => first.Read()+second.Read(); }", 24 or 25 or 26 => "public class Callback { public int[] Child; public void Work() {} }", 19 or 20 => "public class Node { public int Count; public Node() { if(Count==0) Count=2; } }", 18 => "public class Node { public int Count; }", 11 or 12 or 13 or 14 or 17 => "public class Node { public int[] Child; }", 1 => "public class Cell { public Cell() { var data=new int[3]; } }", 4 => "public class Cell { public int[] data=new int[3]; }", 5 or 21 or 22 => "public static class Callbacks { public static void Run() {} }", _ => string.Empty };
+        var declarations = allocationKind switch { 28 or 29 => "public class ClosureBox { public readonly int[] Child=new int[1]; public int Read() => Child.Length; } public static class ClosureFactory { public static System.Func<int> Make(ClosureBox value) => () => value.Read(); public static System.Func<int> Share(ClosureBox first,ClosureBox second) => () => first.Read()+second.Read(); }", 24 or 25 or 26 => "public class Callback { public int[] Child; public void Work() {} }", 19 or 20 => "public class Node { public int Count; public Node() { if(Count==0) Count=2; } }", 18 => "public class Node { public int Count; }", 11 or 12 or 13 or 14 or 17 => "public class Node { public int[] Child; }", 1 => "public class Cell { public Cell() { var data=new int[3]; } }", 4 => "public class Cell { public int[] data=new int[3]; }", 5 or 21 or 22 => "public static class Callbacks { public static void Run() {} }", _ => string.Empty };
         var expected = violates ? "Refuted" : "Proven";
         var parameters = allocationKind is 6 or 27 ? "int n" : string.Empty;
         var returnType = allocationKind switch { 2 or 15 or 16 or 21 or 22 or 23 or 24 or 25 or 26 => "object", 11 or 12 => "Node", 7 or 8 or 9 or 10 or 13 or 14 or 17 or 18 or 19 or 20 => "int[]", 5 => "System.Action", 6 or 27 or 28 or 29 or 30 => "System.Func<int>", _ => "void" };

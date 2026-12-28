@@ -255,6 +255,102 @@
   <data name="SP0064_Description" xml:space="preserve">
     <value>Hlásí tvrzení o ověření, které místní model navrhl z dokumentace parametru a člověk ho dosud nepřijal ani neodmítl, nebo které model nedokázal načíst jako tvrzení. Kontrolují se pouze přijatá tvrzení.</value>
   </data>
+  <data name="SP0080_Title" xml:space="preserve">
+    <value>Každý případ musí být uveden výslovně</value>
+  </data>
+  <data name="SP0080_Description" xml:space="preserve">
+    <value>Odvozené třídy označte jako sealed nebo closed a výslovně zpracujte každý případ unie či hierarchie.</value>
+  </data>
+  <data name="SP0079_Title" xml:space="preserve">
+    <value>Desetinné měřítko vyžaduje ověření</value>
+  </data>
+  <data name="SP0079_Description" xml:space="preserve">
+    <value>Ověřte přesné měřítko a mez koeficientu.</value>
+  </data>
+  <data name="SP0078_Title" xml:space="preserve">
+    <value>Vlastnictví a vazba na vlákno vyžadují ověření</value>
+  </data>
+  <data name="SP0078_Description" xml:space="preserve">
+    <value>Zkontrolujte úniky místních hodnot, výhradní vlastnictví a přístup vláken.</value>
+  </data>
+  <data name="SP0077_Title" xml:space="preserve">
+    <value>Operace DbContext vyžadují výhradní přístup</value>
+  </data>
+  <data name="SP0077_Description" xml:space="preserve">
+    <value>Před dalším použitím kontextu vyčkejte na dokončení operací.</value>
+  </data>
+  <data name="SP0076_Title" xml:space="preserve">
+    <value>Hodnoty sjednocení vyžadují ověření inicializace</value>
+  </data>
+  <data name="SP0076_Description" xml:space="preserve">
+    <value>Zkontrolujte prázdná sjednocení a zabalení hodnotových typů.</value>
+  </data>
+  <data name="SP0075_Title" xml:space="preserve">
+    <value>Přepínače výčtů vyžadují explicitní případy</value>
+  </data>
+  <data name="SP0075_Description" xml:space="preserve">
+    <value>Ošetřete každou deklarovanou hodnotu výčtu bez zástupného vzoru.</value>
+  </data>
+  <data name="SP0074_Title" xml:space="preserve">
+    <value>Sdílený přístup vyžaduje synchronizaci</value>
+  </data>
+  <data name="SP0074_Description" xml:space="preserve">
+    <value>Zkontrolujte konfliktní přístupy ze souběžných volání.</value>
+  </data>
+  <data name="SP0073_Title" xml:space="preserve">
+    <value>Index pole je mimo rozsah</value>
+  </data>
+  <data name="SP0073_Description" xml:space="preserve">
+    <value>Index leží mimo meze přiděleného pole.</value>
+  </data>
+  <data name="SP0072_Title" xml:space="preserve">
+    <value>Řazení vyžaduje vyloučení NaN</value>
+  </data>
+  <data name="SP0072_Description" xml:space="preserve">
+    <value>Před porovnáním ověřte, že operandy nemohou být NaN.</value>
+  </data>
+  <data name="SP0071_Title" xml:space="preserve">
+    <value>Blokující čekání vyžaduje důkaz</value>
+  </data>
+  <data name="SP0071_Description" xml:space="preserve">
+    <value>Ověřte, že se úloha může dokončit bez blokovaného vlákna.</value>
+  </data>
+  <data name="SP0070_Title" xml:space="preserve">
+    <value>Výsledek vyžaduje kontrolu úspěchu</value>
+  </data>
+  <data name="SP0070_Description" xml:space="preserve">
+    <value>Zpracujte každý výsledek a před načtením hodnoty ověřte úspěch.</value>
+  </data>
+  <data name="SP0069_Title" xml:space="preserve">
+    <value>Vlastnictví prostředku vyžaduje důkaz</value>
+  </data>
+  <data name="SP0069_Description" xml:space="preserve">
+    <value>Ověřte uvolnění nebo předání prostředku a platnost odkazů.</value>
+  </data>
+  <data name="SP0068_Title" xml:space="preserve">
+    <value>Použití ValueTask vyžaduje důkaz</value>
+  </data>
+  <data name="SP0068_Description" xml:space="preserve">
+    <value>Ověřte jednorázové použití a dokončení před čtením výsledku.</value>
+  </data>
+  <data name="SP0066_Description" xml:space="preserve">
+    <value>V katalogu rozhraní API chybí popis této metody.</value>
+  </data>
+  <data name="SP0067_Description" xml:space="preserve">
+    <value>Ověřte vyhodnocení operandů, hodnoty Nothing a převody typů.</value>
+  </data>
+  <data name="SP0067_Title" xml:space="preserve">
+    <value>Výraz jazyka Visual Basic vyžaduje kontrolu bezpečnosti</value>
+  </data>
+  <data name="SP0066_Title" xml:space="preserve">
+    <value>Externí volání vyžaduje ověřený souhrn</value>
+  </data>
+  <data name="SP0065_Title" xml:space="preserve">
+    <value>Vyžaduje se hodnota různá od null</value>
+  </data>
+  <data name="SP0065_Description" xml:space="preserve">
+    <value>Přísné ověřování vyžaduje důkaz, že hodnota nemůže být null.</value>
+  </data>
   <data name="Intrinsic_NestedOld" xml:space="preserve">
     <value>Contract.{0} nemůže být vnořeno uvnitř Contract.Old</value>
   </data>

@@ -1,4 +1,6 @@
+using System.Reflection;
 using System.Reflection.Metadata;
+using System.Reflection.Metadata.Ecma335;
 
 namespace SharpProof.Frontend;
 
@@ -33,9 +35,9 @@ internal sealed class ContractApiShapeValidator
         if (contract is not
             {
                 TypeKind: TypeKind.Class,
-                IsStatic: true,
                 Arity: 0
             } ||
+            !IsStaticContract(contract) ||
             !HasConditionalSymbol(contract) ||
             !HasSingleClause(contract, ContractApiMetadata.RequiresMethodName) ||
             !HasSingleClause(contract, ContractApiMetadata.EnsuresMethodName) ||
@@ -60,6 +62,21 @@ internal sealed class ContractApiShapeValidator
         return result is { } resultMethod && old is { } oldMethod
             ? (resultMethod, oldMethod, valueAtReturn)
             : null;
+    }
+
+    private bool IsStaticContract(INamedTypeSymbol contract)
+    {
+        contract = RepositoryParameterGuard.NotNull(contract, nameof(contract));
+        if (contract.IsStatic)
+        { return true; }
+        // VB imports C# static classes as NotInheritable. Verify both CLR
+        // flags against the same authenticated module used for the clauses.
+        if (contract.Language != LanguageNames.VisualBasic || _contractMetadata is not { } reader ||
+            MetadataTokens.Handle(contract.MetadataToken).Kind != HandleKind.TypeDefinition)
+        { return false; }
+        var handle = (TypeDefinitionHandle)MetadataTokens.Handle(contract.MetadataToken);
+        const TypeAttributes required = TypeAttributes.Abstract | TypeAttributes.Sealed;
+        return (reader.GetTypeDefinition(handle).Attributes & required) == required;
     }
 
     private bool HasSingleClause(

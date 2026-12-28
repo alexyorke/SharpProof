@@ -603,8 +603,7 @@ public sealed partial class PackageLayoutSmokeTests
                 extern alias probealias;
                 public static class HandwrittenProbe {
                     public static string AliasAssemblyName() =>
-                        typeof(probealias::NUnit.Framework.Assert)
-                            .Assembly.GetName().Name!;
+                        nameof(probealias::NUnit.Framework.Assert);
 
                 #if SHARPPROOF_PROBE_GENERATED
                     public static int GeneratedIdentity(int value) =>
