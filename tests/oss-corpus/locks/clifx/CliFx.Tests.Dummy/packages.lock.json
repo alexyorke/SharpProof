@@ -1,0 +1,16 @@
+{
+  "version": 2,
+  "dependencies": {
+    "net11.0": {
+      "CSharpier.MsBuild": {
+        "type": "Direct",
+        "requested": "[1.4.2, )",
+        "resolved": "1.4.2",
+        "contentHash": "2n5/7QsmXSebzI11+cFZmT0WQUNUNegbwUOQIeqVNm47NcdBpVcFV+vJrXweICQhtSSSGFU89zzNGkji7TVDhw=="
+      },
+      "clifx": {
+        "type": "Project"
+      }
+    }
+  }
+}

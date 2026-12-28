@@ -1,8 +1,13 @@
 is_global = true
 # IDE0005 cannot run during command-line builds unless every project emits an
 # XML documentation file. Use its compiler-native counterpart so unused imports
-# are still reported without changing package contents.
+# are still reported without changing package contents. Suppress all diagnostic
+# IDs registered by CSharpRemoveUnnecessaryImportsDiagnosticAnalyzer so Roslyn
+# skips running the analyzer during builds.
 dotnet_diagnostic.IDE0005.severity = none
+dotnet_diagnostic.IDE0005_gen.severity = none
+dotnet_diagnostic.RemoveUnnecessaryImportsFixable.severity = none
+dotnet_diagnostic.EnableGenerateDocumentationFile.severity = none
 dotnet_diagnostic.CS8019.severity = warning
 # Build-visible dead-code inventory. The diagnostic remains warning-level here
 # because reflection, MEF, analyzer registration, and serialization can be

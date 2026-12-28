@@ -1,0 +1,56 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net10.0": {
+      "dnlib": {
+        "type": "Transitive",
+        "resolved": "4.4.0",
+        "contentHash": "cKHI720q+zfEEvzklWVGt6B0TH3AibAyJbpUJl4U6KvTP13tycfnqJpkGHRZ/oQ45BTIoIxIwltHIJVDN+iCqQ=="
+      },
+      "sharpfuzz": {
+        "type": "Project",
+        "dependencies": {
+          "SharpFuzz.Common": "[2.2.0, )",
+          "dnlib": "[4.4.0, )"
+        }
+      },
+      "sharpfuzz.common": {
+        "type": "Project"
+      }
+    },
+    "net8.0": {
+      "dnlib": {
+        "type": "Transitive",
+        "resolved": "4.4.0",
+        "contentHash": "cKHI720q+zfEEvzklWVGt6B0TH3AibAyJbpUJl4U6KvTP13tycfnqJpkGHRZ/oQ45BTIoIxIwltHIJVDN+iCqQ=="
+      },
+      "sharpfuzz": {
+        "type": "Project",
+        "dependencies": {
+          "SharpFuzz.Common": "[2.2.0, )",
+          "dnlib": "[4.4.0, )"
+        }
+      },
+      "sharpfuzz.common": {
+        "type": "Project"
+      }
+    },
+    "net9.0": {
+      "dnlib": {
+        "type": "Transitive",
+        "resolved": "4.4.0",
+        "contentHash": "cKHI720q+zfEEvzklWVGt6B0TH3AibAyJbpUJl4U6KvTP13tycfnqJpkGHRZ/oQ45BTIoIxIwltHIJVDN+iCqQ=="
+      },
+      "sharpfuzz": {
+        "type": "Project",
+        "dependencies": {
+          "SharpFuzz.Common": "[2.2.0, )",
+          "dnlib": "[4.4.0, )"
+        }
+      },
+      "sharpfuzz.common": {
+        "type": "Project"
+      }
+    }
+  }
+}

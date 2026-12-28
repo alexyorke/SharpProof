@@ -144,8 +144,7 @@ internal static class NativeResourceNormalDomain
             { HavocKind: IrHavocKind.Variables, Origin: IrHavocOrigin.Approximation, Variables.Length: 1 } havoc ||
             block.Instructions[1] is not IrBranchInstruction { Condition: IrVariableTerm choice } branch ||
             choice.Variable != havoc.Variables[0] || choice.Type != ir.Factory.BooleanType ||
-            ir.Factory.GetOperationInfo(havoc.Operation).Description is not { } description ||
-            ir.Factory.GetString(description) != IrOpaqueCallSite.Describe(IrOpaqueCallEffects.Throws, "array:beyond-maximum-length"))
+            IrOperationSites.Describe(ir.Factory, havoc.Operation) != IrOpaqueCallSite.Describe(IrOpaqueCallEffects.Throws, IrOpaqueCallSite.BeyondMaximumArrayLength))
         { return null; }
         var failure = ir.GetBlock(branch.WhenTrue);
         if (failure.Instructions.Length != 1 || failure.Instructions[0] is not IrThrowInstruction

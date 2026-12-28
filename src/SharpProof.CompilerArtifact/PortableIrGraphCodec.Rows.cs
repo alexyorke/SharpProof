@@ -442,8 +442,8 @@ internal static partial class PortableIrGraphCodec
             }
             if (OptionalTerm(row.B) is { } stored)
             {
-                if (row.A == (int)IrWriteRegion.Element && row.C < 0 && row.Items.Length == 0)
-                { return builder.Write(block, Operation(row.Operation), IrWriteRegion.Element, stored); }
+                if ((IrWriteRegion)row.A is IrWriteRegion.Element or IrWriteRegion.Field && row.C < 0 && row.Items.Length == 0)
+                { return builder.Write(block, Operation(row.Operation), (IrWriteRegion)row.A, stored); }
                 return row.A == (int)IrWriteRegion.Element && row.Items.Length is 1 or 2 && OptionalTerm(row.C) is { } index
                     ? builder.ElementStore(block, Operation(row.Operation), stored, index, Term(row.Items[0]),
                         row.Items.Length == 2 ? Term(row.Items[1]) : null)

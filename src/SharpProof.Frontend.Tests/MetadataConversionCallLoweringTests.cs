@@ -1,4 +1,8 @@
 using System.Collections.Immutable;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.FlowAnalysis;
 using NUnit.Framework;
 using SharpProof.Ir;
 
@@ -10,6 +14,28 @@ namespace SharpProof.Frontend.Test;
 [TestFixture]
 public sealed class MetadataConversionCallLoweringTests
 {
+    [Test]
+    public void AnExternalStructConversionRunsOnlyOnThePresentBranch()
+    {
+        const string declaration = "public readonly struct Header { public static implicit operator string(Header value) => \"text\"; }";
+        var options = new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary);
+        var library = CSharpCompilation.Create("HeaderLibrary", [CSharpSyntaxTree.ParseText(declaration)], TestMetadataReferences.Platform, options);
+        using var image = new MemoryStream();
+        Assert.That(library.Emit(image).Success, Is.True);
+        var tree = CSharpSyntaxTree.ParseText("public static class C { public static string Target(Header? value) => value; }");
+        var compilation = CSharpCompilation.Create("Consumer", [tree],
+            TestMetadataReferences.Platform.Add(MetadataReference.CreateFromImage(image.ToArray())), options);
+        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var model = compilation.GetSemanticModel(tree);
+        var context = new TotalLoweringContext(new IrFactory(), model.GetDeclaredSymbol(syntax)!);
+        var lowered = RoslynProgramLowering.LowerCandidate(ControlFlowGraph.Create(syntax, model)!, context, static _ => true, null,
+            TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var calls = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().ToArray();
+        Assert.That(calls, Has.Length.EqualTo(1));
+        Assert.That(IrOpaqueCallSite.Effects(context.Factory, calls[0].Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+    }
+
     [TestCase("object Target(System.Xml.Linq.XElement e) { return e.Attribute(\"name\"); }", 2)]
     [TestCase("object Target(System.Xml.Linq.XElement e) { return e.Element(\"a\"); }", 2)]
     [TestCase("object Target(string s) { System.Xml.Linq.XName name = s; return name; }", 1)]
@@ -85,7 +111,7 @@ public sealed class MetadataConversionCallLoweringTests
     [Test]
     public void AnOperandTheModelCannotLowerLeavesTheConversionUnlowered()
     {
-        using var subject = TypedProgramSubject.Create("object Target(int x) { System.Xml.Linq.XName name = (x * 2m).ToString(); return name; }");
+        using var subject = TypedProgramSubject.Create("object Target(int x) { System.Xml.Linq.XName name = ((nint)x + 1).ToString(); return name; }");
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
         Assert.That(lowering.IsExact, Is.False);
         Assert.That(OpaqueMembers(subject, lowering).Where(static member => member.Contains("op_Implicit", StringComparison.Ordinal)), Is.Empty);
@@ -95,37 +121,33 @@ public sealed class MetadataConversionCallLoweringTests
     [Test]
     public void AnOperandTheModelCannotLowerLeavesAMetadataOperatorUnlowered()
     {
-        using var subject = TypedProgramSubject.Create("bool Target(System.Xml.Linq.XName name, int x) { return name == (x * 2m).ToString(); }");
+        using var subject = TypedProgramSubject.Create("bool Target(System.Xml.Linq.XName name, int x) { return name == ((nint)x + 1).ToString(); }");
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
         Assert.That(lowering.IsExact, Is.False);
         Assert.That(OpaqueMembers(subject, lowering).Where(static member => member.Contains("op_Equality", StringComparison.Ordinal)), Is.Empty);
     }
 
-    // A callee's conversion binds only as the lowering admits it: a retry that refuses the extension leaves the callee an
-    // unknown call, which is what it was before the conversion was lowered.
-    [TestCase(false, true)]
-    [TestCase(true, false)]
-    public void ACalleesConversionBindsUnlessTheRetryRefusesIt(bool refuse, bool bound)
+    // A callee holding the conversion is expanded.
+    [Test]
+    public void ACalleesConversionBinds()
     {
         const string member = "object Target(Box box, string s) { return box.Run(s); }";
         const string types = "public sealed class Box { public object Run(string s) { System.Xml.Linq.XName name = s; return name; } }";
         using var subject = TypedProgramSubject.Create(member, types);
         var session = TotalSourceCallSession.CreatePrepared(subject.Compilation, static _ => true, null,
-            TestContext.CurrentContext.CancellationToken, opaqueCalls: true,
-            refuseCalleeExtensions: refuse ? CalleeExtension.All : CalleeExtension.None);
+            TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
         var lowered = new RoslynTotalProgramLowerer(subject.Context, TestContext.CurrentContext.CancellationToken, session)
             .Lower(subject.Graph);
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
-        Assert.That((session.BoundExtensions & CalleeExtension.MetadataConversion) != CalleeExtension.None, Is.EqualTo(bound));
     }
 
-    // The body being verified always admits it, whatever the retry refuses.
+    // The body being verified admits it as one unknown call.
     [Test]
-    public void TheVerifiedBodyAdmitsAConversionWhateverTheRetryRefuses()
+    public void TheVerifiedBodyAdmitsAConversion()
     {
         using var subject = TypedProgramSubject.Create("object Target(string s) { System.Xml.Linq.XName name = s; return name; }");
         var session = TotalSourceCallSession.CreatePrepared(subject.Compilation, static _ => true, null,
-            TestContext.CurrentContext.CancellationToken, opaqueCalls: true, refuseCalleeExtensions: CalleeExtension.All);
+            TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
         var lowered = new RoslynTotalProgramLowerer(subject.Context, TestContext.CurrentContext.CancellationToken, session)
             .Lower(subject.Graph);
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());

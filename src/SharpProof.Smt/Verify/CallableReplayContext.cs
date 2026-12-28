@@ -50,11 +50,13 @@ internal sealed class CallableReplayContext(
     internal Func<IrCallInstruction, IrValue?, ImmutableArray<IrValue>, IrValue?>? CallHost { get; } = callHost;
     public IrTerm? PostconditionGuard { get; }
     public IrProgramReplayOptions? ReplayOptions { get; }
+    /// <summary>The model variable holding each approximated choice, with the condition that reaches it.</summary>
+    internal ImmutableArray<(IrTerm Reach, IrVarId Variable, IrVarId Choice)> HavocChoices { get; init; } = [];
     internal ImmutableArray<IrTerm> EntryConstraints { get; } = [];
 
     internal CallableReplayContext(CallableReplayContext context, ImmutableArray<IrTerm> entryConstraints)
         : this(context.Program, context.IsTrivial, context.ParameterBindings, context.PreStateBindings,
             context.ResultVariables, context.Postcondition, context.IntegerDomains, context.MaximumSteps,
             context.RegisteredCalls, context.PostconditionGuard, context.ReplayOptions, context.CallHost)
-    { context = RepositoryParameterGuard.NotNull(context, nameof(context)); RepositoryParameterGuard.RequireInitialized(entryConstraints.IsDefault, nameof(entryConstraints), "Array must be initialized."); EntryConstraints = entryConstraints; }
+    { context = RepositoryParameterGuard.NotNull(context, nameof(context)); RepositoryParameterGuard.RequireInitialized(entryConstraints.IsDefault, nameof(entryConstraints), "Array must be initialized."); EntryConstraints = entryConstraints; HavocChoices = context.HavocChoices; }
 }

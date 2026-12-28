@@ -11,6 +11,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
         foreach (var argument in invocation.Arguments)
         { values[argument.Parameter!.Ordinal] = LowerClause(argument.Value, state, depth + 1); }
         var classification = First([values[0].Classification, values[1].Classification]);
+        if (classification.IsExact && CSharpOperationSemantics.ComparesComputedStrings(_factory, values[0].Value, values[1].Value))
+        { return Failed(invocation, FrontendAbstention.UnsupportedOperationKind); }
         return classification.IsExact ? new(_factory.Binary(IrBinaryOperator.Equal, values[0].Value, values[1].Value),
             And(values[0].SafeCondition, values[1].SafeCondition), classification) : Failed(invocation, classification.Abstention);
     }
@@ -20,6 +22,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         if (!CSharpOperationSemantics.IsObjectReferenceEquals(invocation.TargetMethod))
         { return null; }
+        var preconditions = MetadataCallee?.Invoke(invocation.TargetMethod);
         var values = ImmutableArray.CreateBuilder<IrTerm>(2);
         values.Count = 2;
         // Roslyn preserves source argument order; ordinals retain named bindings.
@@ -28,9 +31,11 @@ internal sealed partial class RoslynTotalExpressionLowerer
             var lowered = LowerBodyValue(argument.Value, block, depth + 1);
             if (!lowered.Classification.IsExact)
             { return Approximate(invocation, lowered.Continuation, lowered.Classification.Abstention); }
-            values[argument.Parameter!.Ordinal] = lowered.Value;
+            values[argument.Parameter!.Ordinal] = preconditions == null ? lowered.Value : Pin(argument, lowered.Value, lowered.Continuation);
             block = lowered.Continuation;
         }
+        if (preconditions != null)
+        { MetadataPreconditions!(invocation, preconditions, values.ToImmutable(), block); }
         return new(_factory.Binary(IrBinaryOperator.Equal, values[0], values[1]), block, FrontendSubsetClassification.Exact);
     }
 
@@ -102,7 +107,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var first = primitive ? left : values[0];
         var second = primitive ? values[0] : values[1];
         return CSharpOperationSemantics.HasIntegerComparisonOperands(_factory, first, second)
-            ? new(CSharpOperationSemantics.IntegerComparison(_factory, first, second), block, FrontendSubsetClassification.Exact)
+            ? Capture(invocation, new(CSharpOperationSemantics.IntegerComparison(_factory, first, second), block, FrontendSubsetClassification.Exact))
             : Approximate(invocation, block, FrontendAbstention.UnsupportedType);
     }
 }

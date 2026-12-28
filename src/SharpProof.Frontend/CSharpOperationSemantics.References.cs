@@ -17,6 +17,12 @@ internal static partial class CSharpOperationSemantics
         return Exact(factory.RewriteBinary(IrBinaryOperator.StringConcat, left, right));
     }
 
+    internal static bool IsFrameworkTupleType(ITypeSymbol? type)
+    {
+        return type is INamedTypeSymbol { IsTupleType: true, TupleElements.Length: >= 2 and <= 7 } tuple &&
+            IsFrameworkSymbol(tuple.OriginalDefinition);
+    }
+
     internal static bool IsReferenceDomain(ITypeSymbol? type)
     {
         return type?.SpecialType is SpecialType.System_Object or SpecialType.System_String ||
@@ -42,7 +48,8 @@ internal static partial class CSharpOperationSemantics
         } conversion ? conversion : null;
     }
 
-    // `(Derived)value` between class or interface types keeps the reference.
+    // `(Derived)value` between class or interface types, including to string
+    // and compiler-generated foreach downcasts, keeps the reference.
     // A non-null value of another runtime type throws InvalidCastException;
     // whether the value fits is unknown to the IR, so `fits` is approximated.
     internal static IConversionOperation? ReferenceDowncast(IOperation operation)
@@ -50,9 +57,9 @@ internal static partial class CSharpOperationSemantics
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
         return operation is IConversionOperation
         {
-            IsImplicit: false, IsTryCast: false, OperatorMethod: null,
+            IsTryCast: false, OperatorMethod: null,
             Conversion: { IsReference: true, IsImplicit: false },
-            Type: { TypeKind: TypeKind.Class or TypeKind.Interface, SpecialType: not (SpecialType.System_String or SpecialType.System_Object) },
+            Type: { TypeKind: TypeKind.Class or TypeKind.Interface, SpecialType: not SpecialType.System_Object },
             Operand.Type: { TypeKind: TypeKind.Class or TypeKind.Interface, SpecialType: not SpecialType.System_String }
         } conversion ? conversion : null;
     }
@@ -63,7 +70,7 @@ internal static partial class CSharpOperationSemantics
         factory = RepositoryParameterGuard.NotNull(factory, nameof(factory));
         fits = RepositoryParameterGuard.NotNull(fits, nameof(fits));
         operand = RepositoryParameterGuard.NotNull(operand, nameof(operand));
-        if (factory.GetTypeInfo(type).Kind != IrTypeKind.Reference ||
+        if (factory.GetTypeInfo(type).Kind is not (IrTypeKind.Reference or IrTypeKind.String) ||
             factory.GetTypeInfo(operand.Type).Kind != IrTypeKind.Reference || !factory.CanCast(type, operand))
         { return Fail(factory, FrontendAbstention.UnsupportedType); }
         var fails = factory.Binary(IrBinaryOperator.AndAlso,
@@ -140,6 +147,12 @@ internal static partial class CSharpOperationSemantics
     {
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
         return OpaqueTypeTest(operation)?.Operand;
+    }
+
+    internal static ITypeSymbol? OpaqueTypeTestedType(IOperation operation)
+    {
+        operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
+        return OpaqueTypeTest(operation)?.TestedType;
     }
 
     private static (IOperation Operand, ITypeSymbol? TestedType)? OpaqueTypeTest(IOperation operation)
@@ -229,9 +242,10 @@ internal static partial class CSharpOperationSemantics
     internal static bool IsLength(IPropertyReferenceOperation property)
     {
         property = RepositoryParameterGuard.NotNull(property, nameof(property));
-        return IsReferenceDomain(property.Instance?.Type) && property.Property.MetadataName == "Length" &&
+        return (IsReferenceDomain(property.Instance?.Type) ||
+                property.Property.MetadataName == "Length" && IsJaggedReference(property.Instance)) &&
             property.Instance?.Type is not IArrayTypeSymbol { IsSZArray: false } &&
-            property.Type?.SpecialType == SpecialType.System_Int32 && CompilerIdentityBridge.IsIntrinsicSequenceLength(property);
+            CompilerIdentityBridge.IsIntrinsicSequenceLength(property);
     }
 
     // The framework's static string.Equals(string, string): content equality.
@@ -330,7 +344,10 @@ internal static partial class CSharpOperationSemantics
         if (operation is IPropertyReferenceOperation property && IsLength(property))
         {
             var receiver = operands[0];
-            return new(factory.Length(receiver),
+            // A vector's Int32 length widens exactly for Array.LongLength.
+            var length = factory.Length(receiver);
+            return new(property.Type?.SpecialType == SpecialType.System_Int64
+                    ? factory.Cast(factory.GetOrCreateIntegerType(64, true), length) : length,
                 [new(IrExceptionKind.NullReference, factory.Binary(IrBinaryOperator.Equal, receiver, factory.Null(receiver.Type)))],
                 FrontendSubsetClassification.Exact);
         }
@@ -388,7 +405,8 @@ internal static partial class CSharpOperationSemantics
                 binary.OperatorKind is not (BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals) ||
                 factory.GetTypeInfo(left.Type).Kind == IrTypeKind.String &&
                     left is not IrNullTerm && right is not IrNullTerm ||
-                binary.OperatorMethod != null && binary.OperatorMethod.ContainingType.SpecialType != SpecialType.System_String)
+                binary.OperatorMethod != null && binary.OperatorMethod.ContainingType.SpecialType != SpecialType.System_String ||
+                ComparesComputedStrings(factory, left, right))
             {
                 return Fail(factory, FrontendAbstention.UnsupportedOperationKind);
             }
@@ -399,6 +417,35 @@ internal static partial class CSharpOperationSemantics
                 left, right));
         }
         return null;
+    }
+
+    // A clause describes a concatenation's text. Its term cannot distinguish
+    // separate evaluations or the buffered overload's allocation, so it cannot
+    // establish identity even against a non-null operand. Bodies hold results in variables.
+    internal static bool ComparesComputedStrings(IrFactory factory, IrTerm left, IrTerm right)
+    {
+        factory = RepositoryParameterGuard.NotNull(factory, nameof(factory));
+        left = RepositoryParameterGuard.NotNull(left, nameof(left));
+        right = RepositoryParameterGuard.NotNull(right, nameof(right));
+        return left is not IrNullTerm && right is not IrNullTerm && (IsComputed(left) || IsComputed(right));
+
+        bool IsComputed(IrTerm operand)
+        {
+            return operand.Type != factory.StringType && CarriesConcat(operand);
+        }
+
+        // Only the selected value carries identity. A conditional test can
+        // read concatenated text without returning the concatenation.
+        static bool CarriesConcat(IrTerm term)
+        {
+            return term switch
+            {
+                IrBinaryTerm { Operator: IrBinaryOperator.StringConcat } => true,
+                IrCastTerm cast => CarriesConcat(cast.Operand),
+                IrConditionalTerm choice => CarriesConcat(choice.WhenTrue) || CarriesConcat(choice.WhenFalse),
+                _ => false
+            };
+        }
     }
 
     internal static bool IsUnmodeledDelegateEquality(IBinaryOperation binary)

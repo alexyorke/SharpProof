@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="RunVerifier_InvalidInput" xml:space="preserve">
+    <value>SharpProof launcher input is invalid: {0}: {1}</value>
+  </data>
+  <data name="RunVerifier_ProcessAbandoned" xml:space="preserve">
+    <value>SharpProof verifier did not exit after termination; the process was abandoned.</value>
+  </data>
+  <data name="RunVerifier_OutputDiscarded" xml:space="preserve">
+    <value>SharpProof verifier left a descendant holding its output; output was discarded.</value>
+  </data>
+  <data name="RunVerifier_PublicationFailed" xml:space="preserve">
+    <value>SharpProof worker result could not be published.</value>
+  </data>
+  <data name="RunVerifier_LaunchFailed" xml:space="preserve">
+    <value>SharpProof verifier launch failed: {0}: {1}</value>
+  </data>
+  <data name="Invalidate_DistinctOutputs" xml:space="preserve">
+    <value>SharpProof output paths must be distinct.</value>
+  </data>
+  <data name="Invalidate_OutputAliasesInput" xml:space="preserve">
+    <value>SharpProof output paths must not alias input paths.</value>
+  </data>
+  <data name="Invalidate_DistinctCacheAndWorker" xml:space="preserve">
+    <value>SharpProof output, input, cache, and worker paths must be distinct.</value>
+  </data>
+  <data name="Invalidate_AliasesCompilerOutputs" xml:space="preserve">
+    <value>SharpProof publication paths must not alias compiler-owned outputs.</value>
+  </data>
+  <data name="Invalidate_CaptureAliasesPublication" xml:space="preserve">
+    <value>SharpProof compiler capture must not alias publication or invocation paths.</value>
+  </data>
+  <data name="Invalidate_AliasesCompilerInputs" xml:space="preserve">
+    <value>SharpProof publication and capture paths must not alias compiler inputs.</value>
+  </data>
+  <data name="Invalidate_InvalidNonce" xml:space="preserve">
+    <value>SharpProof compiler capture nonce must be a fresh GUID.</value>
+  </data>
+  <data name="Validate_InvalidResult" xml:space="preserve">
+    <value>SharpProof verification did not publish a valid current result: {0}</value>
+  </data>
+  <data name="Stamp_SizeLimitExceeded" xml:space="preserve">
+    <value>SharpProof contract export '{0}' exceeds its size limit and was not stamped.</value>
+  </data>
+  <data name="Stamp_UnknownSchema" xml:space="preserve">
+    <value>SharpProof contract export '{0}' has an unknown schema and was not stamped.</value>
+  </data>
+  <data name="NetFramework_MissingPackageDir" xml:space="preserve">
+    <value>SharpProof net472 task shim could not locate its package directory.</value>
+  </data>
+  <data name="NetFramework_MissingWorker" xml:space="preserve">
+    <value>SharpProof net472 task shim could not find SharpProof.Worker.dll beside tools/net472.</value>
+  </data>
+  <data name="NetFramework_StartFailed" xml:space="preserve">
+    <value>SharpProof could not start dotnet or a bundled zero-dependency worker to run task '{0}'. Install a .NET 6/8/9/10 runtime or set SHARPPROOF_BUNDLED_WORKER_PATH.</value>
+  </data>
+  <data name="NetFramework_TaskFailed" xml:space="preserve">
+    <value>SharpProof out-of-process task '{0}' failed (exit {1}). {2} {3}</value>
+  </data>
+</root>

@@ -15,6 +15,100 @@ namespace SharpProof.Worker.Test;
 [TestFixture]
 public sealed class ConditionalElisionDeadShadowContinuationTests
 {
+    [TestCase(false, false, false)]
+    [TestCase(true, false, false)]
+    [TestCase(false, true, false)]
+    [TestCase(false, false, true)]
+    [TestCase(true, false, true)]
+    public async Task ConditionalCollectionAddControlsItsWholeArgument(bool emitted, bool throws, bool wrapped)
+    {
+        var source = (emitted ? "#define INCLUDE_ADD\n" : "") + $$"""
+            using SharpProof.Attributes;
+            public sealed class Bag : System.Collections.IEnumerable {
+                [System.Diagnostics.Conditional("INCLUDE_ADD")] public void Add(int value) { }
+                public System.Collections.IEnumerator GetEnumerator() => null;
+            }
+            public static class Subject {
+                static Bag Keep(Bag bag) => bag;
+                {{(throws ? "[DoesNotThrow]" : "")}}
+                public static int Target() {
+                    {{(throws ? "" : "Contract.Ensures(Contract.Result<int>() == 1);")}}
+                    int x = 0;
+                    var bag = {{(wrapped ? "Keep(" : "")}}new Bag { {{(throws ? "true ? throw null : 1" : "++x > 0 ? 1 : 2")}} }{{(wrapped ? ")" : "")}};
+                    return x;
+                }
+            }
+            """;
+        using var image = new MemoryStream();
+        var compilation = TestCompilation.Create("ConditionalAdd", "#undef SHARPPROOF_CONTRACTS\n" + source);
+        Assert.That(compilation.Emit(image).Success, Is.True);
+        var tree = compilation.SyntaxTrees.Single();
+        var root = await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken);
+        var condition = root.DescendantNodes().OfType<ConditionalExpressionSyntax>().Single().Condition;
+        var operation = compilation.GetSemanticModel(tree).GetOperation(condition)!;
+        Assert.That(new CSharpInvocationEmissionPolicy(compilation).IsElided(operation), Is.EqualTo(!emitted));
+        image.Position = 0;
+        var context = new System.Runtime.Loader.AssemblyLoadContext("collection-add", isCollectible: true);
+        try
+        {
+            var target = context.LoadFromStream(image).GetType("Subject")!.GetMethod("Target")!;
+            Assert.That(target.Invoke(null, null), Is.EqualTo(emitted ? 1 : 0));
+        }
+        finally { context.Unload(); }
+        using var project = new ShadowTestProject(source);
+        using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
+        var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+        Assert.That(response.Errors, Is.Empty);
+        var claim = response.DeclaredClaims().Single();
+        Assert.That(claim.Outcome, Is.Not.EqualTo(throws || emitted ? WorkerClaimOutcome.Refuted : WorkerClaimOutcome.Proven),
+            claim.Reason.ToString());
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task ConditionalMemberAddControlsReceiverEvaluation(bool emitted)
+    {
+        var source = (emitted ? "#define INCLUDE_ADD\n" : "") + """
+            using SharpProof.Attributes;
+            public sealed class Bag : System.Collections.IEnumerable {
+                [System.Diagnostics.Conditional("INCLUDE_ADD")] public void Add(int value) { }
+                public System.Collections.IEnumerator GetEnumerator() => null;
+            }
+            public sealed class Holder { public Bag Items { get { throw null; } } }
+            public static class Subject {
+                [DoesNotThrow] public static int Target(bool flag) {
+                    var holder = new Holder { Items = { flag ? 1 : 2 } };
+                    return 0;
+                }
+            }
+            """;
+        using var image = new MemoryStream();
+        Assert.That(TestCompilation.Create("MemberAdd", source).Emit(image).Success, Is.True);
+        image.Position = 0;
+        var context = new System.Runtime.Loader.AssemblyLoadContext("member-add", isCollectible: true);
+        try
+        {
+            var target = context.LoadFromStream(image).GetType("Subject")!.GetMethod("Target")!;
+            if (emitted)
+            {
+                var failure = Assert.Throws<System.Reflection.TargetInvocationException>(new Action(() => target.Invoke(null, [true])));
+                Assert.That(failure!.InnerException, Is.TypeOf<NullReferenceException>());
+            }
+            else
+            { Assert.That(target.Invoke(null, [true]), Is.EqualTo(0)); }
+        }
+        finally { context.Unload(); }
+        using var project = new ShadowTestProject(source);
+        using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
+        var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+        Assert.That(response.Errors, Is.Empty);
+        var claim = response.DeclaredClaims().Single();
+        if (emitted)
+        { Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted), claim.Reason.ToString()); }
+        else
+        { Assert.That(claim.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Refuted), claim.Reason.ToString()); }
+    }
+
     [TestCase(false)]
     [TestCase(true)]
     public void ActualShadowFactoryPreservesOmittedConditionalInsideConstantBranch(bool branchEnabled)

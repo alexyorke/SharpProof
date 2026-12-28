@@ -17,6 +17,8 @@ public sealed class ExtendedCommandRoutingTests
     [TestCase("doctor --verification portable --project", "Missing value for --project")]
     [TestCase("doctor --json --project <missing>", "Missing value for --json")]
     [TestCase("explain --claim claim.0", "Required option --result")]
+    [TestCase("explain -r <missing> -m -f", "Missing value for --method")]
+    [TestCase("explain --outcome 1", "Option --outcome")]
     [TestCase("explain --claim claim.0 --result", "Missing value for --result")]
     [TestCase("explain --result <missing> --result <missing>", "Duplicate option --result")]
     [TestCase("explain --result <missing> --unknown value", "Unknown option --unknown")]

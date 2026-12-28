@@ -22,9 +22,9 @@ Treat a `ref`/`out` parameter of an opaque struct type exactly as the existing t
 
 Soundness argument. A store through the reference is a write the caller can observe. The existing machinery already handles that for scalar and type-parameter references: a store counts as an argument write, forgets memory, and the final program pass forgets every other by-reference parameter. An opaque struct value has no internal structure the IR reads, so a whole-value store is an opaque store, and a field write through the reference cannot be modeled (it abstains). No new effect is introduced; the proposal only admits a shape the same machinery already covers for type parameters.
 
-## Modeled struct `ref` parameters
+## Modeled struct `ref` and `out` parameters
 
-A `ref` parameter of a modeled struct (a non-generic source struct whose instance fields are scalars, references or modeled structs) is admitted at the root by the same rule. Its value is an immutable object, so a store through the reference replaces the whole value, which is the store every writable reference already models, and the body reads fields from the value the reference holds.
+A `ref` or `out` parameter of a modeled struct (a non-generic source struct whose instance fields are scalars, references or modeled structs) is admitted at the root by the same rule. Its value is an immutable object, so a store through the reference replaces the whole value, which is the store every writable reference already models, and the body reads fields from the value the reference holds.
 
 The aliasing arguments this relies on already exist in code and tests:
 
@@ -33,11 +33,15 @@ The aliasing arguments this relies on already exist in code and tests:
 
 A member called on the reference is the case that needs care. An inlined member reads its receiver as a copy taken at the call, so a call inside it could leave that copy stale. `TryStructReceiver` therefore refuses to inline a member called on a root `ref` struct parameter: a readonly member abstains and a mutating one is refused. Field stores through the reference abstain (`StructMutation` does not model `ref` storage), and a `ref` local to it is not lowered.
 
-The `out` and `in` forms, modeled nullable values and reference returns stay refused. Each needs an argument this change does not make.
+An `out` parameter is the same storage. It differs in two ways, neither of which the model depends on. Its entry value is unconstrained, and C# definite assignment keeps the body from reading it: no clause can name `old()` of it, and a postcondition reaches it only through `Contract.ValueAtReturn`. It must be assigned on a normal return, while on an exceptional exit the caller's storage holds whatever was stored before the throw, which the argument write at each store already records. A body may assign an `out` struct one field at a time; a field store through the reference is not modeled, so such a body does not lower.
+
+Postconditions are unaffected: the manifest admits only one scalar `out` parameter beside a clause, so a claim about a method with an `out` struct stays unsupported.
+
+Modeled nullable values and reference returns stay refused. Each needs an argument this change does not make.
 
 ## Not in scope
 
-- Modeled `out` and `in` parameters, modeled nullable values, and `in` parameters of struct type (848 in the third pass) need separate aliasing or read-only arguments.
+- Modeled nullable values need a separate aliasing argument.
 - Reference returns (`ref` return) stay refused: `ref return` is its own label.
 - Inlined frames keep their current rules. `WritesBackReferences` and `ShareReference` are unchanged.
 

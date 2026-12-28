@@ -5,13 +5,12 @@ internal static partial class CSharpOperationSemantics
     // Whether the call is Monitor.Enter or Exit on an object. A Monitor that is not in the assembly that
     // defines object, as against reference assemblies, is one only if the caller admits that identity,
     // which a retry without the lock statements of a callee does not.
-    internal static bool IsMonitorAttempt(IInvocationOperation invocation, Func<bool> admitFrameworkIdentity)
+    internal static bool IsMonitorAttempt(IInvocationOperation invocation)
     {
         ArgumentNullGuard.NotNull(invocation, nameof(invocation));
-        ArgumentNullGuard.NotNull(admitFrameworkIdentity, nameof(admitFrameworkIdentity));
         return IsMonitorShape(invocation) &&
             (SharesAssemblyWithObject(invocation) ||
-                IsFrameworkMonitorAssembly(invocation.TargetMethod.ContainingType.ContainingAssembly.Identity) && admitFrameworkIdentity());
+                IsFrameworkMonitorAssembly(invocation.TargetMethod.ContainingType.ContainingAssembly.Identity));
     }
 
     private static bool SharesAssemblyWithObject(IInvocationOperation invocation)
@@ -57,12 +56,14 @@ internal static partial class CSharpOperationSemantics
         ArgumentNullGuard.NotNull(operation, nameof(operation));
         if (operation is not IInvocationOperation { Syntax: Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax syntax })
         { return false; }
-        if (compilation == null || !compilation.SyntaxTrees.Contains(syntax.SyntaxTree))
+        if (compilation == null || !compilation.ContainsSyntaxTree(syntax.SyntaxTree))
         {
             return syntax.SyntaxTree.Options.Features.Keys.Any(static feature =>
                 feature.StartsWith("Interceptors", StringComparison.Ordinal));
         }
+#pragma warning disable RSEXPERIMENTAL002
         return Microsoft.CodeAnalysis.CSharp.CSharpExtensions.GetInterceptorMethod(
             Host.CompilationModelProvider.GetSemanticModel(compilation, syntax.SyntaxTree), syntax) != null;
+#pragma warning restore RSEXPERIMENTAL002
     }
 }

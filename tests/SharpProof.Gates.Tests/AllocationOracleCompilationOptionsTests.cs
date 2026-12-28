@@ -97,7 +97,7 @@ public sealed class AllocationOracleCompilationOptionsTests
     {
         var source = "public static class Positive { public static int Target(int x) { " +
             (nullReceiver ? NullReceiverBody : StaticBody) + " } }\n" +
-            "public static class Negative { public static int Target(int x) { object value = x; return x; } }";
+            "public static class Negative { public static int Target(int x) { object value = new object(); return x; } }";
         var document = Document(source, positiveFirst);
         var compilation = OpenSourceCorpusRunner.PrepareExceptionProbe(document, TestContext.CurrentContext.CancellationToken, allocations: true);
         var measured = Measure<int>(compilation, "Positive");

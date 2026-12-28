@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net8.0": {
+      "Newtonsoft.Json": {
+        "type": "Transitive",
+        "resolved": "13.0.3",
+        "contentHash": "HrC5BXdl00IP9zeV+0Z848QWPAoCr9P3bDEZguI+gkLcBKAOxix/tLEAAHC+UvDNPv4a2d18lOReHMOagPa+zQ=="
+      },
+      "System.Reactive": {
+        "type": "Transitive",
+        "resolved": "6.0.0",
+        "contentHash": "31kfaW4ZupZzPsI5PVe77VhnvFF55qgma7KZr/E0iFTs6fmdhhG8j0mgEx620iLTey1EynOkEfnyTjtNEpJzGw=="
+      },
+      "graphql.client": {
+        "type": "Project",
+        "dependencies": {
+          "GraphQL.Client.Abstractions": "[1.0.0, )",
+          "GraphQL.Client.Abstractions.Websocket": "[1.0.0, )",
+          "System.Reactive": "[6.0.0, )"
+        }
+      },
+      "graphql.client.abstractions": {
+        "type": "Project",
+        "dependencies": {
+          "GraphQL.Primitives": "[1.0.0, )"
+        }
+      },
+      "graphql.client.abstractions.websocket": {
+        "type": "Project",
+        "dependencies": {
+          "GraphQL.Client.Abstractions": "[1.0.0, )"
+        }
+      },
+      "graphql.client.serializer.newtonsoft": {
+        "type": "Project",
+        "dependencies": {
+          "GraphQL.Client.Abstractions.Websocket": "[1.0.0, )",
+          "Newtonsoft.Json": "[13.0.3, )"
+        }
+      },
+      "graphql.primitives": {
+        "type": "Project"
+      }
+    }
+  }
+}

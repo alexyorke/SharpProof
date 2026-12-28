@@ -70,6 +70,15 @@ public sealed class CollectionAndStringCatalogTests
         Assert.That((await ResultAsync(member)).Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven));
     }
 
+    [TestCase("[DoesNotThrow] public static void M(System.Text.StringBuilder s) { s[^1] = 'a'; }")]
+    [TestCase("[EnforcePure] public static void M(System.Text.StringBuilder s) { Contract.Requires(s != null); s[^2] = 'b'; }")]
+    [TestCase("public static int M(System.Text.StringBuilder s, int[] a) { Contract.Requires(s != null && a != null && a.Length == 1); Contract.Ensures(Contract.Result<int>() == 1); a[0] = 1; s[^1] = 'a'; return a[0]; }")]
+    public async Task FromEndBuilderStoresRetainSetterEffects(string member)
+    {
+        System.ArgumentNullException.ThrowIfNull(member);
+        Assert.That((await ResultAsync(member)).Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven));
+    }
+
     // Clear's opaque write must invalidate what the body knew about the
     // collection's contents, whether it built them itself or assumed them.
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 1); var l = new List<int>(); l.Add(1); l.Clear(); return l.Count; }")]

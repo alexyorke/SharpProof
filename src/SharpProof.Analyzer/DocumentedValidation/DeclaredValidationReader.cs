@@ -87,10 +87,11 @@ internal sealed class DeclaredValidationReader
         compilation = RepositoryParameterGuard.NotNull(compilation, nameof(compilation));
         _method = RepositoryParameterGuard.NotNull(method, nameof(method));
         _resolution = RepositoryParameterGuard.NotNull(resolution, nameof(resolution));
-        _nonNull = compilation.GetTypeByMetadataName("SharpProof.Attributes.NonNullAttribute");
-        _positive = compilation.GetTypeByMetadataName("SharpProof.Attributes.PositiveAttribute");
-        _inRange = compilation.GetTypeByMetadataName("SharpProof.Attributes.InRangeAttribute");
-        _contract = compilation.GetTypeByMetadataName("SharpProof.Attributes.Contract");
+        var attributes = ContractSelectionInventory.ForCompilation(compilation);
+        _nonNull = attributes.NonNull;
+        _positive = attributes.Positive;
+        _inRange = attributes.InRange;
+        _contract = ContractApiIdentityResolver.ForCompilation(compilation).Contract;
     }
 
     internal DeclaredValidation ForParameter(IParameterSymbol parameter)
@@ -201,7 +202,7 @@ internal sealed class DeclaredValidationReader
                 return ReadCondition(conjunction.LeftOperand, isSubject, type)
                     .And(ReadCondition(conjunction.RightOperand, isSubject, type));
 
-            case IBinaryOperation { OperatorKind: BinaryOperatorKind.NotEquals } notEquals
+            case IBinaryOperation { OperatorKind: BinaryOperatorKind.NotEquals, OperatorMethod: null } notEquals
                 when IsNullTest(notEquals, isSubject):
                 return new(NonNull: true, Lower: null, Upper: null, Unknown: false);
 
@@ -209,7 +210,7 @@ internal sealed class DeclaredValidationReader
                 when isSubject(pattern.Value) && IsNullLiteral(constant.Value):
                 return new(NonNull: true, Lower: null, Upper: null, Unknown: false);
 
-            case IBinaryOperation comparison when Bounds(comparison, isSubject, type) is { } bounds:
+            case IBinaryOperation { OperatorMethod: null } comparison when Bounds(comparison, isSubject, type) is { } bounds:
                 return bounds;
 
             default:
@@ -326,10 +327,13 @@ internal sealed class DeclaredValidationReader
         return false;
     }
 
-    // Implicit conversions do not change the value compared. C# leaves no operation for parentheses.
-    private static IOperation Strip(IOperation operation)
+    // Floating-point promotion can round an integer across a bound. User-defined
+    // conversions can change both numeric values and nullness.
+    internal static IOperation Strip(IOperation operation)
     {
-        while (operation is IConversionOperation { IsImplicit: true } conversion)
+        operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
+        while (operation is IConversionOperation { IsImplicit: true, OperatorMethod: null } conversion &&
+            conversion.Type?.SpecialType is not (SpecialType.System_Single or SpecialType.System_Double))
         {
             operation = conversion.Operand;
         }

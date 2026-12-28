@@ -1,0 +1,28 @@
+# Opt-in Linux tmpfs (RAM-backed) storage for per-worktree ephemeral build
+# volumes inside WSL 2 / Linux Docker Engine. Keeps Docker base images and the
+# NuGet package cache on SSD while keeping obj/, bin/, intermediates, and
+# (for loop/dev) the Linux working copy in RAM with zero SSD write churn.
+#
+# Persistence: contents stay in RAM across every `docker compose exec` run as
+# long as the persistent service container (`hybrid`, `loop`, or `dev`) remains
+# running, and are reclaimed cleanly on `docker compose down` / `rm -sf` or WSL
+# shutdown/reboot.
+volumes:
+  sharpproof-workspace:
+    driver: local
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: "size=${SHARPPROOF_RAM_WORKSPACE_SIZE:-4g},uid=${SHARPPROOF_USER_UID:-1000},gid=${SHARPPROOF_USER_GID:-1000}"
+  sharpproof-loop-workspace:
+    driver: local
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: "size=${SHARPPROOF_RAM_WORKSPACE_SIZE:-4g},uid=${SHARPPROOF_USER_UID:-1000},gid=${SHARPPROOF_USER_GID:-1000}"
+  sharpproof-hybrid-artifacts:
+    driver: local
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: "size=${SHARPPROOF_RAM_ARTIFACTS_SIZE:-4g},uid=${SHARPPROOF_USER_UID:-1000},gid=${SHARPPROOF_USER_GID:-1000}"

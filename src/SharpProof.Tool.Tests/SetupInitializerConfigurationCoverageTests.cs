@@ -409,7 +409,8 @@ public sealed class SetupInitializerConfigurationCoverageTests
         Assert.That(before.ExitCode, Is.Zero, before.Output);
         if (userLevel)
         {
-            var initialized = await RunDotnetAsync(typeof(SetupInitializer).Assembly.Location, "init", "--project", Path.Combine(app, "Consumer.csproj"), "--apply");
+            var runtimeConfig = Path.ChangeExtension(typeof(SetupInitializerConfigurationCoverageTests).Assembly.Location, ".runtimeconfig.json");
+            var initialized = await RunDotnetAsync("exec", "--runtimeconfig", runtimeConfig, typeof(SetupInitializer).Assembly.Location, "init", "--project", Path.Combine(app, "Consumer.csproj"), "--apply");
             Assert.That(initialized.ExitCode, Is.Zero, initialized.Output);
         }
         else
@@ -440,6 +441,11 @@ public sealed class SetupInitializerConfigurationCoverageTests
     [TestCase("SharpProof.Verifier", false)]
     [TestCase("SharpProof.Attributes", true)]
     [TestCase("SharpProof.Verifier", true)]
+    [TestCase("Company.Other; SharpProof.Verifier", false)]
+    [TestCase("SharpProof.Attributes;Company.Other", true)]
+    [TestCase("SharpProof;SharpProof.CodeFixes", false)]
+    [TestCase("$(ProofPackage)", false)]
+    [TestCase("Company.Other; SharpProof", true)]
     public async Task IncompatibleCorePackagePinsAreRejectedBeforeAnyWrites(string package, bool central)
     {
         ArgumentException.ThrowIfNullOrEmpty(package);
@@ -450,7 +456,7 @@ public sealed class SetupInitializerConfigurationCoverageTests
         }
         else
         {
-            await fixture.WriteAsync("Consumer.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\"><ItemGroup><PackageReference Include=\"" + package + "\" Version=\"0.9.0\" /></ItemGroup></Project>");
+            await fixture.WriteAsync("Consumer.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><ProofPackage>SharpProof</ProofPackage></PropertyGroup><ItemGroup><PackageReference Include=\"" + package + "\" Version=\"0.9.0\" /></ItemGroup></Project>");
         }
         AssertRejected<InvalidOperationException>(fixture, "package versions conflict");
     }
@@ -487,6 +493,57 @@ public sealed class SetupInitializerConfigurationCoverageTests
             .Single(static source => (string?)source.Attribute("key") == "nuget.org")
             .Elements("package").Select(static package => (string?)package.Attribute("pattern"));
         Assert.That(mapped, Is.EquivalentTo(ImmutableArray.Create("*", "SharpProof*")));
+    }
+
+    [Test]
+    public async Task LocalFeedMappingSurvivesRepeatedPreviewAndApply()
+    {
+        using var fixture = new ConfigurationFixture();
+        var feed = Directory.CreateDirectory(Path.Combine(fixture.Root, "feed")).FullName;
+        await fixture.WriteAsync("NuGet.Config", """
+            <configuration>
+              <packageSources><clear/><add key="nuget.org" value="https://api.nuget.org/v3/index.json" /></packageSources>
+              <packageSourceMapping><packageSource key="nuget.org"><package pattern="*" /></packageSource></packageSourceMapping>
+            </configuration>
+            """);
+        var token = TestContext.CurrentContext.CancellationToken;
+        _ = await SetupInitializer.InitializeAsync(fixture.ProjectPath, "portable", true, null, feed, token);
+        var applied = fixture.Snapshot();
+        var mapping = XDocument.Load(Path.Combine(fixture.Root, "NuGet.Config")).Descendants("packageSource")
+            .Single(static source => (string?)source.Attribute("key") == "SharpProofLocal");
+        Assert.That((string?)mapping.Elements("package").Single().Attribute("pattern"), Is.EqualTo("SharpProof*"));
+
+        var preview = await SetupInitializer.InitializeAsync(fixture.ProjectPath, "portable", false, null, feed, token);
+        var repeated = await SetupInitializer.InitializeAsync(fixture.ProjectPath, "portable", true, null, feed, token);
+        foreach (var file in preview.Files.Concat(repeated.Files))
+        {
+            Assert.That(file.Changed, Is.False, file.Path);
+            Assert.That(file.Written, Is.False, file.Path);
+        }
+        Assert.That(fixture.Snapshot(), Is.EqualTo(applied));
+        // Without --local-feed the same mapping is still a conflict.
+        AssertRejected<InvalidOperationException>(fixture, "already mapped");
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task ConflictingInheritedLocalFeedsAreRejectedBeforeWrites(bool disabled)
+    {
+        using var fixture = new ConfigurationFixture();
+        var feed = Directory.CreateDirectory(Path.Combine(fixture.Root, "feed")).FullName;
+        var source = disabled ? feed : Directory.CreateDirectory(Path.Combine(fixture.Root, "other")).FullName;
+        var config = new XElement("configuration",
+            new XElement("packageSources", new XElement("add", new XAttribute("key", "SharpProofLocal"), new XAttribute("value", source))),
+            new XElement("disabledPackageSources", new XElement("add", new XAttribute("key", "SharpProofLocal"), new XAttribute("value", disabled))));
+        await fixture.WriteAsync("NuGet.Config", config.ToString());
+        await fixture.WriteAsync("app/NuGet.Config", "<configuration />");
+        await fixture.WriteAsync("app/Consumer.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\" />");
+        var project = Path.Combine(fixture.Root, "app/Consumer.csproj");
+        var before = fixture.Snapshot();
+        var error = Assert.ThrowsAsync<InvalidOperationException>(new Func<Task>(async () =>
+            _ = await SetupInitializer.InitializeAsync(project, "portable", true, null, feed, TestContext.CurrentContext.CancellationToken)));
+        Assert.That(error!.Message, Does.Contain(disabled ? "explicitly disabled" : "different location"));
+        Assert.That(fixture.Snapshot(), Is.EqualTo(before));
     }
 
     [Test]

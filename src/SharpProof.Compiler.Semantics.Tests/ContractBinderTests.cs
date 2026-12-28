@@ -1091,6 +1091,57 @@ internal sealed class ContractBinderTests
         }
     }
 
+    [TestCase("first is not null", "x is not null", true)]
+    [TestCase("first is not null", "y is not null", false)]
+    [TestCase("second is not null", "y is not null", true)]
+    [TestCase("receiver is not null", "this is not null", true)]
+    [TestCase("receiver is null", "this is not null", false)]
+    [TestCase("receiver is not null", "x is not null", false)]
+    [TestCase("receiver.Count > 0", "this.Count > 0", true)]
+    [TestCase("first.Count is > 0", "x.Count is < 0", false)]
+    [TestCase("first.Count is > 0", "x.Count is >= 0", false)]
+    [TestCase("first.Count is >= 0 and < 10", "x.Count is >= 0 and < 10", true)]
+    [TestCase("first.Count is (> 0 and < 10) or (> 5 and < 15)", "x.Count is (> 0 and < 10) and (> 5 and < 15)", false)]
+    [TestCase("Check(v => v)", "Check(w => w)", true)]
+    public void InstanceCompanionRequiresCompareInTheOverriddenMethodFrame(
+        string companionOperand, string overrideOperand, bool same)
+    {
+        System.ArgumentNullException.ThrowIfNull(companionOperand);
+        System.ArgumentNullException.ThrowIfNull(overrideOperand);
+        var subject = ContractSubject.Create(
+            $$"""
+            using SharpProof.Attributes;
+            using static Helpers;
+            public static class Helpers {
+                public static bool Check(System.Func<bool, bool> f) => f(true);
+            }
+            public class Target {
+                public int Count { get; }
+                public virtual void Read(Target first, Target second) { }
+            }
+            [ContractFor(typeof(Target))]
+            public static class TargetContracts {
+                public static void Read(Target receiver, Target first, Target second) {
+                    Contract.Requires({{companionOperand}});
+                }
+            }
+            public class Derived : Target {
+                public override void Read(Target x, Target y) {
+                    Contract.Requires({{overrideOperand}});
+                }
+            }
+            """);
+        var inherited = subject.BindRequires("Target", "Read");
+        var local = subject.BindRequires("Derived", "Read");
+
+        Assert.That(inherited.IsSuccess, Is.True, inherited.Failure.ToString());
+        Assert.That(local.IsSuccess, Is.True, local.Failure.ToString());
+        Assert.That(inherited.Contracts!.UsesCompanion, Is.True);
+        var inheritedKey = inherited.Contracts.Clauses.Single().ComparisonKey;
+        var localKey = local.Contracts!.Clauses.Single().ComparisonKey;
+        Assert.That(localKey, same ? Is.EqualTo(inheritedKey) : Is.Not.EqualTo(inheritedKey));
+    }
+
     [Test]
     public void ExactGenericCompanionIsDiscoveredAndBound()
     {
@@ -1099,6 +1150,10 @@ internal sealed class ContractBinderTests
             using SharpProof.Attributes;
             public static class Target {
                 public static T Select<T>(T value, bool ok) => value;
+                public static T Direct<T>(T value, bool allowed) {
+                    Contract.Requires(allowed);
+                    return value;
+                }
             }
             [ContractFor(typeof(Target))]
             public static class TargetContracts {
@@ -1115,6 +1170,10 @@ internal sealed class ContractBinderTests
         Assert.That(
             result.Contracts.Clauses.Single().Evidence,
             Is.EqualTo(BoundContractEvidence.Companion));
+        var direct = subject.BindRequires("Target", "Direct");
+        Assert.That(direct.IsSuccess, Is.True, direct.Failure.ToString());
+        Assert.That(result.Contracts.Clauses.Single().ComparisonKey,
+            Is.EqualTo(direct.Contracts!.Clauses.Single().ComparisonKey));
     }
 
     [Test]

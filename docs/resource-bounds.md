@@ -255,7 +255,7 @@ the source loop's strict local-counter condition and preserves its source span
 and true-edge semantics through inlining. Replay counts one body entry only when
 that guard evaluates true without consuming an approximation. Ordinary branches,
 false guards and jumps to earlier blocks do not supply loop-entry evidence. The annotations are
-part of trusted source lowering and compiler artifact schema 33; display labels
+part of trusted source lowering and the compiler artifact; display labels
 alone do not establish callable ownership or a progress proof.
 
 Compiler-elided calls, including contract clauses, do not add runtime costs or
@@ -288,7 +288,7 @@ effects are separate. A factory that returns a cached string or delegate does
 not establish a fresh allocation merely because its instance shape has a size.
 Unknown shapes and incompatible contexts return no partial interval.
 
-Resource program model 4 retains storage widths for every admitted primitive
+The resource program retains storage widths for every admitted primitive
 array creation, including source calls. Its strict codec rejects unrelated,
 noncanonical or conflicting shape facts. The native checker validates callable
 input ownership and progress before deriving a conditional cumulative byte upper
@@ -331,9 +331,9 @@ invent byte events. These are exact costs in the declared source storage model,
 not measured JIT/GC/process allocation traces. Refutations retain the owned
 layout dependency and expose the observed prefix and evaluated entry bound.
 Other allocation categories still need compiler extraction and effect accounting.
-Protocol 22, cache schema 24 and compiler artifact schema 37 invalidate earlier
-serialized evidence. Resource program/evidence model 4 and expression model 1
-are checked together; the existing three count metrics retain their meanings.
+The resource program/evidence and expression model versions are checked
+together, and protocol, cache and artifact versions invalidate earlier
+serialized evidence; see [release constants](release-constants.md).
 
 ### Managed objects and constructor effects
 

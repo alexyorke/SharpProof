@@ -19,6 +19,10 @@ public sealed class NullableValueTests
             public Span(long ticks) { this.ticks = ticks; }
             public long Ticks => ticks;
         }
+        public readonly struct Header
+        {
+            public static implicit operator string(Header value) => throw new System.InvalidOperationException();
+        }
         public readonly struct Tagged
         {
             private readonly int tag;
@@ -29,6 +33,16 @@ public sealed class NullableValueTests
         """;
 
     [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x); int? n = x; return n.Value; }")]
+    [TestCase("[DoesNotThrow] public static string M() { Header? h = null; return h; }")]
+    [TestCase("public static bool M(Header? h) { Contract.Requires(!h.HasValue); Contract.Ensures(Contract.Result<bool>()); string text = h; return text == null; }")]
+    [TestCase("public static bool M() { Contract.Ensures(Contract.Result<bool>()); int i = 0; string text = Read(i++); return i == 1; } static Header? Read(int n) => null;")]
+    [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x); return new int?(x).Value; }")]
+    [TestCase("public static bool M() { Contract.Ensures(Contract.Result<bool>()); return !new int?().HasValue; }")]
+    [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x); int? n = new int?(x++); return n.Value + 1; }")]
+    [TestCase("public static bool M() { Contract.Ensures(Contract.Result<bool>()); int? n = new(); return n.HasValue; }")]
+    [TestCase("[EnforcePure] public static bool M(int x) { return new int?(x).HasValue; }")]
+    [TestCase("[DoesNotThrow] public static bool M(System.Guid x) { var value = new System.Guid?(x); return true; }")]
+    [TestCase("[DoesNotThrow] public static bool M() { var value = new System.Guid?(); return true; }")]
     [TestCase("public static bool M(int? n) { Contract.Ensures(Contract.Result<bool>() == n.HasValue); return n != null; }")]
     [TestCase("public static int M(int? n) { Contract.Ensures(Contract.Result<int>() == (n.HasValue ? n.Value : 3)); return n ?? 3; }")]
     [TestCase("public static int M(int? n) { Contract.Ensures(Contract.Result<int>() == n.GetValueOrDefault()); return n is int v ? v : 0; }")]
@@ -66,6 +80,8 @@ public sealed class NullableValueTests
     [TestCase("public static int? M(int? a, int? b) { Contract.Ensures(Contract.Result<int?>().HasValue); return a + b; }")]
     // A constant pattern over int? is modeled, so the faulting arm is reached at x == 3.
     [TestCase("[DoesNotThrow] public static int M(int x) { int? n = x; return n is 3 ? 10 / (x - x) : 0; }")]
+    [TestCase("[DoesNotThrow] public static int M(int x) { return new int?(1 / x).Value; }")]
+    [TestCase("public static bool M() { Contract.Ensures(Contract.Result<bool>()); return new int?().HasValue; }")]
     public async Task WrongNullableClaimsAreRefuted(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
@@ -79,9 +95,14 @@ public sealed class NullableValueTests
     [TestCase("[EnforcePure] public static int M(int? n) { return n.Value; }")]
     [TestCase("[EnforcePure] public static int M(int? n) { return (int)n; }")]
     [TestCase("[DoesNotThrow] public static int M(int? n) { return n.Value; }")]
+    [TestCase("[DoesNotThrow] public static string M(Header? h) => h;")]
+    [TestCase("[EnforcePure] public static string M(Header? h) => h;")]
+    [TestCase("[DoesNotThrow] public static nint M(nint? n) { return n.Value; }")]
+    [TestCase("[EnforcePure] public static nuint M(nuint? n) { return n.Value; }")]
     // Boxing for Equals allocates; formatting reads the current culture.
     [TestCase("[ZeroAllocations] public static bool M(int? n) { return n.Equals(3); }")]
     [TestCase("[EnforcePure] public static string M(int? n) { return n.ToString(); }")]
+    [TestCase("[EnforcePure] public static string M(System.DayOfWeek? n) { return n.ToString(); }")]
     // A user-defined conversion from null runs and returns a value.
     [TestCase("public static bool M() { Contract.Ensures(!Contract.Result<bool>()); Tagged? t = (string?)null; return t.HasValue; }")]
     public async Task AnEmptyValueReadIsNotProven(string member)

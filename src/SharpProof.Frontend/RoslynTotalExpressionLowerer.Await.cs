@@ -27,8 +27,12 @@ internal sealed partial class RoslynTotalExpressionLowerer
     {
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        if (ShadowCallSkeleton || !_context.Target.IsAsync || operation.Type == null ||
-            operation.Type.SpecialType != SpecialType.System_Void && !CSharpOperationSemantics.IsValueDomain(operation.Type))
+        if (ShadowCallSkeleton || !_context.Target.IsAsync || operation.Type == null)
+        { return null; }
+        if (operation.Type.TypeKind == TypeKind.Dynamic)
+        { return LowerDynamicDispatchAwait(operation, block, depth) ?? LowerDynamicCommandAwait(operation, block, depth); }
+        if (operation.Type.SpecialType != SpecialType.System_Void && !CSharpOperationSemantics.IsValueDomain(operation.Type) &&
+            !_context.IsAsyncJaggedResult(operation.Type))
         { return null; }
         // An intercepted call runs the interceptor, not the method it names.
         var awaited = CSharpOperationSemantics.IsIntercepted(operation.Operation, _context.Compilation)
@@ -52,6 +56,92 @@ internal sealed partial class RoslynTotalExpressionLowerer
             operation.Type.SpecialType == SpecialType.System_Void ? null : operation.Type, value.Continuation);
     }
 
+    // A projector dispatches an event by awaiting Handler((dynamic)input).
+    // Every candidate must be safe to leave unexpanded. The runtime binder
+    // can still fail or run user conversions, and the await can run user code.
+    private TotalBodyValue? LowerDynamicDispatchAwait(IAwaitOperation operation, IrBlockId block, int depth)
+    {
+        if (!AllowOpaqueCalls || _context.Target is not { MethodKind: MethodKind.Ordinary, IsStatic: false, ContainingType: { TypeKind: TypeKind.Class, IsGenericType: false } } ||
+            _context.ThisValue() is not { } receiver || _context.Compilation is not { } compilation ||
+            operation.Parent is not IExpressionStatementOperation ||
+            operation.Operation is not IDynamicInvocationOperation
+            {
+                Operation: IDynamicMemberReferenceOperation { Instance: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance }, TypeArguments.IsEmpty: true } member,
+                Arguments.Length: 1,
+                Syntax: Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax { Expression: Microsoft.CodeAnalysis.CSharp.Syntax.IdentifierNameSyntax } syntax
+            } call || syntax.ArgumentList.Arguments.Count != 1 || syntax.ArgumentList.Arguments[0].RefKindKeyword.RawKind != 0 ||
+            call.Arguments[0] is not IConversionOperation
+            {
+                OperatorMethod: null, IsTryCast: false, Type.TypeKind: TypeKind.Dynamic,
+                Conversion: { Exists: true, IsUserDefined: false, IsImplicit: true },
+                Operand: IParameterReferenceOperation { Parameter.RefKind: RefKind.None, Type: { IsReferenceType: true, TypeKind: not TypeKind.Dynamic } } argument
+            } || !_context.OwnsParameter(argument.Parameter) || _context.Target.ContainingType.GetMembers(member.MemberName).IsEmpty ||
+            Reject(argument, depth + 1) != FrontendAbstention.None || !TryLeaf(argument, TotalParameterState.Current, out var input))
+        { return null; }
+        for (var owner = _context.Target.ContainingType; owner != null; owner = owner.BaseType)
+        {
+            foreach (var candidate in owner.GetMembers(member.MemberName))
+            {
+                if (candidate is not IMethodSymbol
+                    {
+                        MethodKind: MethodKind.Ordinary, IsVirtual: false, IsOverride: false, IsAbstract: false,
+                        IsGenericMethod: false, DeclaringSyntaxReferences.IsEmpty: false, Parameters.Length: 1,
+                        ReturnType: INamedTypeSymbol { Name: "Task", Arity: 0 } task
+                    } method || !TotalLoweringContext.IsTaskType(task) ||
+                    method.Parameters[0] is not { RefKind: RefKind.None, IsParams: false, Type.IsReferenceType: true } ||
+                    HasNoPreconditions?.Invoke(method, _context) != true)
+                { return null; }
+            }
+        }
+        var dispatched = EmitUnknownRuntimeCall(call, input!, compilation.ObjectType, block, "dynamic-dispatch", receiver);
+        return EmitUnknownAwait(operation, dispatched.Value, null, dispatched.Continuation);
+    }
+
+    // A static dispatcher may select an overload from the runtime type of a
+    // deserialized command. No task result is consumed by this statement.
+    private TotalBodyValue? LowerDynamicCommandAwait(IAwaitOperation operation, IrBlockId block, int depth)
+    {
+        if (!AllowOpaqueCalls || !_context.AdmitsDynamicCommand || _context.Compilation is not { } compilation ||
+            operation.Parent is not IExpressionStatementOperation ||
+            operation.Operation is not IDynamicInvocationOperation
+            {
+                Operation: IDynamicMemberReferenceOperation
+                {
+                    Instance: null, TypeArguments.IsEmpty: true,
+                    ContainingType: INamedTypeSymbol { TypeKind: TypeKind.Class, IsStatic: true, IsGenericType: false } owner
+                } member,
+                Arguments.Length: 1,
+                Syntax: Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax
+                {
+                    Expression: Microsoft.CodeAnalysis.CSharp.Syntax.MemberAccessExpressionSyntax
+                    {
+                        Expression: Microsoft.CodeAnalysis.CSharp.Syntax.IdentifierNameSyntax,
+                        Name: Microsoft.CodeAnalysis.CSharp.Syntax.IdentifierNameSyntax
+                    }
+                } syntax
+            } call || syntax.ArgumentList.Arguments.Count != 1 || syntax.ArgumentList.Arguments[0].RefKindKeyword.RawKind != 0 ||
+            call.Arguments[0] is not ILocalReferenceOperation { Local: { RefKind: RefKind.None, Type.TypeKind: TypeKind.Dynamic } } argument ||
+            owner.GetMembers(member.MemberName) is not { IsEmpty: false } candidates ||
+            Reject(argument, depth + 1) != FrontendAbstention.None || !TryLeaf(argument, TotalParameterState.Current, out var input))
+        { return null; }
+        foreach (var candidate in candidates)
+        {
+            if (candidate is not IMethodSymbol
+                {
+                    IsStatic: true, IsExtern: false, MethodKind: MethodKind.Ordinary,
+                    DeclaringSyntaxReferences.Length: 1, Parameters.Length: 1,
+                    ReturnType: INamedTypeSymbol { Name: "Task" } task
+                } method || !TotalLoweringContext.IsTaskType(task) ||
+                method.Parameters[0] is not { RefKind: RefKind.None, IsParams: false, Type.IsReferenceType: true } ||
+                method.IsGenericMethod && (method.Arity != 1 || task.Arity != 1 ||
+                    !SymbolEqualityComparer.Default.Equals(method.TypeParameters[0], task.TypeArguments[0])) ||
+                HasNoPreconditions?.Invoke(method, _context) != true)
+            { return null; }
+        }
+        var dispatched = EmitUnknownRuntimeCall(call, input!, compilation.ObjectType, block, "dynamic-dispatch");
+        return EmitUnknownAwait(operation, dispatched.Value, null, dispatched.Continuation);
+    }
+
     // The unknown call an await of `awaited` is: it takes the awaited value,
     // may do anything and throw anything, and yields an unknown result.
     internal TotalBodyValue EmitUnknownAwait(IOperation operation, IrTerm awaited, ITypeSymbol? result, IrBlockId block)
@@ -59,11 +149,20 @@ internal sealed partial class RoslynTotalExpressionLowerer
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
         awaited = RepositoryParameterGuard.NotNull(awaited, nameof(awaited));
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        return EmitUnknownRuntimeCall(operation, awaited, result, block, AwaitMember);
+    }
+
+    // An unknown call the runtime makes, such as into an awaiter: it takes the
+    // argument, may do anything and throw anything, and yields `result`.
+    private TotalBodyValue EmitUnknownRuntimeCall(IOperation operation, IrTerm argument, ITypeSymbol? result, IrBlockId block, string boundary, IrTerm? receiver = null)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         var site = _context.Site(operation);
         var resultType = result != null ? _context.Type(result) : _factory.BooleanType;
         var member = _factory.GetOrCreateMemberSnapshot(_factory.CreateIdentity(), _factory.ObjectType,
-            "opaque-call:" + AwaitMember, resultType, true, [awaited.Type]);
-        _builder!.CallSnapshot(block, _context.OpaqueCallSite(operation, IrOpaqueCallEffects.All, AwaitMember), null, member, null, [awaited]);
+            IrOpaqueCallSite.MemberName(boundary), resultType, true, receiver == null ? [argument.Type] : [receiver.Type, argument.Type]);
+        _builder!.CallSnapshot(block, _context.OpaqueCallSite(operation, IrOpaqueCallEffects.All, boundary), null, member, null,
+            receiver == null ? [argument] : [receiver, argument]);
         var throws = _context.Temporary(_factory.BooleanType);
         _builder.Havoc(block, site, IrHavocKind.Variables, IrHavocOrigin.Approximation, throws);
         IrTerm value = _factory.Boolean(false);
@@ -106,7 +205,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
                     if (method.ContainingType.Name == "Task")
                     {
                         var member = _factory.GetOrCreateMember(_factory.CreateIdentity(), _factory.ObjectType,
-                            "opaque-call:" + FromResultMember, _factory.BooleanType, true);
+                            IrOpaqueCallSite.MemberName(FromResultMember), _factory.BooleanType, true);
                         _builder!.Call(value.Continuation, _context.OpaqueCallSite(operation, IrOpaqueCallEffects.Allocates, FromResultMember), null, member, null);
                     }
                     return new(_context.BridgeValue(value.Value, _context.Type(operation.Type)), value.Continuation, FrontendSubsetClassification.Exact);

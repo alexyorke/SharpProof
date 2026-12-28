@@ -11,7 +11,7 @@ internal sealed class OpenApiOperationSource
 {
     public OpenApiOperationSource(
         string document,
-        ImmutableDictionary<string, OpenApiSchema> parameters,
+        ImmutableDictionary<(string Name, string Source), OpenApiSchema> parameters,
         ImmutableDictionary<string, OpenApiSchema> body,
         ImmutableDictionary<string, OpenApiSchema> bodyElements)
     {
@@ -23,7 +23,7 @@ internal sealed class OpenApiOperationSource
 
     public string Document { get; }
 
-    public ImmutableDictionary<string, OpenApiSchema> Parameters { get; }
+    public ImmutableDictionary<(string Name, string Source), OpenApiSchema> Parameters { get; }
 
     public ImmutableDictionary<string, OpenApiSchema> Body { get; }
 
@@ -39,11 +39,13 @@ internal enum DeclarationLocation
     RequestBodyElement
 }
 
-// Which declarations a handler's members are compared with: its parameters and its request
-// body, or the elements of a request body that is an array.
+// FastEndpoints binds parameters and body properties on the same request object.
+// For other handlers the two namespaces are separate.
 internal enum DeclarationScope
 {
     Members,
+    Parameters,
+    Body,
     Elements
 }
 
@@ -80,15 +82,19 @@ internal sealed class OpenApiDocument
     internal int DocumentCount { get; }
 
     // The declarations a handler's members are compared with, for the operation and parameter name.
-    internal ImmutableArray<NamedSchema> Declarations(string verb, string route, string name, DeclarationScope scope)
+    internal ImmutableArray<NamedSchema> Declarations(string verb, string route, string name, DeclarationScope scope, string? binding = null)
     {
         verb = RepositoryParameterGuard.NotNull(verb, nameof(verb));
         route = RepositoryParameterGuard.NotNull(route, nameof(route));
         name = RepositoryParameterGuard.NotNull(name, nameof(name));
-        return scope == DeclarationScope.Elements
-            ? SchemasIn(verb, route, name, DeclarationLocation.RequestBodyElement)
-            : SchemasIn(verb, route, name, DeclarationLocation.Parameter)
-                .AddRange(SchemasIn(verb, route, name, DeclarationLocation.RequestBody));
+        return scope switch
+        {
+            DeclarationScope.Elements => SchemasIn(verb, route, name, DeclarationLocation.RequestBodyElement),
+            DeclarationScope.Parameters => SchemasIn(verb, route, name, DeclarationLocation.Parameter, binding),
+            DeclarationScope.Body => SchemasIn(verb, route, name, DeclarationLocation.RequestBody),
+            _ => SchemasIn(verb, route, name, DeclarationLocation.Parameter)
+                .AddRange(SchemasIn(verb, route, name, DeclarationLocation.RequestBody))
+        };
     }
 
     internal ImmutableArray<NamedSchema> ParameterSchemas(string verb, string route, string name)
@@ -122,19 +128,23 @@ internal sealed class OpenApiDocument
         return verb.ToUpperInvariant() + " " + route.ToUpperInvariant();
     }
 
-    private ImmutableArray<NamedSchema> SchemasIn(string verb, string route, string name, DeclarationLocation location)
+    private ImmutableArray<NamedSchema> SchemasIn(string verb, string route, string name, DeclarationLocation location, string? binding = null)
     {
         var found = ImmutableArray.CreateBuilder<NamedSchema>();
         if (_operations.TryGetValue(Key(verb, route), out var sources))
         {
             foreach (var source in sources)
             {
-                var table = location switch
+                if (location == DeclarationLocation.Parameter)
                 {
-                    DeclarationLocation.Parameter => source.Parameters,
-                    DeclarationLocation.RequestBody => source.Body,
-                    _ => source.BodyElements
-                };
+                    var key = name.ToUpperInvariant();
+                    var matches = source.Parameters.Where(pair => pair.Key.Name == key &&
+                        (binding == null || pair.Key.Source == binding || pair.Key.Source.Length == 0)).ToArray();
+                    if (matches.Length == 1)
+                    { found.Add(new NamedSchema(source.Document, matches[0].Value, location)); }
+                    continue;
+                }
+                var table = location == DeclarationLocation.RequestBody ? source.Body : source.BodyElements;
                 if (table.TryGetValue(name, out var schema))
                 {
                     found.Add(new NamedSchema(source.Document, schema, location));
@@ -206,6 +216,7 @@ internal static class OpenApiDocumentReader
                     continue;
                 }
 
+                var inherited = Parameters(item);
                 foreach (var verb in Verbs)
                 {
                     if (item.TryGetValue(verb, out var operation) && operation is Dictionary<string, object?> body)
@@ -213,7 +224,7 @@ internal static class OpenApiDocumentReader
                         var key = OpenApiDocument.Key(verb, HttpEntryCatalog.NormalizeRoute(path));
                         var source = new OpenApiOperationSource(
                             name,
-                            Parameters(body),
+                            inherited.SetItems(Parameters(body)),
                             RequestBody(body, schemas),
                             RequestBodyElements(body, schemas));
                         operations[key] = operations.TryGetValue(key, out var existing)
@@ -235,9 +246,9 @@ internal static class OpenApiDocumentReader
                 : null;
     }
 
-    private static ImmutableDictionary<string, OpenApiSchema> Parameters(Dictionary<string, object?> operation)
+    private static ImmutableDictionary<(string Name, string Source), OpenApiSchema> Parameters(Dictionary<string, object?> operation)
     {
-        var parameters = ImmutableDictionary.CreateBuilder<string, OpenApiSchema>(StringComparer.OrdinalIgnoreCase);
+        var parameters = ImmutableDictionary.CreateBuilder<(string Name, string Source), OpenApiSchema>();
         if (!operation.TryGetValue("parameters", out var list) || list is not List<object?> items)
         {
             return parameters.ToImmutable();
@@ -252,7 +263,8 @@ internal static class OpenApiDocumentReader
                 continue;
             }
 
-            parameters[parameterName] = parameter.TryGetValue("schema", out var schema)
+            var source = parameter.TryGetValue("in", out var location) && location is string text ? text : string.Empty;
+            parameters[(parameterName.ToUpperInvariant(), source)] = parameter.TryGetValue("schema", out var schema)
                 ? ReadSchema(schema)
                 : new OpenApiSchema(null, null, false, true);
         }
@@ -416,8 +428,34 @@ internal static class OpenApiDocumentReader
             unknown |= !TryExclusive(exclusiveMaximum, ref maximum, -1);
         }
 
+        // Only compare a finite schema when its allowed integers form one
+        // exact interval. Its extrema alone cannot describe gaps in the set.
+        if (schema.TryGetValue("const", out var constant) || schema.ContainsKey("enum"))
+        {
+            var allowed = new HashSet<long>();
+            var values = schema.TryGetValue("enum", out var entries) ? entries as List<object?> : [constant];
+            foreach (var entry in values ?? [])
+            {
+                if (entry is not JsonNumber number || !TryInteger(number, out var integer))
+                { unknown = true; }
+                else if ((minimum == null || integer >= minimum) && (maximum == null || integer <= maximum))
+                { allowed.Add(integer); }
+            }
+            if (allowed.Count == 0 || schema.ContainsKey("const") && schema.ContainsKey("enum"))
+            { unknown = true; }
+            else
+            {
+                minimum = allowed.Min();
+                maximum = allowed.Max();
+                unknown |= (decimal)maximum.Value - minimum.Value + 1 != allowed.Count;
+            }
+        }
+
         var nullable = (schema.TryGetValue("nullable", out var nullableFlag) && nullableFlag is true) ||
             (schema.TryGetValue("type", out var type) && type is List<object?> types && types.Contains("null"));
+        // A finite schema may exclude null even when the type permits it.
+        nullable &= (!schema.TryGetValue("const", out var literal) || literal == null) &&
+            (!schema.TryGetValue("enum", out var options) || options is List<object?> choices && choices.Contains(null));
         return new OpenApiSchema(minimum, maximum, nullable, unknown);
     }
 
@@ -455,7 +493,12 @@ internal static class OpenApiDocumentReader
             return false;
         }
 
-        bound = integer + adjustment;
+        // In 3.1 both constraints apply when an inclusive bound is also present.
+        var candidate = integer + adjustment;
+        if (bound == null || (adjustment > 0 ? candidate > bound : candidate < bound))
+        {
+            bound = candidate;
+        }
         return true;
     }
 

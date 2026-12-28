@@ -12,12 +12,15 @@ public sealed class GatesCommandWorkflowTests : IDisposable
 {
     private TempDirectory? repository;
     private string? runtimeDirectory;
+    private string? corpusObservationCacheDirectory;
 
     [OneTimeSetUp]
     public void CopyOrdinaryBuiltExecutableIntoAnIsolatedRepository()
     {
         repository = new TempDirectory("SharpProof-gates-command-");
         runtimeDirectory = Path.Combine(repository.FullName, "runtime");
+        corpusObservationCacheDirectory = Path.Combine(repository.FullName, "corpus-observation-cache");
+        Directory.CreateDirectory(corpusObservationCacheDirectory);
         var builtDirectory = Path.GetDirectoryName(typeof(CorpusGate).Assembly.Location)!;
         CopyDirectory(builtDirectory, runtimeDirectory);
         var root = RepositoryLayout.FindRoot();
@@ -105,6 +108,23 @@ public sealed class GatesCommandWorkflowTests : IDisposable
             Assert.That(document.RootElement.GetProperty("Passed").GetBoolean(), Is.True);
             Assert.That(document.RootElement.GetProperty("CaseCount").GetInt32(), Is.EqualTo(762));
         }
+
+        // The second process must reject incomplete entries even when the JSON parses.
+        var batch = Directory.EnumerateFiles(corpusObservationCacheDirectory!, "oss-*.json")
+            .MinBy(static path => new FileInfo(path).Length)!;
+        var entries = Directory.EnumerateFiles(corpusObservationCacheDirectory!, "syn-*.json").Take(2).ToArray();
+        var missingVerdict = System.Text.Json.Nodes.JsonNode.Parse(await File.ReadAllTextAsync(entries[0]))!.AsObject();
+        Assert.That(missingVerdict.Remove("Verdict"), Is.True);
+        var wrongCase = System.Text.Json.Nodes.JsonNode.Parse(await File.ReadAllTextAsync(entries[1]))!.AsObject();
+        wrongCase["CaseId"] = "wrong-case";
+        await File.WriteAllTextAsync(batch, "[]");
+        await File.WriteAllTextAsync(entries[0], missingVerdict.ToJsonString());
+        await File.WriteAllTextAsync(entries[1], wrongCase.ToJsonString());
+        var recovered = await RunAsync([]);
+        Assert.That(recovered.ExitCode, Is.Zero, recovered.Error);
+        Assert.That(await File.ReadAllTextAsync(entries[0]), Does.Contain("\"Verdict\""));
+        Assert.That(await File.ReadAllTextAsync(entries[1]), Does.Not.Contain("wrong-case"));
+        Assert.That(await File.ReadAllTextAsync(batch), Does.Contain("\"CaseId\""));
     }
 
     [Test]
@@ -137,6 +157,7 @@ public sealed class GatesCommandWorkflowTests : IDisposable
             start.ArgumentList.Add(argument);
         }
         start.Environment.Remove(OpenSourceCorpusImporter.SourceEnvironmentVariable);
+        start.Environment[CorpusObservationCache.CacheDirectoryEnvironmentVariable] = corpusObservationCacheDirectory!;
         return GateProcess.RunCapturedAsync(start, TestContext.CurrentContext.CancellationToken);
     }
 

@@ -16,12 +16,12 @@ public sealed class CompanionSuggestionAnalyzer : DiagnosticAnalyzer
 
     private static readonly DiagnosticDescriptor Rule = new(
         DiagnosticId,
-        "Generate SharpProof contract companion",
-        "Generate a SharpProof contract companion for '{0}'",
+        EditorSuggestionResources.Localizable(nameof(EditorSuggestionResources.SPED0001_Title)),
+        EditorSuggestionResources.Localizable(nameof(EditorSuggestionResources.SPED0001_MessageFormat)),
         "SharpProof.Editor",
         DiagnosticSeverity.Info,
         isEnabledByDefault: true,
-        description: "Creates an editable companion with matching signatures and throwing placeholders. Add contract clauses explicitly.",
+        description: EditorSuggestionResources.Localizable(nameof(EditorSuggestionResources.SPED0001_Description)),
         helpLinkUri: "https://github.com/alexyorke/SharpProof/blob/master/docs/diagnostic-examples.md#sped0001");
 
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => [Rule];

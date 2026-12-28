@@ -12,19 +12,79 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Tool;
 
+internal enum RegressionTestFramework
+{
+    NUnit,
+    XUnit,
+    MSTest
+}
+
 internal static class NUnitExporter
 {
+    // Keep consumer types out of the test framework's namespace, including
+    // types with names such as NUnit.Framework.Assert.
+    private const string ConsumerAlias = "SharpProofConsumer";
+    private const string ConsumerImport = "extern alias " + ConsumerAlias + ";\n";
+
+    internal static RegressionTestFramework ParseTestFramework(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return RegressionTestFramework.NUnit;
+        }
+        return value.Trim().ToUpperInvariant() switch
+        {
+            "NUNIT" => RegressionTestFramework.NUnit,
+            "XUNIT" => RegressionTestFramework.XUnit,
+            "MSTEST" => RegressionTestFramework.MSTest,
+            _ => throw new ArgumentException("--test-framework must be nunit, xunit, or mstest.")
+        };
+    }
+
     internal static Task ExportAsync(string projectPath, EvidenceSet evidence, string claimId, string outputDirectory, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrEmpty(projectPath);
         ArgumentNullException.ThrowIfNull(evidence);
         ArgumentException.ThrowIfNullOrEmpty(claimId);
         ArgumentException.ThrowIfNullOrEmpty(outputDirectory);
-        return ExportAsync(projectPath, evidence, claimId, outputDirectory, workspaceDirectory: null, cancellationToken);
+        return ExportAsync(projectPath, evidence, claimId, outputDirectory, workspaceDirectory: null, RegressionTestFramework.NUnit, cancellationToken);
+    }
+
+    internal static Task ExportAsync(string projectPath, EvidenceSet evidence, string claimId, string outputDirectory,
+        string? workspaceDirectory, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(projectPath);
+        ArgumentNullException.ThrowIfNull(evidence);
+        ArgumentException.ThrowIfNullOrEmpty(claimId);
+        ArgumentException.ThrowIfNullOrEmpty(outputDirectory);
+        return ExportAsync(projectPath, evidence, claimId, outputDirectory, workspaceDirectory, RegressionTestFramework.NUnit, cancellationToken);
+    }
+
+    internal static string ResolveTestHostTargetFramework(string consumerTargetFramework)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(consumerTargetFramework);
+        return consumerTargetFramework switch
+        {
+            "netstandard2.0" or "netstandard2.1" or "net6.0" or "net7.0" or "net8.0" => "net8.0",
+            "net9.0" => "net9.0",
+            "net10.0" => "net10.0",
+            "net461" or "net462" or "net472" or "net48" or "net481" => consumerTargetFramework,
+            _ => throw new InvalidOperationException("Regression export currently supports net461-net481, netstandard2.0/netstandard2.1, and net6.0-net10.0 consumers. Other test runtimes are not qualified.")
+        };
+    }
+
+    internal static string FormatFrameworkLabel(RegressionTestFramework framework)
+    {
+        return framework switch
+        {
+            RegressionTestFramework.XUnit => "xUnit",
+            RegressionTestFramework.MSTest => "MSTest",
+            _ => "NUnit"
+        };
     }
 
     internal static async Task ExportAsync(string projectPath, EvidenceSet evidence, string claimId, string outputDirectory,
-        string? workspaceDirectory, CancellationToken cancellationToken)
+        string? workspaceDirectory, RegressionTestFramework framework, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrEmpty(projectPath);
         ArgumentNullException.ThrowIfNull(evidence);
@@ -61,7 +121,7 @@ internal static class NUnitExporter
         }
 
         var directory = Path.GetDirectoryName(projectPath)!;
-        var evaluated = await ToolProcess.RunAsync("dotnet", directory, cancellationToken, "msbuild", projectPath, "-nologo", "-getProperty:AssemblyName,TargetFramework,TargetFrameworks").ConfigureAwait(false);
+        var evaluated = await ToolProcess.RunAsync("dotnet", directory, cancellationToken, "msbuild", projectPath, "-nologo", "-getProperty:AssemblyName,PackageId,ProjectAssetsFile,TargetFramework,TargetFrameworks").ConfigureAwait(false);
         if (evaluated.ExitCode != 0)
         {
             throw new InvalidOperationException("The consumer project could not be evaluated.");
@@ -142,20 +202,71 @@ internal static class NUnitExporter
                 throw new InvalidDataException("The replay model does not contain exactly one value for every input.");
             }
 
-            variables.Add($"        var _argument{index} = {ModelLiteral(values[0], symbol.Parameters[index].Type)};");
+            var type = symbol.Parameters[index].Type;
+            variables.Add($"        {ScalarTypeName(type)} _argument{index} = {ModelLiteral(values[0], type)};");
         }
 
         var call = ContainingTypeName(symbol.ContainingType) + ".@" + symbol.Name + "(" + string.Join(", ", Enumerable.Range(0, symbol.Parameters.Length).Select(static index => "_argument" + index.ToString(CultureInfo.InvariantCulture))) + ")";
-        var checkedKeyword = snapshot.Options.CheckOverflow ? "checked" : "unchecked";
-        var source = "// Generated from validated SharpProof claim " + System.Text.Json.JsonSerializer.Serialize(claimId) + ".\n" + "// Expected to fail until the implementation satisfies its original contract.\n" + "using NUnit.Framework;\n\n[TestFixture]\npublic sealed class SharpProofRegression\n{\n    [Test]\n    public void ReplayedInputSatisfiesPostcondition()\n    {\n" + string.Join("\n", variables) + "\n        var _sharpProofResult = " + call + ";\n" + "        Assert.That(" + checkedKeyword + "(" + assertion + "), Is.True, \"The original postcondition must hold.\");\n    }\n}\n";
-        var testFramework = snapshot.TargetFramework switch
+        // Bind the replay in a separate consumer, where overload priority and
+        // call-site restrictions can change the outcome even for exact inputs.
+        // A public type named @var can turn inferred locals into user-defined
+        // conversions. Use the recorded scalar types in both the probe and test.
+        var resultType = ScalarTypeName(symbol.ReturnType);
+        var probe = CSharpSyntaxTree.ParseText(ConsumerImport + "sealed class SharpProofRegression { void Replay() {\n" +
+            string.Join("\n", variables) + "\n" + resultType + " result = " + call + ";\n} }", cancellationToken: cancellationToken);
+        // An extern alias disambiguates types, but the two assemblies must
+        // also have distinct identities when the test host loads them.
+        var reserved = compilation.ReferencedAssemblyNames.Select(static identity => identity.Name)
+            .Append(snapshot.AssemblyName).Append(properties.GetProperty("PackageId").GetString()!)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        // Restore identities need not match assembly names, including those
+        // of transitive project references.
+        if (properties.GetProperty("ProjectAssetsFile").GetString() is { Length: > 0 } assetsPath &&
+            File.Exists(Path.Combine(directory, assetsPath)))
         {
-            "netstandard2.0" or "netstandard2.1" or "net8.0" => "net8.0",
-            "net9.0" => "net9.0",
-            "net10.0" => "net10.0",
-            _ => throw new InvalidOperationException("NUnit export currently supports net8.0/net9.0/net10.0 consumers and netstandard2.0/netstandard2.1 libraries. Other test runtimes are not qualified.")
-        };
-        var testProject = new XDocument(new XElement("Project", new XAttribute("Sdk", "Microsoft.NET.Sdk"), new XElement("PropertyGroup", new XElement("TargetFramework", testFramework), new XElement("IsTestProject", "true"), new XElement("IsPackable", "false"), new XElement("ManagePackageVersionsCentrally", "false")), new XElement("ItemGroup", new XElement("ProjectReference", new XAttribute("Include", EscapeMsBuildPath(projectReference)), new XAttribute("AdditionalProperties", ReplayBuildProperties(snapshot))), Package("Microsoft.NET.Test.Sdk", ToolVersions.TestSdk), Package("NUnit", ToolVersions.NUnit), Package("NUnit3TestAdapter", ToolVersions.NUnitAdapter))));
+            using var assets = System.Text.Json.JsonDocument.Parse(EvidenceSet.ReadBounded(
+                Path.Combine(directory, assetsPath), 32 * 1024 * 1024, cancellationToken));
+            if (assets.RootElement.TryGetProperty("libraries", out var libraries) && libraries.ValueKind == System.Text.Json.JsonValueKind.Object)
+            {
+                foreach (var library in libraries.EnumerateObject())
+                { reserved.Add(library.Name.Split('/')[0]); }
+            }
+        }
+        var replayAssembly = "SharpProof.Regression";
+        for (var suffix = 1; reserved.Contains(replayAssembly); suffix++)
+        { replayAssembly = "SharpProof.Regression.Tests" + suffix.ToString(CultureInfo.InvariantCulture); }
+        var consumer = CSharpCompilation.Create(replayAssembly, [probe],
+            compilation.References.Append(compilation.ToMetadataReference(aliases: [ConsumerAlias])),
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var probeRoot = await probe.GetRootAsync(cancellationToken).ConfigureAwait(false);
+        var replay = probeRoot.DescendantNodes().OfType<InvocationExpressionSyntax>().Single();
+        if (consumer.GetDiagnostics(cancellationToken).Any(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error) ||
+            !SymbolEqualityComparer.Default.Equals(SharpProof.Frontend.Host.CompilationModelProvider.GetRootSemanticModel(consumer, probe).GetSymbolInfo(replay, cancellationToken).Symbol, symbol))
+        {
+            throw new InvalidOperationException("The public nongeneric synchronous static method cannot be called unambiguously from the regression project.");
+        }
+
+        var checkedKeyword = snapshot.Options.CheckOverflow ? "checked" : "unchecked";
+        var source = RenderRegressionSource(claimId, variables, resultType, call, checkedKeyword, assertion, framework);
+        var testFramework = ResolveTestHostTargetFramework(snapshot.TargetFramework);
+        // The SDK can generate global usings from inherited build settings.
+        // Keep the recorded language on the project reference itself.
+        var language = Enum.Parse<LanguageVersion>(snapshot.SyntaxTrees[0].LanguageVersion);
+        var hostLanguage = language < LanguageVersion.CSharp10 ? LanguageVersion.CSharp10 : language;
+        var testProject = new XDocument(new XElement("Project", new XAttribute("Sdk", "Microsoft.NET.Sdk"),
+            new XElement("PropertyGroup", new XElement("TargetFramework", testFramework),
+                new XElement("AssemblyName", replayAssembly),
+                new XElement("PackageId", replayAssembly),
+                new XElement("LangVersion", LanguageVersionFacts.ToDisplayString(hostLanguage)),
+                new XElement("IsTestProject", "true"), new XElement("IsPackable", "false"),
+                new XElement("DisableTransitiveProjectReferences", "true"),
+                new XElement("ManagePackageVersionsCentrally", "false")),
+            new XElement("ItemGroup", [
+                new XElement("ProjectReference", new XAttribute("Include", ToolProcess.EscapeMsBuildPath(projectReference)),
+                    new XAttribute("Aliases", ConsumerAlias),
+                    new XAttribute("ExcludeAssets", "compile"),
+                    new XAttribute("AdditionalProperties", ReplayBuildProperties(snapshot))),
+                Package("Microsoft.NET.Test.Sdk", ToolVersions.TestSdk), .. FrameworkPackages(framework)])));
         var parent = Path.GetDirectoryName(outputDirectory)!;
         if (!Directory.Exists(parent))
         {
@@ -185,6 +296,36 @@ internal static class NUnitExporter
         }
     }
 
+    internal static string RenderRegressionSource(string claimId, IReadOnlyList<string> variables, string resultType, string call,
+        string checkedKeyword, string assertion, RegressionTestFramework framework)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(claimId);
+        ArgumentNullException.ThrowIfNull(variables);
+        ArgumentException.ThrowIfNullOrEmpty(resultType);
+        ArgumentException.ThrowIfNullOrEmpty(call);
+        ArgumentException.ThrowIfNullOrEmpty(checkedKeyword);
+        ArgumentException.ThrowIfNullOrEmpty(assertion);
+        var header = "// Generated from validated SharpProof claim " + System.Text.Json.JsonSerializer.Serialize(claimId) + ".\n" +
+            "// Expected to fail until the implementation satisfies its original contract.\n" + ConsumerImport;
+        var body = string.Join("\n", variables) + "\n        " + resultType + " _sharpProofResult = " + call + ";\n";
+        return framework switch
+        {
+            RegressionTestFramework.XUnit => header + "public sealed class SharpProofRegression\n{\n    [global::Xunit.Fact]\n    public void ReplayedInputSatisfiesPostcondition()\n    {\n" + body + "        global::Xunit.Assert.True(" + checkedKeyword + "(" + assertion + "), \"The original postcondition must hold.\");\n    }\n}\n",
+            RegressionTestFramework.MSTest => header + "[global::Microsoft.VisualStudio.TestTools.UnitTesting.TestClass]\npublic sealed class SharpProofRegression\n{\n    [global::Microsoft.VisualStudio.TestTools.UnitTesting.TestMethod]\n    public void ReplayedInputSatisfiesPostcondition()\n    {\n" + body + "        global::Microsoft.VisualStudio.TestTools.UnitTesting.Assert.IsTrue(" + checkedKeyword + "(" + assertion + "), \"The original postcondition must hold.\");\n    }\n}\n",
+            _ => header + "[global::NUnit.Framework.TestFixture]\npublic sealed class SharpProofRegression\n{\n    [global::NUnit.Framework.Test]\n    public void ReplayedInputSatisfiesPostcondition()\n    {\n" + body + "        global::NUnit.Framework.Assert.That(" + checkedKeyword + "(" + assertion + "), global::NUnit.Framework.Is.True, \"The original postcondition must hold.\");\n    }\n}\n"
+        };
+    }
+
+    internal static XElement[] FrameworkPackages(RegressionTestFramework framework)
+    {
+        return framework switch
+        {
+            RegressionTestFramework.XUnit => [Package("xunit", ToolVersions.Xunit), Package("xunit.runner.visualstudio", ToolVersions.XunitAdapter)],
+            RegressionTestFramework.MSTest => [Package("MSTest.TestFramework", ToolVersions.MSTestFramework), Package("MSTest.TestAdapter", ToolVersions.MSTestAdapter)],
+            _ => [Package("NUnit", ToolVersions.NUnit), Package("NUnit3TestAdapter", ToolVersions.NUnitAdapter)]
+        };
+    }
+
     private static XElement Package(string id, string version)
     {
         global::SharpProof.Internal.InputValidation.Require(id, nameof(id));
@@ -212,7 +353,7 @@ internal static class NUnitExporter
         };
         // Escape list separators so the symbols reach one MSBuild global property.
         var symbols = string.Join(";", first.PreprocessorSymbols);
-        var constants = symbols.Length == 0 ? string.Empty : EscapeMsBuildPath(symbols);
+        var constants = symbols.Length == 0 ? string.Empty : ToolProcess.EscapeMsBuildPath(symbols);
         return "SharpProofProfile=advisory;SharpProofVerify=false;" +
             "DefineConstants=" + constants + ";LangVersion=" + LanguageVersionFacts.ToDisplayString(language) +
             ";CheckForOverflowUnderflow=" + (snapshot.Options.CheckOverflow ? "true" : "false") +
@@ -228,25 +369,6 @@ internal static class NUnitExporter
         var relative = Path.GetRelativePath(directory, projectPath);
 
         return relative.Replace(Path.DirectorySeparatorChar, '/');
-    }
-
-    private static string EscapeMsBuildPath(string path)
-    {
-        ArgumentException.ThrowIfNullOrEmpty(path);
-        var escaped = new StringBuilder(path.Length);
-        foreach (var character in path)
-        {
-            if (character is '%' or '$' or '@' or '\'' or '(' or ')' or ';' or '?' or '*')
-            {
-                escaped.Append('%').Append(((int)character).ToString("X2", CultureInfo.InvariantCulture));
-            }
-            else
-            {
-                escaped.Append(character);
-            }
-        }
-
-        return escaped.ToString();
     }
 
     private static string ValidateWorkspace(string workspaceDirectory, string projectPath, string outputDirectory, CancellationToken cancellationToken)
@@ -587,7 +709,7 @@ internal static class NUnitExporter
         { parts.Push("@" + current.Name); }
         for (var current = type.ContainingNamespace; !current.IsGlobalNamespace; current = current.ContainingNamespace)
         { parts.Push("@" + current.Name); }
-        return "global::" + string.Join(".", parts);
+        return ConsumerAlias + "::" + string.Join(".", parts);
     }
 
     internal sealed class ScalarContractRewriter
@@ -610,6 +732,13 @@ internal static class NUnitExporter
 
             _unobservableParameters.Clear();
             _unobservableParameters.UnionWith(GetUnobservableStorage(_model.AnalyzeDataFlow(body)));
+            // Parentheses and checked contexts have no operation of their own.
+            // Roslyn retains the checked flag on the enclosed operators.
+            while (expression is ParenthesizedExpressionSyntax or CheckedExpressionSyntax)
+            {
+                expression = expression is ParenthesizedExpressionSyntax parentheses
+                    ? parentheses.Expression : ((CheckedExpressionSyntax)expression).Expression;
+            }
             var operation = _model.GetOperation(expression) ?? throw new InvalidOperationException("Contract expression could not be bound.");
             return Translate(operation);
         }
@@ -637,6 +766,8 @@ internal static class NUnitExporter
                     return "_argument" + parameter.Parameter.Ordinal.ToString(CultureInfo.InvariantCulture);
                 case ILiteralOperation literal when literal.ConstantValue.HasValue && literal.Type != null && IsScalar(literal.Type):
                     return Constant(literal.ConstantValue.Value!, literal.Type);
+                case IDefaultValueOperation { Type: { } type } when IsScalar(type):
+                    return "default(" + ScalarTypeName(type) + ")";
                 case IFieldReferenceOperation field when field.Field.HasConstantValue && IsScalar(field.Field.Type):
                     return Constant(field.Field.ConstantValue!, field.Field.Type);
                 case IConversionOperation conversion when conversion.OperatorMethod == null && conversion.Type != null && IsScalar(conversion.Type):

@@ -4,22 +4,44 @@ namespace SharpProof.Tool;
 
 internal static class ToolApplication
 {
-    internal const string Help = """
-        SharpProof optional diagnostics tool
-        Usage:
-          dotnet sharpproof init --project <csproj> [--verification portable|native|container] [--apply] [--consumer-image <digest-pinned-image>]
-          dotnet sharpproof doctor [--project <csproj> [--verification portable|container]]
-          dotnet sharpproof explain --result <result.json> [--claim <id>] [--request <json>] [--compiler-manifest <json>]
-          dotnet sharpproof compare --baseline <result.json> --current <result.json> [--fail-on-regression]
-                [--request <json>] [--compiler-manifest <json>] [--baseline-request <json>] [--baseline-compiler-manifest <json>]
-          dotnet sharpproof export-test --project <csproj> --result <result.json> --claim <id> --output <new-directory> [--workspace <root>]
-                [--request <json>] [--compiler-manifest <json>]
-          dotnet sharpproof --help | <command> --help | --version
-        Commands accept --format text|json|markdown (default text). Init previews changes unless --apply is specified.
-        doctor without --project discovers SDK/runtime information without evaluating projects. With --project it checks evaluated configuration and existing restore evidence. Neither mode restores, builds, or loads the solver.
-        explain validates the stored worker protocol and explains recorded outcomes. It does not verify current source. Without a sibling request.json and compiler-manifest.json it explains the standalone result.
-        Install this tool optionally. A normal SharpProof PackageReference already enables build verification.
-        """;
+    internal static string Help => ToolResources.GetString(nameof(ToolResources.Help_Overview));
+
+    internal static string GetCommandHelp(string command)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(command);
+        return command switch
+        {
+            "init" => ToolResources.GetString(nameof(ToolResources.Help_Init)),
+            "doctor" => ToolResources.GetString(nameof(ToolResources.Help_Doctor)),
+            "explain" => ToolResources.GetString(nameof(ToolResources.Help_Explain)),
+            "verify" => """
+                Usage:
+                  dotnet sharpproof verify --project <csproj> [--configuration Debug|Release] [--framework <tfm>] [--verify-policy <policy>] [--assumption-policy <policy>] [--no-restore] [--version <version>] [--sarif <path>] [--baseline <path> | --write-baseline <path>] [--format text|json|markdown]
+                Options:
+                  -p, --project <csproj>           Target C# project to verify (required).
+                  --sarif <path>                   Publish verification results as SARIF 2.1.0 JSON.
+                  --write-baseline <path>          Snapshot current Unknown and Proven claims to a baseline JSON file.
+                  --baseline <path>                Enforce a baseline ratchet (fails on Refuted, new Unknown, or Proven->Unknown regressions).
+                Example:
+                  dotnet sharpproof verify -p MyLibrary.csproj --sarif sharpproof.sarif --baseline sharpproof-baseline.json
+                """,
+            "baseline" => """
+                Usage:
+                  dotnet sharpproof baseline [--result <result.json>] (--write <baseline.json> | --check <baseline.json>) [--sarif <path>] [--format text|json|markdown]
+                Options:
+                  -r, --result <json>              Path to result.json (auto-discovered if unique in current directory).
+                  --write <path>                   Write a new baseline JSON from stored verification evidence.
+                  --check <path>                   Evaluate stored evidence against an existing baseline (exit 1 on regressions).
+                  --sarif <path>                   Also export stored evidence as SARIF 2.1.0 JSON.
+                Example:
+                  dotnet sharpproof baseline -r obj/Release/net8.0/SharpProof/result.json --check sharpproof-baseline.json
+                """,
+            "compare" => ToolResources.GetString(nameof(ToolResources.Help_Compare)),
+            "export-test" => ToolResources.GetString(nameof(ToolResources.Help_ExportTest)),
+            "conformance" => ToolResources.GetString(nameof(ToolResources.Help_Conformance)),
+            _ => Help
+        };
+    }
 
     internal static async Task<int> RunAsync(
         ImmutableArray<string> args, TextWriter output, TextWriter error, Func<CancellationToken, Task<string>> discoverSdk,
@@ -30,9 +52,14 @@ internal static class ToolApplication
         ArgumentNullException.ThrowIfNull(error);
         ArgumentNullException.ThrowIfNull(discoverSdk);
         cancellationToken.ThrowIfCancellationRequested();
-        if (args.Length == 0 || args is ["--help" or "-h"] or [_, "--help" or "-h"])
+        if (args.Length == 0 || args is ["--help" or "-h"])
         {
             await output.WriteLineAsync(Help.AsMemory(), cancellationToken).ConfigureAwait(false);
+            return 0;
+        }
+        if (args is [var command, "--help" or "-h"])
+        {
+            await output.WriteLineAsync(GetCommandHelp(command).AsMemory(), cancellationToken).ConfigureAwait(false);
             return 0;
         }
         if (args is ["--version"])

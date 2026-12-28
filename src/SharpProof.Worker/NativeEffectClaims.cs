@@ -156,6 +156,10 @@ internal static class NativeEffectClaims
     // inlined metadata body) leaves the claim Unknown.
     private static WorkerEffectViolationWitness? Witness(CompilerCallablePreparation target, PassiveCallableCheckResult check)
     {
+        // A nonlocal field write can refute purity internally even when the
+        // replay cannot attribute a concrete ownership flag to that write.
+        if (check is { WriteWitnessRegion: IrWriteRegion.Field, ReceiverWriteWitness: false })
+        { return null; }
         var program = (target.Total ?? throw new InvalidOperationException("A refuted native effect claim requires a total callable.")).Program;
         var factory = program.Factory;
         var site = check switch
@@ -178,7 +182,7 @@ internal static class NativeEffectClaims
             { LockWitness: { } synchronization } => ("synchronization-lock", Describe(factory, synchronization),
                 WorkerEffectSet.Synchronizes, WorkerEffectCapabilitySet.Synchronization),
             _ => ("nonlocal-write", Describe(factory, site.Value),
-                WriteEffect(program, site.Value, check.ReceiverWriteWitness), WorkerEffectCapabilitySet.None)
+                WriteEffect(program, site.Value, check.ReceiverWriteWitness, check.WriteWitnessRegion), WorkerEffectCapabilitySet.None)
         };
         return new WorkerEffectViolationWitness
         {
@@ -205,12 +209,12 @@ internal static class NativeEffectClaims
             .Any(allocation => allocation.Operation == site && allocation.Length != null);
     }
 
-    private static WorkerEffectSet WriteEffect(IrProgram program, OperationId site, bool receiver)
+    private static WorkerEffectSet WriteEffect(IrProgram program, OperationId site, bool receiver, IrWriteRegion? witnessRegion)
     {
         RepositoryParameterGuard.ThrowIfInvalid(site.IsDefault, nameof(site));
         if (receiver)
         { return WorkerEffectSet.WritesReceiverState; }
-        var region = program.Blocks.SelectMany(block => block.Instructions).OfType<IrWriteInstruction>()
+        var region = witnessRegion ?? program.Blocks.SelectMany(block => block.Instructions).OfType<IrWriteInstruction>()
             .FirstOrDefault(write => write.Operation == site)?.Region;
         return region switch
         {

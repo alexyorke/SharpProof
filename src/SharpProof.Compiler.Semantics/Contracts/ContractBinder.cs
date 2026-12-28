@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+
 namespace SharpProof.Compiler.Semantics;
 
 // Classifies a callable's contract clauses (kinds, evidence and failures)
@@ -7,10 +9,10 @@ internal sealed class ContractBinder
     private readonly ContractApiSymbols? _api;
     private readonly ContractIntrinsicValidator _intrinsics;
     private readonly ContractClauseInventoryBuilder _clauseInventory;
-    private ImmutableDictionary<IMethodSymbol, ContractBindingResult> _bindings =
-        ImmutableDictionary.Create<IMethodSymbol, ContractBindingResult>(SymbolEqualityComparer.IncludeNullability);
-    private ImmutableDictionary<IMethodSymbol, ContractBindingResult> _requiresBindings =
-        ImmutableDictionary.Create<IMethodSymbol, ContractBindingResult>(SymbolEqualityComparer.IncludeNullability);
+    private readonly ConcurrentDictionary<IMethodSymbol, ContractBindingResult> _bindings =
+        new(SymbolEqualityComparer.IncludeNullability);
+    private readonly ConcurrentDictionary<IMethodSymbol, ContractBindingResult> _requiresBindings =
+        new(SymbolEqualityComparer.IncludeNullability);
     private readonly EffectiveContractSourceResolver _contractSources;
 
     public ContractBinder(
@@ -51,13 +53,24 @@ internal sealed class ContractBinder
         _intrinsics = new ContractIntrinsicValidator(_api);
         _clauseInventory = clauseInventory ??
             ContractClauseInventoryBuilder.ForCompilation(compilation);
-        using var cancellation = new CancellationTokenSource(TimeSpan.FromMinutes(SharpProof.Ir.AnalysisDefaults.OperationTimeoutMinutes));
-        _contractSources = contractSources ??
-            (clauseInventory == null
+        if (contractSources != null)
+        {
+            _contractSources = contractSources;
+        }
+        else if (clauseInventory == null &&
+            EffectiveContractSourceResolver.TryGetForCompilation(compilation, out var cachedSources))
+        {
+            _contractSources = cachedSources;
+        }
+        else
+        {
+            using var cancellation = new CancellationTokenSource(TimeSpan.FromMinutes(SharpProof.Ir.AnalysisDefaults.OperationTimeoutMinutes));
+            _contractSources = clauseInventory == null
                 ? EffectiveContractSourceResolver.ForCompilation(compilation, cancellation.Token)
                 : new EffectiveContractSourceResolver(
                     compilation,
-                    clauseInventory, cancellation.Token));
+                    clauseInventory, cancellation.Token);
+        }
     }
 
     internal ContractApiSymbols? Api => _api;
@@ -92,7 +105,7 @@ internal sealed class ContractBinder
             target,
             implementationBody,
             requiresOnly: false,
-            cache: ref _bindings,
+            cache: _bindings,
             cancellationToken: cancellationToken);
     }
 
@@ -116,7 +129,7 @@ internal sealed class ContractBinder
             target,
             implementationBody,
             requiresOnly: true,
-            cache: ref _requiresBindings,
+            cache: _requiresBindings,
             cancellationToken: cancellationToken);
     }
 
@@ -130,7 +143,7 @@ internal sealed class ContractBinder
             target,
             implementationBody: null,
             requiresOnly: true,
-            cache: ref _requiresBindings,
+            cache: _requiresBindings,
             cancellationToken: cancellationToken);
     }
 
@@ -153,11 +166,11 @@ internal sealed class ContractBinder
         IMethodSymbol target,
         IOperation? implementationBody,
         bool requiresOnly,
-        ref ImmutableDictionary<IMethodSymbol, ContractBindingResult> cache,
+        ConcurrentDictionary<IMethodSymbol, ContractBindingResult> cache,
         CancellationToken cancellationToken)
     {
         return implementationBody == null
-            ? ImmutableInterlocked.GetOrAdd(ref cache,
+            ? cache.GetOrAdd(
                 target,
                 value => BindCore(value, null, requiresOnly, cancellationToken))
             : BindCore(target, implementationBody, requiresOnly, cancellationToken);
@@ -206,10 +219,7 @@ internal sealed class ContractBinder
         if (!resolution.HasValidDirectClause &&
             target.MethodKind == MethodKind.Ordinary)
         {
-            var directFailure = ValidateIntrinsics(
-                resolution.DirectInventory.Callable,
-                resolution.DirectInventory.ImplementationBody,
-                requiresOnly);
+            var directFailure = resolution.DirectInventory.IntrinsicFailure(_intrinsics, requiresOnly);
             if (directFailure != ContractBindingFailure.None)
             {
                 return ContractBindingResult.Fail(directFailure);
@@ -226,11 +236,10 @@ internal sealed class ContractBinder
         }
 
         var source = resolution.Source;
-        var inventory = resolution.Inventory;
         var usesCompanion = resolution.UsesCompanion;
         var clauses = ImmutableArray.CreateBuilder<BoundContractClause>();
         var invocationFailure = ClassifyInvocations(
-            inventory, usesCompanion, requiresOnly, directIntrinsicsValidated && !usesCompanion, clauses);
+            resolution, requiresOnly, directIntrinsicsValidated && !usesCompanion, clauses);
         if (invocationFailure != ContractBindingFailure.None)
         {
             return ContractBindingResult.Fail(invocationFailure);
@@ -259,12 +268,16 @@ internal sealed class ContractBinder
     // Classifies the valid contract invocations without lowering their
     // conditions; the Total binder owns expression semantics.
     private ContractBindingFailure ClassifyInvocations(
-        ContractClauseInventory inventory,
-        bool usesCompanion,
+        EffectiveContractSourceResolution resolution,
         bool requiresOnly,
         bool intrinsicsAlreadyValidated,
         ImmutableArray<BoundContractClause>.Builder clauses)
     {
+        var inventory = resolution.Inventory;
+        if (inventory.HasFastEmptyOwnedBody(inventory.Callable, out _))
+        {
+            return ContractBindingFailure.None;
+        }
         var body = inventory.ImplementationBody;
         if (body == null)
         {
@@ -272,7 +285,7 @@ internal sealed class ContractBinder
         }
         var failure = intrinsicsAlreadyValidated
             ? ContractBindingFailure.None
-            : ValidateIntrinsics(inventory.Callable, body, requiresOnly);
+            : inventory.IntrinsicFailure(_intrinsics, requiresOnly);
         var selected = inventory.Clauses.Where(occurrence => occurrence is { IsValid: true } &&
             (!requiresOnly || occurrence.Kind == BoundContractKind.Requires)).ToImmutableArray();
         // The intrinsic these resolved as takes one Boolean, so any other shape is not that intrinsic.
@@ -284,30 +297,16 @@ internal sealed class ContractBinder
         {
             return failure;
         }
+        var instanceCompanion = resolution.UsesCompanion && !resolution.DirectInventory.Callable.IsStatic
+            ? resolution.Source : null;
         foreach (var occurrence in selected)
         {
             var condition = occurrence.Invocation.Arguments[0].Value;
             clauses.Add(new BoundContractClause(
                 occurrence.Kind,
-                usesCompanion ? BoundContractEvidence.Companion : BoundContractEvidence.CompilerBoundInvocation,
-                ContractStructuralKey.Create(condition)));
+                resolution.UsesCompanion ? BoundContractEvidence.Companion : BoundContractEvidence.CompilerBoundInvocation,
+                ContractStructuralKey.Create(condition, instanceCompanion, resolution.Source.ContainingType)));
         }
-        return ContractBindingFailure.None;
-    }
-
-    internal ContractBindingFailure ValidateIntrinsics(
-        IMethodSymbol source,
-        IOperation? body,
-        bool requiresOnly)
-    {
-        foreach (var violation in _intrinsics.Validate(source, body))
-        {
-            if (!requiresOnly || violation.EnclosingClauseKind == BoundContractKind.Requires)
-            {
-                return violation.Failure;
-            }
-        }
-
         return ContractBindingFailure.None;
     }
 

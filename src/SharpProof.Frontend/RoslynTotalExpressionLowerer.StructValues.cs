@@ -6,15 +6,16 @@ namespace SharpProof.Frontend;
 // replaced, and assigns it to the variable. Every other variable, element or
 // box that held the old value keeps it: C#'s copy semantics. A mutating call
 // on a variable runs on the callee's own copy of `this`, which the caller
-// assigns back to the variable on normal return (see InlineSourceMember).
+// assigns back to the variable on normal return. An async method keeps
+// the receiver copy in its state machine without a write back.
 internal sealed partial class RoslynTotalExpressionLowerer
 {
     // The variable a mutation through `instance` changes: a local or by-value
-    // parameter of this frame, or `this` of a frame whose caller assigns it
-    // back. A field of an object, an element, a ref local or parameter, a
+    // parameter of this frame, or `this` owned by an inlined frame or an
+    // async state machine. A field of an object, an element, a ref local or parameter, a
     // readonly local (whose members C# calls on a copy), a variable another
-    // frame or the root closure shares, and the root's own `this`, the
-    // caller's storage, are not.
+    // frame or the root closure shares, and a synchronous root's own
+    // `this`, the caller's storage, are not.
     internal bool TryStructStorage(IOperation? instance, out IrVarId storage)
     {
         storage = default;
@@ -115,7 +116,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
         // the caller belongs to the struct and has run it already.
         else if (target is IPropertyReferenceOperation { Arguments.Length: 0 } propertyTarget &&
             CSharpOperationSemantics.StructAutoPropertyField(propertyTarget.Property) is { } backing &&
-            (SymbolEqualityComparer.Default.Equals(_context.Target.ContainingType, backing.ContainingType) ||
+            (backing.ContainingType.StaticConstructors.All(static constructor => constructor.IsImplicitlyDeclared) ||
+                SymbolEqualityComparer.Default.Equals(_context.Target.ContainingType, backing.ContainingType) ||
                 TypeInitializationFree?.Invoke(backing.ContainingType) == true))
         {
             field = backing;
@@ -142,6 +144,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
         TotalBodyValue next;
         if (operation is IIncrementOrDecrementOperation increment)
         { next = ApplyClassifiedRule(operation, IncrementRule(increment, old.Value, old.Continuation), old.Continuation); }
+        else if (AdmitStringAppend(operation))
+        { next = AppendString((ICompoundAssignmentOperation)operation, old.Value, old.Continuation, depth); }
         else
         {
             var compound = (ICompoundAssignmentOperation)operation;
@@ -157,6 +161,78 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return operation is IIncrementOrDecrementOperation { IsPostfix: true }
             ? new(old.Value, next.Continuation, FrontendSubsetClassification.Exact)
             : new(next.Value, next.Continuation, FrontendSubsetClassification.Exact);
+    }
+
+    // `s.F = v` and `s.A.F = v` for a struct the heap model does not hold.
+    // Every read of a field of such a struct is unknown, so the store only
+    // has to make what holds the struct unknown: a variable of this frame, or
+    // a field of an object. An array element, a by-reference parameter, a
+    // static field, a struct's own `this` and a tuple element are not admitted.
+    private TotalBodyValue? UnmodeledStructFieldStore(IOperation operation, IrBlockId block, int depth)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        if (operation is not ISimpleAssignmentOperation { IsRef: false, Target: IFieldReferenceOperation target } assignment ||
+            !IsFieldOfUnmodeledStruct(target) || Reject(operation, depth) != FrontendAbstention.None)
+        { return null; }
+        var holder = target.Instance;
+        while (holder is IFieldReferenceOperation nested && IsFieldOfUnmodeledStruct(nested))
+        {
+            Spend?.Invoke();
+            holder = nested.Instance;
+        }
+        var local = TryStructStorage(holder, out var storage);
+        var held = holder as IFieldReferenceOperation;
+        if (!local && held is not
+            {
+                Instance: not null,
+                Field: { IsStatic: false, IsVolatile: false, ContainingType.IsReferenceType: true }
+            } || held != null && !CSharpOperationSemantics.HasIndependentFieldStorage(held.Field))
+        { return null; }
+        // C# takes the address of the struct before the right-hand side runs,
+        // so a null object that holds it faults first.
+        IrTerm? receiver = null;
+        if (!local && !IsImplicitThis(held!.Instance))
+        {
+            var lowered = LowerBodyValue(held.Instance!, block, depth + 1);
+            if (!lowered.Classification.IsExact)
+            { return Approximate(operation, lowered.Continuation, lowered.Classification.Abstention); }
+            receiver = lowered.Value;
+            var checkedReceiver = ApplyRule(operation,
+                CSharpOperationSemantics.FieldWrite(_factory, receiver, receiver), lowered.Continuation);
+            block = checkedReceiver.Continuation;
+        }
+        var right = LowerBodyValue(assignment.Value, block, depth + 1);
+        if (!right.Classification.IsExact)
+        { return right; }
+        // Only a temporary may be forgotten: a parameter's storage is then
+        // assigned from it.
+        var changed = _context.Temporary(local ? _factory.GetVariableInfo(storage).Type : _context.Type(held!.Type));
+        _builder!.Havoc(right.Continuation, _context.Site(operation), IrHavocKind.Variables, IrHavocOrigin.Approximation, changed);
+        if (local)
+        {
+            var assigned = _builder.Assign(right.Continuation, _context.Site(operation), storage, _factory.Variable(changed));
+            _builder.Write(right.Continuation, assigned.Operation, IrWriteRegion.Local);
+        }
+        else
+        {
+            var region = held!.Instance is IParameterReferenceOperation ? IrWriteRegion.Parameter : IrWriteRegion.Field;
+            Store(right.Continuation, ReceiverWriteSite(assignment, held.Instance), region, held.Field,
+                receiver ?? ImplicitReceiver(held.Instance), _factory.Variable(changed));
+        }
+        return new(right.Value, right.Continuation, FrontendSubsetClassification.Exact);
+    }
+
+    private static bool IsFieldOfUnmodeledStruct(IFieldReferenceOperation reference)
+    {
+        return reference is
+        {
+            Instance: not null,
+            Field:
+            {
+                IsStatic: false, IsReadOnly: false, IsVolatile: false, IsFixedSizeBuffer: false, RefKind: RefKind.None,
+                ContainingType.IsTupleType: false
+            }
+        } && CSharpOperationSemantics.IsUnmodeledStruct(reference.Field.ContainingType);
     }
 
     // Every instance field of the struct is a modeled slot, so a copy can

@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="SP0049_Title" xml:space="preserve">
+    <value>コンパイラ マニフェストの出力に失敗しました</value>
+  </data>
+  <data name="SP0049_MessageFormat" xml:space="preserve">
+    <value>SharpProof は最終コンパイラ マニフェストを出力できませんでした: {0}</value>
+  </data>
+  <data name="SP0049_Description" xml:space="preserve">
+    <value>コンパイラの最終コンパイルの証明における致命的な失敗を報告します。</value>
+  </data>
+</root>

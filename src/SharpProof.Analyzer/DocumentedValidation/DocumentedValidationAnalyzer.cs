@@ -40,6 +40,8 @@ internal static class DocumentedValidationAnalyzer
         var entries = HttpEntryCatalog.Collect(compilation, cancellationToken);
         var openApi = OpenApiDocumentReader.Find(context.Options.AdditionalFiles, cancellationToken);
         var sidecar = ClaimReviewSidecar.Read(context.Options.AdditionalFiles, cancellationToken);
+        // Lambda handlers are compared only with OpenAPI schemas.
+        var inspectBodies = openApi is not null && !entries.IsEmpty;
         foreach (var tree in compilation.SyntaxTrees)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -54,79 +56,102 @@ internal static class DocumentedValidationAnalyzer
             }
 
             var root = tree.GetRoot(cancellationToken);
-            foreach (var declaration in root.DescendantNodes().OfType<MethodDeclarationSyntax>())
+            // Only registered lambda handlers can occur inside member bodies.
+            foreach (var node in root.DescendantNodes(inspectBodies
+                         ? null
+                         : static current => current is CompilationUnitSyntax or BaseNamespaceDeclarationSyntax or TypeDeclarationSyntax))
             {
-                if (model.GetDeclaredSymbol(declaration, cancellationToken) is not IMethodSymbol method ||
-                    Suppressed(method, session, cancellationToken))
+                switch (node)
                 {
-                    continue;
-                }
+                    case MethodDeclarationSyntax declaration:
+                        if (entries.IsEmpty && !declaration.HasStructuredTrivia && !declaration.Modifiers.Any(SyntaxKind.PartialKeyword))
+                        {
+                            continue;
+                        }
+                        // Without reviewed claims only parameter checks can report, even on HTTP entries.
+                        if (sidecar.IsEmpty && declaration.ParameterList.Parameters.Count == 0)
+                        {
+                            continue;
+                        }
+                        if (model.GetDeclaredSymbol(declaration, cancellationToken) is not IMethodSymbol method ||
+                            Suppressed(method, session, cancellationToken))
+                        {
+                            continue;
+                        }
 
-                // An endpoint's handler overrides a framework method, so it is not an ordinary candidate.
-                if (HttpEntryCatalog.IsEndpointHandler(method))
-                {
-                    if (entries.TryGetValue(method, out var endpointRoutes))
-                    {
-                        AnalyzeEndpointHandler(compilation, method, endpointRoutes, openApi, context.ReportDiagnostic, cancellationToken);
-                    }
+                        // An endpoint's handler overrides a framework method, so it is not an ordinary candidate.
+                        if (HttpEntryCatalog.IsEndpointHandler(method))
+                        {
+                            if (entries.TryGetValue(method, out var endpointRoutes))
+                            {
+                                AnalyzeEndpointHandler(compilation, method, endpointRoutes, openApi, context.ReportDiagnostic, cancellationToken);
+                            }
 
-                    continue;
-                }
+                            continue;
+                        }
 
-                if (!IsCandidate(method))
-                {
-                    continue;
-                }
+                        if (!IsCandidate(method))
+                        {
+                            continue;
+                        }
 
-                var routes = entries.TryGetValue(method, out var registered)
-                    ? registered
-                    : ImmutableArray<HttpEntryRoute>.Empty;
-                var documentation = method.GetDocumentationCommentXml(cancellationToken: cancellationToken) ?? string.Empty;
-                var documented = !string.IsNullOrWhiteSpace(documentation);
-                if (!documented && routes.IsEmpty)
-                {
-                    continue;
-                }
+                        var routes = entries.TryGetValue(method, out var registered)
+                            ? registered
+                            : ImmutableArray<HttpEntryRoute>.Empty;
+                        var documentation = method.GetDocumentationCommentXml(cancellationToken: cancellationToken) ?? string.Empty;
+                        var documented = !string.IsNullOrWhiteSpace(documentation);
+                        if (!documented && routes.IsEmpty)
+                        {
+                            continue;
+                        }
 
-                var resolution = EffectiveContractSourceResolver
-                    .ForCompilation(compilation, cancellationToken)
-                    .Resolve(method, null, cancellationToken);
+                        var resolution = EffectiveContractSourceResolver
+                            .ForCompilation(compilation, cancellationToken)
+                            .Resolve(method, null, cancellationToken);
 
-                // A companion's contract declares another method's clauses, and a
-                // failed binding has no reliable contract. Neither is compared.
-                if (resolution.UsesCompanion || resolution.Failure != ContractBindingFailure.None)
-                {
-                    continue;
-                }
+                        // A companion's contract declares another method's clauses, and a
+                        // failed binding has no reliable contract. Neither is compared.
+                        if (resolution.UsesCompanion || resolution.Failure != ContractBindingFailure.None)
+                        {
+                            continue;
+                        }
 
-                AnalyzeMethod(
-                    compilation,
-                    method,
-                    documented,
-                    ReviewMethodClaims(method, documentation, sidecar, context.ReportDiagnostic),
-                    routes,
-                    resolution,
-                    openApi,
-                    context.ReportDiagnostic,
-                    cancellationToken);
-            }
+                        AnalyzeMethod(
+                            compilation,
+                            method,
+                            documented,
+                            ReviewMethodClaims(method, documentation, sidecar, context.ReportDiagnostic),
+                            routes,
+                            resolution,
+                            openApi,
+                            context.ReportDiagnostic,
+                            cancellationToken);
+                        break;
 
-            foreach (var declaration in root.DescendantNodes().OfType<PropertyDeclarationSyntax>())
-            {
-                if (model.GetDeclaredSymbol(declaration, cancellationToken) is IPropertySymbol property &&
-                    !SuppressedProperty(property, session, cancellationToken))
-                {
-                    AnalyzeProperty(property, sidecar, context.ReportDiagnostic, cancellationToken);
-                }
-            }
+                    case PropertyDeclarationSyntax declaration:
+                        // With no review entries only a Range can produce a diagnostic.
+                        // Overrides and partial properties can acquire it elsewhere.
+                        if (sidecar.IsEmpty && declaration.AttributeLists.Count == 0 &&
+                            !declaration.Modifiers.Any(SyntaxKind.OverrideKeyword) &&
+                            !declaration.Modifiers.Any(SyntaxKind.PartialKeyword))
+                        {
+                            continue;
+                        }
+                        if (model.GetDeclaredSymbol(declaration, cancellationToken) is IPropertySymbol property &&
+                            !SuppressedProperty(property, session, cancellationToken))
+                        {
+                            AnalyzeProperty(property, sidecar, context.ReportDiagnostic, cancellationToken);
+                        }
+                        break;
 
-            foreach (var lambda in root.DescendantNodes().OfType<AnonymousFunctionExpressionSyntax>())
-            {
-                if (model.GetSymbolInfo(lambda, cancellationToken).Symbol is IMethodSymbol { MethodKind: MethodKind.AnonymousFunction } handler &&
-                    entries.TryGetValue(handler, out var lambdaRoutes) &&
-                    !Suppressed(handler, session, cancellationToken))
-                {
-                    AnalyzeHandlerLambda(compilation, handler, lambdaRoutes, openApi, context.ReportDiagnostic, cancellationToken);
+                    case AnonymousFunctionExpressionSyntax lambda when openApi is not null:
+                        if (model.GetSymbolInfo(lambda, cancellationToken).Symbol is IMethodSymbol { MethodKind: MethodKind.AnonymousFunction } handler &&
+                            entries.TryGetValue(handler, out var lambdaRoutes) &&
+                            !Suppressed(handler, session, cancellationToken))
+                        {
+                            AnalyzeHandlerLambda(compilation, handler, lambdaRoutes, openApi, context.ReportDiagnostic, cancellationToken);
+                        }
+                        break;
                 }
             }
         }
@@ -157,7 +182,7 @@ internal static class DocumentedValidationAnalyzer
 
         var rules = FluentValidationRules.ForRequest(compilation, request.Type);
         var annotated = HttpEntryCatalog.DataAnnotationsEnforcedByFastEndpoints(compilation, rules);
-        CompareObjectProperties(compilation, handler, request, routes, openApi, annotated, rules, report, cancellationToken);
+        CompareObjectProperties(compilation, handler, request, routes, openApi, annotated, rules, DeclarationScope.Members, report, cancellationToken);
     }
 
     // The properties of an object a handler binds from the request, such as an endpoint's
@@ -172,6 +197,7 @@ internal static class DocumentedValidationAnalyzer
         OpenApiDocument openApi,
         bool annotated,
         FluentRules rules,
+        DeclarationScope memberScope,
         Action<Diagnostic> report,
         CancellationToken cancellationToken)
     {
@@ -179,43 +205,30 @@ internal static class DocumentedValidationAnalyzer
         // the request body's elements. Runtime checks are read only on the bound object's own
         // properties, so an element's evidence is its DataAnnotations.
         var element = HttpEntryCatalog.BodyElementType(bound.Type);
-        var scope = element is null ? DeclarationScope.Members : DeclarationScope.Elements;
+        // Query collection elements have indexed parameter names and do
+        // not share the schema of a separate JSON body collection.
+        if (element != null && memberScope == DeclarationScope.Parameters)
+        { return; }
+        var scope = element is null ? memberScope : DeclarationScope.Elements;
         var guards = RuntimeGuardReader.Read(compilation, handler, cancellationToken, bound);
-        foreach (var property in RequestProperties(element ?? bound.Type))
+        foreach (var property in HttpEntryCatalog.RequestProperties(element ?? bound.Type))
         {
             var runtime = guards.TryGetValue(property, out var guard) ? guard : DeclaredValidation.None;
             var evidence = runtime
-                .And(annotated ? HttpEntryCatalog.DataAnnotationValidation(property.GetAttributes(), includeRequired: true) : DeclaredValidation.None)
+                .And(annotated ? HttpEntryCatalog.DataAnnotationValidation(HttpEntryCatalog.PropertyAnnotations(property), includeRequired: true) : DeclaredValidation.None)
                 .And(rules.ForProperty(property.Name));
+            var location = FirstLocation(property.Locations);
             CompareOpenApi(
-                property.Name,
+                scope == DeclarationScope.Parameters ? HttpEntryCatalog.RequestBinding(property, bound) : (property.Name, null),
                 property.Type,
                 routes,
                 ImmutableArray<DocumentedClaim>.Empty,
                 evidence,
                 openApi,
                 scope,
-                FirstLocation(property.Locations),
+                location.SourceTree is { } tree && compilation.ContainsSyntaxTree(tree) ? location : FirstLocation(bound.Locations),
                 report);
         }
-    }
-
-    // The public instance properties a request type declares, its base types included.
-    private static ImmutableArray<IPropertySymbol> RequestProperties(ITypeSymbol type)
-    {
-        var properties = ImmutableArray.CreateBuilder<IPropertySymbol>();
-        for (var current = type as INamedTypeSymbol; current is not null; current = current.BaseType)
-        {
-            foreach (var member in current.GetMembers().OfType<IPropertySymbol>())
-            {
-                if (!member.IsStatic && !member.IsIndexer && member.DeclaredAccessibility == Accessibility.Public)
-                {
-                    properties.Add(member);
-                }
-            }
-        }
-
-        return properties.ToImmutable();
     }
 
     private static bool IsCancellationToken(ITypeSymbol type)
@@ -230,22 +243,17 @@ internal static class DocumentedValidationAnalyzer
         Compilation compilation,
         IMethodSymbol handler,
         ImmutableArray<HttpEntryRoute> routes,
-        OpenApiDocument? openApi,
+        OpenApiDocument openApi,
         Action<Diagnostic> report,
         CancellationToken cancellationToken)
     {
-        if (openApi is null)
-        {
-            return;
-        }
-
         var guards = RuntimeGuardReader.Read(compilation, handler, cancellationToken);
         var annotated = HttpEntryCatalog.DataAnnotationsEnforced(compilation, handler);
         foreach (var parameter in handler.Parameters)
         {
             if (HttpEntryCatalog.IsBodyParameter(parameter))
             {
-                CompareObjectProperties(compilation, handler, parameter, routes, openApi, annotated, FluentRules.None, report, cancellationToken);
+                CompareObjectProperties(compilation, handler, parameter, routes, openApi, annotated, FluentRules.None, DeclarationScope.Body, report, cancellationToken);
             }
 
             if (parameter.RefKind != RefKind.None)
@@ -258,13 +266,13 @@ internal static class DocumentedValidationAnalyzer
                 .And(annotated ? HttpEntryCatalog.DeclaredFrameworkValidation(parameter) : DeclaredValidation.None)
                 .And(HttpEntryCatalog.IsRequestBound(parameter) ? RequiredFact : DeclaredValidation.None);
             CompareOpenApi(
-                parameter.Name,
+                HttpEntryCatalog.RequestBinding(parameter),
                 parameter.Type,
                 routes,
                 ImmutableArray<DocumentedClaim>.Empty,
                 evidence,
                 openApi,
-                DeclarationScope.Members,
+                DeclarationScope.Parameters,
                 FirstLocation(parameter.Locations),
                 report);
         }
@@ -279,16 +287,17 @@ internal static class DocumentedValidationAnalyzer
         ClaimReviewSidecar sidecar,
         Action<Diagnostic> report)
     {
-        var claims = ImmutableDictionary.CreateBuilder<string, ImmutableArray<DocumentedClaim>>(StringComparer.Ordinal);
-        if (sidecar.IsEmpty)
+        if (sidecar.IsEmpty || (method.ReturnsVoid && method.Parameters.IsEmpty) ||
+            DocumentationText.Parse(documentation) is not { } member)
         {
-            return claims.ToImmutable();
+            return ImmutableDictionary<string, ImmutableArray<DocumentedClaim>>.Empty;
         }
 
+        var claims = ImmutableDictionary.CreateBuilder<string, ImmutableArray<DocumentedClaim>>(StringComparer.Ordinal);
         foreach (var parameter in method.Parameters)
         {
             if (parameter.RefKind != RefKind.None ||
-                DocumentationText.ParameterText(documentation, parameter.Name) is not { } text)
+                DocumentationText.ParameterText(member, parameter.Name) is not { } text)
             {
                 continue;
             }
@@ -307,7 +316,7 @@ internal static class DocumentedValidationAnalyzer
         }
 
         if (!method.ReturnsVoid &&
-            DocumentationText.ReturnText(documentation) is { } returnText)
+            DocumentationText.ReturnText(member) is { } returnText)
         {
             var accepted = ReviewClaims(
                 sidecar,
@@ -377,10 +386,12 @@ internal static class DocumentedValidationAnalyzer
         Action<Diagnostic> report,
         CancellationToken cancellationToken)
     {
-        var declared = new DeclaredValidationReader(compilation, method, resolution);
+        // Declarations are used only to compare reviewed claims. SP0063 and
+        // OpenAPI still need runtime evidence when there are no claims.
+        var declared = claims.IsEmpty ? null : new DeclaredValidationReader(compilation, method, resolution);
         var guards = RuntimeGuardReader.Read(compilation, method, cancellationToken);
         var isEntry = !routes.IsEmpty;
-        var annotated = HttpEntryCatalog.DataAnnotationsEnforced(compilation, method);
+        var annotated = isEntry && HttpEntryCatalog.DataAnnotationsEnforced(compilation, method);
         foreach (var parameter in method.Parameters)
         {
             if (parameter.RefKind != RefKind.None)
@@ -391,7 +402,6 @@ internal static class DocumentedValidationAnalyzer
             var parameterClaims = claims.TryGetValue(parameter.Name, out var found)
                 ? found
                 : ImmutableArray<DocumentedClaim>.Empty;
-            var declaredFacts = declared.ForParameter(parameter);
             var runtime = guards.TryGetValue(parameter, out var guard) ? guard : DeclaredValidation.None;
             var location = FirstLocation(parameter.Locations);
             if (isEntry)
@@ -405,9 +415,10 @@ internal static class DocumentedValidationAnalyzer
                 var evidence = runtime
                     .And(annotated ? HttpEntryCatalog.DeclaredFrameworkValidation(parameter) : DeclaredValidation.None)
                     .And(HttpEntryCatalog.IsRequestBound(parameter) ? RequiredFact : DeclaredValidation.None);
-                var declaredBounds = !declaredFacts.Unknown && (declaredFacts.Lower is not null || declaredFacts.Upper is not null);
                 if (!parameterClaims.IsEmpty)
                 {
+                    var declaredFacts = declared!.ForParameter(parameter);
+                    var declaredBounds = !declaredFacts.Unknown && (declaredFacts.Lower is not null || declaredFacts.Upper is not null);
                     CompareClaims(
                         $"Parameter '{parameter.Name}'",
                         parameter.Type,
@@ -421,10 +432,11 @@ internal static class DocumentedValidationAnalyzer
                 ReportUndocumented(parameter, parameterClaims, bounds, location, report);
                 if (openApi is not null)
                 {
-                    CompareOpenApi(parameter.Name, parameter.Type, routes, parameterClaims, evidence, openApi, DeclarationScope.Members, location, report);
-                    if (HttpEntryCatalog.IsBodyParameter(parameter))
+                    CompareOpenApi(HttpEntryCatalog.RequestBinding(parameter), parameter.Type, routes, parameterClaims, evidence, openApi, DeclarationScope.Parameters, location, report);
+                    if (HttpEntryCatalog.IsObjectParameter(parameter, method))
                     {
-                        CompareObjectProperties(compilation, method, parameter, routes, openApi, annotated, FluentRules.None, report, cancellationToken);
+                        CompareObjectProperties(compilation, method, parameter, routes, openApi, annotated, FluentRules.None,
+                            HttpEntryCatalog.ObjectParameterScope(method, parameter), report, cancellationToken);
                     }
                 }
             }
@@ -436,7 +448,7 @@ internal static class DocumentedValidationAnalyzer
                         $"Parameter '{parameter.Name}'",
                         parameter.Type,
                         parameterClaims,
-                        declaredFacts.And(runtime),
+                        declared!.ForParameter(parameter).And(runtime),
                         location,
                         report,
                         ParameterReasons);
@@ -457,7 +469,7 @@ internal static class DocumentedValidationAnalyzer
                 $"The return value of '{method.Name}'",
                 method.ReturnType,
                 returnClaims,
-                declared.ForReturn(),
+                declared!.ForReturn(),
                 FirstLocation(method.Locations),
                 report,
                 ReturnReasons);
@@ -473,7 +485,7 @@ internal static class DocumentedValidationAnalyzer
         Action<Diagnostic> report,
         CancellationToken cancellationToken)
     {
-        var range = HttpEntryCatalog.DataAnnotationValidation(property.GetAttributes(), includeRequired: false);
+        var range = HttpEntryCatalog.DataAnnotationValidation(HttpEntryCatalog.PropertyAnnotations(property), includeRequired: false);
         if (range.Unknown || !IntegralDomain.TryGet(property.Type, out var minimum, out var maximum))
         {
             return;
@@ -481,22 +493,19 @@ internal static class DocumentedValidationAnalyzer
 
         var subject = $"Property '{property.Name}'";
         var location = FirstLocation(property.Locations);
-        var documentation = property.GetDocumentationCommentXml(cancellationToken: cancellationToken) ?? string.Empty;
-        var text = DocumentationText.DescriptionText(documentation);
-        var claims = text is null
-            ? ImmutableArray<DocumentedClaim>.Empty
-            : ReviewClaims(sidecar, subject, property.Name, text, location, report);
-        var intervalClaims = claims.Where(static claim => claim.Kind == DocumentedClaimKind.Interval).ToImmutableArray();
         var hasBounds = range.Lower is not null || range.Upper is not null;
-        if (!hasBounds && intervalClaims.IsEmpty)
+        // Pending reviews can report even when the property has no bounds.
+        if (!sidecar.IsEmpty &&
+            property.GetDocumentationCommentXml(cancellationToken: cancellationToken) is { } documentation &&
+            DocumentationText.DescriptionText(documentation) is { } text)
         {
-            return;
-        }
-
-        if (hasBounds && !intervalClaims.IsEmpty)
-        {
-            CompareInterval(subject, property.Type, intervalClaims, range, location, report, PropertyReasons);
-            return;
+            var claims = ReviewClaims(sidecar, subject, property.Name, text, location, report);
+            var intervalClaims = claims.Where(static claim => claim.Kind == DocumentedClaimKind.Interval).ToImmutableArray();
+            if (hasBounds && !intervalClaims.IsEmpty)
+            {
+                CompareInterval(subject, property.Type, intervalClaims, range, location, report, PropertyReasons);
+                return;
+            }
         }
 
         if (hasBounds)
@@ -648,7 +657,7 @@ internal static class DocumentedValidationAnalyzer
     // Compares the OpenAPI constraints for each route the handler serves with the
     // runtime evidence and with the documented claims.
     private static void CompareOpenApi(
-        string parameterName,
+        (string Name, string? Source) binding,
         ITypeSymbol parameterType,
         ImmutableArray<HttpEntryRoute> routes,
         ImmutableArray<DocumentedClaim> claims,
@@ -658,14 +667,9 @@ internal static class DocumentedValidationAnalyzer
         Location location,
         Action<Diagnostic> report)
     {
-        foreach (var (route, declaration) in DeclaredSchemas(routes, openApi, parameterName, scope))
+        foreach (var (route, declaration) in DeclaredSchemas(routes, openApi, binding, scope))
         {
             var schema = declaration.Schema;
-            if (schema.Unknown)
-            {
-                continue;
-            }
-
             // A versioned API has one document per version, and a finding names the one it is about.
             var source = openApi.DocumentCount > 1 ? " in " + declaration.Document : string.Empty;
             var target = declaration.Location switch
@@ -675,8 +679,8 @@ internal static class DocumentedValidationAnalyzer
                 _ => "of "
             };
             var operation = route.Verb + " " + route.Route;
-            var name = parameterName;
-            if (IntegralDomain.TryGet(parameterType, out var minimum, out var maximum))
+            var name = binding.Name;
+            if (!schema.Unknown && IntegralDomain.TryGet(parameterType, out var minimum, out var maximum))
             {
                 var declaredLower = Math.Max(schema.Minimum ?? minimum, minimum);
                 var declaredUpper = Math.Min(schema.Maximum ?? maximum, maximum);
@@ -729,13 +733,13 @@ internal static class DocumentedValidationAnalyzer
     private static ImmutableArray<(HttpEntryRoute Route, NamedSchema Declaration)> DeclaredSchemas(
         ImmutableArray<HttpEntryRoute> routes,
         OpenApiDocument openApi,
-        string name,
+        (string Name, string? Source) binding,
         DeclarationScope scope)
     {
         var declared = ImmutableArray.CreateBuilder<(HttpEntryRoute Route, NamedSchema Declaration)>();
         foreach (var route in routes)
         {
-            foreach (var declaration in openApi.Declarations(route.Verb, route.Route, name, scope))
+            foreach (var declaration in openApi.Declarations(route.Verb, route.Route, binding.Name, scope, binding.Source))
             {
                 declared.Add((route, declaration));
             }

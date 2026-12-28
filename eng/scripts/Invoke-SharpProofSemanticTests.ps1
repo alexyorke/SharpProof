@@ -28,9 +28,11 @@ param(
 
     # Coverage may split the original corpus selection into snapshot workflows
     # and its complete complement. ProjectsA and ProjectsB partition the
-    # Projects group, and WorkerA1 and WorkerA4 partition WorkerA.
+    # Projects group, and WorkerA4 and WorkerB partition Worker.
     # Legacy groups and All preserve the existing local task selections.
-    [ValidateSet('All', 'GatesCorpus', 'GatesCorpusA', 'GatesCorpusB', 'GatesShards', 'Worker', 'WorkerA', 'WorkerA1', 'WorkerA4', 'WorkerB', 'Projects', 'ProjectsA', 'ProjectsB')]
+    [ValidateSet('All', 'GatesCorpus', 'GatesCorpusA', 'GatesCorpusB', 'GatesShards', 'GatesShardsWithFuzz',
+        'GatesRepositoryCI', 'GatesShardsCI',
+        'Worker', 'WorkerA', 'WorkerA4', 'WorkerB', 'Projects', 'ProjectsA', 'ProjectsB', 'ProjectsWithoutFuzz')]
     [string]$TaskGroup = 'All'
 )
 
@@ -214,6 +216,7 @@ $workerPrefixGroupBuilder.Add([Collections.Immutable.ImmutableArray]::Create[str
 $workerPrefixGroupBuilder.Add([Collections.Immutable.ImmutableArray]::Create[string]('NativeS', 'C'))
 $workerPrefixGroupBuilder.Add([Collections.Immutable.ImmutableArray]::Create[string]('W', 'T', 'G', 'F'))
 $workerPrefixGroupBuilder.Add([Collections.Immutable.ImmutableArray]::Create[string]('NativeR', 'NativeW', 'NativeT', 'NativeP', 'NativeE', 'NativeM'))
+$workerPrefixGroupBuilder.Add([Collections.Immutable.ImmutableArray]::Create[string]('A', 'L', 'R', 'E'))
 $workerRemainderShardPrefixes = $workerPrefixGroupBuilder.ToImmutable()
 $workerShardFilterBuilder = [Collections.Immutable.ImmutableArray]::CreateBuilder[string]()
 $workerComplementFilterBuilder = [Collections.Immutable.ImmutableArray]::CreateBuilder[string]()
@@ -267,7 +270,7 @@ $gatesCorpusFilterBuilder.Add('TestCategory=Corpus')
 $gatesRemainderFilterBuilder.Add('TestCategory!=Corpus')
 $gatesCorpusFilter = $gatesCorpusFilterBuilder.ToImmutable() -join '|'
 $unpartitionedCorpusFilter = "($gatesCorpusFilter)&($semanticFilter)"
-if ($TaskGroup -eq 'GatesCorpusA') {
+if ($TaskGroup -in @('GatesCorpusA', 'GatesRepositoryCI')) {
     $gatesCorpusFilter = "($gatesCorpusFilter)&(FullyQualifiedName~SharpProof.Gates.Test.CorpusSnapshotWorkflowTests.)"
 }
 elseif ($TaskGroup -eq 'GatesCorpusB') {
@@ -298,22 +301,54 @@ $gatesRemainderTaskNames = $gatesRemainderNameBuilder.ToImmutable()
 $taskBuilder = [Collections.Immutable.ImmutableArray]::CreateBuilder[object]()
 if (-not $ArchitectureOnly) {
     if ($semanticProjectShardingEnabled) {
+        # Measured on 4-CPU coverage runners: only SharpProof.Analyzer.Tests
+        # exhibits multi-core internal parallelism (~3.4x); the other semantic
+        # test projects run single-threaded (<1.0x), so reserving 1 slot lets
+        # them fill all 4 runner CPUs and schedules the heaviest projects first.
+        $semanticProjectDefaults = @{
+            'semantic-sharpproof.fuzz.tests'                = 112000L
+            'semantic-sharpproof.frontend.tests'            = 98000L
+            'semantic-sharpproof.analyzer.tests'            = 92000L
+            'semantic-sharpproof.developerexperience.tests' = 84000L
+            'semantic-sharpproof.tool.tests'                = 49000L
+            'semantic-sharpproof.compiler.semantics.tests'  = 40000L
+            'semantic-sharpproof.smt.tests'                 = 38000L
+            'semantic-sharpproof.codefixes.tests'           = 25000L
+            'semantic-sharpproof.testing.tests'             = 13000L
+            'semantic-sharpproof.specs.tests'               = 10000L
+            'semantic-sharpproof.ir.tests'                  = 7000L
+            'semantic-sharpproof.dataflow.tests'            = 6000L
+            'semantic-consolelogginganalyzer.tests'         = 5000L
+        }
         foreach ($project in $semanticProjects) {
             if ($project -ceq $gatesProject -or $project -eq (
                     'src/SharpProof.Architecture.Tests/' +
                     'SharpProof.Architecture.Tests.csproj')) {
                 continue
             }
+            $taskName = 'semantic-' + (
+                [IO.Path]::GetFileNameWithoutExtension(
+                    $project)).ToLowerInvariant()
+            $projectSlots = if ($taskName -ceq 'semantic-sharpproof.analyzer.tests') {
+                [Math]::Min($parallelism, 2)
+            }
+            else {
+                1
+            }
+            $projectEstimate = if ($semanticProjectDefaults.ContainsKey($taskName)) {
+                [long]$semanticProjectDefaults[$taskName]
+            }
+            else {
+                30000L
+            }
             $taskBuilder.Add(([ordered]@{
-                        Name                         = 'semantic-' + (
-                            [IO.Path]::GetFileNameWithoutExtension(
-                                $project)).ToLowerInvariant()
+                        Name                         = $taskName
                         Target                       = Join-Path $repositoryRoot $project
                         Filter                       = $semanticFilter
                         ProjectParallelism           = 0
                         IsolateOutput                = $false
-                        Slots                        = [Math]::Min($parallelism, 2)
-                        DefaultEstimatedMilliseconds = 30000L
+                        Slots                        = $projectSlots
+                        DefaultEstimatedMilliseconds = $projectEstimate
                     }).AsReadOnly())
         }
     }
@@ -356,12 +391,27 @@ if (-not $ArchitectureOnly) {
                     DefaultEstimatedMilliseconds = 250000L
                 }).AsReadOnly())
     }
+    $gatesRemainderDefaults = @(150000L, 162000L, 74000L)
     for ($index = 0; $index -lt $gatesRemainderShardFilters.Length; $index++) {
+        # Only gates-remainder-1 saturates multiple cores (~2.9x); remainders 2
+        # and 3 are ~1x and run concurrently beside it on a 4-CPU runner.
+        $gatesShardSlots = if ($coverageEnabled -and $index -eq 0) {
+            [Math]::Min($parallelism, 2)
+        }
+        else {
+            1
+        }
+        $gatesEstimate = if ($index -lt $gatesRemainderDefaults.Length) {
+            $gatesRemainderDefaults[$index]
+        }
+        else {
+            100000L
+        }
         $gatesDescriptorBuilder.Add(([ordered]@{
                     Name                         = $gatesRemainderTaskNames[$index]
                     Filter                       = "($gatesRemainderFilter)&($semanticFilter)&$($gatesRemainderShardFilters[$index])"
-                    Slots                        = $(if ($coverageEnabled) { [Math]::Min($parallelism, 2) } else { 1 })
-                    DefaultEstimatedMilliseconds = 100000L
+                    Slots                        = $gatesShardSlots
+                    DefaultEstimatedMilliseconds = $gatesEstimate
                 }).AsReadOnly())
     }
     $gatesTaskDescriptors = $gatesDescriptorBuilder.ToImmutable()
@@ -384,19 +434,19 @@ if (-not $ArchitectureOnly) {
                 Name                         = 'worker-claim-manifest'
                 Filter                       = $claimTaskFilter
                 Slots                        = [Math]::Min($parallelism, 2)
-                DefaultEstimatedMilliseconds = 30000L
+                DefaultEstimatedMilliseconds = 40000L
             }).AsReadOnly(),
             ([ordered]@{
                 Name                         = 'worker-compiler-manifest'
                 Filter                       = $manifestTaskFilter
-                Slots                        = [Math]::Min($parallelism, 4)
-                DefaultEstimatedMilliseconds = 50000L
+                Slots                        = [Math]::Min($parallelism, 2)
+                DefaultEstimatedMilliseconds = 15000L
             }).AsReadOnly(),
             ([ordered]@{
                 Name                         = 'worker-core'
                 Filter                       = $workerCoreTaskFilter
                 Slots                        = [Math]::Min($parallelism, 2)
-                DefaultEstimatedMilliseconds = 50000L
+                DefaultEstimatedMilliseconds = 56000L
             }).AsReadOnly()))
     if ($coverageEnabled) {
         # The fixed-deadline native check retains its existing process hint,
@@ -406,17 +456,26 @@ if (-not $ArchitectureOnly) {
                     Filter                       = $checksumTaskFilter
                     Slots                        = $parallelism
                     ProcessSlots                 = [Math]::Min($parallelism, 2)
-                    DefaultEstimatedMilliseconds = 10000L
+                    DefaultEstimatedMilliseconds = 24000L
                 }).AsReadOnly())
     }
-    # Retain the upstream four-shard policy and memory-aware slot reservation.
+    # Start shards 5 and 6 together. They took longer than 4 in each of
+    # the last five timed coverage runs, including on the slowest runners.
+    $workerRemainderDefaults = @(32000L, 191000L, 192000L, 115000L, 145000L, 150000L)
+    # Retain the upstream remainder shard policy and memory-aware slot reservation.
     for ($index = 0; $index -lt $workerRemainderShardFilters.Length; $index++) {
         $workerShardFilter = "($workerRemainderTaskFilter)&$($workerRemainderShardFilters[$index])"
+        $workerEstimate = if ($index -lt $workerRemainderDefaults.Length) {
+            $workerRemainderDefaults[$index]
+        }
+        else {
+            150000L
+        }
         $workerDescriptorBuilder.Add(([ordered]@{
                     Name                         = $workerRemainderTaskNames[$index]
                     Filter                       = $workerShardFilter
                     Slots                        = $(if ($coverageEnabled) { [Math]::Min($parallelism, 2) } else { 1 })
-                    DefaultEstimatedMilliseconds = 200000L
+                    DefaultEstimatedMilliseconds = $workerEstimate
                 }).AsReadOnly())
     }
     $workerTaskDescriptors = $workerDescriptorBuilder.ToImmutable()
@@ -451,38 +510,51 @@ if ($architectureShardingEnabled) {
 }
 if ($TaskGroup -ne 'All') {
     $workerTaskNameBuilder = $workerRemainderTaskNames.ToBuilder()
+    $workerTaskNameBuilder.Add('worker-claim-manifest')
+    $workerTaskNameBuilder.Add('worker-compiler-manifest')
+    $workerTaskNameBuilder.Add('worker-core')
     $workerTaskNameBuilder.Add('worker-fixed-checksum')
     $workerTaskNames = $workerTaskNameBuilder.ToImmutable()
-    # WorkerB takes two measured-balanced remainder shards; WorkerA takes every
-    # other Worker task, so a new remainder shard still runs exactly once.
-    $workerBTaskNames = [Collections.Immutable.ImmutableArray]::Create[string](
-        'worker-remainder-2', 'worker-remainder-3')
-    # WorkerA4 takes the Native classes that worker-remainder-4 selects and the
-    # complement shard, which run side by side.
+    # WorkerA4 runs two pairs of remainder shards. WorkerB takes the shorter
+    # remainder group and the manifest, core and fixed-checksum tasks.
     $workerA4TaskNames = [Collections.Immutable.ImmutableArray]::Create[string](
-        'worker-remainder-4', 'worker-remainder-5')
+        'worker-remainder-4', 'worker-remainder-5', 'worker-remainder-6',
+        'worker-remainder-1')
     # ProjectsA takes the four slowest suites outside Worker and Gates;
     # ProjectsB takes the rest of Projects, so a new suite runs exactly once.
     $projectsATaskNames = [Collections.Immutable.ImmutableArray]::Create[string](
         'semantic-sharpproof.analyzer.tests', 'semantic-sharpproof.fuzz.tests',
         'semantic-sharpproof.developerexperience.tests', 'semantic-sharpproof.tool.tests')
+    # Fuzz and the two named Gates shards fill all four runner slots. Run
+    # the catch-all shard with the snapshot workflows on the repository
+    # runner, which already builds Gates. Keep standalone groups intact.
+    $repositoryShard = $gatesRemainderTaskNames[$gatesRemainderTaskNames.Length - 1]
+    $fuzzTaskName = 'semantic-sharpproof.fuzz.tests'
     # Capture the name first: inside switch, $_ is the switch value.
     $taskSnapshot = $taskBuilder.ToImmutable()
+    if ($TaskGroup -in @('ProjectsWithoutFuzz', 'GatesShardsWithFuzz', 'GatesShardsCI') -and
+        @($taskSnapshot | Where-Object { $_.Name -ceq $fuzzTaskName }).Count -ne 1) {
+        throw 'CI coverage requires exactly one Fuzz test task.'
+    }
     $selectedTasks = [Collections.Immutable.ImmutableArray]::CreateRange[object]([object[]]@($taskSnapshot | Where-Object {
                 $taskName = [string]$_.Name
+                $isProject = $taskName -cne 'gates-corpus' -and $taskName -cnotin $gatesRemainderTaskNames -and $taskName -cnotin $workerTaskNames
                 switch ($TaskGroup) {
                     'GatesCorpus' { $taskName -ceq 'gates-corpus' }
                     'GatesCorpusA' { $taskName -ceq 'gates-corpus' }
                     'GatesCorpusB' { $taskName -ceq 'gates-corpus' }
                     'GatesShards' { $taskName -cin $gatesRemainderTaskNames }
+                    'GatesShardsWithFuzz' { $taskName -cin $gatesRemainderTaskNames -or $taskName -ceq $fuzzTaskName }
+                    'GatesRepositoryCI' { $taskName -ceq 'gates-corpus' -or $taskName -ceq $repositoryShard }
+                    'GatesShardsCI' { $taskName -ceq $fuzzTaskName -or ($taskName -cin $gatesRemainderTaskNames -and $taskName -cne $repositoryShard) }
                     'Worker' { $taskName -cin $workerTaskNames }
-                    'WorkerA' { $taskName -cin $workerTaskNames -and $taskName -cnotin $workerBTaskNames }
-                    'WorkerB' { $taskName -cin $workerBTaskNames }
-                    'WorkerA1' { $taskName -cin $workerTaskNames -and $taskName -cnotin $workerBTaskNames -and $taskName -cnotin $workerA4TaskNames }
+                    'WorkerA' { $taskName -cin $workerA4TaskNames }
+                    'WorkerB' { $taskName -cin $workerTaskNames -and $taskName -cnotin $workerA4TaskNames }
                     'WorkerA4' { $taskName -cin $workerA4TaskNames }
-                    'Projects' { $taskName -cne 'gates-corpus' -and $taskName -cnotin $gatesRemainderTaskNames -and $taskName -cnotin $workerTaskNames }
+                    'Projects' { $isProject }
+                    'ProjectsWithoutFuzz' { $isProject -and $taskName -cne $fuzzTaskName }
                     'ProjectsA' { $taskName -cin $projectsATaskNames }
-                    'ProjectsB' { $taskName -cne 'gates-corpus' -and $taskName -cnotin $gatesRemainderTaskNames -and $taskName -cnotin $workerTaskNames -and $taskName -cnotin $projectsATaskNames }
+                    'ProjectsB' { $isProject -and $taskName -cnotin $projectsATaskNames }
                 }
             }))
     $taskBuilder = [Collections.Immutable.ImmutableArray]::CreateBuilder[object]()
@@ -577,7 +649,7 @@ else {
         'sharpproof-semantic-tests-' + [Guid]::NewGuid().ToString('N'))
 }
 [IO.Directory]::CreateDirectory($resultsRoot) | Out-Null
-$retainCorpusDiscovery = $coverageEnabled -and $TaskGroup -in @('GatesCorpusA', 'GatesCorpusB')
+$retainCorpusDiscovery = $coverageEnabled -and $TaskGroup -in @('GatesCorpusA', 'GatesCorpusB', 'GatesRepositoryCI')
 $discoverySettings = ''
 if ($retainCanonicalResults -or $retainCorpusDiscovery) {
     $discoverySettings = Join-Path $resultsRoot 'discovery.runsettings'
@@ -601,7 +673,7 @@ try {
                 SHARPPROOF_TEST_PROJECT_PARALLELISM = $processSlots.ToString(
                     [Globalization.CultureInfo]::InvariantCulture)
             }).AsReadOnly()
-        if ($retainCanonicalResults -or $retainCorpusDiscovery) {
+        if ($retainCanonicalResults -or ($retainCorpusDiscovery -and $task.Name -ceq 'gates-corpus')) {
             $taskRoot = Join-Path $resultsRoot $task.Name
             [IO.Directory]::CreateDirectory($taskRoot) | Out-Null
             $discoveryProjectBuilder = [Collections.Immutable.ImmutableArray]::CreateBuilder[string]()
@@ -690,6 +762,12 @@ try {
                 -Enabled ($coverageEnabled -and $task.Name -cne 'architecture') `
                 -Settings $resolvedCoverageSettings
             $arguments = $coverageArguments
+        }
+        if ((Test-SharpProofConcurrencyCoordinationEnabled) -and
+            (Get-SharpProofActiveLeaseCount -Kind 'job') -ge 2) {
+            $arguments = Add-SharpProofNUnitWorkerArguments `
+                -Arguments ([string[]]@($arguments)) `
+                -Workers ([Math]::Max(1, [int]$processSlots))
         }
         return ([ordered]@{
                 Arguments   = $arguments

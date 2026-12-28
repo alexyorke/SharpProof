@@ -70,7 +70,14 @@ internal sealed class SharpProofWorker : IDisposable
         CancellationToken cancellationToken, long? operationStarted = null)
     {
         request = request ?? throw new ArgumentNullException(nameof(request));
+#if NET8_0_OR_GREATER
         ObjectDisposedException.ThrowIf(_disposed, this);
+#else
+        if (_disposed)
+        {
+            throw new ObjectDisposedException(GetType().FullName);
+        }
+#endif
         var started = operationStarted ?? Stopwatch.GetTimestamp();
         var validation = WorkerProtocolJson.Validate(request);
         if (!validation.IsValid)
@@ -343,8 +350,10 @@ internal sealed class SharpProofWorker : IDisposable
                             ElapsedMilliseconds = clock.ElapsedMilliseconds
                         };
                     }
-                    if (result.Callable.Reason ==
-                            WorkerCallableCoverageReason.MethodTimeout &&
+                    // A fatal sibling can take priority in the callable summary,
+                    // but any timed-out query still retires the backend.
+                    if ((result.Callable.Reason == WorkerCallableCoverageReason.MethodTimeout ||
+                         result.Claims.Any(static claim => claim.Reason == WorkerClaimReason.MethodTimeout)) &&
                         !projectBoundary.IsCancellationRequested)
                     {
                         var renewal = lane.Renew(solverLanes, laneRenewalGate);
@@ -557,7 +566,11 @@ internal sealed class SharpProofWorker : IDisposable
 
     private static long Elapsed(long started)
     {
+#if NET7_0_OR_GREATER
         return (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+#else
+        return (long)((Stopwatch.GetTimestamp() - started) * 1000.0 / Stopwatch.Frequency);
+#endif
     }
 
     private LaneCreationResult TryCreateLanes(
@@ -611,7 +624,7 @@ internal sealed class SharpProofWorker : IDisposable
                 lane.DisposeOwnedBackend();
             }
 
-            error = exception.GetBaseException().Message;
+            error = WorkerHost.SingleLineMessage(exception);
             return WorkerHost.IsBackendUnavailable(exception)
                 ? LaneCreationResult.BackendUnavailable
                 : LaneCreationResult.InfrastructureFailure;
@@ -626,11 +639,26 @@ internal sealed class SharpProofWorker : IDisposable
     }
 
     // A callable selected only for its calls runs after every declared claim,
-    // so claims nobody wrote cannot spend the project budget first.
+    // so claims nobody wrote cannot spend the project budget first. Within each
+    // tier, schedule heavier callables first to minimize parallel tail latency.
     internal static ImmutableArray<int> VerificationOrder(ImmutableArray<CompilerCallablePreparation> targets)
     {
         RepositoryParameterGuard.RequireInitialized(targets.IsDefault, nameof(targets), "Array must be initialized.");
-        return [.. Enumerable.Range(0, targets.Length).OrderBy(index => targets[index].Entry.SelectionReasons is [WorkerSelectionReason.DiscoveredCallPrecondition])];
+        return [.. Enumerable.Range(0, targets.Length)
+            .OrderBy(index => targets[index].Entry.SelectionReasons is [WorkerSelectionReason.DiscoveredCallPrecondition])
+            .ThenByDescending(index => EstimateVerificationWork(targets[index]))
+            .ThenBy(index => index)];
+    }
+
+    private static int EstimateVerificationWork(CompilerCallablePreparation target)
+    {
+        if (target.Total is not { } total)
+        { return 0; }
+        var blocks = total.Program.Blocks;
+        var instructions = 0;
+        for (var index = 0; index < blocks.Length; index++)
+        { instructions += blocks[index].Instructions.Length; }
+        return instructions;
     }
 
     private static bool CanVerifyTarget(CompilerCallablePreparation target)

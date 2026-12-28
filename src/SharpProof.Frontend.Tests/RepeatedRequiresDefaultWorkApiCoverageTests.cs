@@ -80,7 +80,6 @@ public sealed class RepeatedRequiresDefaultWorkApiCoverageTests
             Assert.That(preparedCount, Is.GreaterThan(0));
             Assert.That(session.IsActive(context.Target), Is.False);
             Assert.That(session.IsActive(helperSymbol), Is.False);
-            Assert.That(session.ConstructionLimitExceeded, Is.EqualTo(limited));
             Assert.That(lowered.ConstructionLimitExceeded, Is.EqualTo(limited));
             Assert.That(lowered.IsExact, Is.EqualTo(!limited));
             TestContext.WriteLine($"actual work result clauses={clauses}; calls={calls}; prepared={preparedCount}; reason={lowered.Classification.Abstention}; markers={lowered.CallPreconditions.Count}");

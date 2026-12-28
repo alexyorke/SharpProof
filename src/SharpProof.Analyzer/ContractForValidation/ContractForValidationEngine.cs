@@ -131,15 +131,18 @@ internal static class ContractForValidationEngine
             {
                 continue;
             }
-            var model = SharpProof.Frontend.Host.CompilationModelProvider
-                .GetRootSemanticModel(compilation, tree);
-            foreach (var declaration in tree.GetRoot(cancellationToken)
-                         .DescendantNodes()
-                         .OfType<TypeDeclarationSyntax>()
-                         .Where(static declaration =>
-                             declaration.AttributeLists.Count != 0))
+            SemanticModel? model = null;
+            foreach (var node in tree.GetRoot(cancellationToken)
+                         .DescendantNodes(static current =>
+                             current is CompilationUnitSyntax or BaseNamespaceDeclarationSyntax or TypeDeclarationSyntax))
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                if (node is not TypeDeclarationSyntax { AttributeLists.Count: > 0 } declaration)
+                {
+                    continue;
+                }
+                model ??= SharpProof.Frontend.Host.CompilationModelProvider
+                    .GetRootSemanticModel(compilation, tree);
                 if (model.GetDeclaredSymbol(
                         declaration,
                         cancellationToken) is INamedTypeSymbol symbol &&

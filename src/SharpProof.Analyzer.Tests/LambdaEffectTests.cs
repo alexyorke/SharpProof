@@ -6,16 +6,16 @@ using SharpProof.Ir;
 
 namespace SharpProof.Analyzer.Test;
 
-// An effect claim on a lambda that captures nothing is checked against the
-// lambda's own body, as a claim on such a local function is. A capturing
-// lambda shares state with its owner, so its analysis stays incomplete.
+// The analyzer checks the lambda's own body. Its enclosing class instance
+// can be an input, but shared locals and parameters require a closure frame.
 [TestFixture]
 public sealed class LambdaEffectTests
 {
     private const string Usings = "using SharpProof.Attributes; ";
-    private static readonly string[] Ids = ["SP0002", "SP0045", "SP0047"];
+    private static readonly string[] Ids = ["SP0002", "SP0045", "SP0046", "SP0047"];
 
     [TestCase("public static class Subject { public static void Configure() { var f = [EnforcePure] static (int x) => x + 1; } }", new string[0])]
+    [TestCase("public static class Subject { public static void Configure() { var f = [EnforcePure] static async () => { System.Func<int> g = static () => 1; return g; }; } }", new string[0])]
     [TestCase("public static class Subject { public static void Configure() { var f = [EnforcePure] (int x) => { var y = x; return y * 2; }; } }", new string[0])]
     [TestCase("public static class Subject { private static readonly System.Func<int, int> F = [EnforcePure] (int x) => x + 1; }", new string[0])]
     [TestCase("public static class Subject { public static void Configure() { void Owner() { var f = [EnforcePure] (int x) => x + 1; } Owner(); } }", new string[0])]
@@ -23,12 +23,41 @@ public sealed class LambdaEffectTests
     [TestCase("public static class Subject { public static void Configure() { var f = [ZeroAllocations] static () => new object(); } }", new[] { "SP0045" })]
     [TestCase("public static class Subject { public static void Configure() { var f = [EnforcePure] static (string x) => (x!); } }", new string[0])]
     [TestCase("public sealed class Box { public int Value; } public static class Subject { public static void Configure() { var f = [ZeroAllocations] static () => new Box { Value = 1 }; } }", new[] { "SP0045" })]
+    [TestCase("public sealed class Subject { private int n; public void Configure() { var f = [EnforcePure] (int x) => x + n; } }", new string[0])]
+    [TestCase("public sealed class Subject { public int N; public void Configure() { var f = [EnforcePure] (int x) => { this.N = x; }; } }", new[] { "SP0002" })]
     public async Task ASelfContainedLambdaIsAnalyzed(string source, string[] expected)
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(expected);
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(Usings + source, "effects", Ids);
         AnalyzerTestHost.AssertIds(diagnostics, [.. expected]);
+    }
+
+    [TestCase("System.Action f = [EnforcePure] static async () => { };", "SP0002")]
+    [TestCase("var f = [ZeroAllocations] static async () => 1;", "SP0045")]
+    [TestCase("var f = [EnforcePure] static async () => { await System.Threading.Tasks.Task.CompletedTask; State = 1; };", "SP0002")]
+    [TestCase("var f = [DoesNotThrow] static async (int x) => 10 / x;", "SP0046")]
+    [TestCase("System.Action f = [DoesNotThrow] static async () => { throw new System.InvalidOperationException(); };", "SP0047")]
+    [TestCase("System.Action f = [AllowedExceptions(typeof(System.InvalidOperationException))] static async () => { };", "SP0047")]
+    [TestCase("var f = [DoesNotThrow] static async (System.Threading.Tasks.Task task) => { await task; };", "SP0046")]
+    public async Task AnAsyncLambdaUsesTheEffectsOfItsOwnBodyAndBuilder(string declaration, string expected)
+    {
+        ArgumentNullException.ThrowIfNull(declaration);
+        ArgumentNullException.ThrowIfNull(expected);
+        var source = Usings + "public static class C { public static int State; public static void Configure() { " + declaration + " } }";
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(source, "effects", Ids);
+        AnalyzerTestHost.AssertIds(diagnostics, [expected]);
+        if (expected == "SP0047")
+        { AnalyzerTestHost.AssertMessageContains(diagnostics[0], "Advisory:AsyncExceptionEffects"); }
+    }
+
+    [Test]
+    public async Task AnUnresolvedExceptionClaimDoesNotHideAnImpureBuilder()
+    {
+        var source = Usings + "public static class C { public static void Configure() { " +
+            "System.Action f = [EnforcePure, DoesNotThrow] static async () => { }; } }";
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(source, "effects", Ids);
+        AnalyzerTestHost.AssertIds(diagnostics, ["SP0002", "SP0047"]);
     }
 
     [TestCase("", "", true)]
@@ -101,10 +130,13 @@ public sealed class LambdaEffectTests
         AnalyzerTestHost.AssertMessageContains(diagnostics[0], "Advisory:UnsupportedCallable");
     }
 
-    // The captured variable, `this`, and a nested function each make the body
-    // depend on state outside its parameters.
+    // A receiver input cannot model a shared variable or a nested closure.
     [TestCase("public static class Subject { public static void Configure(int k) { var f = [EnforcePure] (int x) => x + k; } }")]
-    [TestCase("public sealed class Subject { private int n; public void Configure() { var f = [EnforcePure] (int x) => x + n; } }")]
+    [TestCase("public static class Subject { public static void Configure(int k) { var f = [EnforcePure] async (int x) => x + k; } }")]
+    [TestCase("public static class Subject { public static void Configure() { var f = [EnforcePure] async (int x) => { System.Func<int> g = () => x; return g; }; } }")]
+    [TestCase("public sealed class Subject { private int n; public void Configure(int k) { var f = [EnforcePure] (int x) => x + n + k; } }")]
+    [TestCase("public sealed class Subject { private int n; public void Configure() { var f = [EnforcePure] () => { int Read() => n; return Read(); }; } }")]
+    [TestCase("public sealed class Subject { private int n; public void Configure() { int Read() => n; var f = [EnforcePure] () => n + Read(); } }")]
     [TestCase("public static class Subject { public static void Configure() { int k = 0; var f = [EnforcePure] () => { k++; return k; }; } }")]
     [TestCase("public static class Subject { public static void Configure() { var f = [EnforcePure] (int x) => { System.Func<int> g = () => x; return g(); }; } }")]
     public async Task ACapturingLambdaStaysIncomplete(string source)

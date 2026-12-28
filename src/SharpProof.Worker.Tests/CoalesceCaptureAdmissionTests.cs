@@ -53,7 +53,6 @@ public sealed class CoalesceCaptureAdmissionTests
     }
 
     [Test]
-    [Ignore("Open (G1b): a store into a bool? field is not an admitted field write, so Stored = fillForward is unsupported.")]
     public async Task CoalescingAssignmentOnNullableBooleanInlinedThroughPropertyIsProven()
     {
         var claim = await VerifyAsync(

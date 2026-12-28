@@ -23,6 +23,7 @@ public sealed class DocumentedValidationParserTests
           {"name":"h","in":"query","schema":{"type":"string","nullable":true}},
           {"name":"i","in":"query","schema":{"type":"integer","exclusiveMaximum":false,"maximum":7}},
           {"name":"j","in":"query","schema":{"type":"integer","exclusiveMinimum":9223372036854775807}},
+          {"name":"k","in":"query","schema":{"type":"integer","minimum":5,"exclusiveMinimum":0,"maximum":10,"exclusiveMaximum":21}},
           {"name":5,"in":"query","schema":{"type":"integer"}},
           "not-an-object"
         ]}},"/q":{"put":{"parameters":{}}},"/r":5,"/s":{"get":3}}}
@@ -99,6 +100,7 @@ public sealed class DocumentedValidationParserTests
         Known(document!, "a", 1, 10);
         Known(document!, "b", 1, 100);
         Known(document!, "i", null, 7);
+        Known(document!, "k", 5, 10);
         Unknown(document!, "c");
         Unknown(document!, "d");
         Unknown(document!, "e");
@@ -165,6 +167,27 @@ public sealed class DocumentedValidationParserTests
         }
     }
 
+    [Test]
+    public void OneMemberPreservesFirstMatchingParameterAndReturnText()
+    {
+        var member = DocumentationText.Parse("""
+            <member>
+                <param name="b"> Second <c>value</c>. </param>
+                <param name="a">   </param>
+                <param name="a">Later wording.</param>
+                <returns> The   result. </returns>
+                <returns>Later wording.</returns>
+            </member>
+            """);
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(DocumentationText.ParameterText(member, "a"), Is.Null);
+            Assert.That(DocumentationText.ParameterText(member, "b"), Is.EqualTo("Second value."));
+            Assert.That(DocumentationText.ParameterText(member, "B"), Is.Null);
+            Assert.That(DocumentationText.ReturnText(member), Is.EqualTo("The result."));
+        }
+    }
+
     // Documentation that is not XML has no text.
     [TestCase("not xml at all")]
     [TestCase("<member><param name=\"a\">unclosed")]
@@ -172,10 +195,11 @@ public sealed class DocumentedValidationParserTests
     public void DocumentationThatIsNotXmlHasNoText(string documentationXml)
     {
         ArgumentNullException.ThrowIfNull(documentationXml);
+        var member = DocumentationText.Parse(documentationXml);
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(DocumentationText.ParameterText(documentationXml, "a"), Is.Null);
-            Assert.That(DocumentationText.ReturnText(documentationXml), Is.Null);
+            Assert.That(DocumentationText.ParameterText(member, "a"), Is.Null);
+            Assert.That(DocumentationText.ReturnText(member), Is.Null);
             Assert.That(DocumentationText.DescriptionText(documentationXml), Is.Null);
         }
     }

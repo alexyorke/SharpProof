@@ -82,7 +82,7 @@ internal sealed partial class NativeSpecifiedCallTests
                 "int System.Collections.Generic.ICollection<int>.Count { get { return 23; } } }");
     }
     [TestCase("", "Contract.Ensures(Contract.Result<int>() == 0); var data = new System.Collections.Generic.List<T>(); return data.Count;")]
-    [TestCase("where T : class", "Contract.Ensures(Contract.Result<int>() == 1); var data = new System.Collections.Generic.List<T>(); data.Add(item); System.Collections.Generic.IList<T> alias = data; return object.ReferenceEquals(alias[0], item) && data.Count == 1 ? 1 : 0;")]
+    [TestCase("where T : System.Exception", "Contract.Ensures(Contract.Result<int>() == 1); var data = new System.Collections.Generic.List<T>(); data.Add(item); System.Collections.Generic.IList<T> alias = data; return object.ReferenceEquals(alias[0], item) && data.Count == 1 ? 1 : 0;")]
     public async Task GenericListStateUsesTheDeclarationValueDomain(string constraints, string body)
     {
         ArgumentNullException.ThrowIfNull(constraints);

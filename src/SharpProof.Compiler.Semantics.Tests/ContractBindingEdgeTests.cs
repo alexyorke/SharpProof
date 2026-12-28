@@ -13,6 +13,25 @@ namespace SharpProof.Compiler.Semantics.Test;
 public sealed class ContractBindingEdgeTests
 {
     [Test]
+    public void PoolingValueTaskBuildersRequireAsyncRootAdmission()
+    {
+        var compilation = TestCompilation.Create("PoolingRoot", """
+            using System.Runtime.CompilerServices;
+            using System.Threading.Tasks;
+            public static class C
+            {
+                [AsyncMethodBuilder(typeof(PoolingAsyncValueTaskMethodBuilder))]
+                public static async ValueTask M() { }
+            }
+            """);
+        var tree = compilation.SyntaxTrees.Single();
+        var declaration = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var method = compilation.GetSemanticModel(tree).GetDeclaredSymbol(declaration)!;
+        Assert.That(CallableSubset.IsSupported(method, declaration, allowAsync: true), Is.True);
+        Assert.That(CallableSubset.IsSupported(method, declaration), Is.False);
+    }
+
+    [Test]
     public void EachIntrinsicHasItsOwnInvalidSignature()
     {
         var classifications = new[]
@@ -63,12 +82,13 @@ public sealed class ContractBindingEdgeTests
     }
 
     // A primary constructor with a contract attribute has no body that checks it, so it is not called.
-    [Test]
-    public void APrimaryConstructorWithAttributesIsNotCalled()
+    // Ordinary non-contract attributes (such as serialization metadata) do not prevent calling it.
+    [TestCase("using SharpProof.Attributes; public sealed class C([Positive] int x) { public int X => x; } public static class Caller { public static C Make() => new C(1); }", false)]
+    [TestCase("public sealed class TagAttribute : System.Attribute { } public sealed record C([Tag] int X); public static class Caller { public static C Make() => new C(1); }", true)]
+    public void APrimaryConstructorRejectsOnlyContractAttributes(string source, bool exact)
     {
-        var compilation = TestCompilation.Create("PrimaryAttributes",
-            "using SharpProof.Attributes; public sealed class C([Positive] int x) { public int X => x; } " +
-            "public static class Caller { public static C Make() => new C(1); }");
+        ArgumentNullException.ThrowIfNull(source);
+        var compilation = TestCompilation.Create("PrimaryAttributes", source);
         var tree = compilation.SyntaxTrees.Single();
         var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var model = compilation.GetSemanticModel(tree);
@@ -77,7 +97,30 @@ public sealed class ContractBindingEdgeTests
 
         var lowered = TotalBodyLowering.Lower(compilation, graph, context, TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
 
+        Assert.That(lowered.IsExact, Is.EqualTo(exact), lowered.Classification.Abstention.ToString());
         Assert.That(lowered.Program.Blocks, Is.Not.Empty);
+    }
+
+    // The size of a callee's body is remembered, so every call of it gets the first call's answer:
+    // a body past the work limit is not expanded, and a small one is.
+    [TestCase(1, true)]
+    [TestCase(TotalBodyLowering.MaximumWork, false)]
+    public void EveryCallOfACalleeSharesTheAnswerAboutItsSize(int statements, bool exact)
+    {
+        var compilation = TestCompilation.Create("CalleeSize",
+            "public static class C { static int Callee(int x) { " + string.Concat(Enumerable.Repeat("x = 1; ", statements)) + "return x; } " +
+            "public static int Caller(int x) => Callee(x) + Callee(x); }");
+        var tree = compilation.SyntaxTrees.Single();
+        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Last();
+        var model = compilation.GetSemanticModel(tree);
+        var graph = Microsoft.CodeAnalysis.FlowAnalysis.ControlFlowGraph.Create(syntax, model, TestContext.CurrentContext.CancellationToken)!;
+
+        for (var run = 0; run < 2; run++)
+        {
+            var lowered = TotalBodyLowering.Lower(compilation, graph, new TotalLoweringContext(new IrFactory(), model.GetDeclaredSymbol(syntax)!),
+                TestContext.CurrentContext.CancellationToken);
+            Assert.That(lowered.IsExact, Is.EqualTo(exact));
+        }
     }
 
     // A nested companion of an open generic type is specialized layer by layer, outer types first.
@@ -114,6 +157,71 @@ public sealed class ContractBindingEdgeTests
             : binder.BindTotalCompanionRequires(new TotalLoweringContext(factory, metadata), TestContext.CurrentContext.CancellationToken);
 
         Assert.That(result.Failure, Is.EqualTo(source ? ContractBindingFailure.UnsupportedTarget : ContractBindingFailure.ContractApiUnavailable));
+    }
+
+    [Test]
+    public void TotalBodyLoweringElementHelpersClassifyWritesAndTermShapes()
+    {
+        var factory = new IrFactory();
+        var intSeqType = factory.GetOrCreateSequenceType(factory.IntegerType);
+        var objSeqType = factory.GetOrCreateSequenceType(factory.ObjectType);
+        var intVar = factory.CreateVariable("x", factory.IntegerType);
+        var flagVar = factory.CreateVariable("flag", factory.BooleanType);
+        var intSeqVar = factory.CreateVariable("ints", intSeqType);
+        var objSeqVar = factory.CreateVariable("objs", objSeqType);
+        var op = factory.CreateOperation("test", new IrSourceSpan("test.cs", 0, 1, 1, 1));
+        var member = factory.GetOrCreateMember(factory.CreateIdentity(), factory.ObjectType, "Opaque", factory.IntegerType, isStatic: true);
+
+        // MutatesElements + BodyTerms on pure, opaque-call, and write programs.
+        var pureBuilder = new IrProgramBuilder(factory);
+        var pureEntry = pureBuilder.CreateBlock("entry");
+        pureBuilder.SetEntry(pureEntry);
+        pureBuilder.Assign(pureEntry, op, intVar, factory.Integer(1));
+        pureBuilder.Return(pureEntry, op, factory.Variable(intVar));
+        var pureProgram = pureBuilder.Build();
+        Assert.That(TotalBodyLowering.MutatesElements(pureProgram), Is.False);
+        Assert.That(TotalBodyLowering.BodyTerms(pureProgram).ToArray(), Is.Not.Empty);
+
+        var callBuilder = new IrProgramBuilder(factory);
+        var callEntry = callBuilder.CreateBlock("entry");
+        callBuilder.SetEntry(callEntry);
+        callBuilder.Call(callEntry, op, target: null, member, receiver: null);
+        callBuilder.Return(callEntry, op);
+        Assert.That(TotalBodyLowering.MutatesElements(callBuilder.Build()), Is.True);
+
+        foreach (var region in new[] { IrWriteRegion.Element, IrWriteRegion.Field, IrWriteRegion.Parameter })
+        {
+            var writeBuilder = new IrProgramBuilder(factory);
+            var writeEntry = writeBuilder.CreateBlock("entry");
+            writeBuilder.SetEntry(writeEntry);
+            writeBuilder.Write(writeEntry, op, region);
+            writeBuilder.Return(writeEntry, op);
+            Assert.That(TotalBodyLowering.MutatesElements(writeBuilder.Build()), Is.True, region.ToString());
+        }
+
+        // ReadsElements across every composite and leaf term kind.
+        var intRead = factory.SequenceAccess(factory.Variable(intSeqVar), factory.Integer(0));
+        var objRead = factory.SequenceAccess(factory.Variable(objSeqVar), factory.Integer(0));
+        var opaque = factory.PureOpaque(member, receiver: null);
+        var pureInt = factory.Variable(intVar);
+        var pureFlag = factory.Variable(flagVar);
+        var pureSeq = factory.Variable(intSeqVar);
+
+        Assert.That(TotalBodyLowering.ReadsElements(factory, [intRead]), Is.True);
+        Assert.That(TotalBodyLowering.ReadsElements(factory, [opaque]), Is.True);
+        Assert.That(TotalBodyLowering.ReadsElements(factory, [factory.Unary(IrUnaryOperator.Negate, intRead)]), Is.True);
+        Assert.That(TotalBodyLowering.ReadsElements(factory, [factory.Binary(IrBinaryOperator.Add, pureInt, intRead)]), Is.True);
+        Assert.That(TotalBodyLowering.ReadsElements(factory, [factory.Conditional(pureFlag, pureInt, intRead)]), Is.True);
+        Assert.That(TotalBodyLowering.ReadsElements(factory, [factory.Cast(factory.IntegerType, objRead)]), Is.True);
+        Assert.That(TotalBodyLowering.ReadsElements(factory, [factory.Length(pureSeq)]), Is.False);
+        Assert.That(TotalBodyLowering.ReadsElements(factory, [factory.TypeTest(objRead, factory.ObjectType, exact: false)]), Is.True);
+        Assert.That(TotalBodyLowering.ReadsElements(factory, [
+            factory.Unary(IrUnaryOperator.Negate, pureInt),
+            factory.Binary(IrBinaryOperator.Add, pureInt, factory.Integer(1)),
+            factory.Conditional(pureFlag, pureInt, factory.Integer(0)),
+            factory.Cast(factory.ObjectType, pureSeq),
+            factory.TypeTest(pureSeq, factory.ObjectType, exact: false)
+        ]), Is.False);
     }
 
     private static ContractBindingResult Bind(string source)

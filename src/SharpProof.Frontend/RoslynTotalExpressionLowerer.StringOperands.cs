@@ -19,8 +19,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         RepositoryParameterGuard.ThrowIfInvalid(target.IsDefault, nameof(target));
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
-        if (!AdmitExtension(CalleeExtension.StringBuilding))
-        { return Approximate(operation, block, FrontendAbstention.UnsupportedMutation); }
         var oldSource = capturedTarget == null ? target : _context.Capture(capturedTarget.Id, capturedTarget.Type);
         var old = Capture(operation, new(_factory.Variable(oldSource), block, FrontendSubsetClassification.Exact));
         var leaves = ImmutableArray.CreateBuilder<IOperation>();
@@ -42,13 +40,15 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var leaf = leaves[index];
         if (CSharpOperationSemantics.FormattedConcatenationOperand(leaf) is not { } operand)
         { return LowerBodyValue(leaf, block, depth + 1); }
-        if (CSharpOperationSemantics.HoleKind(operand.Type!) is not { } kind || !AdmitExtension(CalleeExtension.StringBuilding))
-        { return Approximate(leaf, block, FrontendAbstention.UnsupportedOperationKind); }
+        var kind = CSharpOperationSemantics.HoleKind(operand.Type!) ?? InterpolationPart.Value;
         var calls = kind != InterpolationPart.Boolean;
         if (calls && (!AllowOpaqueCalls || ShadowCallSkeleton))
         { return Approximate(leaf, block, FrontendAbstention.UnsupportedInvocationShape); }
-        // Char and integer formatting run no user code and cannot throw.
-        if (calls && kind is not (InterpolationPart.Character or InterpolationPart.Integer) &&
+        // A nullable enum formats through System.Enum or contributes empty
+        // text. Neither outcome depends on later operand evaluation.
+        var independent = kind is InterpolationPart.Character or InterpolationPart.Integer ||
+            kind == InterpolationPart.OptionalFormatted && CompilerIdentityBridge.GetNullableUnderlyingType(operand.Type) is { TypeKind: TypeKind.Enum };
+        if (calls && !independent &&
             (deferred || !leaves.Skip(index + 1).All(IsUnaffectedByCalls)))
         { return Approximate(leaf, block, FrontendAbstention.UnsupportedControlFlow); }
         var value = LowerBodyValue(operand, block, depth + 1);

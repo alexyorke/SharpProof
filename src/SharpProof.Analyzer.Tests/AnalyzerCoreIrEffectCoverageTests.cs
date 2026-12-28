@@ -14,6 +14,31 @@ namespace SharpProof.Analyzer.Test;
 [TestFixture]
 internal sealed class AnalyzerCoreIrEffectCoverageTests
 {
+    [TestCase(false, IrExceptionKind.DivideByZero)]
+    [TestCase(true, IrExceptionKind.Overflow)]
+    public void CleanupCanForwardOrReplaceThePendingException(bool replace, IrExceptionKind escaping)
+    {
+        var factory = new IrFactory();
+        var builder = new IrProgramBuilder(factory);
+        var entry = builder.CreateBlock();
+        var cleanup = builder.CreateBlock();
+        var exit = builder.CreateBlock();
+        builder.Throw(entry, factory.CreateOperation(), IrExceptionKind.DivideByZero, cleanup);
+        if (replace)
+        {
+            builder.Throw(cleanup, factory.CreateOperation(), IrExceptionKind.Overflow, exit);
+        }
+        else
+        {
+            builder.Goto(cleanup, factory.CreateOperation(), exit);
+        }
+        builder.ExceptionalExit(exit, factory.CreateOperation());
+
+        var analysis = AdvisoryEffectSites.Analyze(builder.Build(), _ => null, Location.None, TestContext.CurrentContext.CancellationToken);
+        Assert.That(analysis.Sites, Has.Length.EqualTo(replace ? 2 : 1));
+        Assert.That(analysis.Sites.Single(static site => site.Escapes).Exception, Is.EqualTo(escaping));
+    }
+
     [TestCase(IrWriteRegion.Local, false)]
     [TestCase(IrWriteRegion.Parameter, true)]
     public void ValidLegacyWriteMarkersRetainTheirDeclaredStateRegions(IrWriteRegion region, bool violates)

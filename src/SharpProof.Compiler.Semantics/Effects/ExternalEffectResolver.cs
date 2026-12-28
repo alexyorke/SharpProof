@@ -1,12 +1,17 @@
+using System.Collections.Concurrent;
+
 namespace SharpProof.Compiler.Semantics;
 
 internal sealed class ExternalEffectResolver
 {
+    private static readonly EffectContractResolution s_missing = new(EffectContractResolutionKind.Missing, EffectSummary.Bottom);
     private readonly Compilation _compilation;
     private readonly INamedTypeSymbol? _effectContractAttribute;
     private readonly INamedTypeSymbol? _exceptionType;
     private readonly ResolvedApiSpecTable _specs;
     private readonly TrustedBoundaryPolicy _trustedBoundaries;
+    private readonly ConcurrentDictionary<IMethodSymbol, EffectContractResolution> _contractCache =
+        new(SymbolEqualityComparer.Default);
 
     internal ExternalEffectResolver(Compilation compilation, ApiSpecTable apiSpecs)
         : this(
@@ -67,42 +72,30 @@ internal sealed class ExternalEffectResolver
     internal EffectContractResolution ResolveContract(IMethodSymbol method)
     {
         ArgumentNullGuard.NotNull(method, nameof(method));
+        if (_effectContractAttribute == null)
+        {
+            return s_missing;
+        }
+        return _contractCache.GetOrAdd(method, ResolveContractUncached);
+    }
+
+    private EffectContractResolution ResolveContractUncached(IMethodSymbol method)
+    {
         var resolved = EffectSummary.Bottom;
         var resolvedSet = false;
         var preconditionFree = true;
         var sawAttribute = false;
-        var invalidAttributes =
-            ImmutableArray.CreateBuilder<EffectContractInvalidAttribute>();
-        foreach (var attribute in EnumerateDirectContractAttributes(method))
+        ImmutableArray<EffectContractInvalidAttribute>.Builder? invalidAttributes = null;
+        ProcessDirectContractAttributes(method, method.GetAttributes(), ref resolved, ref resolvedSet, ref preconditionFree, ref sawAttribute, ref invalidAttributes);
+        if (method.AssociatedSymbol is IPropertySymbol property)
         {
-            sawAttribute = true;
-            if (!TryDecodeContract(
-                    method,
-                    attribute,
-                    out var candidate,
-                    out var candidatePreconditionFree))
-            {
-                invalidAttributes.Add(new(
-                    attribute,
-                    "expected a complete, internally consistent effect summary"));
-                continue;
-            }
-            if (resolvedSet && !resolved.Equals(candidate))
-            {
-                invalidAttributes.Add(new(
-                    attribute,
-                    "expected duplicate declarations to describe identical effects"));
-                continue;
-            }
-            resolved = candidate;
-            resolvedSet = true;
-            preconditionFree &= candidatePreconditionFree;
+            ProcessDirectContractAttributes(method, property.GetAttributes(), ref resolved, ref resolvedSet, ref preconditionFree, ref sawAttribute, ref invalidAttributes);
         }
         if (!sawAttribute)
         {
-            return new(EffectContractResolutionKind.Missing, EffectSummary.Bottom);
+            return s_missing;
         }
-        if (invalidAttributes.Count != 0)
+        if (invalidAttributes != null)
         {
             return Invalid(invalidAttributes.ToImmutable());
         }
@@ -131,6 +124,47 @@ internal sealed class ExternalEffectResolver
         return new(EffectContractResolutionKind.Valid, resolved);
     }
 
+    private void ProcessDirectContractAttributes(
+        IMethodSymbol method,
+        ImmutableArray<AttributeData> attributes,
+        ref EffectSummary resolved,
+        ref bool resolvedSet,
+        ref bool preconditionFree,
+        ref bool sawAttribute,
+        ref ImmutableArray<EffectContractInvalidAttribute>.Builder? invalidAttributes)
+    {
+        for (var index = 0; index < attributes.Length; index++)
+        {
+            var attribute = attributes[index];
+            if (!IsAttribute(attribute, _effectContractAttribute))
+            {
+                continue;
+            }
+            sawAttribute = true;
+            if (!TryDecodeContract(
+                    method,
+                    attribute,
+                    out var candidate,
+                    out var candidatePreconditionFree))
+            {
+                (invalidAttributes ??= ImmutableArray.CreateBuilder<EffectContractInvalidAttribute>()).Add(new(
+                    attribute,
+                    "expected a complete, internally consistent effect summary"));
+                continue;
+            }
+            if (resolvedSet && !resolved.Equals(candidate))
+            {
+                (invalidAttributes ??= ImmutableArray.CreateBuilder<EffectContractInvalidAttribute>()).Add(new(
+                    attribute,
+                    "expected duplicate declarations to describe identical effects"));
+                continue;
+            }
+            resolved = candidate;
+            resolvedSet = true;
+            preconditionFree &= candidatePreconditionFree;
+        }
+    }
+
     private static EffectContractResolution Invalid(
         ImmutableArray<EffectContractInvalidAttribute> invalidAttributes)
     {
@@ -140,13 +174,6 @@ internal sealed class ExternalEffectResolver
             EffectContractResolutionKind.Invalid,
             EffectSummaryOperations.UnknownBoundary(EffectUncertainty.InvalidContract),
             invalidAttributes);
-    }
-
-    private IEnumerable<AttributeData> EnumerateDirectContractAttributes(IMethodSymbol method)
-    {
-        return method.GetAttributes()
-            .Concat(method.AssociatedSymbol is IPropertySymbol property ? property.GetAttributes() : [])
-            .Where(attribute => IsAttribute(attribute, _effectContractAttribute));
     }
 
     private bool TryDecodeContract(

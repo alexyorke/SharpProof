@@ -40,29 +40,27 @@ internal sealed class FluentRules
 // validator for the same request, makes every property unknown.
 internal static class FluentValidationRules
 {
-    // The validator classes in a compilation, found once per compilation.
-    private static readonly ConditionalWeakTable<Compilation, List<INamedTypeSymbol>> ValidatorClasses = new();
+    // Index by the constructed request type once per compilation. A missing
+    // key means no validator, while null means multiple distinct validators.
+    private static readonly ConditionalWeakTable<Compilation, Dictionary<ITypeSymbol, INamedTypeSymbol?>> Validators = new();
 
-    // The rules the request type's validator declares. A request type with no validator has none.
     internal static FluentRules ForRequest(Compilation compilation, ITypeSymbol request)
     {
         compilation = RepositoryParameterGuard.NotNull(compilation, nameof(compilation));
         request = RepositoryParameterGuard.NotNull(request, nameof(request));
-        var matches = ValidatorClasses.GetValue(compilation, ValidatorsIn)
-            .Where(type => ValidatesRequest(type, request))
-            .Distinct<INamedTypeSymbol>(SymbolEqualityComparer.Default)
-            .ToImmutableArray();
-        return matches.Length switch
+        if (!Validators.GetValue(compilation, ValidatorsIn).TryGetValue(request, out var validator))
         {
-            0 => FluentRules.None,
-            1 => ReadValidator(compilation, matches[0]),
-            _ => new FluentRules(ImmutableDictionary<string, DeclaredValidation>.Empty, unknown: true, present: true),
-        };
+            return FluentRules.None;
+        }
+
+        return validator is null
+            ? new FluentRules(ImmutableDictionary<string, DeclaredValidation>.Empty, unknown: true, present: true)
+            : ReadValidator(compilation, validator);
     }
 
-    private static List<INamedTypeSymbol> ValidatorsIn(Compilation compilation)
+    private static Dictionary<ITypeSymbol, INamedTypeSymbol?> ValidatorsIn(Compilation compilation)
     {
-        var validators = new List<INamedTypeSymbol>();
+        var validators = new Dictionary<ITypeSymbol, INamedTypeSymbol?>(SymbolEqualityComparer.Default);
         foreach (var tree in compilation.SyntaxTrees)
         {
             if (!AnalyzedTrees.TryGetSemanticModel(compilation, tree, out var model) || model is null)
@@ -72,46 +70,34 @@ internal static class FluentValidationRules
 
             foreach (var declaration in tree.GetRoot().DescendantNodes().OfType<ClassDeclarationSyntax>())
             {
-                if (declaration.BaseList is not null &&
-                    model.GetDeclaredSymbol(declaration) is INamedTypeSymbol type &&
-                    HasValidatorBase(type))
+                if (declaration.BaseList is null || model.GetDeclaredSymbol(declaration) is not INamedTypeSymbol type)
                 {
-                    validators.Add(type);
+                    continue;
+                }
+
+                // FastEndpoints.Validator<T> can itself derive from AbstractValidator<T>.
+                // Multiple paths and partial declarations of the same class count once.
+                for (var current = type.BaseType; current is not null; current = current.BaseType)
+                {
+                    if (current.TypeArguments.Length != 1 || !IsValidatorBase(current))
+                    {
+                        continue;
+                    }
+
+                    var request = current.TypeArguments[0];
+                    if (!validators.TryGetValue(request, out var existing))
+                    {
+                        validators.Add(request, type);
+                    }
+                    else if (!SymbolEqualityComparer.Default.Equals(existing, type))
+                    {
+                        validators[request] = null;
+                    }
                 }
             }
         }
 
         return validators;
-    }
-
-    private static bool HasValidatorBase(INamedTypeSymbol type)
-    {
-        for (var current = type.BaseType; current is not null; current = current.BaseType)
-        {
-            if (IsValidatorBase(current))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    // A validator for the request derives from AbstractValidator of the request type, directly or
-    // through FastEndpoints' Validator of it.
-    private static bool ValidatesRequest(INamedTypeSymbol validator, ITypeSymbol request)
-    {
-        for (var current = validator.BaseType; current is not null; current = current.BaseType)
-        {
-            if (IsValidatorBase(current) &&
-                current.TypeArguments.Length == 1 &&
-                SymbolEqualityComparer.Default.Equals(current.TypeArguments[0], request))
-            {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     private static bool IsValidatorBase(INamedTypeSymbol type)
@@ -255,8 +241,10 @@ internal static class FluentValidationRules
         }
 
         if (name == "InclusiveBetween" && arguments.Count == 2 &&
-            Constant(model, arguments[0], out var from) &&
-            Constant(model, arguments[1], out var to))
+            model.GetOperation(call) is IInvocationOperation invocation &&
+            AnalyzerSyntaxHelpers.FirstTwoArguments(invocation) is ({ Syntax: ArgumentSyntax lower }, { Syntax: ArgumentSyntax upper }) &&
+            Constant(model, lower, out var from) &&
+            Constant(model, upper, out var to))
         {
             return Bounds(from, to);
         }

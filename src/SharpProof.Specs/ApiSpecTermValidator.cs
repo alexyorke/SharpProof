@@ -193,9 +193,13 @@ internal static partial class ApiSpecTermValidator
 
                         return (new(nullValue.Type, true, false, null), new ValidatedSpecTerm(nullValue, null, []));
                     case SpecUnaryDeclaration unary:
-                        return (ValidateUnary(unary, depth), new ValidatedSpecTerm(unary, unary.Operator, [unary.Operand]));
+                        var unaryFacts = ValidateUnary(unary, depth);
+                        return (unaryFacts, new ValidatedSpecTerm(
+                            unary, unary.Operator, [unary.Operand], unaryFacts.Integer));
                     case SpecBinaryDeclaration binary:
-                        return (ValidateBinary(binary, depth), new ValidatedSpecTerm(binary, binary.Operator, [binary.Left, binary.Right]));
+                        var binaryFacts = ValidateBinary(binary, depth);
+                        return (binaryFacts, new ValidatedSpecTerm(
+                            binary, binary.Operator, [binary.Left, binary.Right], binaryFacts.Integer));
                     case SpecConditionalDeclaration conditional:
                         return (ValidateConditional(conditional, depth), new ValidatedSpecTerm(conditional, null, [conditional.Condition, conditional.WhenTrue, conditional.WhenFalse]));
                     case SpecLengthDeclaration length:

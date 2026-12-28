@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="GenerateCompanion_Title" xml:space="preserve">
+    <value>SharpProof 계약 도우미 생성</value>
+  </data>
+  <data name="AddContractPrologue_Title" xml:space="preserve">
+    <value>SharpProof 계약 프롤로그 추가</value>
+  </data>
+  <data name="MirrorGuardAsRequires_Title" xml:space="preserve">
+    <value>런타임 가드를 Contract.Requires로 미러링</value>
+  </data>
+  <data name="AddMissingCompanionMembers_Title" xml:space="preserve">
+    <value>누락된 SharpProof 도우미 멤버 추가</value>
+  </data>
+  <data name="MoveClauseToPrologue_Title" xml:space="preserve">
+    <value>계약 절을 메서드 프롤로그로 이동</value>
+  </data>
+  <data name="MatchContractResultType_Title" xml:space="preserve">
+    <value>Contract.Result 형식을 호출 가능 멤버의 반환 형식과 일치시키기</value>
+  </data>
+</root>

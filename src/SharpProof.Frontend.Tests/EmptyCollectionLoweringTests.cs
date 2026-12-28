@@ -131,43 +131,35 @@ public sealed class EmptyCollectionLoweringTests
         Assert.That(allocations, Is.EqualTo(boundaries));
     }
 
-    // The initializers of a class the body constructs are that class's code, so an interface view in one keeps its refusal.
+    // The initializers of a class the body constructs are that class's code, so an interface view in one is not expanded:
+    // without opaque calls the construction stays refused, and with opaque calls it runs as an unknown call rather than
+    // expanding the widened empty array.
     [Test]
     public void AnInterfaceViewInAConstructedClassInitializerKeepsItsRefusal()
     {
         const string construct = "int Target(int x) { var h = new Holder(); return x; }";
         using var refused = TypedProgramSubject.Create(construct, "public sealed class Holder { private readonly System.Collections.Generic.IEnumerable<int> _a = []; }");
-        Assert.That(Lower(refused, verified: true).IsExact, Is.False);
+        Assert.That(refused.LowerSourceCalls(false).IsExact, Is.False);
+        var opaque = Lower(refused, verified: true);
+        Assert.That(opaque.IsExact, Is.True, opaque.Classification.Abstention.ToString());
+        var effects = opaque.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>()
+            .Select(call => IrOpaqueCallSite.Effects(refused.Factory, call.Operation)).ToArray();
+        Assert.That(effects, Is.EquivalentTo(new[] { IrOpaqueCallEffects.All, IrOpaqueCallEffects.Writes }));
         using var scalar = TypedProgramSubject.Create(construct, "public sealed class Holder { private readonly int _a = 1; }");
-        Assert.That(Lower(scalar, verified: true).IsExact, Is.True);
+        var expanded = Lower(scalar, verified: true);
+        Assert.That(expanded.IsExact, Is.True);
+        Assert.That(expanded.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>(), Is.Empty);
     }
 
-    // A callee's collection binds only as the lowering admits it: a retry that refuses the extension leaves the callee
-    // an unknown call.
-    [TestCase(false, true)]
-    [TestCase(true, false)]
-    public void ACalleesCollectionBindsUnlessTheRetryRefusesIt(bool refuse, bool bound)
+    // A callee holding the collection is expanded.
+    [Test]
+    public void ACalleesCollectionBinds()
     {
         const string member = "int Target(Box box, int x) { return box.Run(x); }";
         const string types = "public sealed class Box { public int Run(int x) { int[] value = []; return x; } }";
         using var subject = TypedProgramSubject.Create(member, types);
         var session = TotalSourceCallSession.CreatePrepared(subject.Compilation, static _ => true, null,
-            TestContext.CurrentContext.CancellationToken, opaqueCalls: true, resolveScalarModel: ArrayEmpty(subject),
-            refuseCalleeExtensions: refuse ? CalleeExtension.All : CalleeExtension.None);
-        var lowered = new RoslynTotalProgramLowerer(subject.Context, TestContext.CurrentContext.CancellationToken, session)
-            .Lower(subject.Graph);
-        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
-        Assert.That((session.BoundExtensions & CalleeExtension.EmptyCollection) != CalleeExtension.None, Is.EqualTo(bound));
-    }
-
-    // The body being verified always admits it, whatever the retry refuses.
-    [Test]
-    public void TheVerifiedBodyAdmitsACollectionWhateverTheRetryRefuses()
-    {
-        using var subject = TypedProgramSubject.Create("int Target(int x) { int[] value = []; return x; }");
-        var session = TotalSourceCallSession.CreatePrepared(subject.Compilation, static _ => true, null,
-            TestContext.CurrentContext.CancellationToken, opaqueCalls: true, resolveScalarModel: ArrayEmpty(subject),
-            refuseCalleeExtensions: CalleeExtension.All);
+            TestContext.CurrentContext.CancellationToken, opaqueCalls: true, resolveScalarModel: ArrayEmpty(subject));
         var lowered = new RoslynTotalProgramLowerer(subject.Context, TestContext.CurrentContext.CancellationToken, session)
             .Lower(subject.Graph);
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());

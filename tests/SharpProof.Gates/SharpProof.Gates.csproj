@@ -40,6 +40,22 @@
     </ItemGroup>
     <Error Condition="'@(_SharpProofRuntimeFacade->Count())' != '1'" Text="Exactly one SDK netstandard reference facade must be resolved." />
   </Target>
+  <!-- Embed the netstandard2.0 contract attributes assembly so OSS audit
+       compilations across net472, netstandard1.x, and modern .NET resolve
+       against the embedded netstandard facades. -->
+  <Target Name="EmbedNetStandardContractAttributes" BeforeTargets="AssignTargetPaths" DependsOnTargets="ResolveProjectReferences">
+    <MSBuild Projects="..\..\src\SharpProof.Attributes\SharpProof.Attributes.csproj"
+             Targets="GetTargetPath"
+             BuildInParallel="$(BuildInParallel)"
+             Properties="Configuration=$(Configuration);Platform=$(Platform);TargetFramework=netstandard2.0">
+      <Output TaskParameter="TargetOutputs"
+              ItemName="_SharpProofNetStandardAttributesPath" />
+    </MSBuild>
+    <Error Condition="'@(_SharpProofNetStandardAttributesPath->Count())' != '1'" Text="Exactly one netstandard2.0 SharpProof.Attributes assembly must be resolved." />
+    <ItemGroup>
+      <EmbeddedResource Include="@(_SharpProofNetStandardAttributesPath)" LogicalName="SharpProof.Gates.Audit.NetStandardContractAttributes" />
+    </ItemGroup>
+  </Target>
   <ItemGroup>
     <ProjectReference Include="..\..\src\SharpProof.Analyzer\SharpProof.Analyzer.csproj" />
     <ProjectReference Include="..\..\src\SharpProof.Attributes\SharpProof.Attributes.csproj" />

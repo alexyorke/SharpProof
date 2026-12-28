@@ -61,17 +61,35 @@ internal static class CompilerManifestArtifactProducer
         }
         else
         {
-            ImmutableArray<CompilerCallPreconditionClaims.LoweredCallable> lowered = [.. targets.Concat(discovery.ContractCallers).OrderBy(static item => item.Entry.CallableId, StringComparer.Ordinal).Select(item => {
+            ImmutableArray<ManifestCallableTarget> allTargets = [.. targets.Concat(discovery.ContractCallers).OrderBy(static item => item.Entry.CallableId, StringComparer.Ordinal)];
+            var documents = CompilerTotalCallableLowerer.BuildDocumentMap(compilation, snapshot.SyntaxTrees);
+            var loweredBuffer = new CompilerCallPreconditionClaims.LoweredCallable[allTargets.Length];
+            CompilerCallPreconditionClaims.LoweredCallable LowerTarget(ManifestCallableTarget item)
+            {
                 item = RepositoryParameterGuard.NotNull(item, nameof(item));
                 var lowerer = new CompilerCallableLowerer(
                     compilation,
                     specificationPackAuthority,
                     snapshot.SyntaxTrees,
                     snapshot.References,
-                    contractExports);
+                    contractExports,
+                    documents);
                 return new CompilerCallPreconditionClaims.LoweredCallable(item,
                     CompilerLoweredArtifact.WithoutUnreadablePrograms(lowerer.Prepare(item, cancellationToken), cancellationToken));
-            })];
+            }
+            if (allTargets.Length > 1)
+            {
+                Parallel.For(0, allTargets.Length, new ParallelOptions
+                {
+                    CancellationToken = cancellationToken,
+                    MaxDegreeOfParallelism = Math.Min(allTargets.Length, 8)
+                }, index => loweredBuffer[index] = LowerTarget(allTargets[index]));
+            }
+            else if (allTargets.Length == 1)
+            {
+                loweredBuffer[0] = LowerTarget(allTargets[0]);
+            }
+            ImmutableArray<CompilerCallPreconditionClaims.LoweredCallable> lowered = [.. loweredBuffer];
             if (features is WorkerFeatureSet.Contracts or WorkerFeatureSet.All)
             {
                 (manifest, lowered) = CompilerCallPreconditionClaims.Attach(compilation, snapshot.SyntaxTrees, manifest, lowered,

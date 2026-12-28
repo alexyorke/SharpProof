@@ -31,6 +31,23 @@ public sealed class AdvisoryEffectDiagnosticsTests
     }
 
     [Test]
+    public async Task RuntimeFaultsUseCoreLibraryTypesEvenWhenTheSourceDefinesTheSameName()
+    {
+        const string shadow = " namespace System { public sealed class DivideByZeroException : Exception { } }";
+        var allowed = await AnalyzerTestHost.AnalyzeAsync(
+            Source("[AllowedExceptions(typeof(System.ArithmeticException))]", "return 10 / x;") + shadow,
+            "effects", ["SP0046"]);
+        var unrelated = await AnalyzerTestHost.AnalyzeAsync(
+            Source("[AllowedExceptions(typeof(System.DivideByZeroException), typeof(System.OverflowException))]", "return 10 / x;") + shadow,
+            "effects", ["SP0046"]);
+        using (Assert.EnterMultipleScope())
+        {
+            AnalyzerTestHost.AssertIds(allowed, []);
+            AnalyzerTestHost.AssertIds(unrelated, ["SP0046"]);
+        }
+    }
+
+    [Test]
     public async Task ACompanionEffectClaimIsAdvisedOnTheTarget()
     {
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync("""
@@ -76,6 +93,30 @@ public sealed class AdvisoryEffectDiagnosticsTests
         }
     }
 
+    [TestCase("public static ref readonly int Target() => ref F;", true)]
+    [TestCase("public static ref readonly int Target() { F++; return ref F; }", false)]
+    [TestCase("public static ref int Target() => ref F;", false)]
+    public async Task OnlyADirectReadOnlyFieldAddressHasAnEffectSummary(string method, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(method);
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
+            "using SharpProof.Attributes; public static class C { static int F; [ZeroAllocations] " + method + " }",
+            "effects", ["SP0045", "SP0047"]);
+        AnalyzerTestHost.AssertIds(diagnostics, admitted ? [] : ["SP0047"]);
+    }
+
+    [TestCase("public struct C { static int F; [ZeroAllocations] public static ref readonly int Target() => ref F; }", true)]
+    [TestCase("public sealed class C<T> { T F; [ZeroAllocations] public ref readonly T Target() => ref F; }", true)]
+    [TestCase("public struct C { static int F; static C() { System.Console.WriteLine(); } [ZeroAllocations] public static ref readonly int Target() => ref F; }", false)]
+    [TestCase("public sealed class C<T> { static T F; static C() { System.Console.WriteLine(); } [ZeroAllocations] public static ref readonly T Target() => ref F; }", false)]
+    public async Task StructStaticAndGenericTypeFieldAddressesKeepEntryInitialization(string type, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(type);
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
+            "using SharpProof.Attributes; " + type, "effects", ["SP0045", "SP0047"]);
+        AnalyzerTestHost.AssertIds(diagnostics, admitted ? [] : ["SP0047"]);
+    }
+
     [Test]
     public async Task ABodyTheIrCannotLowerIsReportedIncomplete()
     {
@@ -109,6 +150,9 @@ public sealed class AdvisoryEffectDiagnosticsTests
     [TestCase("System.ArgumentException", "return 10 / x;", true)]
     [TestCase("System.ArithmeticException", "return 10 / x;", false)]
     [TestCase("System.Exception", "return 10 / x;", false)]
+    [TestCase("System.OverflowException", "try { _ = 10 / x; } catch (System.Exception) { } return checked(x + 1);", false)]
+    [TestCase("System.InvalidOperationException", "try { return 10 / x; } catch (System.Exception) { throw new System.InvalidOperationException(\"message\"); }", false)]
+    [TestCase("System.OverflowException", "try { return 10 / x; } catch (System.Exception) { throw; }", true)]
     [TestCase("System.ArgumentException", "throw new System.InvalidOperationException(\"message\");", true)]
     [TestCase("System.InvalidOperationException", "throw new System.InvalidOperationException(\"message\");", false)]
     public async Task EffectContractChecksExceptionTypesAfterPermittingThrows(string allowed, string body, bool warns)

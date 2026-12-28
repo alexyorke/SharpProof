@@ -11,7 +11,7 @@ internal static class ClosedContractDiagnostics
 
         foreach (var site in ClosedContractAttributeValidator.EnumerateValueSites(
                      method,
-                     includeReturn: !method.ReturnsVoid))
+                     includeReturn: true))
         {
             foreach (var attribute in site.Attributes)
             {

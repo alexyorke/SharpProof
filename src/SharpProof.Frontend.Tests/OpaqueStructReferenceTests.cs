@@ -23,7 +23,14 @@ public sealed class OpaqueStructReferenceTests
 
         var instructions = lowering.Program.Blocks.SelectMany(block => block.Instructions).ToArray();
         var write = instructions.OfType<IrWriteInstruction>().Single();
-        Assert.That(write.Region, Is.EqualTo(IrWriteRegion.Parameter));
+        // The unmodeled value still has an identifiable object receiver.
+        // A write through holder is distinct from a write to a ref parameter.
+        Assert.That(write.Region, Is.EqualTo(IrWriteRegion.Field));
+        Assert.That(write.Target, Is.InstanceOf<IrVariableTerm>());
+        var receiver = ((IrVariableTerm)write.Target!).Variable;
+        var holder = subject.Context.Parameters.Single(binding => binding.Parameter.Name == "holder").Current;
+        Assert.That(receiver == holder || instructions.OfType<IrAssignInstruction>().Any(assign => assign.Target == receiver &&
+            assign.Value is IrVariableTerm owner && owner.Variable == holder), Is.True);
         Assert.That(write.IsStore, Is.False);
         var number = subject.Context.Parameters.Single(binding => binding.Parameter.Name == "number").Current;
         var forgotten = instructions.OfType<IrHavocInstruction>()
@@ -105,11 +112,17 @@ public sealed class OpaqueStructReferenceTests
     }
 
     // A non-generic source struct of scalar fields is a modeled struct.
-    private const string ModeledCell = "public struct Cell { public int Number; public readonly int Get() => Number; public void Bump() { Number++; } }";
+    private const string ModeledCell = "public struct Cell { public int Number; public Cell(int number) { Number = number; } public readonly int Get() => Number; public void Bump() { Number++; } }";
 
     [TestCase("int Target(ref Cell value) => value.Number;")]
     [TestCase("void Target(ref Cell value, Cell replacement) { value = replacement; }")]
     [TestCase("int Target(ref Cell value, Cell replacement) { value = replacement; return value.Number; }")]
+    [TestCase("void Target(out Cell value) { value = default; }")]
+    [TestCase("void Target(out Cell value, Cell replacement) { value = replacement; }")]
+    [TestCase("bool Target(int x, out Cell value) { if (x < 0) { value = default; return false; } value = new Cell(x); return true; }")]
+    [TestCase("int Target(out Cell value, Cell replacement) { value = replacement; return value.Number; }")]
+    [TestCase("void Target(out Cell value) { Make(out value); } static void Make(out Cell value) { value = default; }")]
+    [TestCase("int Target(bool b, out Cell value, Cell x, Cell y) { value = b ? x : y; return value.Number; }")]
     public void ModeledStructReferencesAreAdmittedAndLowerExactly(string member)
     {
         using var subject = TypedProgramSubject.Create(member, ModeledCell);
@@ -146,10 +159,43 @@ public sealed class OpaqueStructReferenceTests
     [TestCase("void Target(ref Cell value) { value.Number = 1; }")]
     // A ref local is another name for the caller's storage; it is not lowered.
     [TestCase("int Target(ref Cell value) { ref Cell alias = ref value; return alias.Get(); }")]
+    // An `out` struct assigned one field at a time, or used after it is
+    // assigned, is the same caller storage.
+    [TestCase("void Target(out Cell value) { value.Number = 1; }")]
+    [TestCase("void Target(out Cell value) { value = default; value.Number++; }")]
+    [TestCase("int Target(out Cell value) { value = default; return value.Get(); }")]
+    [TestCase("void Target(out Cell value) { value = default; value.Bump(); }")]
+    [TestCase("void Target(out Cell value) { value = default; Set(ref value.Number); } static void Set(ref int n) { n = 1; }")]
     public void MembersAndStoresThroughAModeledReferenceAbstain(string member)
     {
         using var subject = TypedProgramSubject.Create(member, ModeledCell);
         subject.Context.AdmitsReferenceParameters = true;
+        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
+    }
+
+    [TestCase("int Target(int[] a, int i) { ref int r = ref a[i]; r++; r += 2; r = r * 2; return r; }")]
+    [TestCase("int Target(int[] a) { ref readonly var r = ref a[0]; return r + Other(r); } static int Other(int v) => v;")]
+    [TestCase("int Target(int[] a) { try { ref int r = ref a[0]; r = 1; return r; } finally { a = null; } }")]
+    public void ARefLocalBoundToAScalarElementLowersExactly(string member)
+    {
+        using var subject = TypedProgramSubject.Create(member, "");
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+    }
+
+    // Rebinding, taking the alias's address, a branch Roslyn captures it
+    // across and a referent other than a scalar element stay closed.
+    [TestCase("int Target(int[] a) { ref int r = ref a[0]; r = ref a[1]; return r; }")]
+    [TestCase("int Target(int[] a) { ref int r = ref a[0]; Set(ref r); return r; } static void Set(ref int v) => v = 1;")]
+    [TestCase("int Target(int[] a) { ref int r = ref a[0]; return Read(in r); } static int Read(in int v) => v;")]
+    [TestCase("int Target(int[] a) { ref int r = ref a[0]; return Read(r); } static int Read(in int v) => v;")]
+    [TestCase("int Target(int[] a) { ref int r = ref a[0]; ref int s = ref r; return s; }")]
+    [TestCase("int Target(int[] a, bool b) { ref int r = ref a[0]; r = b ? 1 : 2; return r; }")]
+    [TestCase("string Target(string[] a) { ref string r = ref a[0]; return r; }")]
+    [TestCase("int Target(int x) { ref int r = ref x; return r; }")]
+    public void OtherRefLocalsStayClosed(string member)
+    {
+        using var subject = TypedProgramSubject.Create(member, "");
         Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
     }
 
@@ -197,14 +243,32 @@ public sealed class OpaqueStructReferenceTests
         Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
     }
 
-    // Modeled `out` parameters, modeled nullable values and reference returns
-    // stay refused: each needs an argument this change does not make.
-    [TestCase("void Target(out Cell value) { value = default; }", ModeledCell)]
+    [TestCase("int Target(ref int? value) => value.GetValueOrDefault();", false)]
+    [TestCase("int Target(in int? value) => value.GetValueOrDefault();", false)]
+    [TestCase("void Target(out int? value) { value = null; }", true)]
+    [TestCase("void Target(out bool? value) { value = true; }", true)]
+    [TestCase("void Target(ref int? value) { value++; }", true)]
+    [TestCase("void Target(ref int? value) { value ??= 4; }", true)]
+    [TestCase("void Target(ref int? value) { value += 1; }", true)]
+    [TestCase("void Target(bool flag, out int? value) { value = flag ? 1 : null; }", true)]
+    public void NullableScalarsUseWholeValueStorage(string member, bool writes)
+    {
+        System.ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        subject.Context.AdmitsReferenceParameters = true;
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var stores = lowering.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrWriteInstruction>();
+        Assert.That(stores.Any(write => write.Region == IrWriteRegion.Parameter), Is.EqualTo(writes));
+    }
+
+    // Nullable structs and reference returns need separate alias analysis.
     [TestCase("ref Cell Target(ref Cell value) => ref value;", ModeledCell)]
-    [TestCase("int Target(ref int? value) => value.GetValueOrDefault();", "")]
-    [TestCase("int Target(in int? value) => value.GetValueOrDefault();", "")]
+    [TestCase("void Target(ref Cell? value) { value = null; }", ModeledCell)]
+    [TestCase("void Target(out Cell? value) { value = default; }", ModeledCell)]
+    [TestCase("void Target(in Cell? value) { }", ModeledCell)]
     [TestCase("ref Cell<int> Target(ref Cell<int> value) => ref value;", OpaqueCell)]
-    public void ModeledOutAndNullableReferencesAndReferenceReturnsStayRefused(string member, string type)
+    public void NullableReferencesAndReferenceReturnsStayRefused(string member, string type)
     {
         using var subject = TypedProgramSubject.Create(member, type);
         subject.Context.AdmitsReferenceParameters = true;

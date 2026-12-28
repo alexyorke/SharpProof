@@ -4,6 +4,9 @@ x-sharpproof-nuget-volume: &sharpproof-nuget-volume
 x-sharpproof-dotnet-volume: &sharpproof-dotnet-volume
   sharpproof-dotnet-home:/home/sharpproof/.dotnet
 
+x-sharpproof-lease-volume: &sharpproof-lease-volume
+  sharpproof-leases:/run/sharpproof-leases
+
 x-sharpproof-common: &sharpproof-common
   image: ${SHARPPROOF_TOOLING_IMAGE:-${COMPOSE_PROJECT_NAME}-tooling:local}
   build:
@@ -24,15 +27,26 @@ x-sharpproof-common: &sharpproof-common
     GITHUB_REPOSITORY: ${GITHUB_REPOSITORY:-}
     SHARPPROOF_CI_PACKAGE_VERSION: ${SHARPPROOF_CI_PACKAGE_VERSION:-}
     NUGET_PACKAGES: /home/sharpproof/.nuget/packages
+    # NuGet's cross-process locks default to the container's private /tmp. Keep
+    # them beside the packages, so containers sharing the volume, such as checks
+    # running side by side, do not extract the same package at once.
+    NUGET_SCRATCH: /home/sharpproof/.nuget/packages/.scratch
     DOTNET_CLI_HOME: /home/sharpproof/.dotnet
     SHARPPROOF_REPO_ROOT: /workspace/SharpProof
     # Keep automatic CPU/2 project parallelism by default, but allow a
     # caller running several containers to cap each container's lane budget.
     SHARPPROOF_TEST_PROJECT_PARALLELISM: ${SHARPPROOF_TEST_PROJECT_PARALLELISM:-}
+    # Opt-in persistent-workspace tuning: leave unset for disposable tasks.
+    SHARPPROOF_INCREMENTAL_RESTORE: ${SHARPPROOF_INCREMENTAL_RESTORE:-}
+    SHARPPROOF_MSBUILD_MAX_CPU_COUNT: ${SHARPPROOF_MSBUILD_MAX_CPU_COUNT:-}
+    # Host-wide flock concurrency lease directory shared across containers.
+    SHARPPROOF_CONCURRENCY_LEASE: ${SHARPPROOF_CONCURRENCY_LEASE:-}
+    SHARPPROOF_CONCURRENCY_LEASE_DIR: /run/sharpproof-leases
   volumes:
     - .:/workspace/SharpProof
     - *sharpproof-nuget-volume
     - *sharpproof-dotnet-volume
+    - *sharpproof-lease-volume
     - ./artifacts:/workspace/SharpProof/artifacts
   # Finite task workspaces, compiler scratch, and test roots live under /tmp.
   # Keep those high-churn files in memory by default; raise the size only for
@@ -48,13 +62,14 @@ services:
     user: "${SHARPPROOF_USER_UID:-1000}:${SHARPPROOF_USER_GID:-1000}"
     environment:
       <<: *sharpproof-environment
-      DOTNET_CLI_USE_MSBUILD_SERVER: "1"
+      DOTNET_CLI_USE_MSBUILD_SERVER: ${SHARPPROOF_USE_MSBUILD_SERVER:-1}
       SHARPPROOF_ORIGIN_URL: ${SHARPPROOF_ORIGIN_URL:-https://github.com/alexyorke/SharpProof.git}
       SHARPPROOF_DEV_REF: ${SHARPPROOF_DEV_REF:-}
     volumes:
       - sharpproof-workspace:/workspace/SharpProof
       - *sharpproof-nuget-volume
       - *sharpproof-dotnet-volume
+      - *sharpproof-lease-volume
     command: ["dev", "-lc", "while sleep 1000; do :; done"]
 
   loop:
@@ -62,7 +77,7 @@ services:
     user: "${SHARPPROOF_USER_UID:-1000}:${SHARPPROOF_USER_GID:-1000}"
     environment:
       <<: *sharpproof-environment
-      DOTNET_CLI_USE_MSBUILD_SERVER: "1"
+      DOTNET_CLI_USE_MSBUILD_SERVER: ${SHARPPROOF_USE_MSBUILD_SERVER:-1}
       SHARPPROOF_ORIGIN_URL: ${SHARPPROOF_ORIGIN_URL:-https://github.com/alexyorke/SharpProof.git}
       SHARPPROOF_LOOP_SOURCE_ROOT: /workspace/HostSource
       SHARPPROOF_LOOP_ARTIFACTS_ROOT: /workspace/LoopArtifacts
@@ -71,19 +86,9 @@ services:
       - sharpproof-loop-workspace:/workspace/SharpProof
       - *sharpproof-nuget-volume
       - *sharpproof-dotnet-volume
+      - *sharpproof-lease-volume
       - ./artifacts:/workspace/LoopArtifacts
     command: ["dev", "-lc", "while sleep 1000; do :; done"]
-
-  # Lint tools are layered over the canonical toolchain only for this service.
-  lint:
-    <<: *sharpproof-common
-    image: ${COMPOSE_PROJECT_NAME}-lint:local
-    build:
-      context: .
-      dockerfile: eng/lint/Dockerfile
-      additional_contexts:
-        canonical_tooling: service:tooling
-    command: ["lint"]
 
   tooling:
     <<: *sharpproof-common
@@ -94,3 +99,5 @@ volumes:
   sharpproof-loop-workspace:
   sharpproof-nuget:
   sharpproof-dotnet-home:
+  sharpproof-leases:
+    name: sharpproof-concurrency-leases

@@ -79,7 +79,8 @@ internal sealed class PassiveCallableCandidate
         IsBodyAbstraction = isBodyAbstraction;
         var constraints = ImmutableArray.CreateBuilder<IrTerm>();
         CompilerDisjointInputPair? previous = null;
-        foreach (var pair in disjointInputs.IsDefault ? [] : disjointInputs)
+        DisjointInputs = disjointInputs.IsDefault ? [] : disjointInputs;
+        foreach (var pair in DisjointInputs)
         {
             if (pair == null || isBodyAbstraction || pair.Left < 0 || pair.Left >= pair.Right || pair.Right >= parameters.Length ||
                 previous != null && (pair.Left < previous.Left || pair.Left == previous.Left && pair.Right <= previous.Right))
@@ -150,5 +151,6 @@ internal sealed class PassiveCallableCandidate
     internal ImmutableArray<PassiveContractClause> Requires { get; }
     internal ImmutableArray<PassiveContractClause> Ensures { get; }
     internal ImmutableArray<PassiveCallPrecondition> CallPreconditions { get; }
+    internal ImmutableArray<CompilerDisjointInputPair> DisjointInputs { get; }
     internal ImmutableArray<IrTerm> EntryConstraints { get; }
 }

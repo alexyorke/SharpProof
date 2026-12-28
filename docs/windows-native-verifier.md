@@ -1,7 +1,7 @@
 # Native Windows verifier
 
-The packaged verifier supports native Windows x64 and ARM64 with Core MSBuild and
-.NET SDK 10.0.100 or later, including the .NET 10 runtime. The architecture-matched
+The packaged verifier supports native Windows x64, ARM64, and x86 with Core MSBuild and
+.NET SDK 8.0.400 or later (including .NET 8 LTS, .NET 9, and .NET 10+). The architecture-matched
 Z3 payload links the C++ runtime statically; consumers do not install a separate
 Visual C++ redistributable.
 The canonical Linux amd64 container remains supported.
@@ -20,11 +20,14 @@ Add the single standard reference to the consuming SDK project. Full strict veri
 
 Keep the standard reference without `PrivateAssets="all"` so transitive application contract dependencies propagate. The required SDK/runtime above remains a host prerequisite; adding a NuGet reference does not install it. Use matching native OS and .NET process architectures; emulation does not replace native ARM64 qualification.
 
-Run `dotnet build` from a native Windows x64 or ARM64 .NET installation. No container
+Run `dotnet build` from a native Windows x64, ARM64, or x86 .NET installation. No container
 marker, separately installed Z3, PATH changes, or native-root environment override
-is required. The worker uses the common packaged managed Z3 binding and the
-Windows DLL in `tools/native/win-x64/libz3.dll` or `tools/native/win-arm64/libz3.dll`. Its length and SHA-256 are checked
-against the embedded toolchain before loading. Missing or modified DLLs fail.
+is required. The worker uses the common packaged managed Z3 binding (`tools/shared/worker`)
+and the Brotli-11 compressed Windows DLL in `tools/native/win-x64/libz3.dll.br`,
+`tools/native/win-arm64/libz3.dll.br`, or `tools/native/win-x86/libz3.dll.br`,
+decompressing it on demand into a SHA-256-verified local cache (configurable via
+`<SharpProofNativeCacheDir>` or `SHARPPROOF_NATIVE_CACHE_DIR`). Its length and SHA-256
+are checked against the embedded toolchain before loading. Missing or modified DLLs fail.
 The pinned Windows payloads are compiled from source with static C++ runtime
 linkage. Architecture/import audits check that they do not require the separate
 MSVC runtime DLLs. Remaining Windows system dependencies resolve beside the pinned
@@ -45,12 +48,13 @@ call-precondition claims are a warning and count as unchecked calls; see
 
 ## Qualified boundary and CI
 
-Use ordinary paths on fixed local NTFS volumes. Spaces and Unicode are covered
+Use ordinary paths on fixed local NTFS or `ReFS` (Windows Dev Drive) volumes. Spaces and Unicode are covered
 by the native consumer. Case aliases share publication identity and lock names.
 Reparse points (including junctions), UNC/device paths, alternate data streams,
-short-name aliases, and ambiguous trailing dots/spaces are rejected. Paths with
-`~` are conservatively rejected to exclude short-name aliases. Do not use mapped
-drives or shared/network package caches and output directories.
+short-name aliases, and ambiguous trailing dots/spaces are rejected. Do not use mapped
+drives or shared/network package caches and output directories. For `AppLocker` or `WDAC`
+environments, set `<SharpProofNativeCacheDir>` or `SHARPPROOF_NATIVE_CACHE_DIR` to an
+allowlisted local directory.
 
 The source, package cache, SDK installation, and filesystem namespace are trusted
 throughout the build. The DLL stays open without write/delete sharing while it

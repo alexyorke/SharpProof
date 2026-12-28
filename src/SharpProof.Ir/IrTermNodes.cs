@@ -370,6 +370,12 @@ internal sealed class IrStringEqualsBinaryOperatorInfo : IrBinaryOperatorInfo
 
 internal sealed class IrBinaryTerm : IrTerm
 {
+    // Nonzero for a concatenation that stands for one evaluation, whose object
+    // need not be that of another with the same operands.
+    internal long Allocation { get; init; }
+    // For such a concatenation, the term for its text, which all share.
+    internal IrTerm? Content { get; init; }
+
     private readonly IrBinaryOperatorInfo _operatorInfo;
 
     internal IrEvaluationResult EvaluateOperator((IrInterpreter Interpreter, IrValue Left, IrValue Right) state)

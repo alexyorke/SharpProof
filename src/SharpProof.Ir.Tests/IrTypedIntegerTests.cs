@@ -56,6 +56,41 @@ internal sealed class IrTypedIntegerTests
             factory.IntegerBits(signed, 1), factory.IntegerBits(unsigned, 1))));
     }
 
+    [TestCase(64, false, ulong.MaxValue, false)]
+    [TestCase(64, false, 1UL << 63, false)]
+    [TestCase(64, false, 256UL, false)]
+    [TestCase(64, false, 255UL, true)]
+    [TestCase(8, true, 255UL, false)]
+    [TestCase(8, false, 255UL, true)]
+    public void ElementStoreChecksFullIndexBeforeRecordingAWrite(int width, bool isSigned, ulong bits, bool inBounds)
+    {
+        var factory = new IrFactory();
+        var type = factory.GetOrCreateSequenceType(factory.IntegerType);
+        var array = factory.CreateVariable("array", type);
+        var index = factory.IntegerBits(factory.GetOrCreateIntegerType(width, isSigned), bits);
+        var builder = new IrProgramBuilder(factory);
+        var block = builder.CreateBlock();
+        var store = builder.ElementStore(block, factory.CreateOperation(), factory.Variable(array), index, factory.Integer(7));
+        builder.Return(block, factory.CreateOperation(), factory.SequenceAccess(factory.Variable(array), factory.Integer(255)));
+        var values = ImmutableDictionary<IrVarId, IrValue>.Empty.Add(array,
+            factory.CreateSequenceValue(type, Enumerable.Repeat(factory.CreateIntegerValue(0), 256)));
+        var writes = 0;
+        var result = new IrProgramInterpreter(factory).Execute(builder.Build(), values, 64,
+            new IrProgramReplayOptions(_ => null) { WriteObserver = _ => writes++ });
+
+        if (inBounds)
+        {
+            Assert.That(result.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
+            Assert.That(result.ReturnValue!.Integer, Is.EqualTo(7));
+            Assert.That(writes, Is.EqualTo(1));
+            return;
+        }
+        Assert.That(result.Status, Is.EqualTo(IrProgramExecutionStatus.Unsupported));
+        Assert.That(result.Instruction, Is.SameAs(store));
+        Assert.That(result.Unsupported!.Detail, Does.Contain("element store was not in bounds"));
+        Assert.That(writes, Is.Zero);
+    }
+
     [Test]
     public void SequenceElementsKeepTheirIntegerWidthAndSignedness()
     {
@@ -79,6 +114,8 @@ internal sealed class IrTypedIntegerTests
         yield return [16, true, (object)short.MinValue, 32768UL];
         yield return [16, false, (object)ushort.MaxValue, 65535UL];
         yield return [32, true, (object)int.MinValue, 2147483648UL];
+        yield return [32, true, (object)System.DayOfWeek.Friday, 5UL];
+        yield return [32, true, (object)(System.DayOfWeek)(-1), 4294967295UL];
         yield return [32, false, (object)uint.MaxValue, 4294967295UL];
         yield return [64, true, (object)long.MinValue, 9223372036854775808UL];
         yield return [64, false, (object)ulong.MaxValue, ulong.MaxValue];

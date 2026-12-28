@@ -18,6 +18,9 @@ public sealed class UnknownInitializerCallTests
         public class Explicit {
             static Explicit() { if (Box.Shared != null) { Box.Shared.Value++; } }
             public static int One() { Contract.Ensures(Contract.Result<int>() == 1); return 1; }
+            public static int AutoValue { get; set; }
+            [System.Obsolete("attr")]
+            public static int AttributedValue { get; set; }
             public static void Run() { }
             public static Task RunAsync() => Task.CompletedTask;
             public static int Positive(int x) { Contract.Requires(x > 0); return x; }
@@ -33,6 +36,8 @@ public sealed class UnknownInitializerCallTests
 
     [TestCase("Explicit.Run(); return 1;")]
     [TestCase("var one = Explicit.One(); return 1;")]
+    [TestCase("var v = Explicit.AutoValue; return 1;")]
+    [TestCase("Explicit.AutoValue = 3; return 1;")]
     [TestCase("var task = Explicit.RunAsync(); return 1;")]
     [TestCase("int before = b.Value; var x = before; Explicit.Run(); return x == before ? 1 : 0;")]
     public async Task ACallRunningAnExplicitStaticConstructorLowers(string body)
@@ -45,6 +50,7 @@ public sealed class UnknownInitializerCallTests
     // The constructor and the callee may change anything the caller can reach,
     // and the call's result and the callee's postcondition are not assumed.
     [TestCase("int before = b.Value; Explicit.Run(); return before == b.Value ? 1 : 0;")]
+    [TestCase("int before = b.Value; var v = Explicit.AutoValue; return before == b.Value ? 1 : 0;")]
     [TestCase("return Explicit.One();")]
     [TestCase("var task = Explicit.RunAsync(); return task == null ? 0 : 1;")]
     [TestCase("int x = 0; Explicit.Invoke(() => x = 1); return x == 0 ? 1 : 0;")]
@@ -60,6 +66,7 @@ public sealed class UnknownInitializerCallTests
     // would be checked before the constructor runs.
     [TestCase("FieldsOnly.Run(); return 1;")]
     [TestCase("var x = Explicit.Positive(1); return 1;")]
+    [TestCase("Explicit.AttributedValue = 1; return 1;")]
     public async Task OtherCallsIntoSuchTypesStayUnsupported(string body)
     {
         System.ArgumentNullException.ThrowIfNull(body);

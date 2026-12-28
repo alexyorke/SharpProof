@@ -6,8 +6,96 @@ listing changes against an earlier one. Development history is in the Git log.
 
 ## Unreleased
 
+- An empty `[]` of a class declared in the source, or of a framework class
+  whose constructor has only optional or `params` parameters (such as
+  `JsonArray`), now lowers as an unknown constructor call. A source
+  constructor with preconditions is still refused.
+
+### Soundness
+
+- Fixed a wrong proof: in a body with calls, what an exception filter observed
+  was kept into the handler, although `finally` blocks of the frames being left
+  run in between. The heap and variables a call may have written are now
+  forgotten after the filter search.
+- Fixed wrong effect proofs: reading a field-like instance event or a captured
+  primary constructor parameter now counts as a state read, so
+  `EffectContract(None, Complete = true)` is no longer proven for it.
+
+### Strings
+
+- Fixed a wrong proof: two evaluations of the same concatenation were treated
+  as one object. A claim that compares their identity is no longer proven.
+- A counterexample that needs the identity of a string computed at run time is
+  `Unknown` instead of failing the whole run.
+- `+` with one operand that is not a `string`, `+=` on a `string` local,
+  parameter, field, property, indexer or array element, and an interpolation
+  converted to `FormattableString` or `IFormattable` now lower. Formatted text
+  is unknown.
+- An interpolation whose later hole has a `?:`, `??`, `?.` or `switch` now
+  lowers: earlier holes are formatted before that hole runs, as the handler
+  does.
+- In the body being verified, `s[^n]` and ranges written in the brackets, such
+  as `s[1..^1]`, lower with their exceptions. The string a range gives is
+  non-null and otherwise unknown.
+
+### Collections, arrays and tuples
+
+- A `ref` or `ref readonly` local bound once to an element of a
+  one-dimensional array of booleans, integers or enums lowers when it is only
+  read or assigned through.
+- In the body being verified, array collection expressions with struct,
+  nullable or type-parameter elements, such as `T[] a = [x]`, and array
+  initializers with struct or type-parameter elements, such as
+  `new[] { g, h }`, lower with unknown contents.
+- Array initializers and collection expressions of reference elements, empty
+  collection expressions, and other collection expressions lower in the body
+  being verified. Their contents are largely unknown.
+- A `stackalloc` held as a `Span<T>` or `ReadOnlySpan<T>` lowers in the body
+  being verified. Its contents are unknown.
+- A `foreach` over a one-dimensional array of strings, classes or interfaces
+  lowers, with an unknown element.
+- Anonymous object creation, framework tuple literals, and the deconstruction
+  of tuples of two through seven elements into locals and discards lower.
+  Nothing is proven about what they hold.
+
+### Operators, assignments and patterns
+
+- Built-in `float` and `double` arithmetic and comparisons, span element reads
+  and writes, and non-lifted user-defined conversions declared in another
+  assembly now lower as unknown values.
+- Compound assignment and increment of integer and boolean properties with
+  accessors, `??=` on properties and fields, assignments whose value branches,
+  and stores to compiler-implemented `init` accessors now lower.
+- `is` patterns that join type and null tests with `and`, `or` and `not`,
+  property patterns over a reference, and patterns over nullable structs the
+  verifier does not model now lower.
+
+### Events, delegates, members and async
+
+- Reading a field-like event, `+=` and `-=` on an event, and static method
+  groups of the compilation now lower. Invoking them is an unknown call.
+- A member can read its primary constructor's parameter, including in a struct,
+  as an unknown value. Instance members of C# extension blocks are verified with
+  the receiver as an input.
+- Creating an async iterator lowers as one allocation. Async methods that return
+  the `System.Threading.Tasks.Extensions` package's `ValueTask` now lower.
+
+### Unknown calls on retry
+
+- More calls that do not lower precisely run as unknown calls after their
+  preconditions are checked: calls with `ref`, `out` or `in` arguments, expanded
+  `params` arrays, native imports, `Interlocked` and `Volatile` calls, framework
+  struct constructors, and constructors of source structs the verifier does not
+  model. [Semantics](SEMANTICS.md#calls-and-loops) lists the conditions.
+- `Interlocked` and `Volatile` calls may now take a mutable static field by
+  reference, under the rules for a plain store into it.
+- Parameter attributes and exported preconditions are now checked on
+  non-lifted binary operators declared in referenced assemblies.
+
 ### Structs
 
+- A `ref readonly` return of a struct's own static field now has an effect
+  summary, as does one of a field of a generic class or struct.
 - SharpProof can analyze a plain assignment to a nullable or unmodeled
   struct field of a class, including an auto-property with a compiler-generated
   setter. The verifier checks for exceptions and records the write. Each
@@ -37,6 +125,9 @@ listing changes against an earlier one. Development history is in the Git log.
   write or a throw, were missed. The getter now runs as written, or, where its
   body cannot be expanded, as an unknown call whose preconditions are checked.
   On the 100-repository audit no method or other body stops being exact.
+- A plain assignment to an auto-property of a type parameter or a modeled
+  struct now lowers. A modeled struct is stored with its value. A type
+  parameter store records the write and forgets every field.
 
 ### By-reference parameters
 
@@ -184,9 +275,10 @@ listing changes against an earlier one. Development history is in the Git log.
   `Ensures`, `Assume`, `Result`, `Old` and `ValueAtReturn`. They are compiled
   out of the binary and add no runtime checks.
 - `Contract.ValueAtReturn(out x)` names an out parameter's final value in a
-  postcondition. A method with one `bool`, character, integer or enum out
-  parameter has its postconditions verified when its body touches no memory
-  and makes no call; effect claims on it stay Unknown.
+  postcondition. A method with out parameters can have its postconditions
+  verified when its body touches no memory and makes no call. A store to one
+  out parameter forgets what was known about the others, and counts as a write
+  to argument state for effect claims.
 - Closed attributes state common conditions: `[NonNull]`, `[Positive]` and
   `[InRange]` on parameters and returns.
 - Effect contracts: `[EnforcePure]`, `[EffectContract]`, `[ZeroAllocations]`,
@@ -373,17 +465,18 @@ listing changes against an earlier one. Development history is in the Git log.
   `s.Length > 0 ? s[0] : ' '` was `Unknown` under `DoesNotThrow`, because the
   catalog let the call throw for any index. The character's value is still
   unknown.
-- Interpolated strings converted to `string` are modeled when every hole is a
-  `string`, `char`, `bool`, built-in integer or reference, with no alignment
-  or format clause. Before, any interpolation left the body unsupported. With
+- Interpolated strings converted to `string` are modeled, including enum,
+  floating-point, `decimal`, date and time, nullable, struct and reference
+  holes, and alignment or format clauses on holes other than `string`, `char`
+  and `bool`. Before, any interpolation left the body unsupported. With
   only `string` holes the value is the same `String.Concat` as the equivalent
   `+` chain. Otherwise it is a fresh non-null string of unknown content, so
   `$"line-{n}"` can be proved not to throw. An integer hole formats through
   the ambient culture, an ambient read that keeps `EnforcePure` `Unknown` and
   that the ambient-culture assumption now also covers; a reference hole's
   `ToString` is an unknown call. `char` and `bool` holes are culture-free, so
-  `$"{c}={flag}"` can be proved pure. Other hole types, alignment and format
-  clauses, and `FormattableString` or handler conversions stay unsupported.
+  `$"{c}={flag}"` can be proved pure. Ref-like holes and handler conversions
+  stay unsupported.
 - A `new` of a source class whose constructor the lowerer does not expand
   now runs that constructor as an unknown call, as one of a class with source
   base classes already did. That covers a class whose instance initializers
@@ -425,8 +518,8 @@ listing changes against an earlier one. Development history is in the Git log.
   it counts as an unknown call. The returned task is a possible allocation,
   so `[ZeroAllocations]` is never proved. `Ensures` and resource bounds stay
   `Unknown`.
-  `async void`, async iterators, custom builders, async struct members,
-  `await foreach` and `await using` stay unsupported. See SEMANTICS.md, "Async methods".
+  The bodies of `async void` methods and async iterators, custom builders and
+  async instance methods of a struct stay unsupported. See SEMANTICS.md, "Async methods".
 - A `return` inside a `try`, `using` or `lock` region now converts its value
   to the method's declared result type, as other returns do. Before, a
   widened or generic value there stopped the whole project's analysis with

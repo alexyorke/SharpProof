@@ -11,6 +11,7 @@ public sealed class WindowsHostPolicyTests
 {
     [TestCase(Architecture.X64, "win-x64")]
     [TestCase(Architecture.Arm64, "win-arm64")]
+    [TestCase(Architecture.X86, "win-x86")]
     public void NativeHostUsesRuntimeArchitectureAndEmbeddedContract(Architecture architecture, string rid)
     {
         ArgumentNullException.ThrowIfNull(rid);
@@ -21,7 +22,7 @@ public sealed class WindowsHostPolicyTests
 
     [TestCase(Architecture.Arm64, Architecture.X64)]
     [TestCase(Architecture.X64, Architecture.Arm64)]
-    [TestCase(Architecture.X86, Architecture.X86)]
+    [TestCase(Architecture.Arm, Architecture.Arm)]
     public void WindowsRejectsTranslatedOrUnsupportedHosts(Architecture host, Architecture process)
     {
         Assert.Throws<PlatformNotSupportedException>((Action)(() =>
@@ -30,6 +31,7 @@ public sealed class WindowsHostPolicyTests
 
     [TestCase(Architecture.X64, "win-x64")]
     [TestCase(Architecture.Arm64, "win-arm64")]
+    [TestCase(Architecture.X86, "win-x86")]
     public void WindowsDllPathBelongsToPackageAndIgnoresNativeRoot(Architecture architecture, string rid)
     {
         ArgumentNullException.ThrowIfNull(rid);
@@ -130,7 +132,62 @@ public sealed class WindowsHostPolicyTests
     {
         var rejection = Assert.Throws<ArgumentException>((Action)(() =>
             PublicationLease.ValidateWindowsMember(@"Q:\folder\result.json", _ => false, _ => false)));
-        Assert.That(rejection!.Message, Does.Contain("fixed local NTFS volume").And.Contain(@"Q:\"));
+        Assert.That(rejection!.Message, Does.Contain("fixed local NTFS or ReFS volume").And.Contain(@"Q:\"));
+    }
+
+    [TestCase("NTFS", true)]
+    [TestCase("ntfs", true)]
+    [TestCase("ReFS", true)]
+    [TestCase("refs", true)]
+    [TestCase("FAT32", false)]
+    [TestCase("exFAT", false)]
+    [TestCase("", false)]
+    [TestCase(null, false)]
+    public void WindowsDriveFormatAcceptsNtfsAndRefsDevDrivesOnly(string? format, bool expected)
+    {
+        Assert.That(PublicationLease.IsSupportedWindowsDriveFormat(format), Is.EqualTo(expected));
+    }
+
+    [Test]
+    public void NativeStagingDirectoryHonorsAllowlistedCacheRootAndRejectsRelativePaths()
+    {
+        using var temporary = new TempDirectory("SharpProof.NativeCache.");
+        var nested = Path.Combine(temporary.FullName, "approved", "stage");
+        var staged = NativeStagingDirectory.CreateSubdirectory(nested);
+        try
+        {
+            Assert.That(staged.Exists, Is.True);
+            Assert.That(staged.Parent!.FullName, Is.EqualTo(Path.GetFullPath(nested)));
+        }
+        finally
+        {
+            if (staged.Exists)
+            {
+                staged.Delete(recursive: true);
+            }
+        }
+
+        var defaultStaged = NativeStagingDirectory.CreateSubdirectory(string.Empty);
+        try
+        {
+            Assert.That(defaultStaged.Exists, Is.True);
+        }
+        finally
+        {
+            if (defaultStaged.Exists)
+            {
+                defaultStaged.Delete(recursive: true);
+            }
+        }
+
+        Assert.Throws<ArgumentNullException>((Action)(() => NativeStagingDirectory.ValidateRootPath(null!)));
+        Assert.Throws<ArgumentException>((Action)(() => NativeStagingDirectory.ValidateRootPath("relative/cache")));
+        Assert.Throws<ArgumentException>((Action)(() => NativeStagingDirectory.ValidateRootPath("   ")));
+
+        var startInfo = new System.Diagnostics.ProcessStartInfo();
+        TrustedChildEnvironment.Apply(startInfo, validatedDotNetHostPath: null, name =>
+            name == HostEnvironmentVariables.NativeCacheDir ? nested : null);
+        Assert.That(startInfo.Environment[HostEnvironmentVariables.NativeCacheDir], Is.EqualTo(nested));
     }
 
     [TestCase("/", "/", true)]

@@ -71,6 +71,22 @@ internal sealed class TotalMaterializationIntrinsicBoundaryTests
         }
     }
 
+    // The violations are kept with the inventory, and each question still filters them for itself.
+    [Test]
+    public void KeptViolationsAnswerBothQuestions()
+    {
+        var compilation = Compile();
+        var token = TestContext.CurrentContext.CancellationToken;
+        var inventory = EffectiveContractSourceResolver.ForCompilation(compilation, token)
+            .Resolve(Method(compilation, "WrongResultSignature"), implementationBody: null, cancellationToken: token).Inventory;
+        var validator = new ContractIntrinsicValidator(compilation);
+        for (var run = 0; run < 2; run++)
+        {
+            Assert.That(inventory.IntrinsicFailure(validator, requiresOnly: true), Is.EqualTo(ContractBindingFailure.None));
+            Assert.That(inventory.IntrinsicFailure(validator, requiresOnly: false), Is.EqualTo(ContractBindingFailure.InvalidIntrinsicSignature));
+        }
+    }
+
     [Test]
     public void ARepeatedDirectWalkNeitherHidesNorImportsNestedViolations()
     {

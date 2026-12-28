@@ -1,0 +1,192 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="Help_Overview" xml:space="preserve">
+    <value>SharpProof optional diagnostics tool
+Usage:
+  dotnet sharpproof init --project &lt;csproj&gt; [--verification portable|native|container] [--apply] [--consumer-image &lt;digest-pinned-image&gt;] [--local-feed &lt;dir&gt;]
+  dotnet sharpproof doctor [--project &lt;csproj&gt; [--verification portable|container]]
+  dotnet sharpproof explain [--result &lt;result.json&gt;] [--claim &lt;id&gt;] [--only-failures] [--outcome &lt;proven|refuted|unknown&gt;] [--method &lt;name&gt;] [--request &lt;json&gt;] [--compiler-manifest &lt;json&gt;]
+  dotnet sharpproof compare --baseline &lt;result.json&gt; --current &lt;result.json&gt; [--fail-on-regression]
+        [--request &lt;json&gt;] [--compiler-manifest &lt;json&gt;] [--baseline-request &lt;json&gt;] [--baseline-compiler-manifest &lt;json&gt;]
+  dotnet sharpproof export-test --project &lt;csproj&gt; --result &lt;result.json&gt; (--claim &lt;id&gt; | --method &lt;name&gt;) --output &lt;new-directory&gt; [--workspace &lt;root&gt;]
+        [--test-framework nunit|xunit|mstest] [--request &lt;json&gt;] [--compiler-manifest &lt;json&gt;]
+  dotnet sharpproof conformance --document &lt;openapi.json&gt; --base-url &lt;local-url&gt; [--header "Name: value"]... [--timeout &lt;seconds&gt;] [--allow-writes] [--allow-remote] [--output &lt;report.json&gt;]
+  dotnet sharpproof --help | &lt;command&gt; --help | --version
+Commands accept --format text|json|markdown (default text). Short aliases: -p (--project), -r (--result), -f (--format), -o (--output), -c (--claim), -m (--method).
+Init previews changes unless --apply is specified.
+doctor without --project discovers SDK/runtime information without evaluating projects. With --project it checks evaluated configuration and existing restore evidence. Neither mode restores, builds, or loads the solver.
+explain validates the stored worker protocol and explains recorded outcomes. It does not verify current source. When --result is omitted, a unique result.json under artifacts/sharpproof or obj is selected automatically.
+Install this tool optionally. A normal SharpProof PackageReference already enables build verification.</value>
+  </data>
+  <data name="Help_Init" xml:space="preserve">
+    <value>Usage:
+  dotnet sharpproof init --project &lt;csproj&gt; [--verification portable|native|container] [--apply] [--consumer-image &lt;digest-pinned-image&gt;] [--local-feed &lt;dir&gt;] [--format text|json|markdown]
+Options:
+  -p, --project &lt;csproj&gt;           Target SDK-style C# project (required).
+  --verification &lt;mode&gt;            portable (default), native, or container.
+  --apply                          Write planned files (preview-only without --apply).
+  --consumer-image &lt;image&gt;         Pinned SHA-256 image for container verification.
+  --local-feed &lt;dir&gt;               Add a local directory NuGet source for preview packages.
+  -f, --format &lt;fmt&gt;               text (default), json, or markdown.
+Example:
+  dotnet sharpproof init -p MyLibrary.csproj --verification native --apply</value>
+  </data>
+  <data name="Help_Doctor" xml:space="preserve">
+    <value>Usage:
+  dotnet sharpproof doctor [--project &lt;csproj&gt; [--verification portable|container]] [--format text|json|markdown]
+Options:
+  -p, --project &lt;csproj&gt;           Evaluate project configuration and restore evidence.
+  --verification &lt;mode&gt;            portable or container.
+  -f, --format &lt;fmt&gt;               text (default), json, or markdown.
+Note: Without --project, reports SDK/runtime discovery only. Exit 1 on setup findings.
+Example:
+  dotnet sharpproof doctor -p MyLibrary.csproj</value>
+  </data>
+  <data name="Help_Explain" xml:space="preserve">
+    <value>Usage:
+  dotnet sharpproof explain [--result &lt;result.json&gt;] [--claim &lt;id&gt;] [--only-failures] [--outcome &lt;list&gt;] [--method &lt;name&gt;] [--request &lt;json&gt;] [--compiler-manifest &lt;json&gt;] [--format text|json|markdown]
+Options:
+  -r, --result &lt;json&gt;              Path to result.json (auto-discovered if unique in current directory).
+  -c, --claim &lt;id&gt;                 Focus on a single claim ID.
+  --only-failures                  Show only Refuted and Unknown claims.
+  --outcome &lt;list&gt;                 Comma-separated outcomes: proven, refuted, unknown.
+  -m, --method &lt;name&gt;              Filter claims whose method name contains &lt;name&gt;.
+  -f, --format &lt;fmt&gt;               text (default), json, or markdown.
+Note: Reads stored evidence only; does not verify current source.
+Example:
+  dotnet sharpproof explain --only-failures</value>
+  </data>
+  <data name="Help_Compare" xml:space="preserve">
+    <value>Usage:
+  dotnet sharpproof compare --baseline &lt;result.json&gt; --current &lt;result.json&gt; [--fail-on-regression] [--request &lt;json&gt;] [--compiler-manifest &lt;json&gt;] [--baseline-request &lt;json&gt;] [--baseline-compiler-manifest &lt;json&gt;] [--format text|json|markdown]
+Options:
+  --baseline &lt;json&gt;                Baseline result.json (required).
+  --current &lt;json&gt;                 Current result.json (required).
+  --fail-on-regression             Exit 1 if any regression is detected.
+  -f, --format &lt;fmt&gt;               text (default), json, or markdown.
+Example:
+  dotnet sharpproof compare --baseline base/result.json --current artifacts/sharpproof/result.json --fail-on-regression</value>
+  </data>
+  <data name="Help_ExportTest" xml:space="preserve">
+    <value>Usage:
+  dotnet sharpproof export-test --project &lt;csproj&gt; --result &lt;result.json&gt; (--claim &lt;id&gt; | --method &lt;name&gt;) --output &lt;new-directory&gt; [--workspace &lt;root&gt;] [--test-framework nunit|xunit|mstest] [--request &lt;json&gt;] [--compiler-manifest &lt;json&gt;] [--format text|json|markdown]
+Options:
+  -p, --project &lt;csproj&gt;           Consumer C# project (required).
+  -r, --result &lt;json&gt;              Path to result.json (required).
+  -c, --claim &lt;id&gt;                 Exact refuted claim ID to export.
+  -m, --method &lt;name&gt;              Select a unique refuted claim by method name.
+  -o, --output &lt;dir&gt;               New output directory for the regression project (required).
+  --workspace &lt;root&gt;               Canonical container workspace root.
+  --test-framework &lt;fw&gt;            nunit (default), xunit, or mstest.
+  -f, --format &lt;fmt&gt;               text (default), json, or markdown.
+Example:
+  dotnet sharpproof export-test -p MyLibrary.csproj -r artifacts/sharpproof/result.json -m Midpoint -o ../MyLibrary.Regression --test-framework xunit</value>
+  </data>
+  <data name="Help_Conformance" xml:space="preserve">
+    <value>Usage:
+  dotnet sharpproof conformance --document &lt;openapi.json&gt; --base-url &lt;local-url&gt; [--header "Name: value"]... [--timeout &lt;seconds&gt;] [--allow-writes] [--allow-remote] [--output &lt;report.json&gt;]
+Note: Probes a running service against an OpenAPI document. Repeatable --header is supported.</value>
+  </data>
+  <data name="Help_DeveloperCommands" xml:space="preserve">
+    <value>SharpProof developer tools
+  init --project &lt;csproj&gt; [--verification portable|native|container] [--apply] [--consumer-image &lt;digest-pinned-image&gt;]
+  doctor [--project &lt;csproj&gt; [--verification portable|container]]
+  verify --project &lt;csproj&gt; [--configuration Debug|Release] [--framework &lt;tfm&gt;] [--verify-policy &lt;policy&gt;] [--assumption-policy &lt;policy&gt;] [--no-restore] [--version &lt;version&gt;]
+  collect --output &lt;manifest.json&gt; --assembly-name &lt;name&gt; --source &lt;file.cs&gt;... [--reference &lt;ref.dll&gt;...] [--define &lt;SYM&gt;...] [@args.rsp]
+  explain --result &lt;json&gt; [--claim &lt;id&gt;]
+  compare --baseline &lt;json&gt; --current &lt;json&gt; [--fail-on-regression]
+  export-test --project &lt;csproj&gt; --result &lt;json&gt; --claim &lt;id&gt; --output &lt;new-directory&gt; [--workspace &lt;root&gt;]
+  conformance --document &lt;openapi.json&gt; --base-url &lt;local-url&gt; [--header "Name: value"]... [--timeout &lt;seconds&gt;] [--allow-writes] [--allow-remote] [--output &lt;report.json&gt;]
+Named commands accept --format text|json|markdown (default text). Init previews setup unless --apply is present. Evidence paths: --request &lt;json&gt; --compiler-manifest &lt;json&gt;; comparison also accepts --baseline-request and --baseline-compiler-manifest. Exit codes: 0 success, 1 setup/regression failure, 2 invalid arguments/evidence.</value>
+  </data>
+  <data name="Error_InvalidFormat" xml:space="preserve">
+    <value>--format must be text, json, or markdown.</value>
+  </data>
+  <data name="Error_UnknownCommand" xml:space="preserve">
+    <value>Unknown command. Run sharpproof --help.</value>
+  </data>
+  <data name="Error_ExpectedNamedOption" xml:space="preserve">
+    <value>Expected a named --option.</value>
+  </data>
+  <data name="Error_SwitchOptionTakesNoValue" xml:space="preserve">
+    <value>Switch option --{0} does not take a value.</value>
+  </data>
+  <data name="Error_MissingOptionValue" xml:space="preserve">
+    <value>Missing value for --{0}</value>
+  </data>
+  <data name="Error_DuplicateOption" xml:space="preserve">
+    <value>Duplicate option --{0}</value>
+  </data>
+  <data name="Error_UnknownOption" xml:space="preserve">
+    <value>Unknown option --{0}{1}</value>
+  </data>
+  <data name="Error_DidYouMeanOption" xml:space="preserve">
+    <value> Did you mean --{0}?</value>
+  </data>
+  <data name="Error_RequiredOption" xml:space="preserve">
+    <value>Required option --{0}</value>
+  </data>
+  <data name="Error_ClaimOrMethodExclusive" xml:space="preserve">
+    <value>Specify either --claim or --method, not both.</value>
+  </data>
+  <data name="Error_ClaimOrMethodRequired" xml:space="preserve">
+    <value>Required option --claim (or --method).</value>
+  </data>
+  <data name="Error_NoRefutedClaimMatchedMethod" xml:space="preserve">
+    <value>No refuted claim matched --method '{0}'.</value>
+  </data>
+  <data name="Error_MultipleRefutedClaimsMatchedMethod" xml:space="preserve">
+    <value>Multiple refuted claims matched --method '{0}'; specify --claim: {1}</value>
+  </data>
+  <data name="Error_RequiredResultNotFound" xml:space="preserve">
+    <value>Required option --result (no result.json was found under artifacts/sharpproof or obj/*/SharpProof).</value>
+  </data>
+  <data name="Error_MultipleResultsFound" xml:space="preserve">
+    <value>Multiple result.json files were found; specify one with --result: {0}</value>
+  </data>
+  <data name="Error_CompareIdentityMismatch" xml:space="preserve">
+    <value>Compare evidence for the same assembly identity and target framework.</value>
+  </data>
+  <data name="Error_CompareSpecPackMismatch" xml:space="preserve">
+    <value>Compare evidence using the same specification-pack selection and catalog.</value>
+  </data>
+  <data name="Error_ComparePolicyMismatch" xml:space="preserve">
+    <value>Compare evidence using the same verification and assumption policies.</value>
+  </data>
+  <data name="Note_CompareBudgetsDiffer" xml:space="preserve">
+    <value>NOTE Verification budgets differ; outcome changes may reflect different resource limits.</value>
+  </data>
+  <data name="Note_CompareVersionsDiffer" xml:space="preserve">
+    <value>NOTE Worker or API-spec versions differ; outcome changes may reflect changes in verification semantics.</value>
+  </data>
+  <data name="Summary_CompareResult" xml:space="preserve">
+    <value>{0} changes; {1} regressions. Existing verifier policy still applies.</value>
+  </data>
+  <data name="Summary_ExportProject" xml:space="preserve">
+    <value>{0} regression project exported. Consumer code was not executed. Run dotnet test in the canonical container.</value>
+  </data>
+  <data name="Scope_Init" xml:space="preserve">
+    <value>Project setup plan; no restore, build, proof, or consumer execution.</value>
+  </data>
+  <data name="Scope_DoctorDiscovery" xml:space="preserve">
+    <value>SDK discovery only; no project evaluation, restore, build, or solver execution.</value>
+  </data>
+  <data name="Message_DoctorNextSteps" xml:space="preserve">
+    <value>Build your consumer with SharpProof, or pass --project, to check its actual configuration and native solver.</value>
+  </data>
+  <data name="Scope_ExportTest" xml:space="preserve">
+    <value>Generated from validated stored evidence; consumer code was not executed.</value>
+  </data>
+</root>

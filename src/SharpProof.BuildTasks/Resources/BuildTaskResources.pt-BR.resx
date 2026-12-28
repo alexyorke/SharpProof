@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="RunVerifier_InvalidInput" xml:space="preserve">
+    <value>A entrada do inicializador do SharpProof é inválida: {0}: {1}</value>
+  </data>
+  <data name="RunVerifier_ProcessAbandoned" xml:space="preserve">
+    <value>O verificador do SharpProof não encerrou após o término; o processo foi abandonado.</value>
+  </data>
+  <data name="RunVerifier_OutputDiscarded" xml:space="preserve">
+    <value>O verificador do SharpProof deixou um processo descendente retendo sua saída; a saída foi descartada.</value>
+  </data>
+  <data name="RunVerifier_PublicationFailed" xml:space="preserve">
+    <value>Não foi possível publicar o resultado do worker do SharpProof.</value>
+  </data>
+  <data name="RunVerifier_LaunchFailed" xml:space="preserve">
+    <value>Falha ao iniciar o verificador do SharpProof: {0}: {1}</value>
+  </data>
+  <data name="Invalidate_DistinctOutputs" xml:space="preserve">
+    <value>Os caminhos de saída do SharpProof devem ser distintos.</value>
+  </data>
+  <data name="Invalidate_OutputAliasesInput" xml:space="preserve">
+    <value>Os caminhos de saída do SharpProof não devem coincidir com os caminhos de entrada.</value>
+  </data>
+  <data name="Invalidate_DistinctCacheAndWorker" xml:space="preserve">
+    <value>Os caminhos de saída, entrada, cache e worker do SharpProof devem ser distintos.</value>
+  </data>
+  <data name="Invalidate_AliasesCompilerOutputs" xml:space="preserve">
+    <value>Os caminhos de publicação do SharpProof não devem coincidir com as saídas pertencentes ao compilador.</value>
+  </data>
+  <data name="Invalidate_CaptureAliasesPublication" xml:space="preserve">
+    <value>A captura do compilador do SharpProof não deve coincidir com caminhos de publicação ou invocação.</value>
+  </data>
+  <data name="Invalidate_AliasesCompilerInputs" xml:space="preserve">
+    <value>Os caminhos de publicação e captura do SharpProof não devem coincidir com as entradas do compilador.</value>
+  </data>
+  <data name="Invalidate_InvalidNonce" xml:space="preserve">
+    <value>O nonce de captura do compilador do SharpProof deve ser um GUID novo.</value>
+  </data>
+  <data name="Validate_InvalidResult" xml:space="preserve">
+    <value>A verificação do SharpProof não publicou um resultado atual válido: {0}</value>
+  </data>
+  <data name="Stamp_SizeLimitExceeded" xml:space="preserve">
+    <value>A exportação de contratos do SharpProof '{0}' excede o limite de tamanho e não foi carimbada.</value>
+  </data>
+  <data name="Stamp_UnknownSchema" xml:space="preserve">
+    <value>A exportação de contratos do SharpProof '{0}' tem um esquema desconhecido e não foi carimbada.</value>
+  </data>
+  <data name="NetFramework_MissingPackageDir" xml:space="preserve">
+    <value>O shim de tarefa SharpProof net472 não conseguiu localizar o diretório do pacote.</value>
+  </data>
+  <data name="NetFramework_MissingWorker" xml:space="preserve">
+    <value>O shim de tarefa SharpProof net472 não encontrou SharpProof.Worker.dll ao lado de tools/net472.</value>
+  </data>
+  <data name="NetFramework_StartFailed" xml:space="preserve">
+    <value>O SharpProof não conseguiu iniciar o dotnet nem um worker independente incluído para executar a tarefa '{0}'. Instale um runtime .NET 6/8/9/10 ou defina SHARPPROOF_BUNDLED_WORKER_PATH.</value>
+  </data>
+  <data name="NetFramework_TaskFailed" xml:space="preserve">
+    <value>A tarefa fora do processo '{0}' do SharpProof falhou (código de saída {1}). {2} {3}</value>
+  </data>
+</root>

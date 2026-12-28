@@ -30,45 +30,55 @@ public sealed class LockStatementReferenceAssemblyTests
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
     }
 
-    // A callee's lock statement is found through the reference assemblies only as the lowering admits
-    // it: a retry that refuses the expansions the audit's first gaps admitted leaves it an unknown call.
-    [TestCase(false, true)]
-    [TestCase(true, false)]
-    public void ACalleesLockStatementBindsUnlessTheRetryRefusesIt(bool refuse, bool bound)
+    // A callee's lock statement is found through the reference assemblies.
+    [Test]
+    public void ACalleesLockStatementBinds()
     {
         const string member = "int Target(Box box, object gate, int x) { return box.Run(gate, x); } " +
             "public sealed class Box { public int Run(object gate, int x) { lock (gate) { return x + 1; } } }";
         var graphAndContext = Create(member, ReferencePack.Value);
         var session = TotalSourceCallSession.CreatePrepared(graphAndContext.Graph.OriginalOperation.SemanticModel!.Compilation,
-            static _ => true, null, TestContext.CurrentContext.CancellationToken, opaqueCalls: true, refuseCalleeExtensions: refuse ? CalleeExtension.All : CalleeExtension.None);
+            static _ => true, null, TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
         var lowered = new RoslynTotalProgramLowerer(graphAndContext.Context, TestContext.CurrentContext.CancellationToken, session)
             .Lower(graphAndContext.Graph);
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
-        Assert.That(session.CalleeExtensionBound, Is.EqualTo(bound));
     }
 
-    // Callees whose lock statements bind can together need more work than the body has, which they did not
-    // when each was an unknown call. Lowering again without them gives back the exact lowering.
+    // Callees whose lock statements bind can together need more work than there
+    // is: the rest then run as unknown calls.
     [Test]
-    public void ARetryRecoversABodyWhoseCalleesLocksExhaustedTheWork()
+    public void ABodyWhoseCalleesLocksExceedTheWorkStillLowers()
     {
         var statements = string.Concat(Enumerable.Repeat("x++; ", 150));
         var calls = string.Join(" + ", Enumerable.Repeat("box.Run(gate, x)", 40));
         var member = "int Target(Box box, object gate, int x) { return " + calls + "; } " +
             "public sealed class Box { public int Run(object gate, int x) { lock (gate) { " + statements + "return x; } } }";
         var graphAndContext = Create(member, ReferencePack.Value);
-        var session = TotalSourceCallSession.CreatePrepared(graphAndContext.Graph.OriginalOperation.SemanticModel!.Compilation,
-            static _ => true, null, TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
-        var first = new RoslynTotalProgramLowerer(graphAndContext.Context, TestContext.CurrentContext.CancellationToken, session)
-            .Lower(graphAndContext.Graph);
-        Assert.That(first.IsExact, Is.False, "the callees' expansions exceed the work");
-        Assert.That(first.ConstructionLimitExceeded, Is.True);
-        Assert.That(session.BoundExtensions & CalleeExtension.Lock, Is.EqualTo(CalleeExtension.Lock));
-
         var retried = Create(member, ReferencePack.Value);
         var lowering = RoslynProgramLowering.LowerCandidate(retried.Graph, retried.Context, static _ => true, null,
             TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+    }
+
+    // A source Monitor is not the framework's, so the flag the compiler declares
+    // for it is an unexplained local.
+    [Test]
+    public void ALockOverASourceMonitorIsNotLowered()
+    {
+        const string monitor = "namespace System.Threading { public static class Monitor { " +
+            "public static void Enter(object value, ref bool taken) { } public static void Exit(object value) { } } } ";
+        var tree = CSharpSyntaxTree.ParseText(monitor + "public static class Subject { public static int Target(object gate, int x) { lock (gate) { return x; } } }",
+            cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var compilation = CSharpCompilation.Create("SourceMonitor", [tree], TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var method = tree.GetRoot(TestContext.CurrentContext.CancellationToken).DescendantNodes().OfType<MethodDeclarationSyntax>()
+            .Single(static declaration => declaration.Identifier.ValueText == "Target");
+        var model = compilation.GetSemanticModel(tree);
+        var context = new TotalLoweringContext(new SharpProof.Ir.IrFactory(),
+            (IMethodSymbol)model.GetDeclaredSymbol(method, TestContext.CurrentContext.CancellationToken)!);
+        var lowering = RoslynProgramLowering.LowerCandidate(
+            ControlFlowGraph.Create(method, model, TestContext.CurrentContext.CancellationToken)!, context);
+        Assert.That(lowering.IsExact, Is.False);
     }
 
     [Test]

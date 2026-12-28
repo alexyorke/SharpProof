@@ -1,0 +1,33 @@
+classification: Exact/None
+entry: b0
+parameter: 0 entry=v0:GoldenLowering, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null::Receiver[width=0,signed=False] current=v1:GoldenLowering, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null::Receiver[width=0,signed=False] old=v2:GoldenLowering, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null::Receiver[width=0,signed=False]
+result: v3:System.Private.CoreLib, Version=8.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e::System.Action[width=0,signed=False]
+variable: v1:GoldenLowering, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null::Receiver[width=0,signed=False] source=receiver
+block: b0 entry
+  i0 op0 Assign v1:GoldenLowering, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null::Receiver[width=0,signed=False] = v0 source=none
+  i1 op0 Assign v2:GoldenLowering, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null::Receiver[width=0,signed=False] = v0 source=none
+  i3 op0 Goto b1 source=none
+block: b1 cfg:0
+  i4 op0 Goto b2 source=none
+block: b2 cfg:1
+  i5 op2 Assign v4:GoldenLowering, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null::Receiver[width=0,signed=False] = v1 source=total-override-delegate.cs:tokens["receiver"]#2
+  i6 op3 Branch (v4 == (("GoldenLowering, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null::Receiver"#t4)null)) ? b5 : b6 source=total-override-delegate.cs:tokens["new","System",".","Action","(","receiver",".","Sink",")"]#1
+block: b3 cfg:2
+  i13 op0 Return void source=none
+block: b4 exceptional:exit
+  i2 op0 ExceptionalExit source=none
+block: b5 throw
+  i7 op3 Throw NullReference -> b4 source=total-override-delegate.cs:tokens["new","System",".","Action","(","receiver",".","Sink",")"]#1
+block: b6 normal
+  i8 op4 Assign v5:GoldenLowering, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null::Receiver[width=0,signed=False] = v4 source=total-override-delegate.cs:tokens["new","System",".","Action","(","receiver",".","Sink",")"]#1
+  i9 op5 Allocate t6:System.Private.CoreLib, Version=8.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e::System.Action -> v6:System.Private.CoreLib, Version=8.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e::System.Action[width=0,signed=False] source=total-override-delegate.cs:tokens["new","System",".","Action","(","receiver",".","Sink",")"]#1
+  i10 op6 Write Field (("object"#t3)v6).m0 = (("object"#t3)v4) source=total-override-delegate.cs:tokens["new","System",".","Action","(","receiver",".","Sink",")"]#1
+  i11 op1 Assign v3:System.Private.CoreLib, Version=8.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e::System.Action[width=0,signed=False] = v6 source=total-override-delegate.cs:tokens["new","System",".","Action","(","receiver",".","Sink",")"]#1
+  i12 op1 Return v3 source=total-override-delegate.cs:tokens["new","System",".","Action","(","receiver",".","Sink",")"]#1
+term: ir0 Variable type=t4:GoldenLowering, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null::Receiver width=0 signed=False value=v0
+term: ir1 Variable type=t4:GoldenLowering, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null::Receiver width=0 signed=False value=v1
+term: ir2 Variable type=t4:GoldenLowering, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null::Receiver width=0 signed=False value=v4
+term: ir3 Null type=t4:GoldenLowering, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null::Receiver width=0 signed=False value=(("GoldenLowering, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null::Receiver"#t4)null)
+term: ir4 Binary type=t0:bool width=0 signed=False value=(v4 == (("GoldenLowering, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null::Receiver"#t4)null))
+term: ir6 Variable type=t6:System.Private.CoreLib, Version=8.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e::System.Action width=0 signed=False value=v6
+term: ir9 Variable type=t6:System.Private.CoreLib, Version=8.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e::System.Action width=0 signed=False value=v3

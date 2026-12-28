@@ -4,11 +4,11 @@
 analyzer is an MSBuild project dependency and is not included in shipped
 SharpProof analyzer packages. Run builds through the canonical Linux container.
 
-The rule covers methods, constructors (including primary constructors), operators,
-and local functions in production assemblies. Lambdas and anonymous methods are
-exempt because their inputs come from the callable that creates them, and test
-assemblies (`*.Test`) are exempt because the test runner or the test itself
-supplies every input. It ignores `out` parameters, declarations without bodies,
+The rule covers non-private methods, constructors (including primary
+constructors) and operators in production assemblies. Private methods, local
+functions, lambdas and anonymous methods are exempt. Test projects (those with
+the `SharpProofTestProject` property) are exempt because the test runner or the
+test itself supplies every input. The rule ignores `out` parameters, declarations without bodies,
 and generated code. An underscore parameter is checked like any other.
 
 Reference inputs require visible null validation unless their nullable annotation
@@ -43,7 +43,7 @@ visible validation, not that a condition rejects every possible invalid input.
 
 `SPINT002` requires a `CancellationToken` parameter on production asynchronous
 methods. `SPINT003` checks that a method with a token forwards it when a
-cancellable overload exists. Test assemblies are exempt from these two rules
+cancellable overload exists. Test projects are exempt from these two rules
 because test method signatures are owned by the test runner.
 
 `SPINT004` rejects optional `CancellationToken` parameters in all repository

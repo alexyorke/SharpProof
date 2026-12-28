@@ -44,6 +44,17 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
 
     private static IEnumerable<(string Name, string Members)> Snippets()
     {
+        const string trace = "static void Trace(int n) { } static readonly int R; static C() { int x = 0; Trace(++x > 0 ? 1 : 2); R = 1 / x; }";
+        yield return ("conditional-call-omitted", "[System.Diagnostics.Conditional(\"NEVER\")] " + trace);
+        yield return ("conditional-call-present", trace);
+        const string bag = "sealed class Bag : System.Collections.IEnumerable { ATTR public void Add(int x) { } public System.Collections.IEnumerator GetEnumerator() => null; } static readonly int R; static C() { int x = 0; var b = new Bag { ++x > 0 ? 1 : 2 }; R = 1 / x; }";
+        yield return ("conditional-add-omitted", bag.Replace("ATTR", "[System.Diagnostics.Conditional(\"NEVER\")]", StringComparison.Ordinal));
+        // No branching argument here. The implicit Add itself is the first
+        // operation at which the evaluator can detect the omitted increment.
+        yield return ("conditional-add-omitted-direct", bag.Replace("ATTR", "[System.Diagnostics.Conditional(\"NEVER\")]", StringComparison.Ordinal)
+            .Replace("++x > 0 ? 1 : 2", "++x", StringComparison.Ordinal));
+        yield return ("conditional-add-defined", bag.Replace("ATTR", "[System.Diagnostics.Conditional(\"LIVE\")]", StringComparison.Ordinal));
+        yield return ("conditional-add-present", bag.Replace("ATTR", "", StringComparison.Ordinal));
         foreach (var item in MoreSnippets())
         {
             yield return item;
@@ -90,6 +101,11 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
         yield return ("array-negative-index", "static readonly int X; static C() { int[] a = new int[3]; int n = -1; X = a[n]; }");
         yield return ("array-copy", "static readonly int X; static C() { int[] a = Other.Table; X = a[0]; }");
         yield return ("array-copy-store", "static C() { int[] a = Other.Table; a[0] = 1; }");
+        yield return ("array-string-store-object", "static readonly int Done; static C() { object[] a = new string[1]; a[0] = new object(); Done = 1; }");
+        yield return ("array-string-store-string", "static C() { object[] a = new string[1]; a[0] = \"ok\"; }");
+        yield return ("array-string-store-null", "static C() { object[] a = new string[1]; a[0] = null; }");
+        yield return ("array-sealed-store-exact", "sealed class Item { } static C() { object[] a = new Item[1]; a[0] = new Item(); }");
+        yield return ("array-sealed-store-string", "sealed class Item { } static C() { object[] a = new Item[1]; a[0] = \"ok\"; }");
         yield return ("array-large", "static readonly int[] a = new int[1 << 20];");
         yield return ("array-negative", "static readonly int[] a; static C() { int n = -1; a = new int[n]; }");
         yield return ("array-initializer", "static readonly int[] a = new int[] { 1, 2, 3 }; static readonly int[,] b = new int[2, 2]; static readonly int[][] c = new int[2][];");
@@ -117,6 +133,10 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
         yield return ("volatile", "static volatile int v = 1; static readonly int a = v;");
         yield return ("conversions", "static readonly int back; static C() { int i = 7; long l = i; byte b = unchecked((byte)i); double d = i; float f = i; decimal m = i; char c = (char)i; System.Int128 w = i; System.UInt128 u = (System.UInt128)i; back = (int)d; }");
         yield return ("conversions-floating", "static readonly double R; static C() { double d = 1.5; float f = (float)d; double e = f * d + 2; R = System.Math.Sqrt(e); }");
+        yield return ("checked-uint128-negative", "static readonly int Done; static C() { int x = -1; var u = checked((System.UInt128)x); Done = 1; }");
+        yield return ("checked-uint128-zero", "static C() { long x = 0; var u = checked((System.UInt128)x); }");
+        yield return ("unchecked-uint128-negative", "static C() { long x = long.MinValue; var u = unchecked((System.UInt128)x); }");
+        yield return ("checked-int128-negative", "static C() { long x = long.MinValue; var i = checked((System.Int128)x); }");
         yield return ("null-deref", "static readonly int x; static C() { int[] a = null; x = a[0]; }");
         yield return ("static-field-write-other", "static C() { Other.Table = null; }");
         yield return ("local-capture", "static readonly int R; static C() { int x = 1; System.Func<int> f = () => x; R = f(); }");
@@ -164,6 +184,13 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
         yield return ("constants-misc", "static readonly double R = 1.5; static readonly float F = 2f; static readonly decimal M = 3m; static readonly char Ch = 'x'; static readonly string S = \"s\"; static readonly long L = 5L; static readonly bool B = true;");
         yield return ("nested-struct", "static readonly Outer R; static C() { Outer o = default; o.Inner.A = 3; R = o; }");
         yield return ("struct-ctor", "static readonly Sc R = new Sc(3);");
+        const string receiver = "readonly struct S { public readonly int X; public S(int x) { X = x; } public int Get(S ignored) { return X; } } static readonly int Done; ";
+        yield return ("struct-receiver-reassigned", receiver + "static C() { S s = new S(1); Done = 1 / s.Get(s = default(S)); }");
+        yield return ("struct-array-reassigned", receiver + "static C() { S[] a = new S[] { new S(1) }; Done = 1 / a[0].Get(a[0] = default(S)); }");
+        yield return ("partial-initializer-throws", "sealed partial class P { public partial int X { get; set; } public partial int X { get => field; set => field = value; } = Fail(); static int Fail() => throw new System.Exception(); } static readonly P R = new P(); static readonly int Done = 1;");
+        yield return ("struct-receiver-unchanged", receiver + "static C() { S s = new S(1); Done = 1 / s.Get(default(S)); }");
+        yield return ("partial-setter-throws", "sealed partial class P { public partial int X { get; set; } public partial int X { get => field; set { field = value; throw new System.Exception(); } } public P() { X = 1; } } static readonly P R = new P(); static readonly int Done = 1;");
+        yield return ("auto-setter", "sealed class P { public int X { get; set; } public P() { X = 1; } } static readonly P R = new P(); static readonly int Done = 1;");
         yield return ("struct-ctor-default", "static readonly Sc R = new Sc();");
         yield return ("struct-readonly-field", "static readonly int R; static C() { var s = new Sc(4); R = s.V; }");
         yield return ("object-readonly-field-read", "static readonly int R; static C() { var b = new Boxed(2); R = b.V; b.V = 3; }");
@@ -171,10 +198,17 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
         yield return ("object-initializers", "static readonly int R; static C() { var b = new WithInit(); R = b.V; }");
         yield return ("object-initializers-event", "static readonly object R = new WithInitEvent();");
         yield return ("object-generic", "static readonly object R = new System.Collections.Generic.List<int>();");
+        yield return ("target-typed-new-struct", "public struct Step { public readonly int V; public Step(int a) { V = a + 1; } } public static readonly Step One = new(2);");
     }
 
     private static readonly Dictionary<string, InitializationEffect> Expected = new()
     {
+        ["conditional-call-omitted"] = InitializationEffect.Effectful,
+        ["conditional-call-present"] = InitializationEffect.None,
+        ["conditional-add-omitted"] = InitializationEffect.Effectful,
+        ["conditional-add-omitted-direct"] = InitializationEffect.Effectful,
+        ["conditional-add-defined"] = InitializationEffect.FreshValues,
+        ["conditional-add-present"] = InitializationEffect.FreshValues,
         ["api-statics"] = InitializationEffect.FreshValues,
         ["array-bad-index"] = InitializationEffect.Effectful,
         ["array-budget"] = InitializationEffect.FreshValues,
@@ -187,6 +221,11 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
         ["array-length-null"] = InitializationEffect.Effectful,
         ["array-negative"] = InitializationEffect.Effectful,
         ["array-negative-index"] = InitializationEffect.Effectful,
+        ["array-sealed-store-exact"] = InitializationEffect.FreshValues,
+        ["array-sealed-store-string"] = InitializationEffect.Effectful,
+        ["array-string-store-null"] = InitializationEffect.FreshValues,
+        ["array-string-store-object"] = InitializationEffect.Effectful,
+        ["array-string-store-string"] = InitializationEffect.FreshValues,
         ["array-struct-elements"] = InitializationEffect.FreshValues,
         ["biginteger"] = InitializationEffect.FreshValues,
         ["biginteger-bits"] = InitializationEffect.Effectful,
@@ -194,10 +233,13 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
         ["biginteger-div-zero"] = InitializationEffect.Effectful,
         ["biginteger-from-char"] = InitializationEffect.Effectful,
         ["biginteger-rem-zero"] = InitializationEffect.Effectful,
-        ["bool"] = InitializationEffect.Effectful,
+        ["bool"] = InitializationEffect.None,
         ["boxing"] = InitializationEffect.Effectful,
+        ["checked-int128-negative"] = InitializationEffect.None,
+        ["checked-uint128-negative"] = InitializationEffect.Effectful,
+        ["checked-uint128-zero"] = InitializationEffect.None,
         ["conditional"] = InitializationEffect.Effectful,
-        ["conditional-and"] = InitializationEffect.Effectful,
+        ["conditional-and"] = InitializationEffect.None,
         ["const"] = InitializationEffect.None,
         ["constants-misc"] = InitializationEffect.FreshValues,
         ["conversions"] = InitializationEffect.None,
@@ -345,7 +387,7 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
         ["isnull-coalesce"] = InitializationEffect.Effectful,
         ["isnull-conditional"] = InitializationEffect.Effectful,
         ["isnull-conditional-value"] = InitializationEffect.Effectful,
-        ["isnull-object-coalesce"] = InitializationEffect.Effectful,
+        ["isnull-object-coalesce"] = InitializationEffect.FreshValues,
         ["isnull-struct-coalesce"] = InitializationEffect.Effectful,
         ["isnull-test"] = InitializationEffect.Effectful,
         ["local-capture"] = InitializationEffect.Effectful,
@@ -375,8 +417,8 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
         ["property-setter"] = InitializationEffect.Effectful,
         ["property-struct"] = InitializationEffect.Effectful,
         ["recursion-depth"] = InitializationEffect.Effectful,
-        ["reference-equality"] = InitializationEffect.Effectful,
-        ["reference-equality-objects"] = InitializationEffect.Effectful,
+        ["reference-equality"] = InitializationEffect.FreshValues,
+        ["reference-equality-objects"] = InitializationEffect.FreshValues,
         ["static-field-write-other"] = InitializationEffect.Effectful,
         ["static-order"] = InitializationEffect.None,
         ["static-order-bigint"] = InitializationEffect.None,
@@ -389,12 +431,20 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
         ["string-concat"] = InitializationEffect.Effectful,
         ["string-switch"] = InitializationEffect.Effectful,
         ["struct-ctor"] = InitializationEffect.FreshValues,
+        ["struct-receiver-reassigned"] = InitializationEffect.Effectful,
+        ["struct-array-reassigned"] = InitializationEffect.Effectful,
+        ["partial-initializer-throws"] = InitializationEffect.Effectful,
+        ["struct-receiver-unchanged"] = InitializationEffect.None,
+        ["partial-setter-throws"] = InitializationEffect.Effectful,
+        ["auto-setter"] = InitializationEffect.FreshValues,
         ["struct-ctor-default"] = InitializationEffect.FreshValues,
         ["struct-nonok-field"] = InitializationEffect.None,
         ["struct-readonly-field"] = InitializationEffect.None,
         ["switch-expression"] = InitializationEffect.Effectful,
+        ["target-typed-new-struct"] = InitializationEffect.None,
         ["throw"] = InitializationEffect.None,
         ["try-catch"] = InitializationEffect.Effectful,
+        ["unchecked-uint128-negative"] = InitializationEffect.None,
         ["user-conversion"] = InitializationEffect.Effectful,
         ["user-operators"] = InitializationEffect.Effectful,
         ["virtual-call"] = InitializationEffect.Effectful,
@@ -523,6 +573,15 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
         Assert.That(Finishes("static readonly int Done = 1; " + members), Is.False);
     }
 
+    [TestCase(5, true)]
+    [TestCase(70, false)]
+    public void InstanceInitializersRespectConstructorDepth(int count, bool expected)
+    {
+        var nested = string.Concat(Enumerable.Range(0, count).Select(static i =>
+            $"class N{i} {{ public N{i + 1} Next = new N{i + 1}(); }}"));
+        Assert.That(Finishes(nested + $"class N{count} {{ }} static readonly int Done; static C() {{ var n = new N0(); Done = 1; }}"), Is.EqualTo(expected));
+    }
+
     private static bool Finishes(string members)
     {
         var (compilation, type) = Compile(members);
@@ -533,7 +592,8 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
     private static (CSharpCompilation Compilation, INamedTypeSymbol Type) Compile(string members)
     {
         var token = TestContext.CurrentContext.CancellationToken;
-        var tree = CSharpSyntaxTree.ParseText(Shared + "\npublic static class C { " + members + " }", new CSharpParseOptions(LanguageVersion.Preview), cancellationToken: token);
+        var tree = CSharpSyntaxTree.ParseText(Shared + "\npublic static class C { " + members + " }",
+            new CSharpParseOptions(LanguageVersion.Preview, preprocessorSymbols: ["LIVE"]), cancellationToken: token);
         var compilation = CSharpCompilation.Create("ClosedInitializer", [tree], TestMetadataReferences.Platform, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         return (compilation, compilation.GetTypeByMetadataName("C")!);
     }

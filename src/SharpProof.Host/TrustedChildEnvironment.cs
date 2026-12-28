@@ -15,10 +15,14 @@ internal static class TrustedChildEnvironment
         "TEMP",
         "TMP",
         "USERPROFILE",
+        HostEnvironmentVariables.LocalAppData,
+        HostEnvironmentVariables.XdgCacheHome,
         HostEnvironmentVariables.Container,
         HostEnvironmentVariables.ContainerContract,
         HostEnvironmentVariables.NativeRoot,
-        "DOTNET_CLI_TELEMETRY_OPTOUT"
+        HostEnvironmentVariables.NativeCacheDir,
+        "DOTNET_CLI_TELEMETRY_OPTOUT",
+        "DOTNET_SYSTEM_GLOBALIZATION_INVARIANT"
     ];
 
     private static readonly ImmutableArray<string> UnsafeRuntimeVariables =

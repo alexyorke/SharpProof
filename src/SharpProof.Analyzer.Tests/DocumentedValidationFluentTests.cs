@@ -94,11 +94,13 @@ public sealed class DocumentedValidationFluentTests
         }
         """;
 
-    [Test]
-    public async Task AValidatorsRuleIsEvidenceForTheRequestProperty()
+    [TestCase("1, 40")]
+    [TestCase("to: 40, from: 1")]
+    public async Task AValidatorsRuleIsEvidenceForTheRequestProperty(string bounds)
     {
+        ArgumentNullException.ThrowIfNull(bounds);
         var diagnostics = await Analyze(
-            Validator("RuleFor(x => x.Quantity).InclusiveBetween(1, 40);"),
+            Validator("RuleFor(x => x.Quantity).InclusiveBetween(" + bounds + ");"),
             OpenApi("\"quantity\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":100}"));
         AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
         AnalyzerTestHost.AssertMessageContains(diagnostics[0],
@@ -185,6 +187,25 @@ public sealed class DocumentedValidationFluentTests
         AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
         AnalyzerTestHost.AssertMessageContains(diagnostics[0],
             "OpenAPI declares 1 through 10 for 'Page' in the request body of POST /items, but the HTTP entry admits 5 through 5");
+    }
+
+    [Test]
+    public async Task PartialValidatorCountsOnceAcrossBothFrameworkBases()
+    {
+        const string validators = """
+            public sealed partial class CreateItemValidator : Validator<CreateItemRequest>
+            {
+                public CreateItemValidator() { RuleFor(x => x.Quantity).InclusiveBetween(1, 40); }
+            }
+            public sealed partial class CreateItemValidator : Validator<CreateItemRequest> { }
+            public sealed class OtherRequest { }
+            public sealed class OtherValidator : Validator<OtherRequest> { }
+            """;
+        var diagnostics = await Analyze(
+            validators,
+            OpenApi("\"quantity\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":100}"));
+        AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
+        AnalyzerTestHost.AssertMessageContains(diagnostics[0], "the HTTP entry admits 1 through 40");
     }
 
     [Test]

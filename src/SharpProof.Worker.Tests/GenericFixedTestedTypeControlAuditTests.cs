@@ -73,7 +73,14 @@ public sealed class GenericFixedTestedTypeControlAuditTests
                         $"{measured.Name}: bytes{MeasurementCount}={measured.Target.AllocatedBytes}; " +
                         $"native={observation.Outcome}/{observation.Reason}");
                 }
-                if (observation.Cases.All(measured => measured.Target.AllocatedBytes == 0))
+                // A T whose class implements IDynamicInterfaceCastable runs
+                // its own code for an interface test, so those stay unproven
+                // although the sampled inputs allocate nothing.
+                if (observation.Boundary != "fixed-object")
+                {
+                    Assert.That(observation.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), observation.Boundary);
+                }
+                else if (observation.Cases.All(measured => measured.Target.AllocatedBytes == 0))
                 {
                     Assert.That(observation.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven),
                         observation.Boundary + ": existing-behavior preservation control for the four sampled inputs; " +

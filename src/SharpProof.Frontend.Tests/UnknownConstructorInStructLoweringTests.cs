@@ -58,14 +58,18 @@ public sealed class UnknownConstructorInStructLoweringTests
         Assert.That(Lower(subject).IsExact, Is.False);
     }
 
-    // The constructor that the lowerer expands is not run as an unknown call. Its frame keeps the narrow rule for a
-    // struct passed by `in`.
+    // A direct constructor taking a struct by `in` still keeps its narrow expansion frame (not expanded without opaque
+    // calls), and falls back to an unknown call when opaque calls are allowed.
     [Test]
-    public void ADirectConstructorKeepsItsNarrowFrame()
+    public void ADirectConstructorFallsBackToAnUnknownCallForInStruct()
     {
         using var subject = TypedProgramSubject.Create("object Target(S s) => new P(in s);",
             "public readonly struct S { public readonly int A; public S(int a) { A = a; } } public sealed class P { public readonly int V; public P(in S s) { V = s.A; } }");
-        Assert.That(Lower(subject).IsExact, Is.False);
+        Assert.That(RoslynProgramLowering.LowerCandidate(subject.Graph, subject.Context, static frame => frame.HasScalarSignature, null,
+            TestContext.CurrentContext.CancellationToken, opaqueCalls: false).IsExact, Is.False);
+        var lowering = Lower(subject);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        Assert.That(lowering.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>(), Has.Exactly(1).Items);
     }
 
     private static FrontendProgramLoweringResult Lower(TypedProgramSubject subject)

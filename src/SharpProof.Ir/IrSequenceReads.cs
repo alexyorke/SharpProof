@@ -1,3 +1,5 @@
+using System.Collections;
+
 namespace SharpProof.Ir;
 
 // Reading an incoming object is observable until every path has replaced
@@ -9,42 +11,53 @@ internal static class IrSequenceReads
         ArgumentNullGuard.NotNull(program, nameof(program));
         var variables = program.Blocks.SelectMany(block => block is null
             ? throw new ArgumentNullException(nameof(block)) : block.Instructions)
-            .SelectMany(IrInstructionFacts.WrittenVariables).ToImmutableHashSet();
+            .SelectMany(IrInstructionFacts.WrittenVariables).Distinct()
+            .Select(static (variable, bit) => (variable, bit)).ToImmutableDictionary(row => row.variable, row => row.bit);
         var predecessors = ImmutableDictionary.CreateBuilder<IrBlockId, ImmutableArray<IrBlockId>.Builder>();
-        var outgoing = ImmutableDictionary.CreateBuilder<IrBlockId, ImmutableHashSet<IrVarId>>();
+        var successors = ImmutableDictionary.CreateBuilder<IrBlockId, ImmutableArray<IrBlockId>.Builder>();
         foreach (var block in program.Blocks)
         {
             predecessors.Add(block.Id, ImmutableArray.CreateBuilder<IrBlockId>());
-            outgoing.Add(block.Id, variables);
+            successors.Add(block.Id, ImmutableArray.CreateBuilder<IrBlockId>());
         }
         foreach (var block in program.Blocks)
         {
-            if (IrInstructionFacts.TryGetSuccessors(block.Terminator) is not { } successors)
+            if (IrInstructionFacts.TryGetSuccessors(block.Terminator) is not { } targets)
             { continue; }
-            if (successors.First is { } first)
-            { predecessors[first].Add(block.Id); }
-            if (successors.Second is { } second)
-            { predecessors[second].Add(block.Id); }
-        }
-        // Start at the top of the must-analysis lattice and only remove
-        // facts. The entry's incoming values are never assumed fresh.
-        bool changed;
-        do
-        {
-            changed = false;
-            foreach (var block in program.Blocks)
+            foreach (var target in ImmutableArray.Create(targets.First, targets.Second))
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                var fresh = Incoming(block.Id);
-                foreach (var instruction in block.Instructions)
-                { Transfer(instruction, fresh); }
-                if (!outgoing[block.Id].SetEquals(fresh))
+                if (target is { } next)
                 {
-                    outgoing[block.Id] = fresh.ToImmutable();
-                    changed = true;
+                    predecessors[next].Add(block.Id);
+                    successors[block.Id].Add(next);
                 }
             }
-        } while (changed);
+        }
+        // Start at the top of the must-analysis lattice and only remove
+        // facts. The entry's incoming values are never assumed fresh. A set is
+        // one bit per written variable: large bodies have thousands of both.
+        var outgoing = ImmutableDictionary.CreateBuilder<IrBlockId, BitArray>();
+        foreach (var block in program.Blocks)
+        { outgoing.Add(block.Id, new BitArray(variables.Count, true)); }
+        var pendingBlocks = new Queue<IrBlockId>(program.Blocks.Select(block => block.Id));
+        var queued = new HashSet<IrBlockId>(pendingBlocks);
+        while (pendingBlocks.Count != 0)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var id = pendingBlocks.Dequeue();
+            queued.Remove(id);
+            var fresh = Incoming(id);
+            foreach (var instruction in program.GetBlock(id).Instructions)
+            { Transfer(instruction, variables, fresh); }
+            if (Same(outgoing[id], fresh))
+            { continue; }
+            outgoing[id] = fresh;
+            foreach (var next in successors[id])
+            {
+                if (queued.Add(next))
+                { pendingBlocks.Enqueue(next); }
+            }
+        }
 
         var readers = ImmutableHashSet.CreateBuilder<IrInstructionId>();
         foreach (var block in program.Blocks)
@@ -63,56 +76,67 @@ internal static class IrSequenceReads
                     pending = pending.Pop();
                     if (!visited.Add(term.Id))
                     { continue; }
-                    if (term is IrSequenceAccessTerm { Sequence: var accessed } && !IsLocal(accessed, fresh) ||
-                        term is IrLengthTerm { Value: var measured } && !IsLocal(measured, fresh) ||
-                        IrFieldSites.IsFieldRead(program.Factory, term) && !IsLocal(((IrOpaqueTerm)term).Receiver!, fresh))
+                    if (term is IrSequenceAccessTerm { Sequence: var accessed } && !IsLocal(accessed, variables, fresh) ||
+                        term is IrLengthTerm { Value: var measured } && !IsLocal(measured, variables, fresh) ||
+                        IrFieldSites.IsFieldRead(program.Factory, term) && !IsLocal(((IrOpaqueTerm)term).Receiver!, variables, fresh))
                     {
                         readers.Add(instruction.Id);
                         break;
                     }
                     pending = IrTraversal.PushChildren(term, pending);
                 }
-                Transfer(instruction, fresh);
+                Transfer(instruction, variables, fresh);
             }
         }
         return readers.ToImmutable();
 
-        ImmutableHashSet<IrVarId>.Builder Incoming(IrBlockId block)
+        BitArray Incoming(IrBlockId block)
         {
             RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
             var previous = predecessors[block];
             if (block == program.Entry || previous.Count == 0)
-            { return ImmutableHashSet.CreateBuilder<IrVarId>(); }
-            var fresh = outgoing[previous[0]].ToBuilder();
+            { return new BitArray(variables.Count); }
+            var fresh = new BitArray(outgoing[previous[0]]);
             for (var index = 1; index < previous.Count; index++)
-            { fresh.IntersectWith(outgoing[previous[index]]); }
+            { fresh.And(outgoing[previous[index]]); }
             return fresh;
         }
     }
 
-    private static void Transfer(IrInstruction instruction, ImmutableHashSet<IrVarId>.Builder fresh)
+    private static bool Same(BitArray first, BitArray second)
     {
-        // Evaluate assignment provenance before removing the old target value.
-        var local = instruction is IrAllocationInstruction ||
-            instruction is IrAssignInstruction assign && IsLocal(assign.Value, fresh);
-        foreach (var variable in IrInstructionFacts.WrittenVariables(instruction))
-        {
-            if (local)
-            { fresh.Add(variable); }
-            else
-            { fresh.Remove(variable); }
-        }
+        ArgumentNullGuard.NotNull(first, nameof(first));
+        ArgumentNullGuard.NotNull(second, nameof(second));
+        var bit = 0;
+        while (bit < first.Length && first[bit] == second[bit])
+        { bit++; }
+        return bit == first.Length;
     }
 
-    private static bool IsLocal(IrTerm sequence, ImmutableHashSet<IrVarId>.Builder fresh)
+    private static void Transfer(IrInstruction instruction, ImmutableDictionary<IrVarId, int> variables, BitArray fresh)
     {
+        ArgumentNullGuard.NotNull(instruction, nameof(instruction));
+        ArgumentNullGuard.NotNull(variables, nameof(variables));
+        ArgumentNullGuard.NotNull(fresh, nameof(fresh));
+        // Evaluate assignment provenance before removing the old target value.
+        var local = instruction is IrAllocationInstruction ||
+            instruction is IrAssignInstruction assign && IsLocal(assign.Value, variables, fresh);
+        foreach (var variable in IrInstructionFacts.WrittenVariables(instruction))
+        { fresh[variables[variable]] = local; }
+    }
+
+    private static bool IsLocal(IrTerm sequence, ImmutableDictionary<IrVarId, int> variables, BitArray fresh)
+    {
+        ArgumentNullGuard.NotNull(sequence, nameof(sequence));
+        ArgumentNullGuard.NotNull(variables, nameof(variables));
+        ArgumentNullGuard.NotNull(fresh, nameof(fresh));
         return sequence switch
         {
-            IrVariableTerm variable => fresh.Contains(variable.Variable),
+            IrVariableTerm variable => variables.TryGetValue(variable.Variable, out var bit) && fresh[bit],
             IrStringTerm or IrEmptyArrayTerm => true,
-            IrBinaryTerm { Operator: IrBinaryOperator.StringConcat } concat => IsLocal(concat.Left, fresh) && IsLocal(concat.Right, fresh),
-            IrConditionalTerm conditional => IsLocal(conditional.WhenTrue, fresh) && IsLocal(conditional.WhenFalse, fresh),
-            IrCastTerm cast => IsLocal(cast.Operand, fresh),
+            IrBinaryTerm { Operator: IrBinaryOperator.StringConcat } concat => IsLocal(concat.Left, variables, fresh) && IsLocal(concat.Right, variables, fresh),
+            IrConditionalTerm conditional => IsLocal(conditional.WhenTrue, variables, fresh) && IsLocal(conditional.WhenFalse, variables, fresh),
+            IrCastTerm cast => IsLocal(cast.Operand, variables, fresh),
             _ => false
         };
     }

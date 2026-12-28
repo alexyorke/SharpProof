@@ -12,7 +12,7 @@ public sealed class SourceCallShapeBoundaryTests
     private const string Types = "public sealed class V { public static V operator +(V left, V right) => left; }";
 
     // An operand that does not lower; and a detached call whose faults a caller's filter could not see.
-    [TestCase("int Target(int x) { var r = new V() + Make((int)(double)x); return 0; } static V Make(int i) => new V();")]
+    [TestCase("int Target(int x) { var r = new V() + Make((int)(double?)x); return 0; } static V Make(int i) => new V();")]
     [TestCase("int Target(int x) { try { Fire(); } catch (System.Exception) when (x > 0) { return 1; } return 0; } " +
         "static async System.Threading.Tasks.Task Fire() { }")]
     public void TheCallIsNotExpanded(string members)

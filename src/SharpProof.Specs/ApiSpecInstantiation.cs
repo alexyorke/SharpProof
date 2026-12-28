@@ -149,24 +149,44 @@ internal static partial class ApiSpecInstantiator
         private readonly ImmutableDictionary<(SpecVariableRole Role, int Ordinal), SpecVariableInfo> _guarded_variables = variables ?? throw new System.ArgumentNullException(nameof(variables));
         private readonly ImmutableDictionary<SpecVarId, IrTerm> _guarded_substitutions = substitutions ?? throw new System.ArgumentNullException(nameof(substitutions));
         private readonly IrFactory _guarded_factory = factory ?? throw new System.ArgumentNullException(nameof(factory));
-        internal TermResult Term(SpecTermDeclaration term)
+
+        private IrTypeId SpecIntegerType => _guarded_factory.GetOrCreateIntegerType(64, signed: true);
+
+        internal TermResult Term(SpecTermDeclaration term, IrTypeId? integerType = null)
         {
             term = RepositoryParameterGuard.NotNull(term, nameof(term));
             try
             {
-                var declaration = _guarded_validatedTerms[term].Declaration;
+                var node = _guarded_validatedTerms[term];
+                // Preserve the checked Int64 value established during validation.
+                // Still instantiate the operands to check all substitutions, even
+                // in a statically unselected branch. Only the result must fit its peer.
+                if (node.ArithmeticValue is { } number)
+                {
+                    foreach (var child in node.Children)
+                    {
+                        var operand = Term(child);
+                        if (operand.Failure != null)
+                        {
+                            return operand;
+                        }
+                    }
+                    return new(_guarded_factory.Integer(integerType ?? SpecIntegerType, number), null);
+                }
+
+                var declaration = node.Declaration;
                 // Validation admits exactly these nine kinds. The final
                 // case is Length; unknown public declarations never enter a node.
                 return declaration switch
                 {
                     SpecVariableDeclaration variable => Variable(variable),
                     SpecBooleanDeclaration value => new(_guarded_factory.Boolean(value.Value), null),
-                    SpecIntegerDeclaration value => new(_guarded_factory.Integer(value.Value), null),
+                    SpecIntegerDeclaration value => new(_guarded_factory.Integer(integerType ?? SpecIntegerType, value.Value), null),
                     SpecStringDeclaration value => new(_guarded_factory.String(value.Value), null),
                     SpecNullDeclaration value => Null(value),
                     SpecUnaryDeclaration value => Unary(value),
                     SpecBinaryDeclaration value => Binary(value),
-                    SpecConditionalDeclaration value => Conditional(value),
+                    SpecConditionalDeclaration value => Conditional(value, integerType),
                     _ => Child(((SpecLengthDeclaration)declaration).Value,
                         child => _guarded_factory.Length(child))
                 };
@@ -284,7 +304,7 @@ internal static partial class ApiSpecInstantiator
                     condition.Term!, whenTrue.Term!, whenFalse.Term!), null);
         }
 
-        private TermResult Conditional(SpecConditionalDeclaration conditional)
+        private TermResult Conditional(SpecConditionalDeclaration conditional, IrTypeId? integerType)
         {
             var condition = Term(conditional.Condition);
             if (condition.Failure != null)
@@ -297,11 +317,24 @@ internal static partial class ApiSpecInstantiator
                 conditional.WhenFalse,
                 inferNulls: true,
                 out var whenTrue,
-                out var whenFalse);
+                out var whenFalse,
+                integerType);
             return failure is { } result
                 ? result
                 : new(_guarded_factory.Conditional(
                     condition.Term!, whenTrue.Term!, whenFalse.Term!), null);
+        }
+
+        private IrTypeId? ConcreteIntegerType(SpecTermDeclaration declaration)
+        {
+            return declaration switch
+            {
+                SpecVariableDeclaration variable => Variable(variable).Term?.Type,
+                SpecLengthDeclaration => _guarded_factory.IntegerType,
+                SpecConditionalDeclaration conditional =>
+                    ConcreteIntegerType(conditional.WhenTrue) ?? ConcreteIntegerType(conditional.WhenFalse),
+                _ => null
+            };
         }
 
         private TermResult? ResolvePair(
@@ -309,8 +342,15 @@ internal static partial class ApiSpecInstantiator
             SpecTermDeclaration rightDeclaration,
             bool inferNulls,
             out TermResult left,
-            out TermResult right)
+            out TermResult right,
+            IrTypeId? integerType = null)
         {
+            // Integer literals have no width in a spec. Both sides must
+            // agree with any concrete substitution or length in this pair.
+            if (leftDeclaration.Type == IrTypeKind.Integer)
+            {
+                integerType ??= ConcreteIntegerType(leftDeclaration) ?? ConcreteIntegerType(rightDeclaration) ?? SpecIntegerType;
+            }
             if (inferNulls &&
                 IsNullOnly(leftDeclaration) &&
                 !IsNullOnly(rightDeclaration))
@@ -326,7 +366,7 @@ internal static partial class ApiSpecInstantiator
             }
             else
             {
-                left = Term(leftDeclaration);
+                left = Term(leftDeclaration, integerType);
                 right = default;
             }
 
@@ -341,7 +381,7 @@ internal static partial class ApiSpecInstantiator
                         IsNullOnly(rightDeclaration) &&
                         !IsNullOnly(leftDeclaration)
                     ? NullOnly(rightDeclaration, left.Term!)
-                    : Term(rightDeclaration);
+                    : Term(rightDeclaration, integerType);
             }
 
             return right.Failure != null ? right : null;

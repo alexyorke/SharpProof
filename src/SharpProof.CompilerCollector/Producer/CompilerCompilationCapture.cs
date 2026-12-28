@@ -120,8 +120,8 @@ internal static class CompilerCompilationCapture
             {
                 return false;
             }
-            content.Position = 0;
-            var buffer = System.Buffers.ArrayPool<byte>.Shared.Rent(81920);
+            var buffer = System.Buffers.ArrayPool<byte>.Shared.Rent(
+                Math.Min(Math.Max(_content.Length, 4096), 262144));
             try
             {
                 var offset = 0;
@@ -385,16 +385,52 @@ RepositoryParameterGuard.RequireInitialized(line.Equals(default(Microsoft.CodeAn
         references = ArgumentNullGuard.NotNull(
             references,
             nameof(references));
+        var list = references as IReadOnlyList<MetadataReference> ?? [.. references];
         var budget = new ReferenceCaptureBudget(limits);
-        var snapshots = ImmutableArray.CreateBuilder<CompilerReferenceSnapshot>();
-        foreach (var reference in references)
+        if (list.Count < 4)
         {
-            var captured = CaptureReference(
-                ArgumentNullGuard.NotNull(reference, nameof(reference)), budget, cancellationToken);
-            snapshots.Add(captured.Snapshot);
-            budget = captured.Budget;
+            var snapshots = ImmutableArray.CreateBuilder<CompilerReferenceSnapshot>(list.Count);
+            for (var index = 0; index < list.Count; index++)
+            {
+                var captured = CaptureReference(
+                    ArgumentNullGuard.NotNull(list[index], nameof(references)), budget, cancellationToken);
+                snapshots.Add(captured.Snapshot);
+                budget = captured.Budget;
+            }
+            return snapshots.MoveToImmutable();
         }
-        return snapshots.ToImmutable();
+        var results = new CompilerReferenceSnapshot?[list.Count];
+        var errors = new System.Runtime.ExceptionServices.ExceptionDispatchInfo?[list.Count];
+        Parallel.For(0, list.Count, new ParallelOptions
+        {
+            CancellationToken = cancellationToken,
+            MaxDegreeOfParallelism = Math.Min(list.Count, Math.Min(8, Math.Max(1, Environment.ProcessorCount)))
+        }, index =>
+        {
+            try
+            {
+                results[index] = CaptureReference(
+                    ArgumentNullGuard.NotNull(list[index], nameof(references)),
+                    new ReferenceCaptureBudget(limits),
+                    cancellationToken).Snapshot;
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                errors[index] = System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(exception);
+            }
+        });
+        var ordered = ImmutableArray.CreateBuilder<CompilerReferenceSnapshot>(list.Count);
+        for (var index = 0; index < list.Count; index++)
+        {
+            errors[index]?.Throw();
+            var snapshot = results[index]!;
+            foreach (var module in snapshot.Modules)
+            {
+                budget = budget.Consume(module.SizeBytes);
+            }
+            ordered.Add(snapshot);
+        }
+        return ordered.MoveToImmutable();
     }
 
     private static (CompilerReferenceSnapshot Snapshot, ReferenceCaptureBudget Budget) CaptureReference(
@@ -453,7 +489,9 @@ RepositoryParameterGuard.RequireInitialized(line.Equals(default(Microsoft.CodeAn
                 modulePath,
                 FileMode.Open,
                 FileAccess.Read,
-                FileShare.Read);
+                FileShare.Read,
+                bufferSize: 1,
+                FileOptions.SequentialScan);
             var sizeBytes = stream.Length;
             budget = budget.Consume(sizeBytes);
             var slot = CapturedModuleFiles.GetValue(

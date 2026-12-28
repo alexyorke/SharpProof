@@ -78,7 +78,7 @@ internal static class NativeCallPreconditionClaims
                 WorkerEffectEvidenceCertainty.Unspecified, projectAssumptions: false);
             return proven with
             {
-                ProofCore = [.. check.Core.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)],
+                ProofCore = [.. check.Core.Distinct(StringComparer.Ordinal).OrderBy(static item => item, StringComparer.Ordinal)],
                 Assumptions = CallableClaimResultAssembler.MarkAssumptionsUsed(target, NativeEffectClaims.UsedAssumptions(target, check))
             };
         }

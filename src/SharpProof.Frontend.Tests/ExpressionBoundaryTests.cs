@@ -10,14 +10,14 @@ namespace SharpProof.Frontend.Test;
 public sealed class ExpressionBoundaryTests
 {
     // An operand that does not lower leaves the expression around it unlowered.
-    [TestCase("char Target(int x) => ((string)(object)(int)(double)x)[0];")]
-    [TestCase("char Target(string s, int x) => s[(int)(double)x];")]
+    [TestCase("char Target(int x) => ((string)(object)(int)(double?)x)[0];")]
+    [TestCase("char Target(string s, int x) => s[(int)(double?)x];")]
     [TestCase("bool Target(object o) => Is<int>(o); static bool Is<T>(object o) => (T)o is null;")]
-    [TestCase("async System.Threading.Tasks.Task<int> Target(int x) => await System.Threading.Tasks.Task.FromResult((int)(double)x);")]
-    [TestCase("async System.Threading.Tasks.Task<int> Target(int x) { await System.Threading.Tasks.Task.Delay((int)(double)x); return 1; }")]
+    [TestCase("async System.Threading.Tasks.Task<int> Target(int x) => await System.Threading.Tasks.Task.FromResult((int)(double?)x);")]
+    [TestCase("async System.Threading.Tasks.Task<int> Target(int x) { await System.Threading.Tasks.Task.Delay((int)(double?)x); return 1; }")]
     [TestCase("string Target(object o) => $\"a{o}\";")]
     [TestCase("int Target() { try { int[][] rows = null; return rows == null ? 0 : 1; } catch { return 2; } }")]
-    [TestCase("int[] Target(int x) => new[] { x, (int)(double)x };")]
+    [TestCase("int[] Target(int x) => new[] { x, (int)(double?)x };")]
     public void TheExpressionIsNotExact(string members)
     {
         System.ArgumentNullException.ThrowIfNull(members);
@@ -28,8 +28,8 @@ public sealed class ExpressionBoundaryTests
 
     // Awaits outside claim lowering, and of a task it cannot see complete, never make a program unusable.
     [TestCase("async System.Threading.Tasks.Task<int> Target(int x) => await System.Threading.Tasks.Task.FromResult(x);")]
-    [TestCase("async System.Threading.Tasks.Task<int> Target(int x) => await System.Threading.Tasks.Task.FromResult((int)(double)x);")]
-    [TestCase("async System.Threading.Tasks.Task<int> Target(int x) { await System.Threading.Tasks.Task.Delay((int)(double)x); return 1; }")]
+    [TestCase("async System.Threading.Tasks.Task<int> Target(int x) => await System.Threading.Tasks.Task.FromResult((int)(double?)x);")]
+    [TestCase("async System.Threading.Tasks.Task<int> Target(int x) { await System.Threading.Tasks.Task.Delay((int)(double?)x); return 1; }")]
     public void AnAwaitLowersInEveryMode(string members)
     {
         System.ArgumentNullException.ThrowIfNull(members);

@@ -15,7 +15,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
     private TotalBodyValue? AnonymousObject(IAnonymousObjectCreationOperation creation, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        if (!AllowOpaqueCalls || !AdmitExtension(CalleeExtension.AnonymousObject) || creation.Type is not INamedTypeSymbol { IsAnonymousType: true, TypeKind: TypeKind.Class } type ||
+        if (!AllowOpaqueCalls || creation.Type is not INamedTypeSymbol { IsAnonymousType: true, TypeKind: TypeKind.Class } type ||
             type.InstanceConstructors.Length != 1)
         { return null; }
         // The control-flow graph captures each value that is not a constant, a local or a parameter, so the

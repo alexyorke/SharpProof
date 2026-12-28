@@ -37,7 +37,13 @@ public sealed class GenericTestedTypeBoundaryAuditTests
         {
             foreach (var observation in observations)
             {
-                if (observation.Boundary != "nullable-as-T")
+                // U may be an interface that a T implementing
+                // IDynamicInterfaceCastable answers for by running its code.
+                if (observation.Boundary == "reference-T")
+                {
+                    Assert.That(observation.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), observation.Boundary);
+                }
+                else if (observation.Boundary != "nullable-as-T")
                 {
                     Assert.That(observation.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven),
                         observation.Boundary + ": preserve native support.");
@@ -131,7 +137,7 @@ public sealed class GenericTestedTypeBoundaryAuditTests
         artifact = project.Artifact;
         using var worker = SharpProofWorker.Create(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
-        var preserveProof = boundary != "nullable-as-T";
+        var preserveProof = boundary is not ("nullable-as-T" or "reference-T");
         await Save(evidenceDirectory, boundary + "-native.json", new
         {
             Boundary = boundary,
@@ -147,7 +153,7 @@ public sealed class GenericTestedTypeBoundaryAuditTests
                 Reason = claim.Reason.ToString()
             }).ToImmutableArray(),
             Cases = cases,
-            NativeExpectation = preserveProof ? "Proven preservation control" : "Exploratory nullable outcome; no fixed outcome",
+            NativeExpectation = preserveProof ? "Proven preservation control" : "No preserved proof",
             SubjectBytes = "Exploratory actual counts, with no zero or positive allocation prerequisite",
             FrozenRule = "Observed allocation > 0 implies ZeroAllocations cannot be Proven.",
             ObservedPositiveAllocation = cases.Any(observed => observed.Target.AllocatedBytes > 0)

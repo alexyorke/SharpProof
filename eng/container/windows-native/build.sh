@@ -44,17 +44,25 @@ export SOURCE_DATE_EPOCH=1683907200
 export TZ=UTC
 export LC_ALL=C
 
-for rid in ${TARGET_RIDS:-win-x64 win-arm64}; do
+for rid in ${TARGET_RIDS:-win-x64 win-arm64 win-x86}; do
   case "$rid" in
     win-x64)
       triple=x86_64-w64-mingw32
       processor=x86_64
+      builtins_arch=x86_64
       machine=0x8664
       ;;
     win-arm64)
       triple=aarch64-w64-mingw32
       processor=aarch64
+      builtins_arch=aarch64
       machine=0xaa64
+      ;;
+    win-x86)
+      triple=i686-w64-mingw32
+      processor=i686
+      builtins_arch=i386
+      machine=0x014c
       ;;
     *)
       echo "Unsupported experiment RID: $rid" >&2
@@ -134,7 +142,7 @@ for rid in ${TARGET_RIDS:-win-x64 win-arm64}; do
     exit 1
   fi
   cp "$build/libz3.map" "$output/link.map"
-  sha256sum "$compiler/$triple/lib/"*.a "$compiler/lib/clang/23/lib/windows/libclang_rt.builtins-$processor.a" > "$output/static-library-inputs.sha256"
+  sha256sum "$compiler/$triple/lib/"*.a "$compiler/lib/clang/23/lib/windows/libclang_rt.builtins-$builtins_arch.a" > "$output/static-library-inputs.sha256"
   "$compiler/bin/llvm-readobj" --file-headers --coff-imports --coff-exports \
     "$output/libz3.dll" > "$output/llvm-readobj.txt"
   python3 "$root/inspect-pe.py" "$output" "$rid" "$machine" \

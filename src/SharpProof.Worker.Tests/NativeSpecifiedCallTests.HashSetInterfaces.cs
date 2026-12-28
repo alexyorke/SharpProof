@@ -6,6 +6,14 @@ namespace SharpProof.Worker.Test;
 internal sealed partial class NativeSpecifiedCallTests
 {
     [Test]
+    public async Task ConditionalRefAssignmentReplacesTheFreshCollection()
+    {
+        await CheckInterfaceArrayContract("bool choose, System.Collections.Generic.ICollection<int> incoming",
+            "Contract.Ensures(Contract.Result<int>() == 0); System.Collections.Generic.ICollection<int> data = new System.Collections.Generic.HashSet<int>(); " +
+            "(choose ? ref data : ref data) = incoming; return data.Count - data.Count;", WorkerClaimOutcome.Unknown);
+    }
+
+    [Test]
     public async Task HashSetCollectionInterfaceSharesStateWithConcreteAliases()
     {
         const string body = "var data = new System.Collections.Generic.HashSet<int>(); System.Collections.Generic.ICollection<int> alias = data; " +
@@ -58,6 +66,17 @@ internal sealed partial class NativeSpecifiedCallTests
             "choose ? new System.Collections.Generic.HashSet<int>() : new System.Collections.Generic.HashSet<int>(1); data.Add(17); data.Add(17); return data.Count;", WorkerClaimOutcome.Proven);
         await CheckInterfaceArrayContract("bool choose", "Contract.Ensures(Contract.Result<int>() == 1); System.Collections.Generic.ICollection<int> data = " +
             "choose ? new System.Collections.Generic.HashSet<int>() : new System.Collections.Generic.List<int>(); data.Add(17); data.Add(17); return data.Count;", WorkerClaimOutcome.Unknown);
+    }
+
+    [Test]
+    public async Task HashSetCollectionInterfaceTracksCoalescingAssignmentFallbacks()
+    {
+        const string body = "Contract.Ensures(Contract.Result<int>() == 0); " +
+            "System.Collections.Generic.ICollection<int> data = choose ? new System.Collections.Generic.HashSet<int>() : null; ";
+        // An arbitrary ICollection<int> can return a different Count on each read.
+        await CheckInterfaceArrayContract("bool choose, System.Collections.Generic.ICollection<int> incoming",
+            body + "data ??= incoming; return data.Count - data.Count;", WorkerClaimOutcome.Unknown);
+        await CheckInterfaceArrayContract("bool choose", body + "data ??= new System.Collections.Generic.HashSet<int>(); return data.Count;", WorkerClaimOutcome.Proven);
     }
 
     [Test]

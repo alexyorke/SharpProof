@@ -1,0 +1,273 @@
+{
+  "version": 1,
+  "dependencies": {
+    ".NETFramework,Version=v4.8": {
+      "AWSSDK.EBS": {
+        "type": "Direct",
+        "requested": "[3.7.100.9, )",
+        "resolved": "3.7.100.9",
+        "contentHash": "2YUerT67wVOTVtVklpy12/qKkLmlWuHPYtuVTTxE5pMNFO7Pt+agJtg1FtByK7uDK50xivWbayWnNbM9I9H2KQ==",
+        "dependencies": {
+          "AWSSDK.Core": "[3.7.100.9, 4.0.0)"
+        }
+      },
+      "AWSSDK.SecurityToken": {
+        "type": "Direct",
+        "requested": "[3.7.100.4, )",
+        "resolved": "3.7.100.4",
+        "contentHash": "NQy3cXtLpCykagCtu7x+8NULhnnxEvJh4NsMp7qw2b+cSZRZwUBwbGWy8GBQqRC9i+DLBCaTCxMC2JL9zyfVpQ==",
+        "dependencies": {
+          "AWSSDK.Core": "[3.7.100.4, 4.0.0)"
+        }
+      },
+      "DiscUtils.Containers": {
+        "type": "Direct",
+        "requested": "[0.16.13, )",
+        "resolved": "0.16.13",
+        "contentHash": "IkbXAlfGwifQLNvSwmB64ZOljil/+u899zhjZdEAS2t+X0VlBj06cYotzKivlP2g58dF05nUO/fLiQ6t0mW+Eg==",
+        "dependencies": {
+          "DiscUtils.Core": "0.16.13",
+          "DiscUtils.Dmg": "0.16.13",
+          "DiscUtils.Iso9660": "0.16.13",
+          "DiscUtils.OpticalDiscSharing": "0.16.13",
+          "DiscUtils.Vhd": "0.16.13",
+          "DiscUtils.Vhdx": "0.16.13",
+          "DiscUtils.Vmdk": "0.16.13",
+          "DiscUtils.Wim": "0.16.13",
+          "DiscUtils.Xva": "0.16.13"
+        }
+      },
+      "DiscUtils.FileSystems": {
+        "type": "Direct",
+        "requested": "[0.16.13, )",
+        "resolved": "0.16.13",
+        "contentHash": "PYS87QOgA+OrOU04haavjwPVnQay7lgW0ntdrMPKQKVv2D5O69i88A5C6AZEH78oedPU9F6bjKqvSMYDt0vmaA==",
+        "dependencies": {
+          "DiscUtils.Core": "0.16.13",
+          "DiscUtils.Ext": "0.16.13",
+          "DiscUtils.Fat": "0.16.13",
+          "DiscUtils.HfsPlus": "0.16.13",
+          "DiscUtils.Ntfs": "0.16.13",
+          "DiscUtils.OpticalDisk": "0.16.13",
+          "DiscUtils.SquashFs": "0.16.13",
+          "DiscUtils.Xfs": "0.16.13"
+        }
+      },
+      "DiscUtils.Lvm": {
+        "type": "Direct",
+        "requested": "[0.16.13, )",
+        "resolved": "0.16.13",
+        "contentHash": "uoXwmszdWjTF/r5wB6pI4jIka3uHUKZcxL6jzD5GqlIVUrOGwMVs5rfC8RIB3KHSVMuAbispJ86+jHbztDIJ9A==",
+        "dependencies": {
+          "DiscUtils.Core": "0.16.13"
+        }
+      },
+      "dnMerge": {
+        "type": "Direct",
+        "requested": "[0.5.15, )",
+        "resolved": "0.5.15",
+        "contentHash": "4DqfGKMUY37x8RQS1aMEuEWI+P7T5AVgq740PWZnsgJykl+5ozHxFHj0NuOcTkb2YSie3Hc1YTWWJxS9hCGCEQ=="
+      },
+      "Microsoft.NETFramework.ReferenceAssemblies": {
+        "type": "Direct",
+        "requested": "[1.0.3, )",
+        "resolved": "1.0.3",
+        "contentHash": "vUc9Npcs14QsyOD01tnv/m8sQUnGTGOw1BCmKcv77LBJY7OxhJ+zJF7UD/sCL3lYNFuqmQEVlkfS4Quif6FyYg==",
+        "dependencies": {
+          "Microsoft.NETFramework.ReferenceAssemblies.net48": "1.0.3"
+        }
+      },
+      "Terminal.Gui": {
+        "type": "Direct",
+        "requested": "[1.8.2, )",
+        "resolved": "1.8.2",
+        "contentHash": "/xdSVuf/BSfsu5ODQZAw5e92GCJWika4P8Wb261ENxJWFgDC3XzpS+HLgJgvH3mdiMTLoC0r7yvLoFUmYM7zpQ==",
+        "dependencies": {
+          "NStack.Core": "1.0.3"
+        }
+      },
+      "AWSSDK.Core": {
+        "type": "Transitive",
+        "resolved": "3.7.100.9",
+        "contentHash": "DvK2DSf8hX3/dTMf2pYrke8X7TxEjxUfC9+uNcEGpYcMfxRj3iO4kQ5jRZ08bzZEH18lGuM8UmbYyzZHwJU+gw=="
+      },
+      "DiscUtils.Core": {
+        "type": "Transitive",
+        "resolved": "0.16.13",
+        "contentHash": "TU/Ns5RMa3060K7AsSDqG94/H7eaWaz1XoYuCUur40Mg+t0/ubtKqxCffkoiB1e/cFMGvHL0evFoY6uDL9Ocmw==",
+        "dependencies": {
+          "DiscUtils.Streams": "0.16.13"
+        }
+      },
+      "DiscUtils.Dmg": {
+        "type": "Transitive",
+        "resolved": "0.16.13",
+        "contentHash": "cyHlDi93px+RQJ0D2rIZ6hckQJbWcmB/Q7g5QcvLsccmonS0uPZuOasQwzPzHldL1L5d82c1+PEA9zFnhy0Kig==",
+        "dependencies": {
+          "DiscUtils.Core": "0.16.13",
+          "lzfse-net": "1.0.15"
+        }
+      },
+      "DiscUtils.Ext": {
+        "type": "Transitive",
+        "resolved": "0.16.13",
+        "contentHash": "eRomHwL21AAtHY9rA1beaN7+dVj9ZKwvGlEk2m0syxok4obLESVJyz5OYwbxxuCNyKmdSMpLOqKIV5ZNxFK7yQ==",
+        "dependencies": {
+          "DiscUtils.Core": "0.16.13"
+        }
+      },
+      "DiscUtils.Fat": {
+        "type": "Transitive",
+        "resolved": "0.16.13",
+        "contentHash": "Ch29amFF0dMBwHuq4Tuu1ycXzRpNY+8K8BMvGyMjJyrYQaNh0y99MNYEDQJK7lG9f8ih+PEWljLyp5AjR/SDlw==",
+        "dependencies": {
+          "DiscUtils.Core": "0.16.13"
+        }
+      },
+      "DiscUtils.HfsPlus": {
+        "type": "Transitive",
+        "resolved": "0.16.13",
+        "contentHash": "sJ2NLMEx1pY/KzSXOrFnxSlEbU2WTkR1bIl1YdGgGsNWH7UKXTlfFOqSViswHWs2P8qKGA9cvRfjLeqdEewJ6A==",
+        "dependencies": {
+          "DiscUtils.Core": "0.16.13"
+        }
+      },
+      "DiscUtils.Iso9660": {
+        "type": "Transitive",
+        "resolved": "0.16.13",
+        "contentHash": "hT0DbN+sIqg5Bu3/sCQUuKLwIrceF9BZvn7AeRe+f2iY0p4mgN9xEmXpFWQshnBBxN9r75364agBHDeb5owiUA==",
+        "dependencies": {
+          "DiscUtils.Core": "0.16.13"
+        }
+      },
+      "DiscUtils.Net": {
+        "type": "Transitive",
+        "resolved": "0.16.13",
+        "contentHash": "qARg5OFZ9F2s1ul9yZWkS6B8Lx28IXOgDaEhSKxT2jSr2euBMt1ypSzOaB76Bbvt+/6vomE0yLZdWeUcxjvpsg==",
+        "dependencies": {
+          "DiscUtils.Core": "0.16.13"
+        }
+      },
+      "DiscUtils.Ntfs": {
+        "type": "Transitive",
+        "resolved": "0.16.13",
+        "contentHash": "K7e2KJ7TjDI566SXBnLBfmRPWDqMjb/0T6UMdY+BzyWfiQJVpBQ0BMO89kuvknbz17zTSi1TDLiT9GOOJEpUCg==",
+        "dependencies": {
+          "DiscUtils.Core": "0.16.13"
+        }
+      },
+      "DiscUtils.OpticalDiscSharing": {
+        "type": "Transitive",
+        "resolved": "0.16.13",
+        "contentHash": "+hz1hTa3pIpfI40P0YxZFx+3UNedliPtpfh9naFL7LHZBmCwSk5zLj8e9lHazpKYdXdUzfZrG8ddhX+Yh7WWdQ==",
+        "dependencies": {
+          "DiscUtils.Core": "0.16.13",
+          "DiscUtils.Net": "0.16.13"
+        }
+      },
+      "DiscUtils.OpticalDisk": {
+        "type": "Transitive",
+        "resolved": "0.16.13",
+        "contentHash": "y2gth1XBxdlEeZxBq8+BwgjmpuBGzHGKJDTXC93Z5lcXAEkgvtrytrJetNTxxLuOF1SsSAhJhiR4zeCl8vWk2A==",
+        "dependencies": {
+          "DiscUtils.Core": "0.16.13",
+          "DiscUtils.Iso9660": "0.16.13",
+          "DiscUtils.Udf": "0.16.13"
+        }
+      },
+      "DiscUtils.SquashFs": {
+        "type": "Transitive",
+        "resolved": "0.16.13",
+        "contentHash": "1ce0l4RSVlzY/YvVkLy9bF3A2Pil2B+qxXG1gjeWINCsgPgNAMRxnzv1pUR5pLZws4+u3cbEY3v9ubSf9jpopA==",
+        "dependencies": {
+          "DiscUtils.Core": "0.16.13"
+        }
+      },
+      "DiscUtils.Streams": {
+        "type": "Transitive",
+        "resolved": "0.16.13",
+        "contentHash": "BSrywAX2mmvt6j00u6VQYQLtxc6jDniK2aP4p0q20bbTGXImtW4N26eUZYKfkW9aj6XLaqISFgtWfssKURixeA=="
+      },
+      "DiscUtils.Udf": {
+        "type": "Transitive",
+        "resolved": "0.16.13",
+        "contentHash": "wl8amQNP3N5VFB4wlLh76OXD2vGpFKuYb/RqqcwTPdE406mvQsLuxxPJB5E4orkjNDrpglLvi94WVr8FfWY2Uw==",
+        "dependencies": {
+          "DiscUtils.Core": "0.16.13",
+          "DiscUtils.Iso9660": "0.16.13"
+        }
+      },
+      "DiscUtils.Vhd": {
+        "type": "Transitive",
+        "resolved": "0.16.13",
+        "contentHash": "n1UIJU/9rYbkDTDGn6jQ23iKk9gGURoCzAKcQjVa3WZxWDqfhohgNh6BUc1B3gQN1WdP+vc6iCWfLrRCEODTGQ==",
+        "dependencies": {
+          "DiscUtils.Core": "0.16.13"
+        }
+      },
+      "DiscUtils.Vhdx": {
+        "type": "Transitive",
+        "resolved": "0.16.13",
+        "contentHash": "1i6FPceCsnHknc0nPT6uWWZQ2hfVOyhsft0gywWUMLBqZdHTct8+5fH0YfjPxGC89eaO2oeiUE0r4jsTjDZxGw==",
+        "dependencies": {
+          "DiscUtils.Core": "0.16.13"
+        }
+      },
+      "DiscUtils.Vmdk": {
+        "type": "Transitive",
+        "resolved": "0.16.13",
+        "contentHash": "61iTWbOLf4ZPX18u8q/anMorTYyXUFHLGo+ceGG5SC1s7mWdxy/rWIJwHn3UCeMBfKY5tf5Tjv0wkCA/zwqJ+A==",
+        "dependencies": {
+          "DiscUtils.Core": "0.16.13"
+        }
+      },
+      "DiscUtils.Wim": {
+        "type": "Transitive",
+        "resolved": "0.16.13",
+        "contentHash": "pdqlu6K1nDEWNzTZxwO28PdQymD7rEibg9WmIADJdoWg2PnlUoHMr724l/QuRFDXUafgYrsjGk1Ua5gDOm9Dzw==",
+        "dependencies": {
+          "DiscUtils.Core": "0.16.13"
+        }
+      },
+      "DiscUtils.Xfs": {
+        "type": "Transitive",
+        "resolved": "0.16.13",
+        "contentHash": "hxjV4uiqS7E4SJ4hld7IPaCClyOxuoVsOA7SB1GNl0D5g5fg9yO4hGbTWHdH5yY//ZddAhgDiSZVoKR2r5l6qQ==",
+        "dependencies": {
+          "DiscUtils.Core": "0.16.13"
+        }
+      },
+      "DiscUtils.Xva": {
+        "type": "Transitive",
+        "resolved": "0.16.13",
+        "contentHash": "JYchemPAWPzsq+JYgOeCqAmKtJEFJpK6FiEPRhWsIizY7HIM7g58xNE73KHgVfxbGsJMx2ZUtfn2o8OPc0EjIQ==",
+        "dependencies": {
+          "DiscUtils.Core": "0.16.13"
+        }
+      },
+      "lzfse-net": {
+        "type": "Transitive",
+        "resolved": "1.0.15",
+        "contentHash": "O5AhPNxnNhI9Ena8b+VJ1hhgNac8rRmd1rnYopSEWHetU/1Z5xOFPuWT4nxpy2u5Qk7evS5kFj1dRDhcArBtpg=="
+      },
+      "Microsoft.NETFramework.ReferenceAssemblies.net48": {
+        "type": "Transitive",
+        "resolved": "1.0.3",
+        "contentHash": "zMk4D+9zyiEWByyQ7oPImPN/Jhpj166Ky0Nlla4eXlNL8hI/BtSJsgR8Inldd4NNpIAH3oh8yym0W2DrhXdSLQ=="
+      },
+      "NStack.Core": {
+        "type": "Transitive",
+        "resolved": "1.0.3",
+        "contentHash": "CvduI58J+1dXFbPfPrBBhhfCexllRfZCTNRU4Ml+ZgYjJBPsh+8FlfKhj7XRDy2Pqn0pybofJIPu46gW30rqdA==",
+        "dependencies": {
+          "System.ValueTuple": "4.5.0"
+        }
+      },
+      "System.ValueTuple": {
+        "type": "Transitive",
+        "resolved": "4.5.0",
+        "contentHash": "okurQJO6NRE/apDIP23ajJ0hpiNmJ+f0BwOlB/cSqTLQlw5upkf+5+96+iG2Jw40G1fCVCyPz/FhIABUjMR+RQ=="
+      }
+    }
+  }
+}

@@ -8,6 +8,20 @@ namespace SharpProof.Analyzer.Test;
 [TestFixture]
 public sealed class AdvisoryRequiresDiagnosticsTests
 {
+    [TestCase(false, 1)]
+    [TestCase(true, 0)]
+    public async Task InlinedOrdinaryCallSiteIsReportedOnce(bool suppressed, int expected)
+    {
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
+            "using SharpProof.Attributes; public static class Subject { " +
+            "static int Need(int x) { Contract.Requires(x > 0); return x; } " +
+            (suppressed ? "[SharpProofSuppress(\"reviewed\")]" : "") +
+            "static int Via(int x) { Contract.Requires(x > 0); return Need(0); } " +
+            "public static int A() => Via(1); public static int B() => Via(2); }",
+            "contracts", ["SP0027"]);
+        AnalyzerTestHost.AssertIds(diagnostics, "SP0027", expected);
+    }
+
     [TestCase(false)]
     [TestCase(true)]
     public async Task LocalFunctionSuppressionAppliesToDirectAndInlinedCallSites(bool invoked)
@@ -53,6 +67,8 @@ public sealed class AdvisoryRequiresDiagnosticsTests
     }
 
     [TestCase("return Need(0);", "Call to 'Need' violates precondition 'value > 0'")]
+    [TestCase("System.ArgumentException.ThrowIfNullOrWhiteSpace(\" \\t\"); return Need(0);", null)]
+    [TestCase("System.ArgumentException.ThrowIfNullOrWhiteSpace(\"x\"); return Need(0);", "Call to 'Need' violates precondition 'value > 0'")]
     [TestCase("var x = -3; return Need(x + 1);", "Call to 'Need' violates precondition 'value > 0'")]
     [TestCase("return Need(1);", null)]
     [TestCase("return Need(input);", null)]

@@ -41,10 +41,6 @@ internal sealed record AdvisoryEffectAnalysis(ImmutableArray<AdvisoryEffectSite>
 // claim.
 internal static class AdvisoryEffectSites
 {
-    private static readonly ImmutableArray<string> ReadPrefixes =
-        ["FieldReference@", "StaticFieldReference@", "PropertyReference@", "ArrayElementReference@", "Increment@", "Decrement@",
-            "CompoundAssignment@"];
-
     internal static AdvisoryEffectAnalysis Analyze(CSharpCompilation compilation, IMethodSymbol method,
         SyntaxNode declaration, CancellationToken cancellationToken)
     {
@@ -95,16 +91,16 @@ internal static class AdvisoryEffectSites
                     case IrCallInstruction { Receiver: null, Target: null } call:
                         sites.Add(new(AdvisoryEffectSiteKind.Call, location) { Effects = IrOpaqueCallSite.Effects(factory, call.Operation) });
                         break;
-                    case IrHavocInstruction { Origin: IrHavocOrigin.Approximation } havoc when ReadsState(factory, havoc.Operation):
+                    case IrHavocInstruction { Origin: IrHavocOrigin.Approximation } havoc when IrOperationSites.ReadsState(factory, havoc.Operation):
                         sites.Add(new(AdvisoryEffectSiteKind.Read, location)
-                        { Static = Describe(factory, havoc.Operation).StartsWith("StaticFieldReference@", StringComparison.Ordinal) });
+                        { Static = IrOperationSites.ReadsStaticField(factory, havoc.Operation) });
                         break;
                     case IrThrowInstruction thrown:
                         sites.Add(new(AdvisoryEffectSiteKind.Throw, location)
                         {
                             Exception = thrown.ExceptionKind,
                             Escapes = escapes.Contains(thrown.Target),
-                            ThrownTypes = ThrownTypes(factory, thrown.Operation)
+                            ThrownTypes = IrOperationSites.ThrownTypes(factory, thrown.Operation)
                         });
                         break;
                 }
@@ -116,44 +112,57 @@ internal static class AdvisoryEffectSites
     private static AdvisoryEffectAnalysis Gap(string reason)
     { return new([], reason); }
 
-    private static ImmutableHashSet<IrBlockId> Reachable(IrProgram program, IEnumerable<IrBlockId> roots)
+    private static HashSet<IrBlockId> Reachable(IrProgram program, IEnumerable<IrBlockId> roots)
     {
-        var reachable = ImmutableHashSet.CreateBuilder<IrBlockId>();
-        var pending = ImmutableStack<IrBlockId>.Empty;
+        var reachable = new HashSet<IrBlockId>();
+        var pending = new Stack<IrBlockId>();
         foreach (var root in roots)
-        { pending = pending.Push(root); }
-        while (!pending.IsEmpty)
+        { pending.Push(root); }
+        while (pending.Count != 0)
         {
-            var current = pending.Peek();
-            pending = pending.Pop();
+            var current = pending.Pop();
             if (!reachable.Add(current))
             { continue; }
             foreach (var successor in Successors(program.GetBlock(current)))
-            { pending = pending.Push(successor); }
+            { pending.Push(successor); }
         }
-        return reachable.ToImmutable();
+        return reachable;
     }
 
-    private static ImmutableHashSet<IrBlockId> Escaping(IrProgram program)
+    private static HashSet<IrBlockId> Escaping(IrProgram program)
     {
-        var predecessors = program.Blocks.SelectMany(block => Successors(block).Select(successor => successor.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(successor)) : ((successor, block.Id))))
-            .ToLookup(edge => edge.successor, edge => edge.Id);
-        var escaping = ImmutableHashSet.CreateBuilder<IrBlockId>();
-        var roots = program.Blocks
-            .Where(block => block.Instructions.LastOrDefault() is IrExceptionalExitInstruction).Select(block => block.Id);
-        var pending = ImmutableStack<IrBlockId>.Empty;
-        foreach (var root in roots)
-        { pending = pending.Push(root); }
-        while (!pending.IsEmpty)
+        // A new throw replaces the pending exception. Its own target is
+        // checked independently, including when the handler rethrows.
+        var predecessors = new Dictionary<IrBlockId, List<IrBlockId>>();
+        var pending = new Stack<IrBlockId>();
+        foreach (var block in program.Blocks)
         {
-            var current = pending.Peek();
-            pending = pending.Pop();
+            var terminator = block.Instructions.LastOrDefault();
+            if (terminator is IrExceptionalExitInstruction)
+            { pending.Push(block.Id); }
+            if (terminator is IrThrowInstruction)
+            { continue; }
+            foreach (var successor in Successors(block))
+            {
+                var target = successor.IsDefault ? throw new ArgumentOutOfRangeException(nameof(program)) : successor;
+                if (!predecessors.TryGetValue(target, out var list))
+                { predecessors.Add(target, list = []); }
+                list.Add(block.Id);
+            }
+        }
+        var escaping = new HashSet<IrBlockId>();
+        while (pending.Count != 0)
+        {
+            var current = pending.Pop();
             if (!escaping.Add(current))
             { continue; }
-            foreach (var predecessor in predecessors[current])
-            { pending = pending.Push(predecessor); }
+            if (predecessors.TryGetValue(current, out var list))
+            {
+                foreach (var predecessor in list)
+                { pending.Push(predecessor); }
+            }
         }
-        return escaping.ToImmutable();
+        return escaping;
     }
 
     private static IEnumerable<IrBlockId> Successors(IrBasicBlock block)
@@ -166,29 +175,4 @@ internal static class AdvisoryEffectSites
             _ => []
         };
     }
-
-    // Field and element reads, including the read inside an increment or a
-    // compound assignment, are approximations at these sites.
-    private static bool ReadsState(IrFactory factory, OperationId site)
-    {
-        RepositoryParameterGuard.ThrowIfInvalid(site.IsDefault, nameof(site));
-        var description = Describe(factory, site);
-        return ReadPrefixes.Any(prefix => description.StartsWith(prefix, StringComparison.Ordinal));
-    }
-
-    private static ImmutableArray<string> ThrownTypes(IrFactory factory, OperationId site)
-    {
-        RepositoryParameterGuard.ThrowIfInvalid(site.IsDefault, nameof(site));
-        var description = Describe(factory, site);
-        const string Prefix = "explicit-throw:";
-        if (!description.StartsWith(Prefix, StringComparison.Ordinal))
-        { return []; }
-        description = description.Substring(Prefix.Length);
-        if (description.StartsWith("exact:", StringComparison.Ordinal))
-        { description = description.Substring("exact:".Length); }
-        return [.. description.Split(';').Where(name => name.Length != 0)];
-    }
-
-    private static string Describe(IrFactory factory, OperationId site)
-    { RepositoryParameterGuard.ThrowIfInvalid(site.IsDefault, nameof(site)); return factory.GetOperationInfo(site).Description is { } id ? factory.GetString(id) : ""; }
 }

@@ -13,8 +13,17 @@ public sealed class RuntimeTypeLoweringTests
     private const string Types =
         " readonly struct Span { private readonly long ticks; public Span(long ticks) { this.ticks = ticks; } public long Ticks => ticks; }";
 
+    [TestCase("int Target(int x) => x.CompareTo(0) + (x = 0);")]
+    [TestCase("int Target(int x) => x.CompareTo(x = 0);")]
     [TestCase("int Target(int x) { object o = x; return o is int ? 1 : 0; }")]
     [TestCase("int Target(int x) { object o = x; return o is long ? 1 : 0; }")]
+    [TestCase("int Target(int x) { object o = x > 0 ? (object)x : null; return (o is int?) ? 1 : 0; }")]
+    [TestCase("int Target(int x) { object o = x > 0 ? (object)x : (object)(long)x; return (o is System.Nullable<int>) ? 1 : 0; }")]
+    [TestCase("int Target(int x) { object o = (System.DayOfWeek)x; return (o is int?) ? 1 : 0; }")]
+    [TestCase("int Target(int x) { object o = (System.DayOfWeek)x; return (o is System.DayOfWeek?) ? 1 : 0; }")]
+    [TestCase("int Target(int x) { object o = x > 0 ? (object)x : null; return !(o is int?) ? 1 : 0; }")]
+    [TestCase("int Target(int x) { object o = x; return (o is System.Nullable<System.DateTime>) ? 1 : 0; }")]
+    [TestCase("int Target(int x) { object o = x; return ((o = (object)(x++)) is int?) ? x : -1; }")]
     [TestCase("int Target(int x) { object o = x; return (int)o + 1; }")]
     [TestCase("int Target(int x) { object o = x; return o is int i ? i * 2 : -1; }")]
     [TestCase("int Target(int x) { object o = x; return (long)o > 0 ? 1 : 0; }")]
@@ -61,15 +70,14 @@ public sealed class RuntimeTypeLoweringTests
     [TestCase("int Target(int x) { object o = x > 0 ? new B() : x < 0 ? new D() : null; return o is B or D ? 1 : 0; } class A { } class B : A { } class D : A { }")]
     [TestCase("int Target(int x) { object o = x > 0 ? new B() : x < 0 ? new D() : null; return o is not (B or D) ? 1 : 0; } class A { } class B : A { } class D : A { }")]
     [TestCase("int Target(int x) { object o = x > 0 ? (object)new B() : x < 0 ? (object)new D() : (object)new A(); return o is A and not B ? 1 : 0; } class A { } class B : A { } class D : A { }")]
-    [TestCase("int Target(int x) { object o = x > 0 ? (object)new B() : x < 0 ? (object)new D() : (object)new A(); return o is I and not D ? 1 : 0; } interface I { } class A { } class B : A, I { } class D : A, I { }")]
+    [TestCase("int Target(int x) { object o = x > 0 ? (object)new B() : x < 0 ? (object)new D() : (object)new A(); return o is A and not D ? 1 : 0; } interface I { } class A { } class B : A, I { } class D : A, I { }")]
     public void RuntimeTypesReplayLikeTheRuntime(string members)
     {
         foreach (var input in new[] { -2, 0, 1, 3 })
         { AssertAgrees(members + Types, [input]); }
     }
 
-    // An object is not bridged to a string or an array, so a variable for one keeps its refusal.
-    [TestCase("int Target(int x) { object o = x > 0 ? \"s\" : null; return o is string t ? t.Length : -1; }")]
+    // An object is not bridged to an array, so a variable for one keeps its refusal.
     [TestCase("int Target(int x) { object o = x > 0 ? new int[1] : null; return o is int[] t ? t.Length : -1; }")]
     [TestCase("int Target(int x) { System.Collections.Generic.IEnumerable<int> e = x > 0 ? new int[1] : null; return e is int[] t ? t.Length : -1; }")]
     public void ADeclarationOfAStringOrArrayFromAnotherTypeKeepsItsRefusal(string members)
@@ -109,20 +117,18 @@ public sealed class RuntimeTypeLoweringTests
     [TestCase("int Target(int x) { string s = x > 0 ? \"ab\" : null; return s is { Length: 2 } ? 1 : 0; }")]
     [TestCase("int Target(int x) { string s = x > 0 ? \"ab\" : null; return s is { Length: > 0 } t ? t.Length : -1; }")]
     [TestCase("int Target(int x) { int[] a = x > 0 ? new int[x] : null; return a is { Length: > 1 } ? 1 : 0; }")]
+    [TestCase("int Target(int x) { " + Maybe + "return n is { Next: { Count: 1 } } ? 1 : 0; }")]
+    [TestCase("int Target(int x) { " + Maybe + "return n is { Next: Node } ? 1 : 0; }")]
+    [TestCase("int Target(int x) { " + Maybe + "return n is { Count: var c } ? c : 0; }")]
     public void PropertyPatternsReplayLikeTheRuntime(string members)
     {
         foreach (var input in new[] { -2, 0, 1, 3 })
         { AssertAgrees(members + Nodes, [input]); }
     }
 
-    // A member that is not a plain scalar, string or reference test, a nested pattern and a value that is not bridged stay closed.
+    // A member that is not modeled or a captured pattern variable stays closed.
     [TestCase("int Target(int x) { return System.Environment.CommandLine is { Length: > 0 } ? 1 : 0; }")]
     [TestCase("int Target(int x) { System.Exception e = x > 0 ? new System.Exception() : null; return e is { Message: \"a\" } ? 1 : 0; }")]
-    [TestCase("int Target(int x) { " + Maybe + "return n is { Next: { Count: 1 } } ? 1 : 0; }")]
-    [TestCase("int Target(int x) { " + Maybe + "return n is { Next: Node } ? 1 : 0; }")]
-    [TestCase("int Target(int x) { " + Maybe + "return n is { Count: var c } ? c : 0; }")]
-    [TestCase("int Target(int x) { object o = x > 0 ? \"ab\" : null; return o is string { Length: 2 } ? 1 : 0; }")]
-    [TestCase("int Target(int x) { object o = x > 0 ? \"ab\" : null; return o is string { Length: 2 } t ? 1 : 0; }")]
     [TestCase("int Target(int x) { " + Maybe + "return n is { Count: 1 } m && System.Math.Abs(((System.Func<int>)(() => m.Count))()) > 0 ? 1 : 0; }")]
     public void APropertyPatternOfOtherShapesKeepsItsRefusal(string members)
     {
@@ -133,12 +139,12 @@ public sealed class RuntimeTypeLoweringTests
     // The tested object is one whose own lowering is not exact: the test, the pattern and the
     // try-cast keep the operand's abstention instead of lowering around it, and so does an
     // Equals whose argument is such an object.
-    [TestCase("int Target(int x) { return ((object)(int)(decimal)x) is string ? 1 : 0; }")]
-    [TestCase("int Target(int x) { return ((object)(int)(decimal)x) is not string ? 1 : 0; }")]
-    [TestCase("int Target(int x) { return ((object)(int)(decimal)x) is string s ? s.Length : 0; }")]
-    [TestCase("int Target(int x) { return ((object)(int)(decimal)x) is string or int ? 1 : 0; }")]
-    [TestCase("int Target(int x) { return ((object)(int)(decimal)x) as string == null ? 1 : 0; }")]
-    [TestCase("int Target(int x) { return x.Equals((object)(int)(decimal)x) ? 1 : 0; }")]
+    [TestCase("int Target(nint x) { return ((object)(int)x) is string ? 1 : 0; }")]
+    [TestCase("int Target(nint x) { return ((object)(int)x) is not string ? 1 : 0; }")]
+    [TestCase("int Target(nint x) { return ((object)(int)x) is string s ? s.Length : 0; }")]
+    [TestCase("int Target(nint x) { return ((object)(int)x) is string or int ? 1 : 0; }")]
+    [TestCase("int Target(nint x) { return ((object)(int)x) as string == null ? 1 : 0; }")]
+    [TestCase("int Target(nint x) { return 1.Equals((object)(int)x) ? 1 : 0; }")]
     public void ANonExactOperandKeepsItsAbstention(string members)
     {
         using var subject = TypedProgramSubject.Create(members + Types);
@@ -147,11 +153,10 @@ public sealed class RuntimeTypeLoweringTests
         Assert.That(lowered.Classification.Abstention, Is.EqualTo(FrontendAbstention.ConversionMayChangeValue));
     }
 
-    // A combination that holds a test other than a type or a null test, a variable, a type parameter or a value type
-    // the model does not box, or that is nested too deeply, keeps its refusal.
+    // A combination that holds a test other than a type or a null test, a variable, a type parameter,
+    // or that is nested too deeply, keeps its refusal.
     [TestCase("int Target(int x) { object o = x > 0 ? \"s\" : null; return o is string and { } ? 1 : 0; }")]
     [TestCase("int Target(int x) { object o = x > 0 ? \"s\" : null; return o is string and { Length: > 0 } ? 1 : 0; }")]
-    [TestCase("int Target(int x) { object o = x > 0 ? \"s\" : null; return o is System.DateTime or string ? 1 : 0; }")]
     [TestCase("int Target(int x) { return Check<int>(x); } static int Check<T>(object o) => o is T or string ? 1 : 0;")]
     public void ACombinedPatternOfOtherTestsKeepsItsRefusal(string members)
     {

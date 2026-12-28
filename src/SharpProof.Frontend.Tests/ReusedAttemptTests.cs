@@ -26,23 +26,25 @@ public sealed class ReusedAttemptTests
         }
     }
 
-    // The body abstains before its callee consults the long concatenation, so a lowering
-    // that refuses it would reach the same abstention: the callee is prepared once.
+    // Count the metadata probe before the failure. A pass that stops at
+    // the first failure would never reach Join, but would repeat the probe.
     [Test]
     public void ALoweringThatWouldReachTheSameAbstentionIsNotRun()
     {
         using var subject = TypedProgramSubject.Create(
-            "string Target(string n) { if (n != null) { var value = __makeref(n); } return Join(n); } " +
+            "string Target(string n) { System.GC.KeepAlive(n); if (n != null) { var value = __makeref(n); } return Join(n); } " +
             "static string Join(string s) { return s + s + s + s + s; }");
+        var context = new TotalLoweringContext(subject.Factory, subject.Context.Target) { AdmitsUnknownInitializerCalls = true };
         var prepared = 0;
-
-        var lowered = RoslynProgramLowering.LowerCandidate(subject.Graph, subject.Context, _ => { prepared++; return true; }, null,
-            TestContext.CurrentContext.CancellationToken);
+        var probes = 0;
+        var lowered = RoslynProgramLowering.LowerCandidate(subject.Graph, context, _ => { prepared++; return true; },
+            (_, _) => { probes++; return null; }, TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
 
         using (Assert.EnterMultipleScope())
         {
             Assert.That(lowered.IsExact, Is.False);
             Assert.That(prepared, Is.EqualTo(1));
+            Assert.That(probes, Is.EqualTo(1));
         }
     }
 }

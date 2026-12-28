@@ -80,6 +80,8 @@ internal sealed class TypeInitializerAdmissionTests
     [TestCase("private static readonly System.Text.RegularExpressions.Regex Pattern = new(\"a\", System.Text.RegularExpressions.RegexOptions.Singleline, System.Threading.Timeout.InfiniteTimeSpan);", InitializationEffect.FreshValues)]
     [TestCase("private static readonly System.DateTime Epoch = new System.DateTime(1970, 1, 1, 0, 0, 0, 0, System.DateTimeKind.Utc);", InitializationEffect.FreshValues)]
     [TestCase("private static readonly System.DateTime Epoch = new System.DateTime(2020, 1, 1, 23, 59, 59, 999);", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.DateTimeOffset Epoch = new(2015, 1, 1, 0, 0, 0, System.TimeSpan.Zero);", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.DateTimeOffset Stamp = new(2000, 2, 29, 23, 59, 59, System.TimeSpan.Zero);", InitializationEffect.FreshValues)]
     [TestCase("private static readonly System.Version Floor = new(\"1.0\");", InitializationEffect.FreshValues)]
     [TestCase("private static readonly System.Version Floor = new(\"1.2.3\");", InitializationEffect.FreshValues)]
     [TestCase("private static readonly System.Version Floor = new(\"10.20.30.40\");", InitializationEffect.FreshValues)]
@@ -121,6 +123,59 @@ internal sealed class TypeInitializerAdmissionTests
     [TestCase("private static readonly System.Text.RegularExpressions.Regex Pattern = new(\"a\", System.Text.RegularExpressions.RegexOptions.None, System.TimeSpan.FromDays(1));", InitializationEffect.FreshValues)]
     [TestCase("private static readonly System.Text.RegularExpressions.Regex Pattern = new(\"a\", System.Text.RegularExpressions.RegexOptions.None, new System.TimeSpan(10000));", InitializationEffect.Effectful)]
     [TestCase("private static readonly System.DateTime Start = new(5L, System.DateTimeKind.Utc);", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.Globalization.CultureInfo Culture = System.Globalization.CultureInfo.InvariantCulture;", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.TimeSpan Zero = System.TimeSpan.Zero;", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.TimeSpan Min = System.TimeSpan.MinValue;", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.TimeSpan Max = System.TimeSpan.MaxValue;", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.DateTime Min = System.DateTime.MinValue;", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.DateTime Max = System.DateTime.MaxValue;", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.DateTime Epoch = System.DateTime.UnixEpoch;", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.DateTimeOffset Min = System.DateTimeOffset.MinValue;", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.DateTimeOffset Max = System.DateTimeOffset.MaxValue;", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.DateTimeOffset Epoch = System.DateTimeOffset.UnixEpoch;", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.Guid Empty = System.Guid.Empty;", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.Threading.CancellationToken None = System.Threading.CancellationToken.None;", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.Collections.BitArray Bits = new(64);", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.Collections.BitArray Bits = new(64, true);", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.Threading.ThreadLocal<int> Local = new();", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.Threading.ThreadLocal<int> Local = new(true);", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.Threading.ThreadLocal<int> Local = new(() => 4);", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.Threading.ThreadLocal<int> Local = new(() => 4, false);", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly byte[] Buffer = System.GC.AllocateUninitializedArray<byte>(0x80000);", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly int[] Buffer = System.GC.AllocateUninitializedArray<int>(16, false);", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.Collections.Generic.List<int> Empty = [];", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.Collections.Generic.Dictionary<string, int> Empty = [];", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.Collections.Generic.HashSet<string> Empty = [];", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, int> Empty = [];", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.Collections.ObjectModel.ReadOnlyDictionary<int, string> Map = new(new System.Collections.Generic.Dictionary<int, string> { { 1, \"a\" } });", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.Collections.ObjectModel.ReadOnlyDictionary<System.Type, int> Map = new(new System.Collections.Generic.Dictionary<System.Type, int> { { typeof(int), 1 } });", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.Collections.Immutable.ImmutableArray<int> Empty = System.Collections.Immutable.ImmutableArray<int>.Empty;", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.Collections.Immutable.ImmutableList<string> Empty = System.Collections.Immutable.ImmutableList<string>.Empty;", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.Collections.Immutable.ImmutableHashSet<int> Empty = System.Collections.Immutable.ImmutableHashSet<int>.Empty;", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.Collections.Immutable.ImmutableDictionary<string, int> Empty = System.Collections.Immutable.ImmutableDictionary<string, int>.Empty;", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.Collections.Immutable.ImmutableHashSet<string> Empty = System.Collections.Immutable.ImmutableHashSet.Create<string>(System.StringComparer.Ordinal);", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.Collections.Immutable.ImmutableHashSet<string> Single = System.Collections.Immutable.ImmutableHashSet.Create(System.StringComparer.Ordinal, \"a\");", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.Collections.Immutable.ImmutableHashSet<string> Names = System.Collections.Immutable.ImmutableHashSet.Create(System.StringComparer.Ordinal, \"a\", \"b\");", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.Collections.Immutable.ImmutableHashSet<string> Names = System.Collections.Immutable.ImmutableHashSet.Create(System.StringComparer.OrdinalIgnoreCase, \"abc\", \"XYZ\");", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly (int, string) Pair = (1, \"a\");", InitializationEffect.None)]
+    [TestCase("private static readonly (int, object) Pair = (1, new object());", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly Box Empty = new(); private sealed class Box { private readonly int[] _t; public Box() { _t = Other.Table; } }", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly Box Empty = Box.Default; private sealed class Box { private static readonly int Seed = 1; public static readonly Box Default = new(); private readonly int _s; public Box() { _s = Seed; } }", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly Pair Default = new(1, \"a\"); private sealed record Pair(int A, string B);", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly Tag Default = new(1); private readonly record struct Tag(int Id);", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly Primary Default = new(3); private sealed class Primary(int x) { public readonly int X = x; }", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly Derived Default = new(3); private class Base { public Base() { } } private sealed class Derived(int x) : Base { public readonly int X = x; }", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.Threading.Tasks.Task Done = System.Threading.Tasks.Task.CompletedTask;", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.Threading.Tasks.Task Done = System.Threading.Tasks.Task.Delay(0);", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly bool Same = typeof(int) == typeof(int);", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly bool Diff = typeof(int) != typeof(string);", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly bool Assignable = typeof(object).IsAssignableFrom(typeof(string));", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly bool IsRef = System.Runtime.CompilerServices.RuntimeHelpers.IsReferenceOrContainsReferences<string>();", InitializationEffect.None)]
+    [TestCase("private static readonly System.Numerics.BigInteger Unit = System.Numerics.BigInteger.One << 1074;", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly double MinMag = System.Math.ScaleB(1d, -200);", InitializationEffect.None)]
+    [TestCase("private static readonly SseLineVal Empty = SseLineVal.Empty; private readonly struct SseLineVal { private readonly string _orig; private readonly int _idx; public string? EventName { get; } internal static SseLineVal Empty { get; } = new(string.Empty, 0, false, null); internal SseLineVal(string o, int c, bool s, string? e) { _orig = o; _idx = c >= 0 ? c + (s ? 2 : 1) : -1; if (_idx >= _orig.Length) { _idx = -1; } EventName = e; } }", InitializationEffect.None)]
+    [TestCase("private static readonly PdfNameVal Empty = PdfNameVal.Empty; private class PdfBase { } private sealed class PdfNameVal : PdfBase { private readonly string _v; public static readonly PdfNameVal Empty = new PdfNameVal(\"/\"); public PdfNameVal(string v) { if (v == null) throw new System.ArgumentNullException(nameof(v)); if (v.Length == 0 || v[0] != '/') throw new System.ArgumentException(); _v = v; } }", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly IoEmptyRec<int> Default = IoEmptyRec<int>.Default; private abstract record IoBase<A>; private abstract record InvokeBase<A> : IoBase<A>; private sealed record IoEmptyRec<A> : InvokeBase<A> { internal static readonly IoEmptyRec<A> Default = new IoEmptyRec<A>(); }", InitializationEffect.FreshValues)]
     public void AdmittedShapes(string members, InitializationEffect expected)
     {
         System.ArgumentNullException.ThrowIfNull(members);
@@ -197,6 +252,10 @@ internal sealed class TypeInitializerAdmissionTests
     [TestCase("private static readonly System.DateTime Epoch = new System.DateTime(2020, 1, 1, 0, 0, 0, -1);")]
     [TestCase("private static readonly System.DateTime Epoch = new System.DateTime(2020, 1, 1, 0, 0, 0, 1000, System.DateTimeKind.Utc);")]
     [TestCase("private static readonly System.DateTime Epoch = new System.DateTime(2020, 2, 30, 0, 0, 0, 5);")]
+    [TestCase("private static readonly System.DateTimeOffset Stamp = new(1900, 2, 29, 0, 0, 0, System.TimeSpan.Zero);")]
+    [TestCase("private static readonly System.DateTimeOffset Stamp = new(2015, 1, 1, 0, 0, 60, System.TimeSpan.Zero);")]
+    [TestCase("private static readonly System.DateTimeOffset Stamp = new(2015, 1, 1, 0, 0, 0, System.TimeSpan.FromHours(15));")]
+    [TestCase("private static readonly System.DateTimeOffset Stamp = new(year: 2015, day: 1, month: 15, hour: 0, minute: 0, second: 0, offset: System.TimeSpan.Zero);")]
     [TestCase("private static readonly System.Version Floor = new(\"1\");")]
     [TestCase("private static readonly System.Version Floor = new(\"1.2.3.4.5\");")]
     [TestCase("private static readonly System.Version Floor = new(\"1.-2\");")]
@@ -234,6 +293,34 @@ internal sealed class TypeInitializerAdmissionTests
     // A type argument that may not load is not admitted.
     [TestCase("private static readonly System.Threading.AsyncLocal<System.Uri> Current = new();")]
     [TestCase("private static readonly System.Lazy<System.Uri> Address = new(() => null);")]
+    [TestCase("private static readonly System.Globalization.CultureInfo Culture = System.Globalization.CultureInfo.CurrentCulture;")]
+    [TestCase("private static readonly System.DateTime Now = System.DateTime.UtcNow;")]
+    [TestCase("private static readonly System.Guid Id = System.Guid.NewGuid();")]
+    [TestCase("private static readonly System.Collections.BitArray Bits = new(-1);")]
+    [TestCase("private static readonly System.Collections.BitArray Bits = new(65537);")]
+    [TestCase("private static readonly System.Threading.ThreadLocal<int> Local = new((System.Func<int>)null);")]
+    [TestCase("private static readonly System.Lazy<int> Size = new((System.Func<int>)null);")]
+    [TestCase("private static readonly System.Threading.ThreadLocal<System.Uri> Local = new(() => null);")]
+    [TestCase("private static readonly byte[] Buffer = System.GC.AllocateUninitializedArray<byte>(-1);")]
+    [TestCase("private static readonly byte[] Buffer = System.GC.AllocateUninitializedArray<byte>(0x80001);")]
+    [TestCase("private static readonly int[] Buffer = System.GC.AllocateUninitializedArray<int>(65537);")]
+    [TestCase("private static readonly byte[] Buffer = System.GC.AllocateUninitializedArray<byte>(16, true);")]
+    [TestCase("private static readonly System.Uri[] Buffer = System.GC.AllocateUninitializedArray<System.Uri>(4);")]
+    [TestCase("private static readonly System.Collections.ObjectModel.ReadOnlyDictionary<int, int> Map = new((System.Collections.Generic.IDictionary<int, int>)null);")]
+    [TestCase("private static readonly System.Collections.ObjectModel.ReadOnlyDictionary<int, int> Map = new(new System.Collections.Generic.Dictionary<int, int> { { 1, 2 }, { 1, 3 } });")]
+    [TestCase("private static readonly System.Collections.Immutable.ImmutableArray<System.Uri> Empty = System.Collections.Immutable.ImmutableArray<System.Uri>.Empty;")]
+    [TestCase("private static readonly System.Collections.Immutable.ImmutableHashSet<string> Names = System.Collections.Immutable.ImmutableHashSet.Create(System.StringComparer.CurrentCulture, \"a\");")]
+    [TestCase("private static readonly System.Collections.Immutable.ImmutableHashSet<string> Names = System.Collections.Immutable.ImmutableHashSet.Create(System.StringComparer.OrdinalIgnoreCase, \"café\");")]
+    [TestCase("private static readonly System.Collections.Immutable.ImmutableHashSet<string> Names = System.Collections.Immutable.ImmutableHashSet.Create(System.StringComparer.OrdinalIgnoreCase, \"a\", \"café\");")]
+    [TestCase("private static readonly System.Collections.Immutable.ImmutableHashSet<string> Names = System.Collections.Immutable.ImmutableHashSet.Create(System.StringComparer.Ordinal, (string)null);")]
+    [TestCase("private static readonly System.Collections.Immutable.ImmutableHashSet<string> Names = System.Collections.Immutable.ImmutableHashSet.Create(System.StringComparer.Ordinal, (string[])null);")]
+    [TestCase("private static readonly System.Collections.Immutable.ImmutableHashSet<int> Numbers = System.Collections.Immutable.ImmutableHashSet.Create<int>(null, 1);")]
+    [TestCase("private static readonly System.Collections.Immutable.ImmutableHashSet<string> Names = System.Collections.Immutable.ImmutableHashSet.Create(System.StringComparer.Ordinal, Ambient.Name);")]
+    [TestCase("private static readonly (int, string) Pair = (1, Ambient.Name);")]
+    [TestCase("private static readonly Box Bad = new(); private sealed class Box { private readonly int[] _t; public Box() { _t = Settable.Mutable; } }")]
+    [TestCase("private static readonly Box Cycle = new(); private sealed class Box { public static readonly Box Back = C.Cycle; }")]
+    [TestCase("private static readonly Sub Bad = new(null); private record Base(int X); private sealed record Sub : Base { public Sub(Base other) : base(other) { } }")]
+    [TestCase("private static readonly Derived Bad = new(1); private record Base(int X); private sealed record Derived(int X) : Base(X);")]
     public void NearMissesStayEffectful(string members)
     {
         System.ArgumentNullException.ThrowIfNull(members);
@@ -250,15 +337,14 @@ internal sealed class TypeInitializerAdmissionTests
             Is.EqualTo(expected));
     }
 
-    // A callee of a type whose initializer holds only framework values is expanded where it used to be an
-    // unknown call, and the expansions can leave a later call without the work it needs. The session records
-    // that it bound them, and refuses them when the lowering is repeated, so the body is as it was before
-    // they were admitted.
+    // An initializer of framework values that only store their arguments is
+    // admitted.
     [TestCase("System.TimeSpan Wait = System.TimeSpan.FromSeconds(30);")]
+    [TestCase("System.DateTimeOffset Epoch = new(2015, 1, 1, 0, 0, 0, System.TimeSpan.Zero);")]
     [TestCase("System.Threading.AsyncLocal<int> Current = new();")]
     [TestCase("System.Lazy<int> Size = new(() => 4);")]
     [TestCase("System.Threading.SemaphoreSlim Gate = new(1, 2);")]
-    public void AnAdmittedTypeIsBoundOrRefusedAsAnExtension(string field)
+    public void ATypeWithFrameworkValuesIsAdmitted(string field)
     {
         var members = "int Target(Box b, int n) { return b.A(n); } public sealed class Box { private static readonly " + field +
             " public int A(int n) { return n; } }";
@@ -266,39 +352,13 @@ internal sealed class TypeInitializerAdmissionTests
         var compilation = subject.Graph.OriginalOperation.SemanticModel!.Compilation;
         var box = compilation.GetTypeByMetadataName("Subject+Box") ?? compilation.GetTypeByMetadataName("C+Box");
         Assert.That(box, Is.Not.Null);
-        var admitting = TotalSourceCallSession.CreatePrepared(compilation, static _ => true, null, TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
-        var refusing = TotalSourceCallSession.CreatePrepared(compilation, static _ => true, null, TestContext.CurrentContext.CancellationToken, opaqueCalls: true,
-            refuseCalleeExtensions: CalleeExtension.FrameworkInitializer);
-        using (Assert.EnterMultipleScope())
-        {
-            Assert.That(admitting.HasNoTypeInitialization(box!), Is.True);
-            Assert.That(admitting.BoundExtensions, Is.EqualTo(CalleeExtension.FrameworkInitializer));
-            Assert.That(refusing.HasNoTypeInitialization(box!), Is.False);
-            Assert.That(refusing.BoundExtensions, Is.EqualTo(CalleeExtension.None));
-        }
+        var session = TotalSourceCallSession.CreatePrepared(compilation, static _ => true, null, TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
+        Assert.That(session.HasNoTypeInitialization(box!), Is.True);
     }
 
-    // A type whose initializer was already admitted is not an extension: refusing them changes nothing.
+    // So is one with a constant Regex.
     [Test]
-    public void AnInitializerAdmittedBeforeIsNotAnExtension()
-    {
-        const string members = "int Target(Box b, int n) { return b.A(n); } public sealed class Box { private static readonly int[] Table = new int[2]; " +
-            "public int A(int n) { return n; } }";
-        using var subject = TypedProgramSubject.Create(members);
-        var compilation = subject.Graph.OriginalOperation.SemanticModel!.Compilation;
-        var box = compilation.GetTypeByMetadataName("Subject+Box") ?? compilation.GetTypeByMetadataName("C+Box");
-        var refusing = TotalSourceCallSession.CreatePrepared(compilation, static _ => true, null, TestContext.CurrentContext.CancellationToken, opaqueCalls: true,
-            refuseCalleeExtensions: CalleeExtension.All);
-        using (Assert.EnterMultipleScope())
-        {
-            Assert.That(refusing.HasNoTypeInitialization(box!), Is.True);
-            Assert.That(refusing.BoundExtensions, Is.EqualTo(CalleeExtension.None));
-        }
-    }
-
-    // A constant Regex is the newest admission, so it can be refused while the older ones still bind.
-    [Test]
-    public void ARegexTypeIsBoundAsTheNewestExtension()
+    public void ATypeWithAConstantRegexIsAdmitted()
     {
         const string members = "int Target(Box b, int n) { return b.A(n); } public sealed class Box { " +
             "private static readonly System.Text.RegularExpressions.Regex Pattern = new(\"a+\"); public int A(int n) { return n; } }";
@@ -306,30 +366,73 @@ internal sealed class TypeInitializerAdmissionTests
         var compilation = subject.Graph.OriginalOperation.SemanticModel!.Compilation;
         var box = compilation.GetTypeByMetadataName("Subject+Box") ?? compilation.GetTypeByMetadataName("C+Box");
         Assert.That(box, Is.Not.Null);
-        var admitting = Session(CalleeExtension.None);
-        var refusing = Session(CalleeExtension.PatternInitializer);
-        using (Assert.EnterMultipleScope())
-        {
-            Assert.That(admitting.HasNoTypeInitialization(box!), Is.True);
-            Assert.That(admitting.BoundExtensions, Is.EqualTo(CalleeExtension.FrameworkInitializer | CalleeExtension.PatternInitializer));
-            Assert.That(refusing.HasNoTypeInitialization(box!), Is.False);
-            Assert.That(refusing.BoundExtensions, Is.EqualTo(CalleeExtension.None));
-        }
-
-        TotalSourceCallSession Session(CalleeExtension refused)
-        {
-            return TotalSourceCallSession.CreatePrepared(compilation, static _ => true, null, TestContext.CurrentContext.CancellationToken,
-                opaqueCalls: true, refuseCalleeExtensions: refused);
-        }
+        var session = TotalSourceCallSession.CreatePrepared(compilation, static _ => true, null, TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
+        Assert.That(session.HasNoTypeInitialization(box!), Is.True);
     }
 
-    // Helper.Deep cannot call into Box while Box's Regex is refused, so it is an unknown call. Expanding it
-    // runs out of work inside Read, which takes a reference and so has no unknown call to fall back to. Refusing
-    // every framework value would lose Clock.Out, which only lowers when its type is admitted.
-    [Test]
-    public void ABodyTheRegexAdmissionWouldLoseLowersAsBefore()
+    // The framework encodings only make fresh objects.
+    [TestCase("private static readonly System.Text.Encoding Utf8 = System.Text.Encoding.UTF8;")]
+    [TestCase("private static readonly System.Text.Encoding Text = System.Text.Encoding.ASCII;")]
+    [TestCase("private static readonly System.Text.Encoding Text = System.Text.Encoding.Unicode;")]
+    [TestCase("private static readonly System.Text.Encoding Text = System.Text.Encoding.BigEndianUnicode;")]
+    [TestCase("private static readonly System.Text.Encoding Text = System.Text.Encoding.UTF32;")]
+    [TestCase("private static readonly System.Text.Encoding Text = System.Text.Encoding.Latin1;")]
+    [TestCase("private static readonly System.Text.UTF8Encoding Utf8 = new();")]
+    [TestCase("private static readonly System.Text.Encoding Utf8 = new System.Text.UTF8Encoding();")]
+    public void TheFrameworkEncodingsAreFresh(string members)
     {
-        var members = "int Target(int n) { Clock.Out(out var x); " + string.Concat(Enumerable.Repeat("Read(ref n); ", 4)) + "return x + n; } " +
+        System.ArgumentNullException.ThrowIfNull(members);
+        var source = "public static class C { " + members + " }";
+        Assert.That(Classify(source, "C"), Is.EqualTo(InitializationEffect.FreshValues));
+    }
+
+    // This project's runtime has no System.Threading.Lock, so it is bound against a later one's reference assemblies.
+    [Test]
+    public void TheFrameworkLockIsFresh()
+    {
+        const string members = "private static readonly System.Threading.Lock Gate = new();";
+        var directory = Directory.GetDirectories("/usr/share/dotnet/packs/Microsoft.NETCore.App.Ref", "9.*").Order(StringComparer.Ordinal).Last();
+        var references = Directory.GetFiles(Path.Combine(directory, "ref", "net9.0"), "*.dll")
+            .Select(static path => (MetadataReference)MetadataReference.CreateFromFile(path));
+        var token = TestContext.CurrentContext.CancellationToken;
+        var compilation = CSharpCompilation.Create("LockAdmission", [CSharpSyntaxTree.ParseText("public static class C { " + members + " }", cancellationToken: token)],
+            references, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        Assert.That(TypeInitialization.Classify(compilation, compilation.GetTypeByMetadataName("C")!, token), Is.EqualTo(InitializationEffect.FreshValues));
+    }
+
+    // An ambient encoding, a call on an admitted one and an encoding that is not listed stay effects.
+    [TestCase("private static readonly System.Text.Encoding Text = System.Text.Encoding.Default;")]
+    [TestCase("private static readonly System.Text.Encoding Text = System.Text.Encoding.GetEncoding(\"utf-8\");")]
+    [TestCase("private static readonly string Text = System.Text.Encoding.UTF8.WebName;")]
+    [TestCase("private static readonly byte[] Bytes = System.Text.Encoding.UTF8.GetBytes(\"a\");")]
+    [TestCase("private static readonly System.Text.UnicodeEncoding Text = new();")]
+    [TestCase("private static readonly System.Text.ASCIIEncoding Text = new();")]
+    public void OtherEncodingValuesStayEffectful(string members)
+    {
+        System.ArgumentNullException.ThrowIfNull(members);
+        Assert.That(Classify("public static class C { " + members + " }", "C"), Is.EqualTo(InitializationEffect.Effectful));
+    }
+
+    // And one with a framework encoding.
+    [Test]
+    public void ATypeWithAFrameworkEncodingIsAdmitted()
+    {
+        const string members = "int Target(Box b, int n) { return b.A(n); } public sealed class Box { " +
+            "private static readonly System.Text.Encoding Utf8 = System.Text.Encoding.UTF8; public int A(int n) { return n; } }";
+        using var subject = TypedProgramSubject.Create(members);
+        var compilation = subject.Graph.OriginalOperation.SemanticModel!.Compilation;
+        var box = compilation.GetTypeByMetadataName("Subject+Box") ?? compilation.GetTypeByMetadataName("C+Box");
+        Assert.That(box, Is.Not.Null);
+        var session = TotalSourceCallSession.CreatePrepared(compilation, static _ => true, null, TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
+        Assert.That(session.HasNoTypeInitialization(box!), Is.True);
+    }
+
+    // Read takes a reference, so it has no unknown call to run as. It is expanded, and what it calls runs
+    // unexpanded where there is no room.
+    [Test]
+    public void ALargeAdmittedCalleeUnderAReferenceCalleeStillLowers()
+    {
+        var members = "int Target(int n) { Clock.Out(out var x); " + "Read(ref n); return x + n; } " +
             "static void Read(ref int value) { value = Helper.Deep(value); } " +
             "public static class Clock { private static readonly System.TimeSpan Wait = System.TimeSpan.FromSeconds(1); " +
             "public static void Out(out int value) { value = 1; } } " +
@@ -400,6 +503,36 @@ internal sealed class TypeInitializerAdmissionTests
         Assert.That(Classify(Size.Replace(original, replacement, StringComparison.Ordinal), "Size"), Is.EqualTo(InitializationEffect.Effectful));
     }
 
+    [TestCase("64", "0", "long", "", "System.Environment.MachineName", InitializationEffect.Effectful)]
+    [TestCase("64", "0", "long", "", "string.Empty", InitializationEffect.FreshValues)]
+    [TestCase("72", "0", "long", "", "string.Empty", InitializationEffect.Effectful)]
+    [TestCase("64", "8", "long", "", "string.Empty", InitializationEffect.Effectful)]
+    [TestCase("64", "0", "int", "", "string.Empty", InitializationEffect.Effectful)]
+    [TestCase("64", "0", "long", "[System.Runtime.InteropServices.FieldOffset(0)] public int Other;", "string.Empty", InitializationEffect.Effectful)]
+    public void ATypeComparisonCanSelectAStringForASingleFixedBuffer(string size, string offset, string element,
+        string extraField, string alternative, InitializationEffect expected)
+    {
+        ArgumentNullException.ThrowIfNull(size);
+        ArgumentNullException.ThrowIfNull(offset);
+        ArgumentNullException.ThrowIfNull(element);
+        ArgumentNullException.ThrowIfNull(extraField);
+        ArgumentNullException.ThrowIfNull(alternative);
+        var source = $$"""
+            [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Explicit, Size = {{size}})]
+            public unsafe struct Bucket
+            {
+                [System.Runtime.InteropServices.FieldOffset({{offset}})]
+                public fixed {{element}} Entries[8];
+                {{extraField}}
+            }
+            public sealed class Allocator<T>
+            {
+                private static readonly string Text = typeof(T) != typeof(Bucket) ? {{alternative}} : "Full";
+            }
+            """;
+        Assert.That(Classify(source, "Allocator`1"), Is.EqualTo(expected));
+    }
+
     private const string Layouts = """
         [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Explicit)]
         public struct BadLayout
@@ -412,6 +545,38 @@ internal sealed class TypeInitializerAdmissionTests
         public struct Plain { public int Value; public string Name; }
         public sealed class Constrained<T> where T : struct { }
         """;
+
+    [Test]
+    public void StaticPartialPropertyCanInitializeInItsImplementation()
+    {
+        Assert.That(Classify("""
+            public static partial class C {
+                public static partial int Value { get; set; }
+                public static partial int Value { get => field; set => field = value; } = Fail();
+                static int Fail() => throw new System.Exception();
+            }
+            """, "C"), Is.EqualTo(InitializationEffect.Effectful));
+    }
+
+    [TestCase("new T[0]")]
+    [TestCase("System.Array.Empty<T>()")]
+    [TestCase("[]")]
+    public void ArrayOfAnAlreadyLoadedTypeParameterIsFresh(string expression)
+    {
+        ArgumentNullException.ThrowIfNull(expression);
+        Assert.That(Classify("public static class C<T> { public static readonly T[] Items = " + expression + "; }", "C`1"),
+            Is.EqualTo(InitializationEffect.FreshValues));
+    }
+
+    [TestCase("new BadLayout[0]")]
+    [TestCase("System.Array.Empty<BadLayout>()")]
+    [TestCase("[]")]
+    public void EmptyArrayStillRequiresLoadableElements(string expression)
+    {
+        ArgumentNullException.ThrowIfNull(expression);
+        Assert.That(Classify(Layouts + "public static class C { private static readonly BadLayout[] Items = " + expression + "; }", "C"),
+            Is.EqualTo(InitializationEffect.Effectful));
+    }
 
     // A type the runtime may refuse to load: an explicit layout, directly,
     // in a field, an element or type argument, or an enclosing type; and a
@@ -485,7 +650,7 @@ internal sealed class TypeInitializerAdmissionTests
             cancellationToken: token);
         var compilation = CSharpCompilation.Create("TypeInitializerAdmission", [tree],
             extra == null ? TestMetadataReferences.Platform : TestMetadataReferences.Platform.Add(extra),
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true));
         var type = compilation.GetTypeByMetadataName(typeName);
         Assert.That(type, Is.Not.Null);
         return TypeInitialization.Classify(compilation, type!, token);

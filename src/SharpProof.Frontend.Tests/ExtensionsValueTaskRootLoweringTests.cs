@@ -20,8 +20,7 @@ public sealed class ExtensionsValueTaskRootLoweringTests
     [TestCase("System.Threading.Tasks.Extensions", "public async ext::System.Threading.Tasks.ValueTask<int> Target(int x) { return await new ext::System.Threading.Tasks.ValueTask<int>(x) + 1; }", true)]
     [TestCase("System.Threading.Tasks.Extensions", "public async ext::System.Threading.Tasks.ValueTask Target(ext::System.Threading.Tasks.ValueTask t) { await t; }", true)]
     [TestCase("System.Threading.Tasks.Extensions", "public async ext::System.Threading.Tasks.ValueTask<int> Target(int x) { if (x == 0) { throw new System.InvalidOperationException(\"x\"); } return x; }", true)]
-    // Another assembly's struct of the same name is not the package's, a method-level builder runs its own code, and an
-    // instance member of a struct runs on the state machine's copy of `this`.
+    // Another assembly's struct of the same name is not the package's and a method-level builder runs its own code.
     [TestCase("Another.Package", "public async ext::System.Threading.Tasks.ValueTask<int> Target(int x) { return x + 1; }", false)]
     [TestCase("System.Threading.Tasks.Extensions", "[System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(System.Runtime.CompilerServices.AsyncValueTaskMethodBuilder<>))] public async ext::System.Threading.Tasks.ValueTask<int> Target(int x) { return x + 1; }", false)]
     public void AnExtensionsPackageValueTaskRootLowersAsACoreOneDoes(string assemblyName, string member, bool admitted)
@@ -53,11 +52,11 @@ public sealed class ExtensionsValueTaskRootLoweringTests
     }
 
     [Test]
-    public void AnInstanceMemberOfAStructReturningOneIsNotARoot()
+    public void AStructRootReturningAnExtensionsValueTaskUsesTheStateMachinesReceiverCopy()
     {
         var lowered = Lower("System.Threading.Tasks.Extensions",
             "public struct S { public int N; public async ext::System.Threading.Tasks.ValueTask<int> Target() { N++; return N; } }", "S");
-        Assert.That(lowered.IsExact, Is.False);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
     }
 
     private static FrontendProgramLoweringResult Lower(string assemblyName, string source, string typeName)
@@ -70,7 +69,7 @@ public sealed class ExtensionsValueTaskRootLoweringTests
             Is.Empty);
         var method = compilation.GetTypeByMetadataName(typeName)!.GetMembers("Target").OfType<IMethodSymbol>().Single();
         var declaration = method.DeclaringSyntaxReferences.Single().GetSyntax(TestContext.CurrentContext.CancellationToken);
-        var graph = TotalSourceCallSession.CreateGraph(declaration, method, compilation.GetSemanticModel(tree), default)!;
+        var graph = SourceBodyGraphs.CreateGraph(declaration, method, compilation.GetSemanticModel(tree), default)!;
         var context = new TotalLoweringContext(new IrFactory(), method) { AdmitsAsync = true, AdmitsUnknownInitializerCalls = true };
         context.ModelReceiver();
         return RoslynProgramLowering.LowerCandidate(graph, context, static _ => true, null, TestContext.CurrentContext.CancellationToken, opaqueCalls: true);

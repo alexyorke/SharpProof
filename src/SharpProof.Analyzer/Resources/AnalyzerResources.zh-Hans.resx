@@ -1,0 +1,285 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="SP0060_Title" xml:space="preserve">
+    <value>静态资源边界</value>
+  </data>
+  <data name="SP0060_MessageFormat" xml:space="preserve">
+    <value>方法“{0}”: {1}</value>
+  </data>
+  <data name="SP0060_Description" xml:space="preserve">
+    <value>报告循环体总进入次数、累计数组分配和元素数的已证明上限，或显式的 Unknown 原因。</value>
+  </data>
+  <data name="SP0002_Title" xml:space="preserve">
+    <value>未证明纯度</value>
+  </data>
+  <data name="SP0002_MessageFormat" xml:space="preserve">
+    <value>方法“{0}”标记了 [EnforcePure]，但其效果无法证明可观察纯度</value>
+  </data>
+  <data name="SP0002_Description" xml:space="preserve">
+    <value>未知或可观察的效果阻止了 [EnforcePure] 的成功判定。</value>
+  </data>
+  <data name="SP0013_Title" xml:space="preserve">
+    <value>[ZeroAllocations] 方法中的分配</value>
+  </data>
+  <data name="SP0013_MessageFormat" xml:space="preserve">
+    <value>方法“{1}”标记了 [ZeroAllocations]，但操作“{0}”会分配内存</value>
+  </data>
+  <data name="SP0013_Description" xml:space="preserve">
+    <value>报告 [ZeroAllocations] 方法中的已知分配。</value>
+  </data>
+  <data name="SP0015_Title" xml:space="preserve">
+    <value>使用了不允许的功能</value>
+  </data>
+  <data name="SP0015_MessageFormat" xml:space="preserve">
+    <value>方法“{1}”标记了 [AllowedCapabilities]，但操作“{0}”需要以下功能: {2}</value>
+  </data>
+  <data name="SP0015_Description" xml:space="preserve">
+    <value>报告超出已声明集合的已知功能。</value>
+  </data>
+  <data name="SP0016_Title" xml:space="preserve">
+    <value>未证明功能协定</value>
+  </data>
+  <data name="SP0016_MessageFormat" xml:space="preserve">
+    <value>方法“{1}”标记了 [AllowedCapabilities]，但无法验证操作“{0}”的功能: {2}</value>
+  </data>
+  <data name="SP0016_Description" xml:space="preserve">
+    <value>报告其详细效果摘要仍为未知的功能协定。</value>
+  </data>
+  <data name="SP0024_Title" xml:space="preserve">
+    <value>无效的 SharpProof 协定参数</value>
+  </data>
+  <data name="SP0024_MessageFormat" xml:space="preserve">
+    <value>SharpProof 协定“{0}”包含无效参数“{1}”: {2}</value>
+  </data>
+  <data name="SP0024_Description" xml:space="preserve">
+    <value>报告格式错误的 SharpProof 协定或控制参数。</value>
+  </data>
+  <data name="SP0025_Title" xml:space="preserve">
+    <value>无效的 SharpProof 分析器配置</value>
+  </data>
+  <data name="SP0025_MessageFormat" xml:space="preserve">
+    <value>SharpProof 分析器选项“{0}”的值“{1}”无效: {2}</value>
+  </data>
+  <data name="SP0025_Description" xml:space="preserve">
+    <value>报告无效的编译全局 SharpProof 分析器选项。</value>
+  </data>
+  <data name="SP0027_Title" xml:space="preserve">
+    <value>违反前置条件</value>
+  </data>
+  <data name="SP0027_MessageFormat" xml:space="preserve">
+    <value>对“{0}”的调用违反了前置条件“{1}”</value>
+  </data>
+  <data name="SP0027_Description" xml:space="preserve">
+    <value>仅报告由编译器绑定且具体重放为 false 的前置条件。</value>
+  </data>
+  <data name="SP0030_Title" xml:space="preserve">
+    <value>违反异常协定</value>
+  </data>
+  <data name="SP0030_MessageFormat" xml:space="preserve">
+    <value>方法“{0}”标记了 {1}，但操作“{2}”可能引发不允许的异常: {3}</value>
+  </data>
+  <data name="SP0030_Description" xml:space="preserve">
+    <value>报告超出已声明异常协定的已知逃逸异常。</value>
+  </data>
+  <data name="SP0045_Title" xml:space="preserve">
+    <value>未证明零分配协定</value>
+  </data>
+  <data name="SP0045_MessageFormat" xml:space="preserve">
+    <value>方法“{0}”标记了 [ZeroAllocations]，但无法验证无内存分配: {1}</value>
+  </data>
+  <data name="SP0045_Description" xml:space="preserve">
+    <value>报告其详细效果摘要仍为未知的 [ZeroAllocations] 方法。</value>
+  </data>
+  <data name="SP0046_Title" xml:space="preserve">
+    <value>未证明异常协定</value>
+  </data>
+  <data name="SP0046_MessageFormat" xml:space="preserve">
+    <value>方法“{0}”标记了 {1}，但无法验证其异常行为: {2}</value>
+  </data>
+  <data name="SP0046_Description" xml:space="preserve">
+    <value>报告其详细效果摘要仍为未知的异常协定。</value>
+  </data>
+  <data name="SP0047_Title" xml:space="preserve">
+    <value>所选分析不完整</value>
+  </data>
+  <data name="SP0047_MessageFormat" xml:space="preserve">
+    <value>SharpProof 无法完整分析所选方法“{0}”: {1}</value>
+  </data>
+  <data name="SP0047_Description" xml:space="preserve">
+    <value>报告超出受支持分析器子集的所选方法。</value>
+  </data>
+  <data name="SP0049_Title" xml:space="preserve">
+    <value>编译器清单发出失败</value>
+  </data>
+  <data name="SP0049_MessageFormat" xml:space="preserve">
+    <value>SharpProof 无法发出最终编译器清单: {0}</value>
+  </data>
+  <data name="SP0049_Description" xml:space="preserve">
+    <value>报告证明编译器最终编译时发生的严重失败。</value>
+  </data>
+  <data name="SP0050_Title" xml:space="preserve">
+    <value>无法验证协定 API</value>
+  </data>
+  <data name="SP0050_MessageFormat" xml:space="preserve">
+    <value>SharpProof 无法验证引用的 SharpProof.Attributes 程序集，因此已禁用协定分析: {0}</value>
+  </data>
+  <data name="SP0050_Description" xml:space="preserve">
+    <value>报告无法读取或证明协定 API 程序集，这会静默禁用所有协定分析。</value>
+  </data>
+  <data name="SP0052_Title" xml:space="preserve">
+    <value>未证明效果协定</value>
+  </data>
+  <data name="SP0052_MessageFormat" xml:space="preserve">
+    <value>方法“{0}”标记了 [EffectContract]，但该效果协定未覆盖其完整方法体摘要: {1}</value>
+  </data>
+  <data name="SP0052_Description" xml:space="preserve">
+    <value>报告其可能效果摘要超出已声明 [EffectContract] 的完整方法体。</value>
+  </data>
+  <data name="SPCF_DefaultDescription" xml:space="preserve">
+    <value>验证编译器绑定的 ContractFor 伴随类声明，而不进行文本签名重建。</value>
+  </data>
+  <data name="SPCF0001_Title" xml:space="preserve">
+    <value>无效的 ContractFor 目标</value>
+  </data>
+  <data name="SPCF0001_MessageFormat" xml:space="preserve">
+    <value>协定伴随类“{0}”未标识单个可解析的命名目标类型</value>
+  </data>
+  <data name="SPCF0002_Title" xml:space="preserve">
+    <value>重复的 ContractFor 伴随类</value>
+  </data>
+  <data name="SPCF0002_MessageFormat" xml:space="preserve">
+    <value>目标类型“{0}”有多个 ContractFor 伴随类；必须且只能有一个</value>
+  </data>
+  <data name="SPCF0003_Title" xml:space="preserve">
+    <value>无效的 ContractFor 伴随类类型</value>
+  </data>
+  <data name="SPCF0003_MessageFormat" xml:space="preserve">
+    <value>协定伴随类“{0}”必须是泛型元数和约束与目标“{1}”完全匹配的静态类</value>
+  </data>
+  <data name="SPCF0004_Title" xml:space="preserve">
+    <value>缺少 ContractFor 成员</value>
+  </data>
+  <data name="SPCF0004_MessageFormat" xml:space="preserve">
+    <value>目标方法“{0}”在“{1}”中没有完全匹配的普通伴随成员</value>
+  </data>
+  <data name="SPCF0005_Title" xml:space="preserve">
+    <value>ContractFor 成员签名不匹配</value>
+  </data>
+  <data name="SPCF0005_MessageFormat" xml:space="preserve">
+    <value>伴随方法“{0}”未与目标重载完全匹配（包括接收方、泛型约束、ref 种类、可为 null 性和返回类型）</value>
+  </data>
+  <data name="SPCF0006_Title" xml:space="preserve">
+    <value>不明确的 ContractFor 成员</value>
+  </data>
+  <data name="SPCF0006_MessageFormat" xml:space="preserve">
+    <value>方法“{0}”的伴随映射不明确</value>
+  </data>
+  <data name="SPCF0007_Title" xml:space="preserve">
+    <value>需要 ContractFor 成员主体</value>
+  </data>
+  <data name="SPCF0007_MessageFormat" xml:space="preserve">
+    <value>伴随方法“{0}”必须具有编译器绑定的源主体</value>
+  </data>
+  <data name="SPCF0008_Title" xml:space="preserve">
+    <value>无效的 ContractFor 子句位置</value>
+  </data>
+  <data name="SPCF0008_MessageFormat" xml:space="preserve">
+    <value>伴随方法“{1}”中的 Contract.{0} 位置无效: {2}</value>
+  </data>
+  <data name="SPCF0009_Title" xml:space="preserve">
+    <value>ContractFor 伴随类以自身为目标</value>
+  </data>
+  <data name="SPCF0009_MessageFormat" xml:space="preserve">
+    <value>协定伴随类“{0}”不能以自身为目标</value>
+  </data>
+  <data name="SPCF0009_Description" xml:space="preserve">
+    <value>拒绝伴随类与目标是同一类型的 ContractFor 关系。</value>
+  </data>
+  <data name="SPCF0010_Title" xml:space="preserve">
+    <value>循环的 ContractFor 关系</value>
+  </data>
+  <data name="SPCF0010_MessageFormat" xml:space="preserve">
+    <value>协定伴随类“{0}”在 ContractFor 循环中以“{1}”为目标</value>
+  </data>
+  <data name="SPCF0010_Description" xml:space="preserve">
+    <value>拒绝参与伴随类型和目标类型循环的 ContractFor 关系。</value>
+  </data>
+  <data name="SPCF0011_Title" xml:space="preserve">
+    <value>ContractFor 成员上不受支持的特性</value>
+  </data>
+  <data name="SPCF0011_MessageFormat" xml:space="preserve">
+    <value>伴随方法“{0}”声明了 {1}，但 ContractFor 成员无法为其目标声明此特性</value>
+  </data>
+  <data name="SPCF0011_Description" xml:space="preserve">
+    <value>伴随成员可以为其目标声明 EnforcePure、ZeroAllocations、AllowedCapabilities、DoesNotThrow 和 AllowedExceptions；EffectContract 和 ResourceUpperBound 必须直接位于目标本身上。</value>
+  </data>
+  <data name="SP0061_Title" xml:space="preserve">
+    <value>文档化的验证与代码不一致</value>
+  </data>
+  <data name="SP0061_MessageFormat" xml:space="preserve">
+    <value>{0} 在文档中描述为“{1}”，但 {2}</value>
+  </data>
+  <data name="SP0061_Description" xml:space="preserve">
+    <value>报告 XML 文档 &lt;param&gt; 或 &lt;returns&gt; 中的验证语句，该语句未由同一值的声明和运行时检查确立，或没有任何声明或运行时检查支持。HTTP 入口处理程序是根据其运行时保护和声明的框架验证进行检查的，而不是根据调用方前置条件。</value>
+  </data>
+  <data name="SP0062_Title" xml:space="preserve">
+    <value>OpenAPI 参数与代码或文档不一致</value>
+  </data>
+  <data name="SP0062_Description" xml:space="preserve">
+    <value>报告 HTTP 入口路由的 OpenAPI 3 参数约束（边界或可为 null 性），该约束与处理程序执行的验证或处理程序参数的 XML 文档不一致。</value>
+  </data>
+  <data name="SP0063_Title" xml:space="preserve">
+    <value>未记录运行时验证</value>
+  </data>
+  <data name="SP0063_MessageFormat" xml:space="preserve">
+    <value>{0} 在运行时接受检查并允许 {1}，但其 XML 文档未说明这一点</value>
+  </data>
+  <data name="SP0063_Description" xml:space="preserve">
+    <value>报告运行时保护或 DataAnnotation 对参数强制执行的边界或非 null 要求，但该参数的 XML 文档未说明此要求。</value>
+  </data>
+  <data name="SP0064_Title" xml:space="preserve">
+    <value>文档声明等待审核</value>
+  </data>
+  <data name="SP0064_Description" xml:space="preserve">
+    <value>报告本地模型根据参数文档提出且尚未经人工接受或拒绝的验证声明，或模型无法读取为声明的内容。仅检查已接受的声明。</value>
+  </data>
+  <data name="Intrinsic_NestedOld" xml:space="preserve">
+    <value>Contract.{0} 不能嵌套在 Contract.Old 内部</value>
+  </data>
+  <data name="Intrinsic_InvalidOldSignature" xml:space="preserve">
+    <value>应提供恰好一个值参数</value>
+  </data>
+  <data name="Intrinsic_InvalidValueAtReturnSignature" xml:space="preserve">
+    <value>应为外层可调用成员的 out 参数</value>
+  </data>
+  <data name="Intrinsic_InvalidResultSignature" xml:space="preserve">
+    <value>应为与可调用成员返回类型匹配的结果类型</value>
+  </data>
+  <data name="Intrinsic_InvalidPlacement" xml:space="preserve">
+    <value>应在 Contract.Ensures 内使用</value>
+  </data>
+  <data name="Placement_Conditional" xml:space="preserve">
+    <value>应为无条件的序言语句</value>
+  </data>
+  <data name="Placement_Unreachable" xml:space="preserve">
+    <value>应为可达的序言语句</value>
+  </data>
+  <data name="Placement_Late" xml:space="preserve">
+    <value>子句应位于所有非协定语句之前</value>
+  </data>
+  <data name="Placement_Direct" xml:space="preserve">
+    <value>应为直接的序言语句</value>
+  </data>
+</root>

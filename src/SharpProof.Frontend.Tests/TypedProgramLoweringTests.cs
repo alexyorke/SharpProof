@@ -260,7 +260,6 @@ public sealed class TypedProgramLoweringTests
         Assert.That(lowered.Classification.Abstention, Is.EqualTo(FrontendAbstention.UserDefinedOperator));
     }
     [TestCase("int Target(int x) => x is int k ? k : 0;")]
-    [TestCase("int Target(int x) => x is var k ? k : 0;")]
     public void TypeAndDeclarationPatternsRemainOutsideExactLowering(string members)
     {
         System.ArgumentNullException.ThrowIfNull(members);
@@ -296,6 +295,54 @@ public sealed class TypedProgramLoweringTests
         var span = subject.Factory.GetOperationInfo(execution.Instruction!.Operation).SourceSpan!;
         Assert.That(subject.Source.Substring(span.Start, span.Length), Is.EqualTo(source));
         Assert.That(subject.Invoke([10, firstDenominator, 20, secondDenominator]), Is.TypeOf<DivideByZeroException>());
+    }
+
+    [TestCase("ref readonly int Target() => ref F; static int F;", true)]
+    [TestCase("ref readonly Shape Target() => ref F; static Shape F; public readonly struct Shape { public readonly int N; }", true)]
+    [TestCase("ref readonly string Target() => ref F; static string F = string.Empty;", true)]
+    [TestCase("ref readonly int Target() { return ref F; } static readonly int F = 1;", true)]
+    [TestCase("ref readonly int Target() { F++; return ref F; } static int F;", false)]
+    [TestCase("ref readonly int Target() => ref F[0]; static int[] F = new int[1];", false)]
+    [TestCase("ref readonly int Target() => ref Other.F; static class Other { public static int F; }", false)]
+    [TestCase("ref readonly int Target() => ref Get(); static ref readonly int Get() => ref F; static int F;", false)]
+    [TestCase("ref readonly int Target() => ref F; static volatile int F;", false)]
+    [TestCase("ref readonly int Target(in int x) => ref x;", false)]
+    [TestCase("ref int Target() => ref F; static int F;", false)]
+    public void FieldAddressProjectionHasNoResultValue(string members, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(members);
+        using var subject = TypedProgramSubject.Create(members);
+        var declaration = subject.Context.Target.DeclaringSyntaxReferences.Single().GetSyntax(TestContext.CurrentContext.CancellationToken);
+        subject.Context.ProjectReadOnlyFieldAddress(declaration, subject.Compilation.GetSemanticModel(declaration.SyntaxTree),
+            TestContext.CurrentContext.CancellationToken);
+        Assert.That(subject.Context.ProjectsReadOnlyFieldAddress, Is.EqualTo(admitted));
+        Assert.That(subject.Context.Result == null, Is.EqualTo(admitted));
+        var lowering = subject.Lower();
+        Assert.That(lowering.IsExact, Is.EqualTo(admitted));
+        if (admitted)
+        {
+            var instructions = lowering.Program.Blocks.SelectMany(static block => block.Instructions);
+            Assert.That(instructions.OfType<IrReturnInstruction>().All(static instruction => instruction.Value == null), Is.True);
+            Assert.That(instructions.OfType<IrHavocInstruction>(), Is.Empty);
+            Assert.That(instructions.OfType<IrCallInstruction>(), Is.Empty);
+        }
+    }
+
+    [TestCase("public static ref readonly int Value => ref F;", true)]
+    [TestCase("public static ref readonly int Value { get { return ref F; } }", true)]
+    [TestCase("public static ref readonly int Value { get => ref F; }", true)]
+    [TestCase("public static ref readonly int Value { get { F++; return ref F; } }", false)]
+    public void GetterProjectionUsesOnlyTheDirectFieldAddress(string member, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create("int Target() => 0; static int F; " + member);
+        var token = TestContext.CurrentContext.CancellationToken;
+        var property = subject.Compilation.SyntaxTrees.Single().GetRoot(token).DescendantNodes().OfType<PropertyDeclarationSyntax>().Single();
+        SyntaxNode declaration = property.ExpressionBody is { } arrow ? arrow : property.AccessorList!.Accessors.Single();
+        var model = subject.Compilation.GetSemanticModel(declaration.SyntaxTree);
+        var method = SourceBodyGraphs.BodySymbol(declaration, model, token)!;
+        Assert.That(SourceBodyGraphs.IsReadOnlyFieldAddress(method, declaration, model, token), Is.EqualTo(admitted));
+        Assert.That(SourceBodyGraphs.IsReadOnlyFieldAddress(method, property, model, token), Is.False);
     }
 
     [TestCase("int Target(int x) { ref int r = ref x; r++; return x; }")]
@@ -344,18 +391,20 @@ internal sealed class TypedProgramSubject : IDisposable
     internal IrFactory Factory => Context.Factory;
 
     internal static TypedProgramSubject Create(string members, string additionalSource = "", IEnumerable<string>? preprocessorSymbols = null,
-        bool admitsAsync = false, LanguageVersion languageVersion = LanguageVersion.CSharp12)
+        bool admitsAsync = false, LanguageVersion languageVersion = LanguageVersion.CSharp12,
+        bool admitsUnknownCalls = false, OptimizationLevel optimization = OptimizationLevel.Release)
     {
         System.ArgumentNullException.ThrowIfNull(additionalSource);
         System.ArgumentNullException.ThrowIfNull(members);
         var source = FrontendTestHelpers.WrapSubjectMembers("public static " + members) + additionalSource;
         var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(languageVersion, preprocessorSymbols: preprocessorSymbols), "typed.cs");
         var compilation = CSharpCompilation.Create("TypedSubject", [tree], TestMetadataReferences.Platform,
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release));
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: optimization));
         Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single(method => method.Identifier.ValueText == "Target");
         var model = compilation.GetSemanticModel(tree);
-        var context = new TotalLoweringContext(new IrFactory(), (IMethodSymbol)model.GetDeclaredSymbol(syntax)!) { AdmitsAsync = admitsAsync };
+        var context = new TotalLoweringContext(new IrFactory(), (IMethodSymbol)model.GetDeclaredSymbol(syntax)!)
+        { AdmitsAsync = admitsAsync, AdmitsUnknownInitializerCalls = admitsUnknownCalls };
         using var stream = new MemoryStream();
         var emitted = compilation.Emit(stream);
         Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));

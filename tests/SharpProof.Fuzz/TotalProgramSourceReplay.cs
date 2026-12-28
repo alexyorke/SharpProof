@@ -30,6 +30,7 @@ internal sealed record TotalProgramSourceResult(int Cases, int Agreements, int N
 internal sealed class TotalProgramSourceReplay
 {
     private readonly int seed;
+    private readonly int maximumParallelism;
     private readonly ImmutableArray<FuzzFailure>.Builder failures = ImmutableArray.CreateBuilder<FuzzFailure>();
     private int totalCases;
     private int agreements;
@@ -37,11 +38,35 @@ internal sealed class TotalProgramSourceReplay
     private int nativeRefutations;
     private int exceptionalExits;
 
-    internal TotalProgramSourceReplay(int seed)
+    internal TotalProgramSourceReplay(int seed, int maximumParallelism = FuzzOptions.DefaultMaximumParallelism)
     {
+        ArgumentOutOfRangeException.ThrowIfLessThan(maximumParallelism, 1);
         ContainerNativeLibrary.InstallZ3ResolverRequired(typeof(Microsoft.Z3.Context).Assembly);
         this.seed = seed;
+        this.maximumParallelism = maximumParallelism;
     }
+
+    private sealed record PreparedCase(
+        string MethodName,
+        object?[] NativeArguments,
+        Exception? ExpectedException,
+        ImmutableArray<PassiveParameterBinding> Parameters,
+        PassiveCallableCandidate? Candidate,
+        string? EarlyFailure)
+    {
+        public string MethodName { get; init; } = MethodName ?? throw new ArgumentNullException(nameof(MethodName));
+        public object?[] NativeArguments { get; init; } = NativeArguments ?? throw new ArgumentNullException(nameof(NativeArguments));
+        public ImmutableArray<PassiveParameterBinding> Parameters { get; init; } = Parameters.IsDefault
+            ? throw new ArgumentException("Array must be initialized.", nameof(Parameters))
+            : Parameters;
+    }
+
+    private readonly record struct VerifiedCase(
+        bool Proven,
+        bool Refuted,
+        bool Agreed,
+        bool ExceptionalExit,
+        string? FailureDetail);
 
     internal TotalProgramSourceResult Result => new(totalCases, agreements, nativeProofs,
         nativeRefutations, exceptionalExits, failures.ToImmutable());
@@ -75,25 +100,19 @@ internal sealed class TotalProgramSourceReplay
                 .Where(method => method.Identifier.ValueText.StartsWith("Target", StringComparison.Ordinal)).ToImmutableArray();
             if (methods.Length != count)
             { throw new InvalidOperationException("Generated Total method count does not match its case universe."); }
+
+            var preparedBuilder = ImmutableArray.CreateBuilder<PreparedCase>(methods.Length);
             for (var index = 0; index < methods.Length; index++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var method = methods[index];
+                var methodName = method.Identifier.ValueText;
                 var nativeArguments = inputs[index].ToArray();
-                void Fail(string detail)
-                {
-                    detail = RepositoryParameterGuard.NotNull(detail, nameof(detail));
-                    if (failures.Count < FuzzRunner.MaximumRetainedFailures)
-                    {
-                        var reproducer = members[index] + "\n// inputs: " + JsonSerializer.Serialize(nativeArguments);
-                        failures.Add(new(offset + index, seed, "total-program", reproducer, reproducer, detail));
-                    }
-                }
                 object? expected = null;
                 Exception? expectedException = null;
                 try
                 {
-                    var compiled = runtime.GetMethod(method.Identifier.ValueText)
+                    var compiled = runtime.GetMethod(methodName)
                         ?? throw new InvalidOperationException("Generated Total method is missing from the emitted assembly.");
                     expected = compiled.Invoke(null, nativeArguments);
                 }
@@ -105,7 +124,10 @@ internal sealed class TotalProgramSourceReplay
                 var context = new TotalLoweringContext(factory, declared);
                 var lower = RoslynProgramLowering.LowerCandidate(ControlFlowGraph.Create(method, model, cancellationToken)!, context, static _ => true, cancellationToken);
                 if (!lower.IsExact)
-                { Fail(method.Identifier.ValueText + ": incomplete " + lower.Classification.Abstention); continue; }
+                {
+                    preparedBuilder.Add(new(methodName, nativeArguments, expectedException, [], null, methodName + ": incomplete " + lower.Classification.Abstention));
+                    continue;
+                }
                 var aliases = TotalProgramDifferentialOracle.CreateAliases();
                 var entries = ImmutableDictionaryCapture.Create(context.Parameters, parameter => parameter.Entry,
                     parameter => TotalProgramDifferentialOracle.Value(factory, factory.GetVariableInfo(parameter.Entry).Type, nativeArguments[parameter.Parameter.Ordinal], aliases, cases[index].AbstractStringContents));
@@ -116,7 +138,10 @@ internal sealed class TotalProgramSourceReplay
                     ? original.Status == IrProgramExecutionStatus.Returned && TotalProgramDifferentialOracle.Equal(original.ReturnValue!, observed!)
                     : expectedException is NullReferenceException && original.Status == IrProgramExecutionStatus.Exception && original.Exception!.Kind == IrExceptionKind.NullReference;
                 if (!matches || original.ConsumedApproximation)
-                { Fail(method.Identifier.ValueText + ": compiled/original disagreement"); continue; }
+                {
+                    preparedBuilder.Add(new(methodName, nativeArguments, expectedException, [], null, methodName + ": compiled/original disagreement"));
+                    continue;
+                }
                 var site = factory.CreateOperation("total-fuzz-postcondition");
                 IrTerm trueGoal = observed == null ? factory.Boolean(false) : factory.Binary(IrBinaryOperator.Equal,
                     factory.Variable(context.Result!.Value), loops[index] ? factory.Variable(context.Parameters[0].Current) : TotalProgramDifferentialOracle.Term(factory, observed));
@@ -139,26 +164,60 @@ internal sealed class TotalProgramSourceReplay
                             factory.Variable(leftParameter.Entry), factory.Variable(rightParameter.Entry)), factory.Boolean(true), site));
                     }
                 }
-                var candidate = new PassiveCallableCandidate(method.Identifier.ValueText, lower.Program,
-                    [.. context.Parameters.Select(parameter => new PassiveParameterBinding(parameter.Entry, parameter.Current, parameter.PreState))], context.Result,
+                var bindings = context.Parameters.Select(parameter => new PassiveParameterBinding(parameter.Entry, parameter.Current, parameter.PreState)).ToImmutableArray();
+                var candidate = new PassiveCallableCandidate(methodName, lower.Program,
+                    bindings, context.Result,
                     requirements.ToImmutable(),
                     [new(trueGoal, factory.Boolean(true), site), new(factory.Unary(IrUnaryOperator.Not, trueGoal), factory.Boolean(true), site)]);
-                if (!PassiveCallableVcBuilder.TryBuild(candidate, out var plan, out var reason, cancellationToken))
-                { Fail(method.Identifier.ValueText + ": native admission " + reason); continue; }
+                preparedBuilder.Add(new(methodName, nativeArguments, expectedException, bindings, candidate, null));
+            }
+
+            var prepared = preparedBuilder.MoveToImmutable();
+            var verified = await FuzzRunner.RunIndexedAsync(prepared.Length, maximumParallelism, async (index, token) =>
+            {
+                var item = prepared[index];
+                if (item.EarlyFailure != null)
+                {
+                    return new VerifiedCase(false, false, false, false, item.EarlyFailure);
+                }
+                if (!PassiveCallableVcBuilder.TryBuild(item.Candidate!, out var plan, out var reason, token))
+                {
+                    return new VerifiedCase(false, false, false, false, item.MethodName + ": native admission " + reason);
+                }
                 using var solver = new PassiveCallableSolver(plan!);
-                var proven = await solver.VerifyEnsuresAsync(0, cancellationToken);
-                var refuted = await solver.VerifyEnsuresAsync(1, cancellationToken);
-                if (proven.Outcome is ProvenOutcome)
+                var proven = await solver.VerifyEnsuresAsync(0, token).ConfigureAwait(false);
+                var refuted = await solver.VerifyEnsuresAsync(1, token).ConfigureAwait(false);
+                var isProven = proven.Outcome is ProvenOutcome;
+                var isRefuted = refuted.Outcome is RefutedOutcome;
+                var nativeMatches = item.ExpectedException == null
+                    ? isRefuted && refuted.EntryModel.Count == item.Parameters.Length && item.Parameters.All(parameter => refuted.EntryModel.ContainsKey(parameter.Entry))
+                    : refuted.Outcome is ProvenOutcome && (await solver.VerifyFeasibilityAsync(token).ConfigureAwait(false)).Kind == PassiveCallableFeasibilityKind.NoModeledNormalReturn;
+                if (!isProven || !nativeMatches)
+                {
+                    return new VerifiedCase(isProven, isRefuted, false, false, item.MethodName + ": native agreement " + proven.Reason + "/" + refuted.Reason);
+                }
+                return new VerifiedCase(isProven, isRefuted, true, item.ExpectedException != null, null);
+            }, cancellationToken).ConfigureAwait(false);
+
+            for (var index = 0; index < verified.Length; index++)
+            {
+                var outcome = verified[index];
+                if (outcome.Proven)
                 { nativeProofs++; }
-                if (refuted.Outcome is RefutedOutcome)
+                if (outcome.Refuted)
                 { nativeRefutations++; }
-                var nativeMatches = expectedException == null
-                    ? refuted.Outcome is RefutedOutcome && refuted.EntryModel.Count == context.Parameters.Length && context.Parameters.All(parameter => refuted.EntryModel.ContainsKey(parameter.Entry))
-                    : refuted.Outcome is ProvenOutcome && (await solver.VerifyFeasibilityAsync(cancellationToken)).Kind == PassiveCallableFeasibilityKind.NoModeledNormalReturn;
-                if (proven.Outcome is not ProvenOutcome || !nativeMatches)
-                { Fail(method.Identifier.ValueText + ": native agreement " + proven.Reason + "/" + refuted.Reason); continue; }
-                agreements++;
-                if (expectedException != null)
+                if (outcome.FailureDetail != null)
+                {
+                    if (failures.Count < FuzzRunner.MaximumRetainedFailures)
+                    {
+                        var reproducer = members[index] + "\n// inputs: " + JsonSerializer.Serialize(prepared[index].NativeArguments);
+                        failures.Add(new(offset + index, seed, "total-program", reproducer, reproducer, outcome.FailureDetail));
+                    }
+                    continue;
+                }
+                if (outcome.Agreed)
+                { agreements++; }
+                if (outcome.ExceptionalExit)
                 { exceptionalExits++; }
             }
         }

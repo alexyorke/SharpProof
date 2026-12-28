@@ -19,6 +19,23 @@ public sealed class CoalescedStoreTests
         "public struct Sv { public object? O { get; set; } }\n";
 
     // The target holds a value afterwards, the one it had or the one stored.
+    [TestCase("public string M(string[] a, int i, string x) { Contract.Requires(a != null && i >= 0 && i < a.Length && x != null); Contract.Ensures(Contract.Result<string>() != null); return a[i] ??= x; }")]
+    [TestCase("public Box M(Box[] a, int i, Box x) { Contract.Requires(a != null && i >= 0 && i < a.Length && x != null); Contract.Ensures(Contract.Result<Box>() != null); return a[i] ??= x; }")]
+    [TestCase("public I M(I[] a, int i, I x) { Contract.Requires(a != null && i >= 0 && i < a.Length && x != null); Contract.Ensures(Contract.Result<I>() != null); return a[i] ??= x; } public interface I { }")]
+    [TestCase("public int M(I[] a, I x) { Contract.Requires(a != null && a.Length > 0); Contract.Ensures(Contract.Result<int>() == 1); int i = 0; a[i++] ??= x; return i; } public interface I { }")]
+    [TestCase("[DoesNotThrow] public void M(int?[] a, int i) { Contract.Requires(a != null && i >= 0 && i < a.Length); a[i] ??= (i = -1); }")]
+    [TestCase("public int M(int?[] a, int x) { Contract.Requires(a != null && a.Length > 0); Contract.Ensures(Contract.Result<int>() == 1); int i = 0; a[i++] ??= x; return i; }")]
+    [TestCase("[DoesNotThrow] public void M(int?[] a, int x) { Contract.Requires(a != null && a.Length > 0); a[0] ??= (a = null) == null ? x : 0; }")]
+    [TestCase("public int M<T>(T[] a, T x) where T : class { Contract.Requires(a != null && a.Length > 0); Contract.Ensures(Contract.Result<int>() == 1); int i = 0; a[i++] ??= x; return i; }")]
+    [TestCase("public int M(Box[] a, Box x) { Contract.Requires(a != null && a.Length > 0); Contract.Ensures(Contract.Result<int>() == 1); int i = 0; a[i++] ??= x; return i; }")]
+    [TestCase("[DoesNotThrow] public void M(Box[] a, Box x) { Contract.Requires(a != null && a.Length > 0); int i = 0; a[i] ??= (i = -1) == -1 ? x : null; }")]
+    [TestCase("[DoesNotThrow] public void M(Box[] a, Box x) { Contract.Requires(a != null && a.Length > 0); a[0] ??= (a = null) == null ? x : null; }")]
+    [TestCase("[AllowedExceptions(typeof(System.NullReferenceException))] public void M(Box[] a, int i) { Contract.Requires(a == null && i == 0); a[i] ??= 1 / i == 1 ? new Box() : null; }")]
+    [TestCase("public int M(string[] a, string x) { Contract.Requires(a != null && a.Length > 0); Contract.Ensures(Contract.Result<int>() == 1); int i = 0; a[i++] ??= x; return i; }")]
+    [TestCase("[DoesNotThrow] public void M(string[] a, string x) { Contract.Requires(a != null && a.Length > 0); int i = 0; a[i] ??= (i = -1) == -1 ? x : null; }")]
+    [TestCase("[DoesNotThrow] public void M(string[] a, string x) { Contract.Requires(a != null && a.Length > 0); a[0] ??= (a = null) == null ? x : null; }")]
+    [TestCase("[AllowedExceptions(typeof(System.NullReferenceException))] public void M(string[] a, int i) { Contract.Requires(a == null && i == 0); a[i] ??= (1 / i).ToString(); }")]
+    [TestCase("[AllowedExceptions(typeof(System.IndexOutOfRangeException))] public void M(string[] a, int i) { Contract.Requires(a != null && i == -1); a[i] ??= (1 / (i + 1)).ToString(); }")]
     [TestCase("public object M(Box b, object x) { Contract.Requires(b != null && x != null); Contract.Ensures(Contract.Result<object>() != null); b.O ??= x; return b.O; }")]
     [TestCase("public object M(Box b, object x) { Contract.Requires(b != null && x != null); Contract.Ensures(Contract.Result<object>() != null); b.F ??= x; return b.F; }")]
     [TestCase("public object M(Box b, object x) { Contract.Requires(b != null && x != null); Contract.Ensures(Contract.Result<object>() != null); b.W ??= x; return b.W; }")]
@@ -60,6 +77,17 @@ public sealed class CoalescedStoreTests
     // A store to a copy of a struct is not the store to the variable.
     [TestCase("public bool M(object x) { Contract.Requires(x != null); Contract.Ensures(Contract.Result<bool>()); var s = new Sv(); s.O ??= x; return s.O == x; }")]
     // A receiver that may be null can throw.
+    [TestCase("[DoesNotThrow] public void M(string[] a, string x) { a[0] ??= x; }")]
+    [TestCase("[DoesNotThrow] public void M(HelpersBase[] a, HelpersBase x) { Contract.Requires(a != null && a.Length > 0); a[0] ??= x; } public class HelpersBase { }")]
+    [TestCase("[DoesNotThrow] public void M(I[] a, I x) { Contract.Requires(a != null && a.Length > 0); a[0] ??= x; } public interface I { }")]
+    [TestCase("[EnforcePure] public void M(I[] a, I x) { Contract.Requires(a != null && a.Length > 0); a[0] ??= x; } public interface I { }")]
+    [TestCase("[EnforcePure] public void M(int?[] a, int x) { Contract.Requires(a != null && a.Length > 0); a[0] ??= x; }")]
+    [TestCase("[DoesNotThrow] public void M(int?[] a, int x) { Contract.Requires(a != null); a[0] ??= x; }")]
+    [TestCase("[DoesNotThrow] public void M<T>(T[] a, T x) where T : class { Contract.Requires(a != null && a.Length > 0); a[0] ??= x; }")]
+    [TestCase("[EnforcePure] public void M<T>(T[] a, T x) where T : class { Contract.Requires(a != null && a.Length > 0); a[0] ??= x; }")]
+    [TestCase("[EnforcePure] public void M(Box[] a, Box x) { Contract.Requires(a != null && a.Length > 0); a[0] ??= x; }")]
+    [TestCase("[EnforcePure] public void M(string[] a, string x) { Contract.Requires(a != null && a.Length > 0); a[0] ??= x; }")]
+    [TestCase("public bool M(string[] a, string x) { Contract.Requires(a != null && a.Length > 0); Contract.Ensures(Contract.Result<bool>()); return (a[0] ??= x) == x; }")]
     [TestCase("[DoesNotThrow] public void M(Box b, object x) { b.O ??= x; }")]
     [TestCase("[DoesNotThrow] public void M(Box b, object x) { b.F ??= x; }")]
     // The store does not go to the object the variable names after the right-hand side reassigned it.

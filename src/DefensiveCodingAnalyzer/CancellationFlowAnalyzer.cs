@@ -54,37 +54,78 @@ public sealed class CancellationFlowAnalyzer : DiagnosticAnalyzer
         description: "Repository code, including tests, must pass a cancellable token.");
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => [MissingToken, DroppedToken, OptionalToken, NoToken];
 
+    private sealed class WellKnownTypes(Compilation compilation)
+    {
+        internal readonly INamedTypeSymbol? CancellationToken =
+            compilation.GetTypeByMetadataName("System.Threading.CancellationToken");
+        internal readonly INamedTypeSymbol? CancellationTokenSource =
+            compilation.GetTypeByMetadataName("System.Threading.CancellationTokenSource");
+        internal readonly INamedTypeSymbol? Task =
+            compilation.GetTypeByMetadataName("System.Threading.Tasks.Task");
+        internal readonly INamedTypeSymbol? TaskOfT =
+            compilation.GetTypeByMetadataName("System.Threading.Tasks.Task`1");
+        internal readonly INamedTypeSymbol? ValueTask =
+            compilation.GetTypeByMetadataName("System.Threading.Tasks.ValueTask");
+        internal readonly INamedTypeSymbol? ValueTaskOfT =
+            compilation.GetTypeByMetadataName("System.Threading.Tasks.ValueTask`1");
+        internal readonly INamedTypeSymbol? AsyncEnumerableOfT =
+            compilation.GetTypeByMetadataName("System.Collections.Generic.IAsyncEnumerable`1");
+        internal readonly INamedTypeSymbol? ConfiguredCancelableAsyncEnumerableOfT =
+            compilation.GetTypeByMetadataName("System.Runtime.CompilerServices.ConfiguredCancelableAsyncEnumerable`1");
+        internal readonly INamedTypeSymbol? TaskAsyncEnumerableExtensions =
+            compilation.GetTypeByMetadataName("System.Threading.Tasks.TaskAsyncEnumerableExtensions");
+    }
+
     public override void Initialize(AnalysisContext context)
     {
         context = RepositoryParameterGuard.NotNull(context, nameof(context));
         context.EnableConcurrentExecution();
         context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
-        context.RegisterSyntaxNodeAction(AnalyzeMethod, SyntaxKind.MethodDeclaration);
-        context.RegisterSyntaxNodeAction(AnalyzeLocalFunction, SyntaxKind.LocalFunctionStatement);
-        context.RegisterSyntaxNodeAction(AnalyzeParameter, SyntaxKind.Parameter);
-        context.RegisterSyntaxNodeAction(AnalyzeAnonymousFunction, SyntaxKind.SimpleLambdaExpression,
-            SyntaxKind.ParenthesizedLambdaExpression, SyntaxKind.AnonymousMethodExpression);
-        context.RegisterOperationAction(AnalyzeNoToken, OperationKind.PropertyReference);
+        context.RegisterCompilationStartAction(static compilationContext =>
+        {
+            var symbols = new WellKnownTypes(compilationContext.Compilation);
+            compilationContext.RegisterSyntaxNodeAction(
+                nodeContext => AnalyzeParameter(nodeContext, symbols.CancellationToken),
+                SyntaxKind.Parameter);
+            compilationContext.RegisterOperationAction(
+                operationContext => AnalyzeNoToken(operationContext, symbols.CancellationToken),
+                OperationKind.PropertyReference);
+            // Test runner signatures are framework-owned; test helpers are not
+            // production cancellation boundaries.
+            if (TestProjects.Contains(compilationContext.Options))
+            {
+                return;
+            }
+
+            compilationContext.RegisterSyntaxNodeAction(
+                nodeContext => AnalyzeMethod(nodeContext, symbols),
+                SyntaxKind.MethodDeclaration);
+            compilationContext.RegisterSyntaxNodeAction(
+                nodeContext => AnalyzeLocalFunction(nodeContext, symbols),
+                SyntaxKind.LocalFunctionStatement);
+            compilationContext.RegisterOperationAction(
+                operationContext => AnalyzeAnonymousFunction(operationContext, symbols),
+                OperationKind.AnonymousFunction);
+        });
     }
 
-    private static void AnalyzeNoToken(OperationAnalysisContext context)
+    private static void AnalyzeNoToken(OperationAnalysisContext context, INamedTypeSymbol? tokenType)
     {
         if (context.Operation is not IPropertyReferenceOperation { Property: var property } reference ||
             !property.IsStatic || property.Name != "None" ||
-            !SymbolEqualityComparer.Default.Equals(property.ContainingType,
-                context.Compilation.GetTypeByMetadataName("System.Threading.CancellationToken")))
+            !SymbolEqualityComparer.Default.Equals(property.ContainingType, tokenType))
         {
             return;
         }
 
         context.ReportDiagnostic(Diagnostic.Create(NoToken, reference.Syntax.GetLocation()));
     }
-    private static void AnalyzeParameter(SyntaxNodeAnalysisContext context)
+
+    private static void AnalyzeParameter(SyntaxNodeAnalysisContext context, INamedTypeSymbol? tokenType)
     {
         if (context.Node is not ParameterSyntax { Default: not null } parameter ||
             context.SemanticModel.GetDeclaredSymbol(parameter, context.CancellationToken) is not IParameterSymbol symbol ||
-            !SymbolEqualityComparer.Default.Equals(symbol.Type,
-                context.Compilation.GetTypeByMetadataName("System.Threading.CancellationToken")))
+            !SymbolEqualityComparer.Default.Equals(symbol.Type, tokenType))
         {
             return;
         }
@@ -93,56 +134,65 @@ public sealed class CancellationFlowAnalyzer : DiagnosticAnalyzer
             parameter.Identifier.GetLocation(), parameter.Identifier.ValueText));
     }
 
-    private static void AnalyzeMethod(SyntaxNodeAnalysisContext context)
+    private static bool MayBeAsyncDeclaration(SyntaxTokenList modifiers, string name)
     {
-        // Test runner signatures are framework-owned; test helpers are not
-        // production cancellation boundaries.
-        if (TestProjects.Contains(context.Options) ||
-            context.Node is not MethodDeclarationSyntax method ||
+        return modifiers.Any(static modifier => modifier.IsKind(SyntaxKind.AsyncKeyword)) ||
+            name.EndsWith("Async", StringComparison.Ordinal);
+    }
+
+    private static void AnalyzeMethod(SyntaxNodeAnalysisContext context, WellKnownTypes symbols)
+    {
+        if (context.Node is not MethodDeclarationSyntax method ||
             method.Body == null && method.ExpressionBody == null ||
+            !MayBeAsyncDeclaration(method.Modifiers, method.Identifier.ValueText) ||
             context.SemanticModel.GetDeclaredSymbol(method, context.CancellationToken) is not IMethodSymbol symbol)
         {
             return;
         }
 
-        AnalyzeCallable(context, symbol, method.Modifiers,
+        AnalyzeCallable(context.SemanticModel, context.Compilation, context.ReportDiagnostic,
+            symbols, symbol, method.Modifiers,
             (SyntaxNode?)method.Body ?? method.ExpressionBody!, method.Identifier.GetLocation(),
-            method, isLocalFunction: false);
+            method, isLocalFunction: false, isAnonymous: false, context.CancellationToken);
     }
 
-    private static void AnalyzeLocalFunction(SyntaxNodeAnalysisContext context)
+    private static void AnalyzeLocalFunction(SyntaxNodeAnalysisContext context, WellKnownTypes symbols)
     {
-        if (TestProjects.Contains(context.Options) ||
-            context.Node is not LocalFunctionStatementSyntax local ||
+        if (context.Node is not LocalFunctionStatementSyntax local ||
             local.Body == null && local.ExpressionBody == null ||
+            !MayBeAsyncDeclaration(local.Modifiers, local.Identifier.ValueText) ||
             context.SemanticModel.GetDeclaredSymbol(local, context.CancellationToken) is not IMethodSymbol symbol)
         {
             return;
         }
 
-        AnalyzeCallable(context, symbol, local.Modifiers,
+        AnalyzeCallable(context.SemanticModel, context.Compilation, context.ReportDiagnostic,
+            symbols, symbol, local.Modifiers,
             (SyntaxNode?)local.Body ?? local.ExpressionBody!, local.Identifier.GetLocation(),
-            local, isLocalFunction: true);
+            local, isLocalFunction: true, isAnonymous: false, context.CancellationToken);
     }
 
-    private static void AnalyzeAnonymousFunction(SyntaxNodeAnalysisContext context)
+    private static void AnalyzeAnonymousFunction(OperationAnalysisContext context, WellKnownTypes symbols)
     {
-        if (TestProjects.Contains(context.Options) ||
-            context.SemanticModel.GetOperation(context.Node, context.CancellationToken) is not IAnonymousFunctionOperation operation)
+        var operation = (IAnonymousFunctionOperation)context.Operation;
+        if (operation.Syntax is not AnonymousFunctionExpressionSyntax syntax)
         {
             return;
         }
-        // Only the three anonymous function kinds are registered.
-        AnalyzeCallable(context, operation.Symbol, default, ((AnonymousFunctionExpressionSyntax)context.Node).Body,
-            context.Node.GetLocation(), context.Node, isLocalFunction: false, isAnonymous: true);
+
+        AnalyzeCallable(operation.SemanticModel!, context.Compilation, context.ReportDiagnostic,
+            symbols, operation.Symbol, default, syntax.Body,
+            syntax.GetLocation(), syntax, isLocalFunction: false, isAnonymous: true, context.CancellationToken);
     }
 
-    private static void AnalyzeCallable(SyntaxNodeAnalysisContext context, IMethodSymbol symbol,
+    private static void AnalyzeCallable(SemanticModel semanticModel, Compilation compilation,
+        Action<Diagnostic> reportDiagnostic,
+        WellKnownTypes symbols, IMethodSymbol symbol,
         SyntaxTokenList modifiers, SyntaxNode body, Location identifierLocation,
-        SyntaxNode declaration, bool isLocalFunction, bool isAnonymous = false)
+        SyntaxNode declaration, bool isLocalFunction, bool isAnonymous, CancellationToken cancellationToken)
     {
-        var tokenType = context.Compilation.GetTypeByMetadataName("System.Threading.CancellationToken");
-        if (tokenType == null || !IsAsyncApi(symbol, modifiers, context.Compilation, isAnonymous))
+        var tokenType = symbols.CancellationToken;
+        if (tokenType == null || !IsAsyncApi(symbol, modifiers, symbols, isAnonymous))
         {
             return;
         }
@@ -154,7 +204,7 @@ public sealed class CancellationFlowAnalyzer : DiagnosticAnalyzer
         {
             foreach (var ancestor in declaration.Ancestors())
             {
-                var enclosing = GetCallableSymbol(ancestor, context.SemanticModel, context.CancellationToken);
+                var enclosing = GetCallableSymbol(ancestor, semanticModel, cancellationToken);
                 if (enclosing == null)
                 {
                     continue;
@@ -173,9 +223,9 @@ public sealed class CancellationFlowAnalyzer : DiagnosticAnalyzer
         {
             // Delegate signatures are owned by the caller; only forwarding is
             // checked inside anonymous functions with available tokens.
-            if (!isAnonymous && (isLocalFunction || !IsFixedSignature(symbol, context.Compilation, context.CancellationToken)))
+            if (!isAnonymous && (isLocalFunction || !IsFixedSignature(symbol, compilation, cancellationToken)))
             {
-                context.ReportDiagnostic(Diagnostic.Create(MissingToken,
+                reportDiagnostic(Diagnostic.Create(MissingToken,
                     identifierLocation, symbol.Name));
             }
             return;
@@ -183,18 +233,18 @@ public sealed class CancellationFlowAnalyzer : DiagnosticAnalyzer
 
         foreach (var node in body.DescendantNodesAndSelf(DescendIntoCurrentMethod))
         {
-            context.CancellationToken.ThrowIfCancellationRequested();
+            cancellationToken.ThrowIfCancellationRequested();
             if (node is InvocationExpressionSyntax invocation &&
-                context.SemanticModel.GetOperation(invocation, context.CancellationToken) is IInvocationOperation operation &&
-                HasDroppedToken(operation, tokenType, tokens, context.SemanticModel, context.CancellationToken))
+                semanticModel.GetOperation(invocation, cancellationToken) is IInvocationOperation operation &&
+                HasDroppedToken(operation, symbols, tokenType, tokens, semanticModel, cancellationToken))
             {
-                context.ReportDiagnostic(Diagnostic.Create(DroppedToken,
+                reportDiagnostic(Diagnostic.Create(DroppedToken,
                     invocation.GetLocation(), operation.TargetMethod.Name));
             }
             else if (node is CommonForEachStatementSyntax loop && !loop.AwaitKeyword.IsKind(SyntaxKind.None) &&
-                RequiresEnumerationToken(loop, tokenType, tokens, context.SemanticModel, context.CancellationToken))
+                RequiresEnumerationToken(loop, symbols, tokenType, tokens, semanticModel, cancellationToken))
             {
-                context.ReportDiagnostic(Diagnostic.Create(DroppedToken,
+                reportDiagnostic(Diagnostic.Create(DroppedToken,
                     loop.Expression.GetLocation(), "GetAsyncEnumerator"));
             }
         }
@@ -213,33 +263,28 @@ public sealed class CancellationFlowAnalyzer : DiagnosticAnalyzer
     }
 
     private static bool IsAsyncApi(IMethodSymbol symbol, SyntaxTokenList modifiers,
-        Compilation compilation, bool isAnonymous)
+        WellKnownTypes symbols, bool isAnonymous)
     {
         if (symbol.IsAsync || modifiers.Any(static modifier => modifier.IsKind(SyntaxKind.AsyncKeyword)))
         {
             return true;
         }
         return (isAnonymous || symbol.Name.EndsWith("Async", StringComparison.Ordinal)) &&
-            IsTaskLike(symbol.ReturnType, compilation);
+            IsTaskLike(symbol.ReturnType, symbols);
     }
 
-    private static bool IsTaskLike(ITypeSymbol type, Compilation compilation)
+    private static bool IsTaskLike(ITypeSymbol type, WellKnownTypes symbols)
     {
         if (type is not INamedTypeSymbol named)
         {
             return false;
         }
         var definition = named.OriginalDefinition;
-        return SymbolEqualityComparer.Default.Equals(definition,
-                compilation.GetTypeByMetadataName("System.Threading.Tasks.Task")) ||
-            SymbolEqualityComparer.Default.Equals(definition,
-                compilation.GetTypeByMetadataName("System.Threading.Tasks.Task`1")) ||
-            SymbolEqualityComparer.Default.Equals(definition,
-                compilation.GetTypeByMetadataName("System.Threading.Tasks.ValueTask")) ||
-            SymbolEqualityComparer.Default.Equals(definition,
-                compilation.GetTypeByMetadataName("System.Threading.Tasks.ValueTask`1")) ||
-            SymbolEqualityComparer.Default.Equals(definition,
-                compilation.GetTypeByMetadataName("System.Collections.Generic.IAsyncEnumerable`1"));
+        return SymbolEqualityComparer.Default.Equals(definition, symbols.Task) ||
+            SymbolEqualityComparer.Default.Equals(definition, symbols.TaskOfT) ||
+            SymbolEqualityComparer.Default.Equals(definition, symbols.ValueTask) ||
+            SymbolEqualityComparer.Default.Equals(definition, symbols.ValueTaskOfT) ||
+            SymbolEqualityComparer.Default.Equals(definition, symbols.AsyncEnumerableOfT);
     }
 
     private static bool IsFixedSignature(IMethodSymbol method, Compilation compilation,
@@ -257,7 +302,7 @@ public sealed class CancellationFlowAnalyzer : DiagnosticAnalyzer
         return node is not AnonymousFunctionExpressionSyntax and not LocalFunctionStatementSyntax;
     }
 
-    private static bool HasDroppedToken(IInvocationOperation invocation, ITypeSymbol tokenType,
+    private static bool HasDroppedToken(IInvocationOperation invocation, WellKnownTypes symbols, ITypeSymbol tokenType,
         ImmutableArray<IParameterSymbol> availableTokens, SemanticModel semanticModel,
         CancellationToken cancellationToken)
     {
@@ -269,7 +314,7 @@ public sealed class CancellationFlowAnalyzer : DiagnosticAnalyzer
                 argument.Parameter is { } parameter &&
                 SymbolEqualityComparer.Default.Equals(parameter.Type, tokenType) &&
                 argument.ArgumentKind != ArgumentKind.DefaultValue &&
-                FlowsFromAvailableToken(argument.Value, availableTokens, semanticModel,
+                FlowsFromAvailableToken(argument.Value, symbols, availableTokens, semanticModel,
                     ImmutableHashSet.CreateBuilder<ISymbol>(SymbolEqualityComparer.Default), 0, cancellationToken));
         }
 
@@ -309,7 +354,7 @@ public sealed class CancellationFlowAnalyzer : DiagnosticAnalyzer
         return false;
     }
 
-    private static bool RequiresEnumerationToken(CommonForEachStatementSyntax loop, ITypeSymbol tokenType,
+    private static bool RequiresEnumerationToken(CommonForEachStatementSyntax loop, WellKnownTypes symbols, ITypeSymbol tokenType,
         ImmutableArray<IParameterSymbol> availableTokens, SemanticModel model, CancellationToken cancellationToken)
     {
         var enumerator = model.GetForEachStatementInfo(loop).GetEnumeratorMethod;
@@ -318,17 +363,16 @@ public sealed class CancellationFlowAnalyzer : DiagnosticAnalyzer
             return false;
         }
         var collection = model.GetOperation(loop.Expression, cancellationToken);
-        var configured = model.Compilation.GetTypeByMetadataName("System.Runtime.CompilerServices.ConfiguredCancelableAsyncEnumerable`1");
         if (!enumerator.Parameters.Any(parameter => SymbolEqualityComparer.Default.Equals(parameter.Type, tokenType)) &&
-            !SymbolEqualityComparer.Default.Equals(collection?.Type?.OriginalDefinition, configured))
+            !SymbolEqualityComparer.Default.Equals(collection?.Type?.OriginalDefinition, symbols.ConfiguredCancelableAsyncEnumerableOfT))
         {
             return false;
         }
-        return !HasEnumerationCancellation(collection, tokenType, availableTokens, model,
+        return !HasEnumerationCancellation(collection, symbols, tokenType, availableTokens, model,
             ImmutableHashSet.CreateBuilder<ISymbol>(SymbolEqualityComparer.Default), 0, cancellationToken);
     }
 
-    private static bool HasEnumerationCancellation(IOperation? collection, ITypeSymbol tokenType,
+    private static bool HasEnumerationCancellation(IOperation? collection, WellKnownTypes symbols, ITypeSymbol tokenType,
         ImmutableArray<IParameterSymbol> availableTokens, SemanticModel model,
         ImmutableHashSet<ISymbol>.Builder visited, int depth, CancellationToken cancellationToken)
     {
@@ -339,14 +383,14 @@ public sealed class CancellationFlowAnalyzer : DiagnosticAnalyzer
         cancellationToken.ThrowIfCancellationRequested();
         if (collection is IConversionOperation conversion)
         {
-            return HasEnumerationCancellation(conversion.Operand, tokenType, availableTokens, model, visited, depth + 1, cancellationToken);
+            return HasEnumerationCancellation(conversion.Operand, symbols, tokenType, availableTokens, model, visited, depth + 1, cancellationToken);
         }
         if (collection is ILocalReferenceOperation local && visited.Add(local.Local) &&
             !IsReassigned(local.Local, local.Syntax, model, cancellationToken) &&
             local.Local.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax(cancellationToken) is
                 VariableDeclaratorSyntax { Initializer.Value: { } initializer })
         {
-            return HasEnumerationCancellation(model.GetOperation(initializer, cancellationToken), tokenType,
+            return HasEnumerationCancellation(model.GetOperation(initializer, cancellationToken), symbols, tokenType,
                 availableTokens, model, visited, depth + 1, cancellationToken);
         }
         if (collection is not IInvocationOperation invocation)
@@ -355,24 +399,22 @@ public sealed class CancellationFlowAnalyzer : DiagnosticAnalyzer
         }
 
         var owner = invocation.TargetMethod.ContainingType.OriginalDefinition;
-        var isEnumerableWrapper = SymbolEqualityComparer.Default.Equals(owner,
-                model.Compilation.GetTypeByMetadataName("System.Threading.Tasks.TaskAsyncEnumerableExtensions")) ||
-            SymbolEqualityComparer.Default.Equals(owner,
-                model.Compilation.GetTypeByMetadataName("System.Runtime.CompilerServices.ConfiguredCancelableAsyncEnumerable`1"));
+        var isEnumerableWrapper = SymbolEqualityComparer.Default.Equals(owner, symbols.TaskAsyncEnumerableExtensions) ||
+            SymbolEqualityComparer.Default.Equals(owner, symbols.ConfiguredCancelableAsyncEnumerableOfT);
         if (isEnumerableWrapper && invocation.TargetMethod.Name == "ConfigureAwait")
         {
             return HasEnumerationCancellation(invocation.Instance ?? invocation.Arguments.FirstOrDefault()?.Value,
-                tokenType, availableTokens, model, visited, depth + 1, cancellationToken);
+                symbols, tokenType, availableTokens, model, visited, depth + 1, cancellationToken);
         }
 
         // Explicit token-bearing producer/WithCancellation calls are already
         // checked by HasDroppedToken. Do not duplicate their diagnostics here.
         return invocation.TargetMethod.Parameters.Any(parameter =>
                 SymbolEqualityComparer.Default.Equals(parameter.Type, tokenType)) ||
-            HasDroppedToken(invocation, tokenType, availableTokens, model, cancellationToken);
+            HasDroppedToken(invocation, symbols, tokenType, availableTokens, model, cancellationToken);
     }
 
-    private static bool FlowsFromAvailableToken(IOperation value,
+    private static bool FlowsFromAvailableToken(IOperation value, WellKnownTypes symbols,
         ImmutableArray<IParameterSymbol> availableTokens, SemanticModel semanticModel,
         ImmutableHashSet<ISymbol>.Builder visited, int depth, CancellationToken cancellationToken,
         SyntaxNode? arrayObservation = null)
@@ -386,7 +428,7 @@ public sealed class CancellationFlowAnalyzer : DiagnosticAnalyzer
         switch (value)
         {
             case IConversionOperation conversion:
-                return FlowsFromAvailableToken(conversion.Operand, availableTokens,
+                return FlowsFromAvailableToken(conversion.Operand, symbols, availableTokens,
                     semanticModel, visited, depth + 1, cancellationToken, arrayObservation);
             case IParameterReferenceOperation parameter:
                 return availableTokens.Any(candidate =>
@@ -401,14 +443,14 @@ public sealed class CancellationFlowAnalyzer : DiagnosticAnalyzer
                 {
                     if (IsReassigned(local.Local, local.Syntax, semanticModel, cancellationToken) ||
                         local.Local.Type is IArrayTypeSymbol && HasArrayMutationOrEscape(local.Local, arrayObservation ?? local.Syntax,
-                            semanticModel, ImmutableHashSet.CreateBuilder<ISymbol>(SymbolEqualityComparer.Default), cancellationToken) ||
+                            symbols, semanticModel, ImmutableHashSet.CreateBuilder<ISymbol>(SymbolEqualityComparer.Default), cancellationToken) ||
                         local.Local.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax(cancellationToken)
                             is not VariableDeclaratorSyntax { Initializer: { Value: var initializer } })
                     {
                         return false;
                     }
                     var initialValue = semanticModel.GetOperation(initializer, cancellationToken);
-                    return initialValue != null && FlowsFromAvailableToken(initialValue, availableTokens,
+                    return initialValue != null && FlowsFromAvailableToken(initialValue, symbols, availableTokens,
                         semanticModel, visited, depth + 1, cancellationToken,
                         local.Local.Type is IArrayTypeSymbol ? arrayObservation ?? local.Syntax : null);
                 }
@@ -418,35 +460,33 @@ public sealed class CancellationFlowAnalyzer : DiagnosticAnalyzer
                 }
             case IPropertyReferenceOperation property when
                 property.Property.Name == "Token" &&
-                SymbolEqualityComparer.Default.Equals(property.Property.ContainingType,
-                    semanticModel.Compilation.GetTypeByMetadataName("System.Threading.CancellationTokenSource")) &&
+                SymbolEqualityComparer.Default.Equals(property.Property.ContainingType, symbols.CancellationTokenSource) &&
                 property.Instance != null:
-                return FlowsFromAvailableToken(property.Instance, availableTokens,
+                return FlowsFromAvailableToken(property.Instance, symbols, availableTokens,
                     semanticModel, visited, depth + 1, cancellationToken);
-            case IInvocationOperation invocation when IsLinkedTokenSource(invocation.TargetMethod, semanticModel.Compilation):
+            case IInvocationOperation invocation when IsLinkedTokenSource(invocation.TargetMethod, symbols):
                 return invocation.Arguments.Any(argument =>
-                    FlowsFromAvailableToken(argument.Value, availableTokens,
+                    FlowsFromAvailableToken(argument.Value, symbols, availableTokens,
                         semanticModel, visited, depth + 1, cancellationToken));
             case IArrayCreationOperation array when array.Initializer != null:
                 return array.Initializer.ElementValues.Any(element =>
-                    FlowsFromAvailableToken(element, availableTokens,
+                    FlowsFromAvailableToken(element, symbols, availableTokens,
                         semanticModel, visited, depth + 1, cancellationToken));
             case IConditionalOperation conditional:
                 return conditional.WhenFalse is { } whenFalse &&
-                    FlowsFromAvailableToken(conditional.WhenTrue, availableTokens,
+                    FlowsFromAvailableToken(conditional.WhenTrue, symbols, availableTokens,
                         semanticModel, visited, depth + 1, cancellationToken, arrayObservation) &&
-                    FlowsFromAvailableToken(whenFalse, availableTokens,
+                    FlowsFromAvailableToken(whenFalse, symbols, availableTokens,
                         semanticModel, visited, depth + 1, cancellationToken, arrayObservation);
             default:
                 return false;
         }
     }
 
-    private static bool IsLinkedTokenSource(IMethodSymbol method, Compilation compilation)
+    private static bool IsLinkedTokenSource(IMethodSymbol method, WellKnownTypes symbols)
     {
         return method.IsStatic && method.Name == "CreateLinkedTokenSource" &&
-            SymbolEqualityComparer.Default.Equals(method.ContainingType,
-                compilation.GetTypeByMetadataName("System.Threading.CancellationTokenSource"));
+            SymbolEqualityComparer.Default.Equals(method.ContainingType, symbols.CancellationTokenSource);
     }
 
     private static SyntaxNode? GetCallableScope(SyntaxNode node)
@@ -531,7 +571,7 @@ public sealed class CancellationFlowAnalyzer : DiagnosticAnalyzer
         return false;
     }
 
-    private static bool HasArrayMutationOrEscape(ILocalSymbol array, SyntaxNode use, SemanticModel model,
+    private static bool HasArrayMutationOrEscape(ILocalSymbol array, SyntaxNode use, WellKnownTypes symbols, SemanticModel model,
         ImmutableHashSet<ISymbol>.Builder visited, CancellationToken cancellationToken)
     {
         if (!visited.Add(array))
@@ -558,7 +598,7 @@ public sealed class CancellationFlowAnalyzer : DiagnosticAnalyzer
                 alias.Type is IArrayTypeSymbol)
             {
                 if (IsReassigned(alias, use, model, cancellationToken) ||
-                    HasArrayMutationOrEscape(alias, use, model, visited, cancellationToken))
+                    HasArrayMutationOrEscape(alias, use, symbols, model, visited, cancellationToken))
                 {
                     return true;
                 }
@@ -575,7 +615,7 @@ public sealed class CancellationFlowAnalyzer : DiagnosticAnalyzer
             }
             if (value.Parent is ArgumentSyntax { Parent.Parent: InvocationExpressionSyntax call } &&
                 model.GetSymbolInfo(call, cancellationToken).Symbol is IMethodSymbol method &&
-                IsLinkedTokenSource(method, model.Compilation))
+                IsLinkedTokenSource(method, symbols))
             {
                 continue;
             }
