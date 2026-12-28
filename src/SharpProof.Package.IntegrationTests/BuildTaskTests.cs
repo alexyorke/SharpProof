@@ -47,7 +47,7 @@ public sealed class BuildTaskTests
     private abstract class PresentPathsProbe : CancelableBuildTask
     {
         internal static ImmutableArray<string> Capture(
-            ImmutableArray<string?> paths /* SPINT001: all values valid - the probe forwards default to the protected method under test */)
+            ImmutableArray<string?> paths)
         {
             return Present(paths);
         }

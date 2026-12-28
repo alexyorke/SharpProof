@@ -143,16 +143,7 @@ internal static class TestCompilation
             new CSharpCompilationOptions(
                 outputKind,
                 nullableContextOptions: NullableContextOptions.Enable,
-                allowUnsafe: allowUnsafe,
-                // The .NET SDK suppresses these by default: SharpProof.Attributes
-                // targets an older runtime than the pack.
-                specificDiagnosticOptions: referencePack
-                    ?
-                    [
-                        new("CS1701", ReportDiagnostic.Suppress),
-                        new("CS1702", ReportDiagnostic.Suppress)
-                    ]
-                    : null));
+                allowUnsafe: allowUnsafe));
         AssertNoErrors(compilation);
         return compilation;
     }

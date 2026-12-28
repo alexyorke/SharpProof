@@ -24,7 +24,7 @@ internal static class CompilerSourceLocationProjection
     }
 
     internal static string MappedPath(
-        SyntaxTree? tree, FileLinePositionSpan mapped /* SPINT001: all values valid - default or missing mapped paths fall back to the source tree path */)
+        SyntaxTree? tree, FileLinePositionSpan mapped)
     {
         var path = mapped.Path;
         if (string.IsNullOrEmpty(path))

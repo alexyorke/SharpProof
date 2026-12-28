@@ -136,18 +136,14 @@ internal sealed class SetupInitializerFiles
                 try
                 {
                     // Recovery must finish after cancellation, without overwriting a later edit.
-#pragma warning disable SPINT003, SPINT005 // Bounded recovery reads must finish after the initialization token is canceled.
                     var current = await ReadCurrentAsync(file.Target, CancellationToken.None).ConfigureAwait(false);
-#pragma warning restore SPINT003, SPINT005
                     if (!string.Equals(current, _changes[file.Target], StringComparison.Ordinal))
                     { throw new IOException("A committed initializer file changed before rollback: " + file.Target); }
                     if (file.Backup == null)
                     { File.Delete(file.Target); }
                     else
                     {
-#pragma warning disable SPINT003, SPINT005 // Validate the recovery copy even when initialization was canceled.
                         var original = await ReadCurrentAsync(file.Backup, CancellationToken.None).ConfigureAwait(false);
-#pragma warning restore SPINT003, SPINT005
                         _ = string.Equals(original, _observed[file.Target], StringComparison.Ordinal)
                             ? true : throw new IOException("An initializer recovery copy changed before rollback: " + file.Backup);
                         File.Replace(file.Backup, file.Target, destinationBackupFileName: null);

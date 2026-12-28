@@ -12,7 +12,7 @@ internal sealed record CoreIrAdvisoryState(bool Reachable, ImmutableDictionary<I
     internal ImmutableDictionary<IrVarId, IrTerm> Origins { get; init; } = ImmutableDictionary<IrVarId, IrTerm>.Empty;
     public ImmutableDictionary<IrVarId, IntervalValue> Values { get; init; } = Values ?? throw new System.ArgumentNullException(nameof(Values));
 }
-internal sealed record CoreIrAdvisoryMarkerSnapshot(IrAssignInstruction Marker, IntervalValue Value /* SPINT001: all values valid - Bottom, Top, and every interval are valid abstract-domain inputs */, bool PrefixHasGap)
+internal sealed record CoreIrAdvisoryMarkerSnapshot(IrAssignInstruction Marker, IntervalValue Value, bool PrefixHasGap)
 {
     public IrAssignInstruction Marker { get; init; } = Marker ?? throw new System.ArgumentNullException(nameof(Marker));
 }
@@ -65,7 +65,7 @@ internal sealed class CoreIrAdvisoryDomain(IrFactory factory, ImmutableArray<IrV
         return state.Values.TryGetValue(variable, out var value) ? value : Range(variable);
     }
 
-    internal CoreIrAdvisoryState Set(CoreIrAdvisoryState state, IrVarId variable, IntervalValue value /* SPINT001: all values valid - Bottom, Top, and every interval are valid abstract-domain inputs */)
+    internal CoreIrAdvisoryState Set(CoreIrAdvisoryState state, IrVarId variable, IntervalValue value)
     {
         RepositoryParameterGuard.ThrowIfInvalid(variable.IsDefault, nameof(variable));
         state = RepositoryParameterGuard.NotNull(state, nameof(state));
@@ -161,7 +161,7 @@ internal sealed class CoreIrAdvisoryDomain(IrFactory factory, ImmutableArray<IrV
         }
         return result;
     }
-    internal static IntervalValue Restrict(IntervalValue value /* SPINT001: all values valid - Bottom, Top, and every interval are valid abstract-domain inputs */, IntervalValue range /* SPINT001: all values valid - Bottom, Top, and every interval are valid abstract-domain inputs */)
+    internal static IntervalValue Restrict(IntervalValue value, IntervalValue range)
     {
         return IntervalDomain.Instance.AssumeAtMost(IntervalDomain.Instance.AssumeAtLeast(value, range.LowerBound ?? long.MinValue), range.UpperBound ?? long.MaxValue);
     }
@@ -203,7 +203,7 @@ internal sealed class CoreIrAdvisoryInterpreter
     }
     internal CoreIrAdvisoryResult Run(ImmutableDictionary<IrVarId, IntervalValue> initial,
         int maxIterations = DefaultMaximumIterations, int maximumTermWork = DefaultMaximumTermWork,
-        int maximumSyntheticEdges = DefaultMaximumSyntheticEdges, ImmutableArray<IrAssignInstruction> /* SPINT001: all values valid - default denotes no optional marker instructions */ markers = default)
+        int maximumSyntheticEdges = DefaultMaximumSyntheticEdges, ImmutableArray<IrAssignInstruction> markers = default)
     {
         initial = RepositoryParameterGuard.NotNull(initial, nameof(initial));
         using var cancellation = new CancellationTokenSource(TimeSpan.FromMinutes(SharpProof.Ir.AnalysisDefaults.OperationTimeoutMinutes));

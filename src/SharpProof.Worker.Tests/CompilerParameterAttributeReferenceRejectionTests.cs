@@ -244,7 +244,7 @@ public sealed class CompilerParameterAttributeReferenceRejectionTests
         }
     }
 
-    private static CSharpCompilation Create(string name, string source, ImmutableArray<MetadataReference> /* SPINT001: all values valid - Roslyn accepts default as an empty reference list for malformed-reference test fixtures */ references)
+    private static CSharpCompilation Create(string name, string source, ImmutableArray<MetadataReference> references)
     {
         System.ArgumentNullException.ThrowIfNull(source);
         System.ArgumentNullException.ThrowIfNull(name);

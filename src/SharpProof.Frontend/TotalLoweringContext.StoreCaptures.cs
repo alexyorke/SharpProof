@@ -62,7 +62,7 @@ internal sealed partial class TotalLoweringContext
     // Whether `copy` is the statement right after the one that captured `id`:
     // the next in its block, or the first of a block that only that statement's
     // block, ending at it and falling through, leads to.
-    private static bool FollowsCapture(BasicBlock block, IFlowCaptureOperation copy, CaptureId id /* SPINT001: all values valid - every capture token, including zero, is a valid lookup key */)
+    private static bool FollowsCapture(BasicBlock block, IFlowCaptureOperation copy, CaptureId id)
     {
         var index = block.Operations.IndexOf(copy);
         if (index > 0)
@@ -73,13 +73,13 @@ internal sealed partial class TotalLoweringContext
             source.Operations[source.Operations.Length - 1] is IFlowCaptureOperation last && last.Id.Equals(id);
     }
 
-    internal bool IsStoreTargetCapture(CaptureId capture /* SPINT001: all values valid - every capture token, including zero, is a valid lookup key */)
+    internal bool IsStoreTargetCapture(CaptureId capture)
     { return _storeTargetCaptures != null && _storeTargetCaptures.Contains(capture); }
 
-    internal void RecordPropertyCapture(CaptureId capture /* SPINT001: all values valid - every capture token, including zero, is a valid lookup or storage key */, IPropertyReferenceOperation property)
+    internal void RecordPropertyCapture(CaptureId capture, IPropertyReferenceOperation property)
     { property = RepositoryParameterGuard.NotNull(property, nameof(property)); (_propertyCaptures ??= [])[capture] = property; }
 
-    internal void RecordArrayElementCapture(CaptureId capture /* SPINT001: all values valid - every capture token, including zero, is a valid lookup or storage key */, IArrayElementReferenceOperation element)
+    internal void RecordArrayElementCapture(CaptureId capture, IArrayElementReferenceOperation element)
     {
         element = RepositoryParameterGuard.NotNull(element, nameof(element));
         (_arrayElementCaptures ??= [])[capture] = element;

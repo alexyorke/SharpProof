@@ -563,7 +563,6 @@ internal sealed class PassiveCallableVcPlan
         if (ui.GetType() != typeof(System.Globalization.CultureInfo) || culture.GetType() != typeof(System.Globalization.CultureInfo) ||
             ui.Name.Length != 0 || culture.Name.Length != 0)
         { return false; }
-#pragma warning disable CA2208 // Observe exact parameterless runtime APIs, rather than validating this helper's arguments.
         Exception probe = kind switch
         {
             "Argument" => new ArgumentException(),
@@ -583,7 +582,6 @@ internal sealed class PassiveCallableVcPlan
             // The whitelist above leaves only KeyNotFoundNull here.
             _ => new KeyNotFoundException((string?)null)
         };
-#pragma warning restore CA2208
         return probe.GetType().Assembly == typeof(Exception).Assembly;
     }
 

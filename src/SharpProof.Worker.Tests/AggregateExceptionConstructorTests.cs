@@ -78,7 +78,7 @@ public sealed class AggregateExceptionConstructorTests
         return preparations.Single();
     }
 
-    private static void AssertRuntimeException<TException>(string source, ImmutableArray<object?> arguments /* SPINT001: all values valid - default preserves reflection's null argument list */ = default) where TException : Exception
+    private static void AssertRuntimeException<TException>(string source, ImmutableArray<object?> arguments = default) where TException : Exception
     {
         System.ArgumentNullException.ThrowIfNull(source);
         WithRuntimeTarget(source, target =>

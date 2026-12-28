@@ -1,5 +1,4 @@
 using System.Collections.Immutable;
-using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.Loader;
@@ -16,10 +15,6 @@ internal static class PackageAssemblyResolver
     private static readonly object RegistrationGate = new();
 
     [ModuleInitializer]
-    [SuppressMessage(
-        "Usage",
-        "CA2255:The 'ModuleInitializer' attribute should not be used in libraries",
-        Justification = "Registers the packaged shared-assembly resolver before any dependent type in tools/shared loads.")]
     internal static void Initialize()
     {
         EnsureRegistered(typeof(PackageAssemblyResolver).Assembly);

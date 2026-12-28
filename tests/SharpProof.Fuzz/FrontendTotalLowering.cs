@@ -88,7 +88,7 @@ internal static class FrontendTotalLowering
 internal sealed class FrontendTotalLoweringResult(
     IrTerm term,
     IrTerm safeCondition,
-    FrontendSubsetClassification classification /* SPINT001: all values valid - every classification is valid */,
+    FrontendSubsetClassification classification,
     ImmutableArray<FrontendVariableBinding> variables)
 {
     public IrTerm Term { get; } = term ?? throw new ArgumentNullException(nameof(term));

@@ -99,7 +99,7 @@ internal static class ForwardDataflowAnalysis
     public static DataflowAnalysisResult<T> Analyze<T>(
         DataflowGraph<T> graph,
         IAbstractDomain<T> domain,
-        T initialState /* SPINT001: all values valid - generic values are forwarded or serialized, including null when the type permits it */,
+        T initialState,
         ForwardDataflowAnalysisOptions? options = null)
     {
         domain = RepositoryParameterGuard.NotNull(domain, nameof(domain));
@@ -120,7 +120,7 @@ internal static class ForwardDataflowAnalysis
 
     // Advisory callers receive a typed failure without inspecting private exception names.
     // Existing Analyze/AnalyzeWithoutResult behavior is preserved.
-    internal static bool TryAnalyze<T>(DataflowGraph<T> graph, IAbstractDomain<T> domain, T initialState /* SPINT001: all values valid - generic values are forwarded or serialized, including null when the type permits it */,
+    internal static bool TryAnalyze<T>(DataflowGraph<T> graph, IAbstractDomain<T> domain, T initialState,
         out DataflowAnalysisResult<T>? result, out DataflowAnalysisFailure failure,
         ForwardDataflowAnalysisOptions? options = null)
     {
@@ -149,7 +149,7 @@ internal static class ForwardDataflowAnalysis
     internal static bool AnalyzeWithoutResult<T>(
         DataflowGraph<T> graph,
         IAbstractDomain<T> domain,
-        T initialState /* SPINT001: all values valid - generic values are forwarded or serialized, including null when the type permits it */,
+        T initialState,
         ForwardDataflowAnalysisOptions options)
     {
         domain = RepositoryParameterGuard.NotNull(domain, nameof(domain));

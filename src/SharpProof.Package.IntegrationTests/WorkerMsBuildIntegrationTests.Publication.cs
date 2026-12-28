@@ -204,11 +204,21 @@ public sealed partial class WorkerMsBuildIntegrationTests
     {
         RequireContainerWorker();
         using var project = await ConsumerProject.CreateConfiguredAsync(
-            "using System.Text;" + Environment.NewLine + IdentitySource,
+            """
+            using System.Text;
+            using SharpProof.Attributes;
+            /// <summary>Consumer used to exercise verification with XML documentation.</summary>
+            public static class Subject {
+                /// <summary>Returns the supplied value.</summary>
+                public static long Identity(long value) {
+                    Contract.Ensures(Contract.Result<long>() == value);
+                    return value;
+                }
+            }
+            """,
             [
                 ("TargetFramework", "netstandard2.0"),
                 ("GenerateDocumentationFile", "true"),
-                ("NoWarn", "$(NoWarn);CS1591"),
                 ("TreatWarningsAsErrors", "true"),
                 ("WarningsAsErrors", "$(WarningsAsErrors);CS8019")
             ]);

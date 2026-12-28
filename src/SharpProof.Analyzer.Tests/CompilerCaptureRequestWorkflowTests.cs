@@ -266,7 +266,7 @@ public sealed class CompilerCaptureRequestWorkflowTests
     private static Task<ImmutableArray<Diagnostic>> AnalyzeAsync(
         string path, string request, string? packs = null,
         string source = "internal static class Subject { }",
-        ImmutableArray<AdditionalText> /* SPINT001: all values valid - default denotes absent optional inputs and is handled downstream */ additionalFiles = default)
+        ImmutableArray<AdditionalText> additionalFiles = default)
     {
         System.ArgumentNullException.ThrowIfNull(source);
         System.ArgumentNullException.ThrowIfNull(request);
@@ -278,7 +278,7 @@ public sealed class CompilerCaptureRequestWorkflowTests
         string path, string request, CancellationToken cancellationToken,
         string? packs = null,
         string source = "internal static class Subject { }",
-        ImmutableArray<AdditionalText> /* SPINT001: all values valid - default denotes absent optional inputs and is normalized by the analyzer host */ additionalFiles = default)
+        ImmutableArray<AdditionalText> additionalFiles = default)
     {
 
         System.ArgumentNullException.ThrowIfNull(path);

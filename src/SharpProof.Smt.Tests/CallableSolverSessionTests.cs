@@ -520,7 +520,7 @@ public sealed class CallableSolverSessionTests
     }
 
     private static VerificationQuery Query(IrFactory factory, IEnumerable<Assumption> assumptions, IrTerm goal,
-        ImmutableArray<IrVarId> /* SPINT001: all values valid - default denotes absent optional inputs and is handled downstream */ variables = default)
+        ImmutableArray<IrVarId> variables = default)
     {
 
         System.ArgumentNullException.ThrowIfNull(assumptions);

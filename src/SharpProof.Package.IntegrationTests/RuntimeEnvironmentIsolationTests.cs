@@ -1,10 +1,6 @@
 using System.Collections.Immutable;
 using NUnit.Framework;
 
-[System.Diagnostics.CodeAnalysis.SuppressMessage(
-    "Design",
-    "CA1050:Declare types in namespaces",
-    Justification = "The .NET startup-hook protocol requires this global type name.")]
 public static class StartupHook
 {
     public static void Initialize()

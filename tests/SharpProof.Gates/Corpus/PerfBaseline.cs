@@ -122,7 +122,7 @@ internal static class PerfBaseline
         await File.WriteAllTextAsync(Path.Combine(outputDirectory, "summary.md"), summary, cancellationToken).ConfigureAwait(false);
     }
 
-    private static long Percentile(ImmutableArray<long> sorted, int /* SPINT001: all values valid - the index is clamped */ percent)
+    private static long Percentile(ImmutableArray<long> sorted, int percent)
     {
         if (sorted.IsDefaultOrEmpty)
         {

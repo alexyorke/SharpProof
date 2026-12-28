@@ -160,7 +160,7 @@ public sealed class CSharpScalarOperatorSemanticsTests
 
         Assert.That(
             CSharpOperationSemantics.SupportedIntegerConversions.Select(
-                static conversion /* SPINT001: all values valid - all conversion descriptions are valid for metadata comparison */ => (
+                static conversion => (
                     conversion.Source,
                     conversion.Target)),
             Is.Unique);

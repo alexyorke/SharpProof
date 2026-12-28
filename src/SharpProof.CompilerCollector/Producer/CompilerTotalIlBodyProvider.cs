@@ -5,7 +5,6 @@ using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
 
 // Implementation evidence is read only by the build-time collector.
-#pragma warning disable RS1035
 namespace SharpProof.CompilerCollector;
 
 internal sealed class CompilerTotalIlBodyProvider(CSharpCompilation compilation, ImmutableArray<CompilerReferenceSnapshot>? references)
@@ -58,8 +57,6 @@ internal sealed class CompilerTotalIlBodyProvider(CSharpCompilation compilation,
         return result;
     }
 
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope",
-        Justification = "The metadata resolution caches the backing module and returns it to every lookup; disposing it here would invalidate later reads.")]
     private TotalMetadataImage? ReadAttributes(IMethodSymbol method, CancellationToken cancellationToken)
     {
         if (Authenticate(method, cancellationToken) is not { } image)
@@ -87,8 +84,6 @@ internal sealed class CompilerTotalIlBodyProvider(CSharpCompilation compilation,
 
     // The referenced module's bytes, when they hash to the snapshot the
     // artifact records for it.
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope",
-        Justification = "The metadata resolution caches the backing module and returns it to every lookup; disposing it here would invalidate later reads.")]
     private AuthenticatedImage? Authenticate(IMethodSymbol method, CancellationToken cancellationToken)
     {
         if (!_resolution.TryFindReference(method.ContainingAssembly.Identity, method.ContainingModule.Name, cancellationToken,
@@ -160,8 +155,6 @@ internal sealed class CompilerTotalIlBodyProvider(CSharpCompilation compilation,
         return true;
     }
 
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope",
-        Justification = "The metadata resolution caches the backing module and returns it to every lookup; disposing it here would invalidate later reads.")]
     private TotalIlBody? Read(IMethodSymbol method, CancellationToken cancellationToken)
     {
         if (!_resolution.TryFindReference(method.ContainingAssembly.Identity, method.ContainingModule.Name, cancellationToken,
@@ -301,7 +294,7 @@ internal static class CompilerScalarIlDecoder
 {
     private static readonly ImmutableDictionary<short, OpCode> Opcodes = typeof(OpCodes).GetFields(BindingFlags.Public | BindingFlags.Static)
         .Where(field => field.FieldType == typeof(OpCode)).Select(field => (OpCode)field.GetValue(null)!)
-        .ToImmutableDictionary(opcode /* SPINT001: all values valid - all opcode values, including default nop, can be inspected */ => opcode.Value);
+        .ToImmutableDictionary(opcode => opcode.Value);
     internal static bool Candidate(IMethodSymbol method)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));

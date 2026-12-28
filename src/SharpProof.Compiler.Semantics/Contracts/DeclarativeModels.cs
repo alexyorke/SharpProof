@@ -49,8 +49,8 @@ internal sealed partial class ContractClauseInventory
         IMethodSymbol callable,
         bool contractApiAvailable,
         Lazy<IOperation?> implementationBody,
-        bool /* SPINT001: all values valid - indicates whether the body names any contract intrinsic */ hasIntrinsicTokens = true,
-        bool /* SPINT001: all values valid - indicates whether the body is a directly owned block syntax */ hasOwnedBlockBody = false,
+        bool hasIntrinsicTokens = true,
+        bool hasOwnedBlockBody = false,
         Compilation? compilation = null
     )
         : this(callable, contractApiAvailable, hasRejectedContractApiUsage: false, implementationBody: null, clauses: [])

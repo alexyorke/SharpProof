@@ -64,11 +64,9 @@ public sealed class CompilerProbeAnalyzer : DiagnosticAnalyzer
             when (context.CancellationToken.IsCancellationRequested)
         {
             throw;
-#pragma warning disable CA1031
         }
         catch (Exception exception)
         {
-#pragma warning restore CA1031
             context.ReportDiagnostic(
                 Diagnostic.Create(
                     s_failureRule,

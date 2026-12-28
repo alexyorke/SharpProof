@@ -1,6 +1,5 @@
 using System.Collections.Immutable;
 using System.Diagnostics;
-using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
@@ -533,8 +532,8 @@ internal static class OssAudit
     // after the limit; its labels are then not a result within the limit, so the method
     // is recorded as a timeout, the same as a cancelled one.
     internal static ImmutableArray<string> WithinTimeLimit(
-        ImmutableArray<string> /* SPINT001: all values valid - labels are returned unchanged when the method finished within the limit */ labels,
-        TimeSpan /* SPINT001: all values valid - every duration is compared with the limit */ elapsed)
+        ImmutableArray<string> labels,
+        TimeSpan elapsed)
     {
         return elapsed > MethodTimeLimit ? TimeoutLabels() : labels;
     }
@@ -600,10 +599,6 @@ internal static class OssAudit
 
     // The analyzer's verdict for one method, as the census names it. An exception
     // is itself an audit finding, so it is recorded as a label rather than aborting.
-    [SuppressMessage(
-        "Design",
-        "CA1031:Do not catch general exception types",
-        Justification = "An analyzer exception on one method is an audit finding; the audit records it and continues.")]
     private static ImmutableArray<string> Classify(
         CSharpCompilation compilation, SyntaxNode declaration, MethodTimeBudget budget, CancellationToken cancellationToken, out string? detail)
     {
@@ -634,10 +629,6 @@ internal static class OssAudit
         }
     }
 
-    [SuppressMessage(
-        "Reliability",
-        "CA2000:Dispose objects before losing scope",
-        Justification = "The metadata of a reference backs the cached reference for the rest of the audit.")]
     internal static (CSharpCompilation Compilation, int MissingReferences, int MissingInputs) BuildCompilation(
         string auditDirectory,
         ProjectDump dump,

@@ -71,7 +71,7 @@ public sealed class OrdinaryNativeCancellationWorkflowTests
         await TestContext.Out.WriteLineAsync("actual-native-cancellation source-sha256=" + ComputeSha256(Encoding.UTF8.GetBytes(source)));
     }
 
-    private static string ComputeSha256(ReadOnlySpan<byte> bytes /* SPINT001: all values valid - every byte span including empty has a SHA256 digest */)
+    private static string ComputeSha256(ReadOnlySpan<byte> bytes)
     {
         return string.Concat(SHA256.HashData(bytes).Select(static value => value.ToString("x2", CultureInfo.InvariantCulture)));
     }

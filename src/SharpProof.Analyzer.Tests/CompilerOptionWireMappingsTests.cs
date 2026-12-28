@@ -69,8 +69,8 @@ public sealed class CompilerOptionWireMappingsTests
         System.ArgumentNullException.ThrowIfNull(map);
         var values = Enum.GetValues<TEnum>().ToImmutableArray();
         Assert.That(
-            values.Select(value /* SPINT001: all values valid - enum formatting and mapping tests intentionally include every underlying value */ => map(value).ToString()),
-            Is.EqualTo(values.Select(static value /* SPINT001: all values valid - enum formatting and mapping tests intentionally include every underlying value */ => value.ToString())));
+            values.Select(value => map(value).ToString()),
+            Is.EqualTo(values.Select(static value => value.ToString())));
     }
 
     private static void AssertInvalid(Action action)

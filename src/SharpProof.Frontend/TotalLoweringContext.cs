@@ -67,7 +67,7 @@ internal readonly struct TotalCallPrecondition(string calleeIdentity, int clause
     internal TotalMetadataPrecondition? MetadataClause { get; } = metadataClause;
 }
 
-internal sealed class GuardedExpression(IrTerm value, IrTerm safeCondition, FrontendSubsetClassification classification /* SPINT001: all values valid - every classification, including default Exact, is valid */)
+internal sealed class GuardedExpression(IrTerm value, IrTerm safeCondition, FrontendSubsetClassification classification)
 {
     public IrTerm Value { get; } = (value ?? throw new System.ArgumentNullException(nameof(value)));
     public IrTerm SafeCondition { get; } = (safeCondition ?? throw new System.ArgumentNullException(nameof(safeCondition)));
@@ -834,7 +834,7 @@ internal sealed partial class TotalLoweringContext
     internal ImmutableArray<IrTerm> ConcatenationOperands(CaptureId capture)
     { return _concatenationOperands != null && _concatenationOperands.TryGetValue(capture, out var operands) ? operands : default; }
 
-    internal void RecordConcatenationOperands(CaptureId capture /* SPINT001: all values valid - every capture token, including zero, is a valid lookup or storage key */, ImmutableArray<IrTerm> operands)
+    internal void RecordConcatenationOperands(CaptureId capture, ImmutableArray<IrTerm> operands)
     {
         if (operands.IsDefault)
         { _concatenationOperands?.Remove(capture); }
@@ -845,7 +845,7 @@ internal sealed partial class TotalLoweringContext
     // Roslyn captures `this` to keep evaluation order around a branching
     // right-hand side; such a capture stands for the never-null receiver.
     private HashSet<CaptureId>? _thisCaptures;
-    internal void RecordThisCapture(CaptureId capture /* SPINT001: all values valid - every capture token, including zero, is a valid lookup or storage key */)
+    internal void RecordThisCapture(CaptureId capture)
     { (_thisCaptures ??= []).Add(capture); }
     internal bool IsThisCapture(CaptureId capture)
     { return _thisCaptures != null && _thisCaptures.Contains(capture); }
@@ -854,7 +854,7 @@ internal sealed partial class TotalLoweringContext
     // read through it is a fresh approximate field read, which
     // over-approximates the value at capture time.
     private Dictionary<CaptureId, IFieldReferenceOperation>? _fieldCaptures;
-    internal void RecordFieldCapture(CaptureId capture /* SPINT001: all values valid - every capture token, including zero, is a valid lookup or storage key */, IFieldReferenceOperation field)
+    internal void RecordFieldCapture(CaptureId capture, IFieldReferenceOperation field)
     { field = RepositoryParameterGuard.NotNull(field, nameof(field)); (_fieldCaptures ??= [])[capture] = field; }
     internal IFieldReferenceOperation? CapturedField(IOperation operation)
     { operation = RepositoryParameterGuard.NotNull(operation, nameof(operation)); return operation is IFlowCaptureReferenceOperation reference && _fieldCaptures != null && _fieldCaptures.TryGetValue(reference.Id, out var field) ? field : null; }
@@ -862,7 +862,7 @@ internal sealed partial class TotalLoweringContext
     // A capture of a local or parameter, as an assignment target, is that
     // variable's storage.
     private Dictionary<CaptureId, ISymbol>? _storageCaptures;
-    internal void RecordStorageCapture(CaptureId capture /* SPINT001: all values valid - every capture token, including zero, is a valid lookup or storage key */, ISymbol variable)
+    internal void RecordStorageCapture(CaptureId capture, ISymbol variable)
     { variable = RepositoryParameterGuard.NotNull(variable, nameof(variable)); (_storageCaptures ??= [])[capture] = variable; }
     internal IrVarId? CapturedStorage(IOperation operation)
     {
@@ -872,7 +872,7 @@ internal sealed partial class TotalLoweringContext
     }
 
     // The local or parameter every capture of this id names.
-    internal ISymbol? StorageCaptureSymbol(CaptureId capture /* SPINT001: all values valid - every capture token, including zero, is a valid lookup key */)
+    internal ISymbol? StorageCaptureSymbol(CaptureId capture)
     { return _storageCaptures != null && _storageCaptures.TryGetValue(capture, out var variable) ? variable : null; }
 
     // The CFG can capture a written Index while it evaluates a later bound.
@@ -919,12 +919,12 @@ internal sealed partial class TotalLoweringContext
         }
     }
 
-    internal (IOperation Value, bool FromEnd)? StringSliceCapture(CaptureId capture /* SPINT001: all values valid - every capture token, including zero, is a valid lookup key */)
+    internal (IOperation Value, bool FromEnd)? StringSliceCapture(CaptureId capture)
     {
         return _stringSliceCaptures != null && _stringSliceCaptures.TryGetValue(capture, out var bound) ? bound : null;
     }
 
-    internal IrVarId Capture(CaptureId capture /* SPINT001: all values valid - every capture token, including zero, is a valid lookup or storage key */, ITypeSymbol? type)
+    internal IrVarId Capture(CaptureId capture, ITypeSymbol? type)
     {
         if (_captures == null || !_captures.TryGetValue(capture, out var variable))
         {

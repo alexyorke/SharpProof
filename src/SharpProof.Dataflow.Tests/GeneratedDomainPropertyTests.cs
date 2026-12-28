@@ -408,8 +408,8 @@ internal sealed class GeneratedIntervalDomainPropertyTests :
             Values,
             Seed + 1,
             [
-                ("AssumeAtLeast", value /* SPINT001: all values valid - Bottom, Top, and every interval are valid abstract-domain inputs */ => _domain.AssumeAtLeast(value, -17)),
-                ("AssumeAtMost", value /* SPINT001: all values valid - Bottom, Top, and every interval are valid abstract-domain inputs */ => _domain.AssumeAtMost(value, 23))
+                ("AssumeAtLeast", value => _domain.AssumeAtLeast(value, -17)),
+                ("AssumeAtMost", value => _domain.AssumeAtMost(value, 23))
             ],
             []);
     }

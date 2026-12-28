@@ -576,7 +576,7 @@ internal sealed class NativeTaskEmittedFaultSiteTests
         var opcodes = typeof(OpCodes).GetFields(BindingFlags.Public | BindingFlags.Static)
             .Where(static field => field.FieldType == typeof(OpCode))
             .Select(static field => (OpCode)field.GetValue(null)!)
-            .ToDictionary(static opcode /* SPINT001: all values valid - all opcode values, including default nop, can be inspected */ => unchecked((ushort)opcode.Value));
+            .ToDictionary(static opcode => unchecked((ushort)opcode.Value));
         var instructions = ImmutableArray.CreateBuilder<IndependentInstruction>();
         var offset = 0;
         while (offset < code.Length)

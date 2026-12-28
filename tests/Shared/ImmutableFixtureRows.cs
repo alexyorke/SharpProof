@@ -2,7 +2,7 @@ using System.Collections.Immutable;
 
 internal static class ImmutableFixtureRows
 {
-    internal static ImmutableArray<T> ReplaceAt<T>(this ImmutableArray<T> rows, int index, T replacement /* SPINT001: all values valid - fixtures preserve malformed null elements */)
+    internal static ImmutableArray<T> ReplaceAt<T>(this ImmutableArray<T> rows, int index, T replacement)
     {
         if (rows.IsDefault)
         { throw new ArgumentException("Array must be initialized.", nameof(rows)); }

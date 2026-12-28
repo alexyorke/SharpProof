@@ -94,7 +94,6 @@ internal sealed class DefaultComparerValueReplayTests
             Is.Not.EqualTo(IrProgramExecutionStatus.Returned));
     }
 
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2201", Justification = "Inject failed observation without exhausting process memory.")]
     [TestCase("null")]
     [TestCase("initialization")]
     [TestCase("allocation")]

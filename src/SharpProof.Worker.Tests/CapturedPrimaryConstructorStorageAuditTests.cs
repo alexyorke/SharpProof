@@ -32,7 +32,7 @@ public sealed class CapturedPrimaryConstructorStorageAuditTests
         .GetFields(BindingFlags.Public | BindingFlags.Static)
         .Where(field => field.FieldType == typeof(OpCode))
         .Select(field => (OpCode)field.GetValue(null)!)
-        .ToImmutableDictionary(opcode /* SPINT001: all values valid - all opcode values, including default nop, can be inspected */ => unchecked((ushort)opcode.Value));
+        .ToImmutableDictionary(opcode => unchecked((ushort)opcode.Value));
 
     private static readonly ImmutableArray<Case> s_cases =
     [
@@ -572,7 +572,7 @@ public sealed class CapturedPrimaryConstructorStorageAuditTests
         };
     }
 
-    private static string Hash(ReadOnlySpan<byte> bytes /* SPINT001: all values valid - empty spans hash the empty payload */)
+    private static string Hash(ReadOnlySpan<byte> bytes)
     {
         return Convert.ToHexStringLower(SHA256.HashData(bytes));
     }

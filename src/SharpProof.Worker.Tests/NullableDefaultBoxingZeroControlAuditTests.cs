@@ -27,7 +27,7 @@ public sealed class NullableDefaultBoxingZeroControlAuditTests
         .GetFields(BindingFlags.Public | BindingFlags.Static)
         .Where(field => field.FieldType == typeof(OpCode))
         .Select(field => (OpCode)field.GetValue(null)!)
-        .GroupBy(code /* SPINT001: all values valid - all opcode values, including default nop, can be inspected */ => unchecked((ushort)code.Value))
+        .GroupBy(code => unchecked((ushort)code.Value))
         .ToImmutableDictionary(group => group.Key, group => group.First());
     private static volatile IComparable? _escaped;
 

@@ -29,7 +29,7 @@ public sealed class CallerBoxingInterfaceAuditTests
         .GetFields(BindingFlags.Public | BindingFlags.Static)
         .Where(field => field.FieldType == typeof(OpCode))
         .Select(field => (OpCode)field.GetValue(null)!)
-        .GroupBy(code /* SPINT001: all values valid - all opcode values, including default nop, can be inspected */ => unchecked((ushort)code.Value))
+        .GroupBy(code => unchecked((ushort)code.Value))
         .ToImmutableDictionary(group => group.Key, group => group.First());
     private static volatile IComparable? _escaped;
 
@@ -307,7 +307,7 @@ public sealed class CallerBoxingInterfaceAuditTests
     }
 
     private static void MeasureCase<T>(string method, string input, Func<T, IComparable?, IComparable?> target,
-        Func<T, IComparable?, IComparable?> control, T value /* SPINT001: all values valid - generic values are forwarded or serialized, including null when the type permits it */, IComparable? sentinel, bool expectedNull,
+        Func<T, IComparable?, IComparable?> control, T value, IComparable? sentinel, bool expectedNull,
         ImmutableArray<ProbeObservation>.Builder probes, ImmutableArray<RuntimeObservation>.Builder observations)
     {
         System.ArgumentNullException.ThrowIfNull(control);
@@ -341,7 +341,7 @@ public sealed class CallerBoxingInterfaceAuditTests
     }
 
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
-    private static (long Bytes, IComparable? Result) Measure<T>(Func<T, IComparable?, IComparable?> target, T value /* SPINT001: all values valid - generic values are forwarded or serialized, including null when the type permits it */, IComparable? sentinel)
+    private static (long Bytes, IComparable? Result) Measure<T>(Func<T, IComparable?, IComparable?> target, T value, IComparable? sentinel)
     {
         System.ArgumentNullException.ThrowIfNull(target);
         IComparable? result = null;

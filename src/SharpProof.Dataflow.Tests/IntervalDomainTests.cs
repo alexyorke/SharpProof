@@ -300,11 +300,11 @@ public sealed class IntervalDomainTests
         DomainLawAssertions.AssertMonotone(
             _domain,
             Samples,
-            value /* SPINT001: all values valid - Bottom, Top, and every interval are valid abstract-domain inputs */ => _domain.AssumeAtLeast(value, 0));
+            value => _domain.AssumeAtLeast(value, 0));
         DomainLawAssertions.AssertMonotone(
             _domain,
             Samples,
-            value /* SPINT001: all values valid - Bottom, Top, and every interval are valid abstract-domain inputs */ => _domain.AssumeAtMost(value, 1));
+            value => _domain.AssumeAtMost(value, 1));
     }
 
     [Test]

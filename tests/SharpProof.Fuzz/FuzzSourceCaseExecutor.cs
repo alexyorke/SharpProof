@@ -24,7 +24,7 @@ internal sealed record FuzzSourceCampaignCase(
     public string FiniteMembers { get; init; } = FiniteMembers ?? throw new System.ArgumentNullException(nameof(FiniteMembers));
     public ImmutableArray<object?> FiniteArguments { get; init; } = FiniteArguments.IsDefault ? throw new ArgumentException("Array must be initialized.", nameof(FiniteArguments)) : FiniteArguments;
     public string PartialMembers { get; init; } = PartialMembers ?? throw new System.ArgumentNullException(nameof(PartialMembers));
-    public ImmutableArray<ImmutableArray<object?>> PartialScenarios { get; init; } = PartialScenarios.IsDefault || PartialScenarios.Any(arguments /* SPINT001: all values valid - validation inspects default scenario rows */ => arguments.IsDefault) ? throw new ArgumentException("Scenario arrays must be initialized.", nameof(PartialScenarios)) : PartialScenarios;
+    public ImmutableArray<ImmutableArray<object?>> PartialScenarios { get; init; } = PartialScenarios.IsDefault || PartialScenarios.Any(arguments => arguments.IsDefault) ? throw new ArgumentException("Scenario arrays must be initialized.", nameof(PartialScenarios)) : PartialScenarios;
 }
 
 internal sealed record FuzzSourceCampaignResult(
@@ -321,7 +321,7 @@ internal static class FuzzSourceCaseExecutor
             return FiniteDomainCampaignAdmission.RequireDefinedFormula(factory, formula, cancellationToken);
         }
 
-        private static int PositiveModulo(int value /* SPINT001: all values valid - every integer is normalized with a positive divisor */, int divisor)
+        private static int PositiveModulo(int value, int divisor)
         {
             RepositoryParameterGuard.ThrowIfInvalid(divisor <= 0, nameof(divisor));
 

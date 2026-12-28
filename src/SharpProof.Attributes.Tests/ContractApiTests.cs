@@ -1,6 +1,5 @@
 using System.Collections.Immutable;
 using System.Diagnostics;
-using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using NUnit.Framework;
 using SharpProof.Attributes;
@@ -8,10 +7,6 @@ using SharpProof.Attributes;
 namespace SharpProof.Attributes.Test;
 
 [TestFixture]
-[SuppressMessage(
-    "Performance",
-    "CA1812:Avoid uninstantiated internal classes",
-    Justification = "NUnit instantiates test fixtures through reflection.")]
 internal sealed class ContractApiTests
 {
     [TestCase(1, 3)]

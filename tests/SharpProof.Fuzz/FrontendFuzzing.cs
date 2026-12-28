@@ -625,10 +625,6 @@ internal sealed record GeneratedCSharpCase(
     {
         get; init;
     }
-    [System.Diagnostics.CodeAnalysis.SuppressMessage(
-        "Performance",
-        "CA1819:Properties should not return arrays",
-        Justification = "The value is passed to compiled code as a long[] argument.")]
     public long[]? Values
     {
         get; init;
@@ -1321,7 +1317,7 @@ internal static class FrontendDifferentialOracle
         IMethodSymbol method,
         ImmutableArray<FrontendVariableBinding> bindings,
         GeneratedCSharpCase generated,
-        ImmutableHashSet<IrVarId>? unread = null /* SPINT001: all values valid - null means the body reads every binding */)
+        ImmutableHashSet<IrVarId>? unread = null)
     {
         factory = RepositoryParameterGuard.NotNull(factory, nameof(factory));
         generated = RepositoryParameterGuard.NotNull(generated, nameof(generated));
@@ -1911,7 +1907,7 @@ internal static class FrontendDifferentialOracle
     }
 
     private static FrontendSemanticEdgeResult SemanticAgreement(
-        FrontendSubsetClassification classification /* SPINT001: all values valid - every classification, including default Exact, is valid */)
+        FrontendSubsetClassification classification)
     {
         return new(
             FuzzOracleStatus.Agreement,

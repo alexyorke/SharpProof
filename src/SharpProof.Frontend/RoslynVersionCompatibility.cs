@@ -1,6 +1,7 @@
 using System;
 using System.Reflection;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace SharpProof.Frontend;
 
@@ -9,6 +10,29 @@ namespace SharpProof.Frontend;
 // retaining full C# 14 support when hosted on Roslyn 4.14+ (.NET 9/10 SDK).
 internal static class RoslynVersionCompatibility
 {
+    // These public APIs are experimental in the minimum supported Roslyn.
+    // Bind them on the host, keeping the interceptor lookup strongly typed on the hot path.
+    private delegate IMethodSymbol? InterceptorLookup(
+        SemanticModel model, InvocationExpressionSyntax invocation, CancellationToken cancellationToken);
+
+    private static readonly InterceptorLookup LookupInterceptor = (InterceptorLookup)
+        typeof(Microsoft.CodeAnalysis.CSharp.CSharpExtensions)
+            .GetMethod("GetInterceptorMethod", [typeof(SemanticModel), typeof(InvocationExpressionSyntax), typeof(CancellationToken)])!
+            .CreateDelegate(typeof(InterceptorLookup));
+
+    internal static bool HasInterceptor(SemanticModel model, InvocationExpressionSyntax invocation)
+    {
+        return LookupInterceptor(model, invocation, CancellationToken.None) != null;
+    }
+
+    internal static SemanticModel GetModelWithoutNullableAnalysis(SemanticModel model)
+    {
+        var options = typeof(Compilation).Assembly.GetType("Microsoft.CodeAnalysis.SemanticModelOptions", throwOnError: true)!;
+        var getModel = typeof(Compilation).GetMethod(nameof(Compilation.GetSemanticModel), [typeof(SyntaxTree), options])!;
+        return (SemanticModel)getModel.Invoke(model.Compilation,
+            [model.SyntaxTree, Enum.Parse(options, "DisableNullableAnalysis")])!;
+    }
+
     private static readonly PropertyInfo? IsExtensionProperty = FindProperty(typeof(INamedTypeSymbol), "IsExtension");
     private static readonly PropertyInfo? ExtensionParameterProperty = FindProperty(typeof(INamedTypeSymbol), "ExtensionParameter");
     private static readonly PropertyInfo? PartialImplementationPartProperty = FindProperty(typeof(IEventSymbol), "PartialImplementationPart");

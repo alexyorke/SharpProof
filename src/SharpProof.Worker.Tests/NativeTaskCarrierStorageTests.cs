@@ -113,7 +113,7 @@ public sealed class NativeTaskCarrierStorageTests
         ArgumentNullException.ThrowIfNull(declarations);
         ArgumentNullException.ThrowIfNull(metadataName);
         var compilation = TestCompilation.Create("CarrierShapeControl", [("Frame.cs",
-            "#pragma warning disable CS0436\nusing System;using System.Runtime.CompilerServices;" + declarations)]);
+            "using System;using System.Runtime.CompilerServices;" + declarations)]);
         TestCompilation.AssertNoErrors(compilation);
         var type = compilation.GetTypeByMetadataName(metadataName);
         Assert.That(type, Is.Not.Null);

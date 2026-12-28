@@ -47,7 +47,6 @@ public sealed class ResourceRoutingAnalyzerCoreCoverageTests
         Assert.Throws<ArgumentException>((Action)(() => ResourceBoundsDiagnostics.AnalyzeBoundDeclaration(default, null)));
     }
 
-#pragma warning disable RS1001, RS1036, RS1041, RS2008
     [DiagnosticAnalyzer(LanguageNames.CSharp)]
     private sealed class ResourceBindingBoundaryAnalyzer : DiagnosticAnalyzer
     {
@@ -76,5 +75,4 @@ public sealed class ResourceRoutingAnalyzerCoreCoverageTests
             }, SyntaxKind.MethodDeclaration);
         }
     }
-#pragma warning restore RS1001, RS1036, RS1041, RS2008
 }

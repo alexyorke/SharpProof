@@ -789,7 +789,7 @@ public sealed class FixedChecksumAnchorConstructionBoundaryTests
         }
     }
 
-    private static string Hash(ReadOnlySpan<byte> /* SPINT001: all values valid - empty spans hash the empty payload */ bytes)
+    private static string Hash(ReadOnlySpan<byte> bytes)
     {
         return Convert.ToHexString(SHA256.HashData(bytes));
     }

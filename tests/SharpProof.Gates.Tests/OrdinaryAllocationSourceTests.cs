@@ -53,7 +53,7 @@ public sealed class OrdinaryAllocationSourceTests
         return total;
     }
 
-    public static int FilteredDivision(int value /* SPINT001: all values valid - the zero divisor has an explicit exception-filter fallback */)
+    public static int FilteredDivision(int value)
     {
         try
         {
@@ -100,7 +100,7 @@ public sealed class OrdinaryAllocationSourceTests
         }
     }
 
-    public static int[] CreateArray(int length /* SPINT001: all values valid - the IL allocation oracle includes faulting array lengths */)
+    public static int[] CreateArray(int length)
     {
         return new int[length];
     }

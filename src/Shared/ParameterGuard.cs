@@ -48,7 +48,7 @@ internal static class RepositoryParameterGuard
     }
 
     internal static T ValidateInitialized<T>(
-        T /* SPINT001: all values valid - the caller supplies the invalid-state predicate and the validated input is preserved */ value,
+        T value,
         bool invalid, string parameterName, string? message)
     {
         RequireInitialized(invalid, parameterName, message);
@@ -57,7 +57,7 @@ internal static class RepositoryParameterGuard
 
     internal static void RequireUniqueKey<T>(
         bool duplicate,
-        T /* SPINT001: all values valid - the caller supplies duplicate membership and formatting is deferred until failure */ key)
+        T key)
     {
         if (duplicate)
         {

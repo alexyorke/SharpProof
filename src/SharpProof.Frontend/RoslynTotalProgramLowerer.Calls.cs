@@ -1300,8 +1300,6 @@ internal sealed partial class RoslynTotalProgramLowerer
         return true;
     }
 
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1032", Justification = "Private initializer-harvest control flow.")]
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1064", Justification = "Private harvest rejection is caught by the atomic initializer consumer.")]
     private sealed class ConstructionInitializerHarvestRejectedException : Exception;
 
     private static bool TryConstructionInitializerValue(INamedTypeSymbol type,

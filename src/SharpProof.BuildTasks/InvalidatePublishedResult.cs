@@ -1,5 +1,4 @@
 using System.Collections.Immutable;
-using System.Diagnostics.CodeAnalysis;
 using Microsoft.Build.Framework;
 using SharpProof.Host;
 
@@ -40,14 +39,8 @@ public sealed class InvalidatePublishedResult : CancelableBuildTask
 
     public string? CachePath { get; set; }
 
-    [SuppressMessage(
-        "Performance",
-        "CA1819:Properties should not return arrays",
-        Justification = "MSBuild task item parameters use ITaskItem arrays.")]
     public ITaskItem[] CompilerOutputPaths { get; set; } = [];
 
-    [SuppressMessage("Performance", "CA1819:Properties should not return arrays",
-        Justification = "MSBuild task item parameters use ITaskItem arrays.")]
     public ITaskItem[] CompilerInputPaths { get; set; } = [];
 
     protected override bool ExecuteCore(CancellationToken cancellationToken) =>

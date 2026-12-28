@@ -2,7 +2,7 @@ using System.Numerics;
 
 namespace SharpProof.Smt;
 
-internal sealed partial class BvEncoder(Context context, IrFactory factory, Z3ExpressionOwner owner, bool enableInvariantRelations = false, Func<IrOpaqueTerm, IrValue?>? /* SPINT001: all values valid - null leaves framework values symbolic */ concreteOpaqueValueProvider = null)
+internal sealed partial class BvEncoder(Context context, IrFactory factory, Z3ExpressionOwner owner, bool enableInvariantRelations = false, Func<IrOpaqueTerm, IrValue?>? concreteOpaqueValueProvider = null)
 {
     private readonly Dictionary<IrId, Expr> _encoded = (owner is null ? throw new System.ArgumentNullException(nameof(owner)) : (factory is null ? throw new System.ArgumentNullException(nameof(factory)) : (context is null ? throw new System.ArgumentNullException(nameof(context)) : [])));
     private readonly Dictionary<IrVarId, Expr> _variables = [];

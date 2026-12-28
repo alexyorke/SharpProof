@@ -11,7 +11,7 @@ internal readonly struct TotalThrow(IrExceptionKind kind, IrTerm condition)
 }
 
 internal readonly struct TotalScalarRule(IrTerm value, ImmutableArray<TotalThrow> throws,
-    FrontendSubsetClassification classification /* SPINT001: all values valid - every classification, including default Exact, is valid */)
+    FrontendSubsetClassification classification)
 {
     internal IrTerm Value { get; } = (value ?? throw new System.ArgumentNullException(nameof(value)));
     internal ImmutableArray<TotalThrow> Throws { get; } = (throws.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(throws)) : throws);

@@ -498,8 +498,8 @@ internal static class FuzzRunner
     }
 
     private static FrontendFuzzCoverage CreateFrontendCoverage(
-        ReadOnlySpan<GeneratedCSharpCase> cases /* SPINT001: all values valid - default and empty spans represent zero generated cases */,
-        ReadOnlySpan<FrontendDifferentialResult> results /* SPINT001: all values valid - default and empty spans represent zero oracle observations */)
+        ReadOnlySpan<GeneratedCSharpCase> cases,
+        ReadOnlySpan<FrontendDifferentialResult> results)
     {
         var textParameters = 0;
         var stringLiterals = 0;

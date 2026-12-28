@@ -201,7 +201,7 @@ public sealed class GenericTestedTypeBoundaryAuditTests
         };
     }
 
-    private static CaseObservation Observe<TValue, TTest>(string name, MethodInfo generic, MethodInfo control, TValue value /* SPINT001: all values valid - runtime type probes intentionally accept all values, including null */,
+    private static CaseObservation Observe<TValue, TTest>(string name, MethodInfo generic, MethodInfo control, TValue value,
         bool expected)
     {
         System.ArgumentNullException.ThrowIfNull(control);
@@ -214,7 +214,7 @@ public sealed class GenericTestedTypeBoundaryAuditTests
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static Measurement Measure<TValue>(Func<TValue, int, bool> target, TValue value /* SPINT001: all values valid - runtime type probes intentionally accept all values, including null */, bool expected)
+    private static Measurement Measure<TValue>(Func<TValue, int, bool> target, TValue value, bool expected)
     {
         System.ArgumentNullException.ThrowIfNull(target);
         var actual = target(value, InputGuard);
@@ -349,12 +349,12 @@ public sealed class GenericTestedTypeBoundaryAuditTests
         };
     }
 
-    private static ImmutableArray<IlInstruction> ReadIl(ReadOnlySpan<byte> bytes /* SPINT001: all values valid - an empty IL span yields an empty instruction vector */)
+    private static ImmutableArray<IlInstruction> ReadIl(ReadOnlySpan<byte> bytes)
     {
         var opcodes = typeof(OpCodes).GetFields(BindingFlags.Public | BindingFlags.Static)
             .Where(field => field.FieldType == typeof(OpCode))
             .Select(field => (OpCode)field.GetValue(null)!)
-            .ToImmutableDictionary(opcode /* SPINT001: all values valid - all opcode values, including default nop, can be inspected */ => unchecked((ushort)opcode.Value));
+            .ToImmutableDictionary(opcode => unchecked((ushort)opcode.Value));
         var instructions = ImmutableArray.CreateBuilder<IlInstruction>();
         for (var position = 0; position < bytes.Length;)
         {

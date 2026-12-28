@@ -3,8 +3,6 @@ using NUnit.Framework;
 namespace SharpProof.Ir.Test;
 
 [TestFixture]
-[System.Diagnostics.CodeAnalysis.SuppressMessage(
-    "Performance", "CA1849", Justification = "These tests exercise the synchronous cleanup API.")]
 public sealed class IrStagedCleanupFailureTests
 {
     [Test]

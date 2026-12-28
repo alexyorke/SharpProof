@@ -153,7 +153,6 @@ public sealed class ExceptionResourceLockOracleTests
         ArgumentNullException.ThrowIfNull(kind);
         // Invoke the actual overload, independently of the production replay
         // probe. These tests intentionally include parameter-only constructors.
-#pragma warning disable CA2208 // Exercise exact runtime APIs, not this helper's argument policy.
         return kind switch
         {
             "Argument" => new ArgumentException(),
@@ -173,7 +172,6 @@ public sealed class ExceptionResourceLockOracleTests
             "KeyNotFoundNull" => new KeyNotFoundException((string?)null),
             _ => throw new ArgumentOutOfRangeException(nameof(kind))
         };
-#pragma warning restore CA2208
     }
 
     private sealed class ObservingCulture(object synchronization) : CultureInfo("en-US")

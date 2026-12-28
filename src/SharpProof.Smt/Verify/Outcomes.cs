@@ -1,9 +1,5 @@
 namespace SharpProof.Smt;
 
-[System.Diagnostics.CodeAnalysis.SuppressMessage(
-    "Design",
-    "CA1008",
-    Justification = "The sparse numeric values are part of the proof-outcome contract.")]
 internal enum AbstentionReason
 {
     UnsupportedEncoding = 3,

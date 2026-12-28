@@ -3,7 +3,7 @@ using System.Runtime.CompilerServices;
 namespace SharpProof.Frontend;
 
 internal readonly struct TotalBodyValue(IrTerm value, IrBlockId continuation,
-    FrontendSubsetClassification classification /* SPINT001: all values valid - every classification, including default Exact, is valid */, ImmutableArray<IrTerm> /* SPINT001: all values valid - default denotes absent optional inputs and is handled downstream */ concatenationOperands = default)
+    FrontendSubsetClassification classification, ImmutableArray<IrTerm> concatenationOperands = default)
 {
     internal IrTerm Value { get; } = (value ?? throw new System.ArgumentNullException(nameof(value)));
     internal IrBlockId Continuation { get; } = (continuation.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(continuation)) : continuation);
@@ -14,7 +14,7 @@ internal readonly struct TotalBodyValue(IrTerm value, IrBlockId continuation,
 // Pure clauses compose safety; body evaluation emits the same local faults as
 // ordered edges, materializing operands before later source effects.
 internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext context,
-    IrProgramBuilder? builder = null, IrBlockId /* SPINT001: all values valid - default means no exceptional exit in pure lowering */ exceptionalExit = default)
+    IrProgramBuilder? builder = null, IrBlockId exceptionalExit = default)
 {
     private readonly TotalLoweringContext _context = ArgumentNullGuard.NotNull(context, nameof(context));
     private readonly IrFactory _factory = context.Factory;

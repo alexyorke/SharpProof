@@ -41,7 +41,6 @@ public sealed class GeneratedCodePolicyRoslynParityTests
             Is.EqualTo(roslynGenerated));
     }
 
-#pragma warning disable RS1001, RS1036, RS1041, RS2008
     [DiagnosticAnalyzer(LanguageNames.CSharp)]
     private sealed class RoslynGeneratedCodeProbe : DiagnosticAnalyzer
     {
@@ -82,5 +81,4 @@ public sealed class GeneratedCodePolicyRoslynParityTests
                 "Roslyn did not invoke the generated-code probe.");
         }
     }
-#pragma warning restore RS1001, RS1036, RS1041, RS2008
 }

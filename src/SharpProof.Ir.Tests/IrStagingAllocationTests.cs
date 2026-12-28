@@ -4,7 +4,6 @@ using NUnit.Framework;
 namespace SharpProof.Ir.Test;
 
 [TestFixture]
-[System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1849", Justification = "Tests exercise synchronous staging allocation.")]
 public sealed class IrStagingAllocationTests
 {
     [Test]

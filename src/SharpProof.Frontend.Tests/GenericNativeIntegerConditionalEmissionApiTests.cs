@@ -192,6 +192,6 @@ public sealed class GenericNativeIntegerConditionalEmissionApiTests
         .GetFields(BindingFlags.Public | BindingFlags.Static)
         .Where(field => field.FieldType == typeof(OpCode))
         .Select(field => (OpCode)field.GetValue(null)!)
-        .GroupBy(opcode /* SPINT001: all values valid - every opcode value has an unsigned grouping key */ => unchecked((ushort)opcode.Value))
+        .GroupBy(opcode => unchecked((ushort)opcode.Value))
         .ToImmutableDictionary(group => group.Key, group => group.First());
 }

@@ -444,7 +444,7 @@ internal static class OpenSourceCorpusRunner
     private sealed record TargetInfo(
         OpenSourceCorpusMethod Method,
         SyntaxTree Tree,
-        TextSpan Span /* SPINT001: all values valid - all constructed spans, including an empty default span, are valid */,
+        TextSpan Span,
         MethodDeclarationSyntax Declaration)
     {
         public OpenSourceCorpusMethod Method { get; init; } = Method ?? throw new System.ArgumentNullException(nameof(Method));

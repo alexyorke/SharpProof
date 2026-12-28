@@ -10,7 +10,7 @@ internal sealed class RoslynTypeShape
 {
     private static readonly ConditionalWeakTable<ITypeSymbol, RoslynTypeShape> s_shapes = new();
 
-    private RoslynTypeShape(bool closedSealed, ImmutableArray<INamedTypeSymbol> /* SPINT001: all values valid - the default array is an empty chain */ chain)
+    private RoslynTypeShape(bool closedSealed, ImmutableArray<INamedTypeSymbol> chain)
     {
         ClosedSealed = closedSealed;
         Chain = chain;

@@ -375,8 +375,8 @@ internal static class CompilerIdentityBridge
 
     private readonly struct OperationSemanticIdentity(
         OperationKind kind,
-        /* SPINT001: all values valid - default denotes an operation without a result type */ IrIdentityId type,
-        /* SPINT001: all values valid - default denotes an operation without a type operand */ IrIdentityId typeOperand,
+        IrIdentityId type,
+        IrIdentityId typeOperand,
         BinaryOperatorKind? binaryOperator,
         UnaryOperatorKind? unaryOperator,
         InstanceReferenceKind? instanceReference,
@@ -408,7 +408,7 @@ internal static class CompilerIdentityBridge
             return left.HasSameValue(right);
         }
 
-        public int GetHashCode(OperationSemanticIdentity value /* SPINT001: all values valid - all identity tuples, including default, support equality and hashing */)
+        public int GetHashCode(OperationSemanticIdentity value)
         {
             return value.ValueHashCode();
         }

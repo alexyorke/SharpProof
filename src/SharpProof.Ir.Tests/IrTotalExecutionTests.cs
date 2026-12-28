@@ -726,7 +726,6 @@ internal sealed class IrTotalExecutionTests
             }, TestContext.CurrentContext.CancellationToken);
         }
     }
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1032", Justification = "Private test exception only checks exact runtime-type admission.")]
     private sealed class DerivedRangeException : ArgumentOutOfRangeException { }
     [TestCase(0, false, 16, IrProgramExecutionStatus.Returned, 1)]
     [TestCase(3, false, 16, IrProgramExecutionStatus.Returned, 1)]

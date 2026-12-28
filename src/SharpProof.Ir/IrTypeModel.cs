@@ -148,7 +148,7 @@ internal sealed class IrOperationInfo
 {
     private readonly IrFactory _factory;
 
-    internal IrOperationInfo(IrFactory factory, OperationId id, IrOperationLabel /* SPINT001: all values valid - the default label describes nothing */ label, IrSourceSpan? sourceSpan = null)
+    internal IrOperationInfo(IrFactory factory, OperationId id, IrOperationLabel label, IrSourceSpan? sourceSpan = null)
     {
         _factory = RepositoryParameterGuard.NotNull(factory, nameof(factory));
         RepositoryParameterGuard.ThrowIfInvalid(id.IsDefault, nameof(id));

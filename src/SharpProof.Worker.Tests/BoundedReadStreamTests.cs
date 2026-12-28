@@ -3,7 +3,6 @@ using NUnit.Framework;
 using SharpProof.Worker.Protocol;
 
 // The legacy byte-array overloads are the protocol entrypoints under test.
-#pragma warning disable CA1835, CA1849, CA2022
 
 namespace SharpProof.Worker.Test;
 

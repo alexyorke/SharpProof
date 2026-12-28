@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using Microsoft.Build.Framework;
 using SharpProof.Host;
@@ -34,10 +33,6 @@ public sealed class RunVerifier : Microsoft.Build.Utilities.Task,
     public string Executable { get; set; } = string.Empty;
 
     [Required]
-    [SuppressMessage(
-        "Performance",
-        "CA1819:Properties should not return arrays",
-        Justification = "MSBuild task item parameters use ITaskItem arrays.")]
     public ITaskItem[] Arguments { get; set; } = [];
 
     [Required]
@@ -68,10 +63,6 @@ public sealed class RunVerifier : Microsoft.Build.Utilities.Task,
     // MSBuild requires Execute to return the completed task result synchronously.
     public override bool Execute() => ExecuteAsync().GetAwaiter().GetResult();
 
-    [SuppressMessage(
-        "Design",
-        "CA1031:Do not catch general exception types",
-        Justification = "The MSBuild boundary reports every launch failure as a classified task result.")]
     internal async Task<bool> ExecuteAsync()
     {
         HasStructuredError = false;

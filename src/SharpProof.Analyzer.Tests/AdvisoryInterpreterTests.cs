@@ -487,7 +487,7 @@ public sealed class CoreIrAdvisorySourceAdmissionTests
         Assert.That(result.Gaps, Is.Empty);
         var returnBlocks = lowering.Program.Blocks.Where(block => block.Terminator is IrReturnInstruction && result.RequireOutput(block.Id.Value).Reachable);
         var abstractResult = returnBlocks.Aggregate(IntervalValue.Bottom,
-            (combined /* SPINT001: all values valid - Bottom, Top, and every interval are valid abstract-domain inputs */, block) => IntervalDomain.Instance.Join(combined, result.RequireOutput(block.Id.Value).Values[context.Result.Value]));
+            (combined, block) => IntervalDomain.Instance.Join(combined, result.RequireOutput(block.Id.Value).Values[context.Result.Value]));
         var expected = IntervalValue.Range(lower, upper);
         Assert.That(abstractResult, Is.EqualTo(expected));
         using var stream = new MemoryStream();

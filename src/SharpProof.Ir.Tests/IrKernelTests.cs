@@ -1388,12 +1388,12 @@ internal sealed class IrKernelTests
         public int Count => 2;
         public IEnumerable<IrVarId> Keys => _values.Keys.Concat(_values.Keys);
         public IEnumerable<IrTerm> Values => _values.Values.Concat(_values.Values);
-        public IrTerm this[IrVarId /* SPINT001: all values valid - absent keys retain dictionary lookup behavior */ key] => _values[key];
-        public bool ContainsKey(IrVarId /* SPINT001: all values valid - absent keys return false */ key)
+        public IrTerm this[IrVarId key] => _values[key];
+        public bool ContainsKey(IrVarId key)
         {
             return _values.ContainsKey(key);
         }
-        public bool TryGetValue(IrVarId /* SPINT001: all values valid - absent keys return false */ key, out IrTerm value)
+        public bool TryGetValue(IrVarId key, out IrTerm value)
         {
             return _values.TryGetValue(key, out value!);
         }

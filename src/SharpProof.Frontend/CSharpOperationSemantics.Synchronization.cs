@@ -61,9 +61,7 @@ internal static partial class CSharpOperationSemantics
             return syntax.SyntaxTree.Options.Features.Keys.Any(static feature =>
                 feature.StartsWith("Interceptors", StringComparison.Ordinal));
         }
-#pragma warning disable RSEXPERIMENTAL002
-        return Microsoft.CodeAnalysis.CSharp.CSharpExtensions.GetInterceptorMethod(
-            Host.CompilationModelProvider.GetSemanticModel(compilation, syntax.SyntaxTree), syntax) != null;
-#pragma warning restore RSEXPERIMENTAL002
+        return RoslynVersionCompatibility.HasInterceptor(
+            Host.CompilationModelProvider.GetSemanticModel(compilation, syntax.SyntaxTree), syntax);
     }
 }

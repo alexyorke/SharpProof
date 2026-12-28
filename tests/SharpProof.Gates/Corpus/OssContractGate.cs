@@ -19,7 +19,7 @@ internal sealed record OssContract(string MethodId, string? Companion, string? S
 }
 
 internal sealed record OssContractsDocument(int SchemaVersion,
-    ImmutableArray<OssContract> Contracts /* SPINT001: all values valid - Load rejects a default or empty array */);
+    ImmutableArray<OssContract> Contracts);
 
 internal sealed record OssContractRow(string MethodId, string SourceId, string MethodName, string Expected, string Actual, string Reason)
 {

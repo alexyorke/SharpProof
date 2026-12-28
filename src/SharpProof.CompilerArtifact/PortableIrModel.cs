@@ -116,7 +116,7 @@ internal sealed record PortableIrMember
     string? name = null,
     int returnType = -1,
     bool isStatic = false,
-    ImmutableArray<int> parameterTypes /* SPINT001: all values valid - default is normalized to initialized empty metadata */ = default
+    ImmutableArray<int> parameterTypes = default
 ) : this()
     {
         Identity = identity;
@@ -200,7 +200,7 @@ internal sealed record PortableIrTerm
     int d = -1,
     long number = 0,
     string? text = null,
-    ImmutableArray<int> items /* SPINT001: all values valid - default is normalized to initialized empty metadata */ = default
+    ImmutableArray<int> items = default
 ) : this()
     {
         Kind = kind;
@@ -233,7 +233,7 @@ internal sealed record PortableIrLocation
     int type = -1,
     int a = -1,
     int b = -1,
-    ImmutableArray<int> items /* SPINT001: all values valid - default is normalized to initialized empty metadata */ = default
+    ImmutableArray<int> items = default
 ) : this()
     {
         Kind = kind;
@@ -267,7 +267,7 @@ internal sealed record PortableIrInstruction
     int a = -1,
     int b = -1,
     int c = -1,
-    ImmutableArray<int> items /* SPINT001: all values valid - default is normalized to initialized empty metadata */ = default,
+    ImmutableArray<int> items = default,
     PortableIrLocation? location = null
 ) : this()
     {
@@ -293,7 +293,7 @@ internal sealed record PortableIrBlock
 
     public PortableIrBlock(
     string? name = null,
-    ImmutableArray<PortableIrInstruction> instructions /* SPINT001: all values valid - default is normalized to initialized empty metadata */ = default
+    ImmutableArray<PortableIrInstruction> instructions = default
 ) : this()
     {
         Name = name;

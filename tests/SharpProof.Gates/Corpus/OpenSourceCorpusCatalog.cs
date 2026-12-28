@@ -1,5 +1,4 @@
 using System.Collections.Immutable;
-using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
@@ -470,10 +469,6 @@ internal static class OpenSourceCorpusCatalog
         return matches[0];
     }
 
-    [SuppressMessage(
-        "Globalization",
-        "CA1308:Normalize strings to uppercase",
-        Justification = "Checked-in corpus manifests publish SHA-256 values in lowercase hexadecimal.")]
     private static void ValidateSource(
         OpenSourceCorpusSource source,
         string corpusDirectory)
@@ -534,10 +529,6 @@ internal static class OpenSourceCorpusCatalog
         }
     }
 
-    [SuppressMessage(
-        "Globalization",
-        "CA1308:Normalize strings to uppercase",
-        Justification = "Checked-in corpus manifests publish SHA-256 values in lowercase hexadecimal.")]
     private static void ValidateCopiedFile(
         string corpusDirectory,
         string sourceId,

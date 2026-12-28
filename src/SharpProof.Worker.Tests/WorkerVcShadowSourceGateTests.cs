@@ -467,7 +467,7 @@ public sealed class WorkerVcShadowSourceGateTests
 
 internal sealed record ShadowSourceCase(string Name, string Source, ImmutableArray<WorkerClaimOutcome> Outcomes,
     bool TotalPresent = true, bool? Checked = true, WorkerVacuityKind Vacuity = WorkerVacuityKind.None,
-    WorkerClaimReason Reason = WorkerClaimReason.None, bool Conditional = false, ImmutableArray<WorkerClaimReason> /* SPINT001: all values valid - default denotes absent optional inputs and is handled downstream */ Reasons = default,
+    WorkerClaimReason Reason = WorkerClaimReason.None, bool Conditional = false, ImmutableArray<WorkerClaimReason> Reasons = default,
     string? LibrarySource = null)
 {
     public string Name { get; init; } = Name ?? throw new System.ArgumentNullException(nameof(Name));

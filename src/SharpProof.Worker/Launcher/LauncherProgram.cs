@@ -123,21 +123,17 @@ internal static class Program
         using var cancellation = new ConsoleCancellationScope(handleTermination: true, cancellationToken);
         try
         {
-#pragma warning disable SPINT003 // ConsoleCancellationScope links the caller token with owned console/SIGTERM cancellation.
             var response = await (verify != null
                     ? verify(request, cancellation.Token)
                     : WorkerHost.VerifyAsync(request, cancellation.Token, preparedInput, operationStarted))
                 .ConfigureAwait(false);
-#pragma warning restore SPINT003
             // The response may itself report cancellation; publish it after the
             // run token is canceled so the caller receives the typed result.
             using var resultPublication = new CancellationTokenSource(TimeSpan.FromMilliseconds(WorkerLauncherDefaults.ResultPublicationTimeoutMilliseconds));
-#pragma warning disable SPINT003
             await AtomicFile.WriteUtf8Async(
                     arguments.ResultPath,
                     WorkerProtocolJson.SerializeCanonicalResponse(response), resultPublication.Token)
                 .ConfigureAwait(false);
-#pragma warning restore SPINT003
         }
         catch (AggregateException)
         {
@@ -149,14 +145,11 @@ internal static class Program
             var failure = ClassifyLauncherFailure(exception);
             Log.Error(failure.ConsoleMessage);
             using var failurePublication = new CancellationTokenSource(TimeSpan.FromMilliseconds(WorkerLauncherDefaults.ResultPublicationTimeoutMilliseconds));
-#pragma warning disable SPINT003 // Bounded result publication must outlive a canceled run.
             await WriteLauncherFailureAsync(arguments.ResultPath, request, artifact, expectedInputHash,
                 expectedVersions, failure.Status, failure.Reason,
                 failure.Code, failure.Message, failurePublication.Token).ConfigureAwait(false);
-#pragma warning restore SPINT003
         }
         using var promotionPublication = new CancellationTokenSource(TimeSpan.FromMilliseconds(WorkerLauncherDefaults.ResultPublicationTimeoutMilliseconds));
-#pragma warning disable SPINT003 // Bounded result publication must outlive a canceled run.
         await PromotePreManifestProjectTimeoutAsync(
                 arguments.ResultPath,
                 request,
@@ -165,18 +158,15 @@ internal static class Program
                 expectedVersions,
                 promotionPublication.Token)
             .ConfigureAwait(false);
-#pragma warning restore SPINT003
         var (resultExitCode, validResponse, validatedResponse) = await ValidateAndReportAsync(
             arguments.ResultPath, request, expectedInputHash, artifact.Manifest, expectedVersions).ConfigureAwait(false);
         if (!validResponse)
         {
             using var malformedPublication = new CancellationTokenSource(TimeSpan.FromMilliseconds(WorkerLauncherDefaults.ResultPublicationTimeoutMilliseconds));
-#pragma warning disable SPINT003 // Bounded result publication must outlive a canceled run.
             await WriteLauncherFailureAsync(arguments.ResultPath, request, artifact, expectedInputHash,
                 expectedVersions, WorkerRunStatus.Failed,
                 WorkerRunFailureReason.MalformedResult, "worker.malformed_result",
                 "The worker result was unavailable or malformed.", malformedPublication.Token).ConfigureAwait(false);
-#pragma warning restore SPINT003
             (resultExitCode, validResponse, validatedResponse) = await ValidateAndReportAsync(
                 arguments.ResultPath, request, expectedInputHash, artifact.Manifest, expectedVersions).ConfigureAwait(false);
         }
@@ -184,10 +174,8 @@ internal static class Program
         {
             try
             {
-#pragma warning disable SPINT003 // The owned console scope token remains linked to caller cancellation during publication.
                 await PublishOutputsAsync(arguments, request, artifact, artifactBytes, expectedInputHash,
                     expectedVersions, validatedResponse!, cancellation.Token).ConfigureAwait(false);
-#pragma warning restore SPINT003
             }
             catch (Exception exception) when (
                 exception is IOException or InvalidDataException or

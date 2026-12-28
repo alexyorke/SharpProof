@@ -337,7 +337,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
     // Appends a planned hole right after the capture that holds its value, so
     // its formatting precedes the later holes. Then checks the prefix, as
     // before the next hole.
-    internal IrBlockId AppendCapturedHole(CaptureId capture /* SPINT001: all values valid - every capture token, including zero, is a valid lookup key */,
+    internal IrBlockId AppendCapturedHole(CaptureId capture,
         IrBlockId block)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));

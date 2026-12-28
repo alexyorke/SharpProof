@@ -11,7 +11,6 @@ public sealed class RuntimeFlagshipOracleTests
 {
     private const string Source =
         """
-        #nullable disable
         using System;
         using SharpProof.Attributes;
 

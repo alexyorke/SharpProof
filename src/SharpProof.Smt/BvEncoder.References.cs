@@ -607,9 +607,7 @@ internal sealed partial class BvEncoder
     // A fresh zero-length instance, as string.Copy("") produces on the CLR.
     private static string DistinctEmptyString()
     {
-#pragma warning disable CS0618
         return string.Copy(string.Empty);
-#pragma warning restore CS0618
     }
 
     private IrValue DefaultValue(IrTypeId type)

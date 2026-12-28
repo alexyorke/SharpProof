@@ -68,7 +68,7 @@ public sealed class IrInputSnapshotTests
         var current = factory.CreateVariable("current", factory.IntegerType);
         var comparer = EqualityComparer<IrVarId>.Create(
             (left, right) => left.Value == right.Value,
-            variable /* SPINT001: all values valid - hashing supports initialized and default identifiers */ => variable.Value.GetHashCode());
+            variable => variable.Value.GetHashCode());
         // A mutable dictionary with custom equality is the input contract under test.
         var variables = new Dictionary<IrVarId, IrValue>(comparer)
         {

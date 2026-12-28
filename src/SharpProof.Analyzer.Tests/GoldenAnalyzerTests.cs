@@ -52,7 +52,7 @@ public sealed class GoldenAnalyzerTests
                 ImmutableDictionary<IrVarId, IntervalValue>.Empty.Add(context.Parameters[0].Entry, IntervalValue.Range(-2, 2)));
             var returns = result.Accepted ? lowering.Program.Blocks.Where(block => block.Terminator is IrReturnInstruction && result.RequireOutput(block.Id.Value).Reachable) : [];
             var bounds = returns.Aggregate(IntervalValue.Bottom,
-                (combined /* SPINT001: all values valid - Bottom, Top, and every interval are valid abstract-domain inputs */, block) => IntervalDomain.Instance.Join(combined, result.RequireOutput(block.Id.Value).Values[context.Result.Value]));
+                (combined, block) => IntervalDomain.Instance.Join(combined, result.RequireOutput(block.Id.Value).Values[context.Result.Value]));
             var gaps = result.Gaps.IsEmpty ? "none" : string.Join(",", result.Gaps);
             rows.Add($"{syntax.Identifier.ValueText} accepted={(result.Accepted ? "true" : "false")} gaps={gaps} return=[{bounds.LowerBound},{bounds.UpperBound}]");
         }

@@ -4,7 +4,7 @@ namespace SharpProof.Ir;
 // head shared by every site of a kind, a number (a position, or a call's
 // effects) and the name of a member, one string per symbol. Few sites of a
 // lowering are ever described, so the text is built when something reads it.
-internal readonly struct IrOperationLabel /* SPINT001: all values valid - the default label describes nothing */
+internal readonly struct IrOperationLabel
 {
     private readonly string? _head;
     private readonly string? _member;

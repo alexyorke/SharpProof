@@ -6097,8 +6097,6 @@ internal sealed partial class WorkerTests
         ISmtBackend,
         IDisposable
     {
-        [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213",
-            Justification = "Dispose releases this backend before deliberately throwing the cleanup failure tested by this fixture.")]
         private readonly CountingNativeBackend _backend = new();
         internal bool NativeDisposed { get; private set; }
 
@@ -6346,7 +6344,7 @@ internal sealed partial class WorkerTests
             WorkerFeatureSet features = WorkerFeatureSet.All,
             int maximumExpressionDepth =
                 WorkerBudgets.DefaultMaximumExpressionDepth,
-            ImmutableArray<string> /* SPINT001: all values valid - default denotes absent optional inputs and is handled downstream */ specificationPacks = default)
+            ImmutableArray<string> specificationPacks = default)
         {
 
             System.ArgumentNullException.ThrowIfNull(targetFramework);

@@ -521,8 +521,8 @@ internal sealed class ApiSpecValidationTests
         : SpecTermDeclaration(IrTypeKind.Boolean);
 
     private static SpecBinaryDeclaration Equal(
-        /* SPINT001: all values valid - Null is passed through to exercise invalid spec declarations. */ SpecTermDeclaration left,
-        /* SPINT001: all values valid - Null is passed through to exercise invalid spec declarations. */ SpecTermDeclaration right)
+        SpecTermDeclaration left,
+        SpecTermDeclaration right)
     {
         return new SpecBinaryDeclaration(
             IrBinaryOperator.Equal,

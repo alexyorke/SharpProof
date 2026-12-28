@@ -46,10 +46,8 @@ internal static class GateProcess
                 var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(GateProcess.CleanupTimeoutSeconds));
                 try
                 {
-#pragma warning disable SPINT003
                     await process.WaitForExitAsync(cleanup.Token)
                         .ConfigureAwait(false);
-#pragma warning restore SPINT003
                 }
                 finally
                 {

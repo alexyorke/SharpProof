@@ -29,7 +29,7 @@ internal static class IrScalarOperations
         return true;
     }
 
-    internal static IrScalarResult Evaluate(IrBinaryOperator @operator, long left /* SPINT001: all values valid - arithmetic faults are returned as evaluation statuses */, long right)
+    internal static IrScalarResult Evaluate(IrBinaryOperator @operator, long left, long right)
     {
         if (right == 0 &&
             @operator is IrBinaryOperator.Divide or IrBinaryOperator.Remainder)

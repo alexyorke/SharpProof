@@ -4,7 +4,7 @@ namespace SharpProof.Compiler.Semantics;
 internal static class ContractSpecializationPolicy
 {
     internal static bool TrySpecialize<TState, TResult>(
-        TState state /* SPINT001: all values valid - opaque caller state is forwarded unchanged and permits every value */,
+        TState state,
         Func<TState, TResult> specialize,
         out TResult result)
     {

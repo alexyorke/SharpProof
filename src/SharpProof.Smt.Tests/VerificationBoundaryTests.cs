@@ -94,7 +94,7 @@ public sealed class VerificationBoundaryTests
             ProofDiagnosticKind.Postcondition, new SourceLocationId(0));
     }
 
-    private sealed class ResultBackend(BackendCheckResult? result /* SPINT001: all values valid - the test backend deliberately returns null to exercise caller validation */) : ISmtBackend
+    private sealed class ResultBackend(BackendCheckResult? result) : ISmtBackend
     {
         public Task<BackendCheckResult> CheckAsync(VerificationQuery query,
             CancellationToken cancellationToken)

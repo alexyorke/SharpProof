@@ -66,7 +66,7 @@ internal sealed partial class TotalSourceCallSession
 
     internal bool IsKnownUnlowerable(
         IMethodSymbol method,
-        bool /* SPINT001: all values valid - distinguishes receiver presence */ hasReceiver)
+        bool hasReceiver)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
         return OpaqueCalls && s_knownUnlowerable.TryGetValue(_compilation, out var map) &&
@@ -75,7 +75,7 @@ internal sealed partial class TotalSourceCallSession
 
     internal void MarkKnownUnlowerable(
         IMethodSymbol method,
-        bool /* SPINT001: all values valid - distinguishes receiver presence */ hasReceiver)
+        bool hasReceiver)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
         var map = s_knownUnlowerable.GetValue(_compilation, static _ => new ConcurrentDictionary<UnlowerableKey, byte>(UnlowerableKeyComparer.Instance));

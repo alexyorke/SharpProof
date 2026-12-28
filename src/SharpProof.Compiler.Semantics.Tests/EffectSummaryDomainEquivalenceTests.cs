@@ -85,7 +85,7 @@ public sealed class EffectSummaryDomainEquivalenceTests
 
     private static EffectSummary IncompleteSummary(
         EffectAnalysisIncompleteReason reason,
-        EffectRegionSet writes /* SPINT001: all values valid - Empty, Unknown, and every region set are valid */ = default)
+        EffectRegionSet writes = default)
     {
         return new EffectSummary(
             EffectRegionSet.Empty,

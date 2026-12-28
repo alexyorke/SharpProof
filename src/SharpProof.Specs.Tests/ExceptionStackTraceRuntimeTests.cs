@@ -99,16 +99,16 @@ internal sealed class ExceptionStackTraceRuntimeTests
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static int DirectSourceForwarderProbe(
-        int /* SPINT001: all values valid - forwarded unchanged to the arithmetic probe. */ iterations,
-        int /* SPINT001: all values valid - forwarded unchanged to the arithmetic probe. */ divisor)
+        int iterations,
+        int divisor)
     {
         return DirectSourceFrameProbe(iterations, divisor);
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static int DirectSourceFrameProbe(
-        int /* SPINT001: all values valid - nonpositive counts skip the loop. */ iterations,
-        int /* SPINT001: all values valid - zero deliberately raises the primitive fault. */ divisor)
+        int iterations,
+        int divisor)
     {
         var value = 1;
         for (var index = 0; index < iterations; index++)
@@ -269,7 +269,6 @@ internal sealed class ExceptionStackTraceRuntimeTests
         Assert.Throws<OperationCanceledException>(operation);
     }
 
-#pragma warning disable CA2201 // Measure the native constructor message allocation without throwing the exception.
     [Test]
     public void WarmOomConstructorsFitTheIndependentInstanceAndNativeMessageComponents()
     {
@@ -302,7 +301,6 @@ internal sealed class ExceptionStackTraceRuntimeTests
         Assert.That(new BigInteger(smallestAllocation), Is.GreaterThan(0).And.LessThanOrEqualTo(bound));
     }
 
-#pragma warning restore CA2201
 
     [TestCase(0)]
     [TestCase(1)]
@@ -444,7 +442,7 @@ internal sealed class ExceptionStackTraceRuntimeTests
 
     [MethodImpl(MethodImplOptions.NoInlining | MethodImplOptions.NoOptimization)]
     private static int PrimitiveFault(ResourcePrimitiveHCallKind helper,
-        /* SPINT001: all values valid - Invalid operands intentionally exercise primitive fault paths. */ int input)
+        int input)
     {
         switch (helper)
         {
@@ -1050,15 +1048,11 @@ internal sealed class ExceptionStackTraceRuntimeTests
                 {
                     0 => new DivideByZeroException(),
                     1 => new OverflowException(),
-#pragma warning disable CA2201 // Measure these runtime-reserved instance layouts without throwing them.
                     2 => new NullReferenceException(),
                     3 => new IndexOutOfRangeException(),
-#pragma warning restore CA2201
                     4 => new InvalidCastException(),
-#pragma warning disable CA2208 // Parameterless constructors are the default-message paths under measurement.
                     5 => new ArgumentException(),
                     6 => new ArgumentOutOfRangeException(),
-#pragma warning restore CA2208
                     _ => throw new ArgumentOutOfRangeException(nameof(kind))
                 };
             }
@@ -1066,10 +1060,8 @@ internal sealed class ExceptionStackTraceRuntimeTests
             {
                 0 => new DivideByZeroException("preexisting-message"),
                 1 => new OverflowException("preexisting-message"),
-#pragma warning disable CA2201 // Measure these runtime-reserved instance layouts without throwing them.
                 2 => new NullReferenceException("preexisting-message"),
                 3 => new IndexOutOfRangeException("preexisting-message"),
-#pragma warning restore CA2201
                 4 => new InvalidCastException("preexisting-message"),
                 5 => new ArgumentException("preexisting-message", nameof(family)),
                 6 => new ArgumentOutOfRangeException(nameof(family), null, "preexisting-message"),

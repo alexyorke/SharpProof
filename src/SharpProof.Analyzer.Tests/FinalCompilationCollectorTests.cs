@@ -883,7 +883,7 @@ public sealed class FinalCompilationCollectorTests
     [TestCase("class", "public sealed class Subject(int value) { }")]
     [TestCase("record", "public sealed record Subject(int value);")]
     public async Task PrimaryConstructorSelectionIsInventoriedExactlyOnce(
-        string? /* SPINT001: all values valid - this unused test-case label accepts null */ _,
+        string? _,
         string declaration)
     {
         ArgumentNullException.ThrowIfNull(declaration);
@@ -1968,7 +1968,7 @@ public sealed class FinalCompilationCollectorTests
     private static Task<ImmutableArray<Diagnostic>> AnalyzeCollectorAsync(
         CSharpCompilation compilation,
         ImmutableDictionary<string, string> values,
-        ImmutableArray<AdditionalText> /* SPINT001: all values valid - default denotes absent optional inputs and is handled downstream */ additionalFiles = default,
+        ImmutableArray<AdditionalText> additionalFiles = default,
         bool allowCompilationErrors = false)
     {
 

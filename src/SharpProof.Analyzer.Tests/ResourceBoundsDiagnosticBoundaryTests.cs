@@ -56,10 +56,8 @@ public sealed class ResourceBoundsDiagnosticBoundaryTests
         var reports = new List<Diagnostic>();
         // Roslyn 4.14 has only obsolete public context constructors. Its supported
         // driver API cannot admit the genuine speculative model tested here.
-#pragma warning disable CS0618
         var context = new SyntaxNodeAnalysisContext(declaration, symbol, model, options,
             reports.Add, static diagnostic => diagnostic.Id == "SP0060", token);
-#pragma warning restore CS0618
         Assert.That(registration.MethodAction, Is.Not.Null);
         registration.MethodAction!(context);
         if (speculative)

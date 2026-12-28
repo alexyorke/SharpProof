@@ -1,4 +1,3 @@
-
 // This builder runs only in the build-time compiler collector.
 namespace SharpProof.CompilerCollector;
 
@@ -8,7 +7,6 @@ internal sealed partial class ClaimManifestBuilder(
     CancellationToken cancellationToken)
 {
     // The builder captures the token in lazy work; its token retains the bounded source.
-#pragma warning disable CA2000
     internal ClaimManifestBuilder(CSharpCompilation compilation,
         WorkerFeatureSet enabledFeatures = WorkerFeatureSet.All)
         : this(compilation, enabledFeatures, new CancellationTokenSource(TimeSpan.FromMinutes(SharpProof.Ir.AnalysisDefaults.OperationTimeoutMinutes)))
@@ -24,7 +22,6 @@ internal sealed partial class ClaimManifestBuilder(
         compilation = RepositoryParameterGuard.NotNull(compilation, nameof(compilation));
     }
 
-#pragma warning restore CA2000
 
     // The accepted contract exports of referenced projects in this build.
     internal CompilerContractExports ContractExports { get; init; } = CompilerContractExports.Empty;

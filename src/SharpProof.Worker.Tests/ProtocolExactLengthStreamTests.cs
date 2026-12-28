@@ -5,7 +5,6 @@ using NUnit.Framework;
 using SharpProof.Worker.Protocol;
 
 // These tests exercise the protocol's legacy byte-array read entrypoints.
-#pragma warning disable CA1835, CA1849
 
 namespace SharpProof.Worker.Test;
 

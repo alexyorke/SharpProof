@@ -131,7 +131,7 @@ internal sealed class AnalyzerSession
         IMethodSymbol method,
         SyntaxNode declaration,
         CancellationToken cancellationToken,
-        ImmutableArray<IOperation> /* SPINT001: all values valid - default falls back to SemanticModel.GetOperation */ operationBlocks = default)
+        ImmutableArray<IOperation> operationBlocks = default)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
         declaration = RepositoryParameterGuard.NotNull(declaration, nameof(declaration));

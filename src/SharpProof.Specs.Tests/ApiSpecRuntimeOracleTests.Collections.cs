@@ -229,7 +229,7 @@ public sealed partial class ApiSpecRuntimeOracleTests
             ListItem
         };
         var valid = ImmutableArray.Create(RuntimeEdge.For(() => s_collectionSink = list[0]), RuntimeEdge.For(() => s_collectionSink = list[1]));
-        var invalid = ImmutableArray.Create(-1, int.MinValue, list.Count, int.MaxValue).Select((int /* SPINT001: all values valid - indexes deliberately probe runtime faults inside RuntimeEdge */ index) => RuntimeEdge.For(() => s_collectionSink = list[index])).Append(RuntimeEdge.For(() => s_collectionSink = new List<object?>()[0])).ToImmutableArray();
+        var invalid = ImmutableArray.Create(-1, int.MinValue, list.Count, int.MaxValue).Select((int index) => RuntimeEdge.For(() => s_collectionSink = list[index])).Append(RuntimeEdge.For(() => s_collectionSink = new List<object?>()[0])).ToImmutableArray();
         var allocation = RuntimeEdge.For(() =>
         {
             try

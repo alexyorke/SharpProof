@@ -117,10 +117,12 @@ internal static class AnalyzerGateHost
             .OrderBy(static id => id, StringComparer.Ordinal)];
 
     private static readonly ImmutableDictionary<string, ReportDiagnostic>
-        DiagnosticOptions = GeneratedDiagnosticDescriptors.SupportedDiagnostics.ToImmutableDictionary(
-            static descriptor => descriptor.Id,
-            static descriptor => descriptor.IsEnabledByDefault ? ReportDiagnostic.Warn : ReportDiagnostic.Suppress,
-            StringComparer.Ordinal);
+        DiagnosticOptions = GeneratedDiagnosticDescriptors.SupportedDiagnostics
+            .Where(static descriptor => descriptor.IsEnabledByDefault)
+            .ToImmutableDictionary(
+                static descriptor => descriptor.Id,
+                static _ => ReportDiagnostic.Warn,
+                StringComparer.Ordinal);
     private static readonly AnalyzerOptions EmptyAnalyzerOptions =
         new(
             [],

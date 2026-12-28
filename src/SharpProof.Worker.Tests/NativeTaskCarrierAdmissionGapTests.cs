@@ -68,7 +68,7 @@ internal sealed class NativeTaskCarrierAdmissionGapTests
     [TestCase(OptimizationLevel.Release, true)]
     public void ASourceExceptionShadowFailsEmissionBeforePublishingCarrierEvidence(OptimizationLevel optimization, bool shadow)
     {
-        var source = "#pragma warning disable CS0436\nusing System.Threading.Tasks; " +
+        var source = "using System.Threading.Tasks; " +
             (shadow ? "namespace System {public sealed class Exception : SystemException {}} " : "") +
             "public static class C {public static async Task Root(int n) => await " +
             "Task.WhenAll(Task.Run(()=>Child(n)),Task.Run(()=>Child(3))).ConfigureAwait(false); static void Child(int n) {}}";

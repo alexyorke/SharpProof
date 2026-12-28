@@ -19,11 +19,8 @@ internal static class AnalyzerTestHost
     // allocation on every test-host invocation without sharing mutable
     // compilation state.
     private static readonly SharpProofAnalyzer DefaultAnalyzer = new();
-    private static readonly ImmutableDictionary<string, DiagnosticDescriptor>
-        SupportedDiagnosticMap = DefaultAnalyzer.SupportedDiagnostics
-            .ToImmutableDictionary(
-                static descriptor => descriptor.Id,
-                StringComparer.Ordinal);
+    private static readonly ImmutableHashSet<string> SharpProofIds =
+        DefaultAnalyzer.SupportedDiagnostics.Select(static d => d.Id).ToImmutableHashSet(StringComparer.Ordinal);
     private static readonly CSharpParseOptions ParseOptions =
         new(LanguageVersion.Preview);
     private static readonly ImmutableArray<MetadataReference> References =
@@ -113,12 +110,7 @@ internal static class AnalyzerTestHost
         if (!enabled.IsEmpty)
         {
             options = options.WithSpecificDiagnosticOptions(
-                SupportedDiagnosticMap.ToImmutableDictionary(
-                    static pair => pair.Key,
-                    pair => enabled.Contains(pair.Key)
-                        ? ReportDiagnostic.Warn
-                        : ReportDiagnostic.Suppress,
-                    StringComparer.Ordinal));
+                enabled.ToImmutableDictionary(static id => id, static _ => ReportDiagnostic.Warn, StringComparer.Ordinal));
         }
 
         return CSharpCompilation.Create(
@@ -141,12 +133,7 @@ internal static class AnalyzerTestHost
         System.ArgumentNullException.ThrowIfNull(compilation);
         var enabled = enabledIds.ToImmutableHashSet(StringComparer.Ordinal);
         var options = compilation.Options.WithSpecificDiagnosticOptions(
-            SupportedDiagnosticMap.ToImmutableDictionary(
-                static pair => pair.Key,
-                pair => enabled.Contains(pair.Key)
-                    ? ReportDiagnostic.Warn
-                    : ReportDiagnostic.Suppress,
-                StringComparer.Ordinal));
+            enabled.ToImmutableDictionary(static id => id, static _ => ReportDiagnostic.Warn, StringComparer.Ordinal));
         return compilation.WithOptions(options);
     }
 
@@ -216,7 +203,7 @@ internal static class AnalyzerTestHost
     internal static Task<ImmutableArray<Diagnostic>> AnalyzeAsync(
         CSharpCompilation compilation,
         ImmutableDictionary<string, string> values,
-        ImmutableArray<AdditionalText> /* SPINT001: all values valid - default denotes absent optional inputs and is normalized by the analyzer host */ additionalFiles = default,
+        ImmutableArray<AdditionalText> additionalFiles = default,
         DiagnosticAnalyzer? analyzer = null,
         bool allowCompilationErrors = false)
     {
@@ -230,7 +217,7 @@ internal static class AnalyzerTestHost
         CSharpCompilation compilation,
         ImmutableDictionary<string, string> values,
         CancellationToken cancellationToken,
-        ImmutableArray<AdditionalText> /* SPINT001: all values valid - default denotes absent optional inputs and is normalized by the analyzer host */ additionalFiles = default,
+        ImmutableArray<AdditionalText> additionalFiles = default,
         DiagnosticAnalyzer? analyzer = null,
         bool allowCompilationErrors = false)
     {
@@ -269,8 +256,12 @@ internal static class AnalyzerTestHost
                 concurrentAnalysis: false,
                 logAnalyzerExecutionTime: false,
                 reportSuppressedDiagnostics: false));
-        return [.. (await withAnalyzers.GetAnalyzerDiagnosticsAsync(
-                cancellationToken))
+        var diagnostics = await withAnalyzers.GetAnalyzerDiagnosticsAsync(cancellationToken);
+        // Run the full analyzer. A focused assertion selects its requested rules
+        // from the results and still sees analyzer failures such as AD0001.
+        var requested = compilation.Options.SpecificDiagnosticOptions;
+        return [.. diagnostics
+            .Where(d => requested.IsEmpty || requested.ContainsKey(d.Id) || !SharpProofIds.Contains(d.Id))
             .OrderBy(static diagnostic => diagnostic.Location.SourceSpan.Start)
             .ThenBy(static diagnostic => diagnostic.Id, StringComparer.Ordinal)];
     }

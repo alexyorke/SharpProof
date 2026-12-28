@@ -1761,7 +1761,7 @@ public sealed partial class ApiSpecRuntimeOracleTests
         string edgeInputs,
         Func<ApiSpecTemplate, T> selectClaim,
         Func<T, bool> validate,
-        T mutation /* SPINT001: all values valid - generic values are forwarded or serialized, including null when the type permits it */) : IFacetWitness
+        T mutation) : IFacetWitness
     {
         public FacetKind Facet { get; } = (validate is null ? throw new System.ArgumentNullException(nameof(validate)) : (selectClaim is null ? throw new System.ArgumentNullException(nameof(selectClaim)) : facet));
         public string EdgeInputs { get; } = (edgeInputs ?? throw new System.ArgumentNullException(nameof(edgeInputs)));

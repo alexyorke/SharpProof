@@ -76,7 +76,7 @@ public static class Contract
     /// <returns>A static-analysis placeholder for the entry value.</returns>
     /// <remarks>Valid only inside <see cref="Ensures"/>. Do not nest Old or Result inside Old. Throws if executed.</remarks>
     /// <exception cref="InvalidOperationException">The expression is executed at runtime.</exception>
-    public static T Old<T>(/* SPINT001: all values valid - Placeholder always rejects runtime use. */ T value /* SPINT001: all values valid - generic values are forwarded or serialized, including null when the type permits it */)
+    public static T Old<T>(T value)
     {
         throw new InvalidOperationException("Contract.Old(...) is valid only inside Contract.Ensures(...).");
     }

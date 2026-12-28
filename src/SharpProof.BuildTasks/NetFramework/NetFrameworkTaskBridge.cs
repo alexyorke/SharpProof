@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.IO;
 using System.Text;
@@ -281,7 +280,6 @@ public sealed class RunVerifier : Microsoft.Build.Utilities.Task, ICancelableTas
     public string Executable { get; set; } = string.Empty;
 
     [Required]
-    [SuppressMessage("Performance", "CA1819:Properties should not return arrays", Justification = "MSBuild task item parameters use ITaskItem arrays.")]
     public ITaskItem[] Arguments { get; set; } = [];
 
     [Required]
@@ -364,9 +362,7 @@ public sealed class InvalidatePublishedResult : Microsoft.Build.Utilities.Task, 
     [Required] public string LauncherPath { get; set; } = string.Empty;
     [Required] public string WorkerProtocolPath { get; set; } = string.Empty;
     public string? CachePath { get; set; }
-    [SuppressMessage("Performance", "CA1819:Properties should not return arrays", Justification = "MSBuild task item parameters use ITaskItem arrays.")]
     public ITaskItem[] CompilerOutputPaths { get; set; } = [];
-    [SuppressMessage("Performance", "CA1819:Properties should not return arrays", Justification = "MSBuild task item parameters use ITaskItem arrays.")]
     public ITaskItem[] CompilerInputPaths { get; set; } = [];
 
     public override bool Execute()

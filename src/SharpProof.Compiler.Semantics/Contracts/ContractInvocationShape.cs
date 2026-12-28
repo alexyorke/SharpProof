@@ -5,9 +5,9 @@ internal static class ContractInvocationShape
 {
     internal static TResult ApplySingleArgument<TState, TResult>(
         IInvocationOperation invocation,
-        TState state /* SPINT001: all values valid - opaque caller state is forwarded unchanged and permits every value */,
+        TState state,
         Func<IInvocationOperation, TState, TResult> bind,
-        TResult rejected /* SPINT001: all values valid - the rejection result is opaque and returned unchanged, including null */)
+        TResult rejected)
     {
         bind = RepositoryParameterGuard.NotNull(bind, nameof(bind));
         if (invocation.Arguments.Length != 1)

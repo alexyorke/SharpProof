@@ -21,7 +21,6 @@ internal sealed class PassiveCallableVcBuilder
     }
 
     internal const int MaximumSteps = 4096;
-    [SuppressMessage("Design", "CA1032", Justification = "Private construction control flow has no public exception contract.")]
     private sealed class ConstructionLimitException : Exception;
     private sealed record Edge(IrTerm Reach, Dictionary<IrVarId, IrTerm> State, IrTerm? PendingException)
     {

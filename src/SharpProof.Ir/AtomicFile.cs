@@ -123,10 +123,6 @@ internal static class AtomicFile
         return WriteBytesAsync(path, (Utf8.GetBytes(content)).ToImmutableArray(), cancellationToken);
     }
 
-    [System.Diagnostics.CodeAnalysis.SuppressMessage(
-        "Performance",
-        "CA1849",
-        Justification = "Flush(true) is required before publishing staged output.")]
     internal static async Task WriteBytesAsync(
         string path, ImmutableArray<byte> content, CancellationToken cancellationToken)
     {

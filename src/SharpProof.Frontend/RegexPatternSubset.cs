@@ -54,12 +54,12 @@ internal sealed class RegexPatternSubset
 
     private bool AtEnd => _position >= _pattern.Length;
 
-    private bool At(char expected /* SPINT001: all values valid - every character is a comparison key */)
+    private bool At(char expected)
     {
         return !AtEnd && _pattern[_position] == expected;
     }
 
-    private bool Take(char expected /* SPINT001: all values valid - every character is a comparison key */)
+    private bool Take(char expected)
     {
         if (!At(expected))
         { return false; }
@@ -106,7 +106,7 @@ internal sealed class RegexPatternSubset
         }
     }
 
-    private bool Quantifier(Atom atom /* SPINT001: all values valid - anything but Repeatable takes no quantifier */)
+    private bool Quantifier(Atom atom)
     {
         if (!AtQuantifier())
         { return true; }
@@ -154,7 +154,7 @@ internal sealed class RegexPatternSubset
     }
 
     // The single character an escape names, or null for any other escape.
-    private int? EscapedCharacter(char escaped /* SPINT001: all values valid - an unknown escape returns null */)
+    private int? EscapedCharacter(char escaped)
     {
         return escaped switch
         {
@@ -169,7 +169,7 @@ internal sealed class RegexPatternSubset
         };
     }
 
-    private int? Hex(int digits /* SPINT001: all values valid - the two callers pass a fixed digit count */)
+    private int? Hex(int digits)
     {
         var value = 0;
         for (var index = 0; index < digits; index++)
@@ -221,7 +221,7 @@ internal sealed class RegexPatternSubset
         return Take('>');
     }
 
-    private static bool IsLetter(char value /* SPINT001: all values valid - every character is classified */)
+    private static bool IsLetter(char value)
     {
         return value is >= 'a' and <= 'z' or >= 'A' and <= 'Z';
     }

@@ -141,7 +141,7 @@ internal sealed class CompilerSemanticSession
     {
         internal DirectCallReachability(
             bool hasDirectPrecondition,
-            ImmutableArray<IMethodSymbol> /* SPINT001: all values valid - callers pass initialized arrays */ sourceCallees)
+            ImmutableArray<IMethodSymbol> sourceCallees)
         {
             HasDirectPrecondition = hasDirectPrecondition;
             SourceCallees = sourceCallees;
@@ -158,7 +158,7 @@ internal sealed class CompilerSemanticSession
         IMethodSymbol method,
         SyntaxNode declaration,
         CancellationToken cancellationToken,
-        ImmutableArray<IOperation> /* SPINT001: all values valid - default falls back to SemanticModel.GetOperation */ operationBlocks = default)
+        ImmutableArray<IOperation> operationBlocks = default)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
         declaration = RepositoryParameterGuard.NotNull(declaration, nameof(declaration));

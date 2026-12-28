@@ -401,7 +401,7 @@ public sealed class ExplicitLayoutFieldAdmissionTests
         };
     }
 
-    private static string Hash(ReadOnlySpan<byte> bytes /* SPINT001: all values valid - empty spans have a valid SHA256 digest */)
+    private static string Hash(ReadOnlySpan<byte> bytes)
     {
         return Convert.ToHexString(SHA256.HashData(bytes));
     }

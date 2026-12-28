@@ -79,10 +79,8 @@ public sealed class AnalyzerCoreAdvisoryLanguageBoundaryTests
     {
         System.ArgumentNullException.ThrowIfNull(source);
         var options = new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
-            .WithSpecificDiagnosticOptions(new SharpProofAnalyzer().SupportedDiagnostics.ToImmutableDictionary(
-                static descriptor => descriptor.Id,
-                static descriptor => descriptor.Id == "SP0027" ? ReportDiagnostic.Warn : ReportDiagnostic.Suppress,
-                StringComparer.Ordinal));
+            .WithSpecificDiagnosticOptions(
+                ImmutableDictionary<string, ReportDiagnostic>.Empty.Add("SP0027", ReportDiagnostic.Warn));
         return CSharpCompilation.Create("AnalyzerFixture",
             [CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(Microsoft.CodeAnalysis.CSharp.LanguageVersion.Preview), "input.cs")],
             TestMetadataReferences.WithSharpProof, options);

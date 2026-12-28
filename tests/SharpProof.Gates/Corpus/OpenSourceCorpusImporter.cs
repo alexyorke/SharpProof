@@ -1,6 +1,5 @@
 using System.Collections.Immutable;
 using System.Diagnostics;
-using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -70,10 +69,6 @@ internal static class OpenSourceCorpusImporter
     // A draft import writes newly selected methods with Unspecified support
     // and their observed verdicts so a reviewer can label each one; the
     // catalog rejects the manifest until every label is set.
-    [SuppressMessage(
-        "Globalization",
-        "CA1308:Normalize strings to uppercase",
-        Justification = "Checked-in corpus manifests publish SHA-256 values in lowercase hexadecimal.")]
     internal static async Task<OpenSourceCorpusImportPlan> PrepareAsync(
         string repositoryRoot,
         string upstreamRoot,
@@ -335,10 +330,6 @@ internal static class OpenSourceCorpusImporter
     }
 
     // The copy lives at third-party/<source-id>/<upstream path>.
-    [SuppressMessage(
-        "Globalization",
-        "CA1308:Normalize strings to uppercase",
-        Justification = "Checked-in corpus manifests publish SHA-256 values in lowercase hexadecimal.")]
     private static async Task<OpenSourceCorpusNoticeFile> CopyReviewedFileAsync(
         string upstreamRoot,
         string corpusDirectory,
@@ -617,8 +608,6 @@ internal static class OpenSourceCorpusImporter
     {
         RepositoryParameterGuard.RequireInitialized(candidates.IsDefault, nameof(candidates), "Array must be initialized.");
         ValidateCapacity(count);
-        [System.Diagnostics.CodeAnalysis.SuppressMessage("Maintainability", "CA1512:Use ArgumentOutOfRangeException throw helper",
-            Justification = "Preserve the former builder's capacity exception without an ActualValue.")]
         static void ValidateCapacity(int capacity)
         {
             if (capacity < 0)
@@ -762,10 +751,8 @@ internal static class OpenSourceCorpusImporter
                 var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(GateProcess.CleanupTimeoutSeconds));
                 try
                 {
-#pragma warning disable SPINT003
                     await process.WaitForExitAsync(cleanup.Token)
                         .ConfigureAwait(false);
-#pragma warning restore SPINT003
                 }
                 finally
                 {

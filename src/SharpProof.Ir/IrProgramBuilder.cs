@@ -98,7 +98,7 @@ internal sealed class IrProgramBuilder(IrFactory factory)
     }
 
     public IrAllocationInstruction Allocate(IrBlockId block, OperationId operation, IrTypeId allocatedType, IrVarId? target = null,
-        IrTerm? length = null, ImmutableArray<IrTerm> /* SPINT001: all values valid - default denotes no array initializers */ initialValues = default)
+        IrTerm? length = null, ImmutableArray<IrTerm> initialValues = default)
     { RepositoryParameterGuard.ThrowIfInvalid(allocatedType.IsDefault, nameof(allocatedType)); RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block)); RepositoryParameterGuard.ThrowIfInvalid(operation.IsDefault, nameof(operation)); return Append(block, new IrAllocationInstruction(NextInstructionId(), operation, allocatedType, target, length, initialValues)); }
 
     public IrWriteInstruction Write(IrBlockId block, OperationId operation, IrWriteRegion region)
@@ -369,8 +369,8 @@ internal sealed class IrProgramBuilder(IrFactory factory)
     internal IrInstruction CloneValidatedInstruction(
         IrBlockId block,
         IrInstruction instruction,
-        IrBlockId /* SPINT001: all values valid - default for non-branching instructions */ targetBlock = default,
-        IrBlockId /* SPINT001: all values valid - default for non-branching instructions */ falseBlock = default)
+        IrBlockId targetBlock = default,
+        IrBlockId falseBlock = default)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         instruction = RepositoryParameterGuard.NotNull(instruction, nameof(instruction));

@@ -143,7 +143,7 @@ public sealed class AuthenticImplicitContractReferenceApiTests
         }
 
         public override ImmutableArray<PortableExecutableReference> ResolveReference(string reference,
-            string? baseFilePath, MetadataReferenceProperties properties /* SPINT001: all values valid - all constructed reference properties, including default assembly properties, are valid */)
+            string? baseFilePath, MetadataReferenceProperties properties)
         { System.ArgumentNullException.ThrowIfNull(reference, nameof(reference)); return []; }
 
         public override bool Equals(object? other)

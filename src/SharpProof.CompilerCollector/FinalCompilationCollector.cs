@@ -1,4 +1,3 @@
-#pragma warning disable RS1035 // This build-only analyzer emits the selected seal.
 namespace SharpProof.CompilerCollector;
 
 // Compiler artifact emission is isolated from the live analyzer entry point.
@@ -81,11 +80,9 @@ internal static class FinalCompilationCollector
         {
             throw;
         }
-#pragma warning disable CA1031
         catch (Exception exception)
             when (!context.CancellationToken.IsCancellationRequested)
         {
-#pragma warning restore CA1031
             exception = exception.GetBaseException();
             context.ReportDiagnostic(Diagnostic.Create(
                 CompilerCollectorDiagnosticDescriptors.CompilerManifestFailureRule,
@@ -177,4 +174,3 @@ internal static class FinalCompilationCollector
         return options.TryGetValue(key, out var value) ? value : string.Empty;
     }
 }
-#pragma warning restore RS1035

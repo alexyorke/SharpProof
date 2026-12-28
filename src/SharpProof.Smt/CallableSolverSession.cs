@@ -7,14 +7,10 @@ internal sealed class CallableSolverSession : ISmtBackend, IDisposable
     private readonly IrFactory _factory;
     private readonly IrSmtBackendOptions _options;
     private readonly SmtNativeRunner _runner;
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213", Justification = "The native runner drains checks and invokes DisposeOwned before releasing its context.")]
     private readonly Solver _solver;
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213", Justification = "The native runner drains checks and invokes DisposeOwned before releasing its context.")]
     private readonly Z3ExpressionOwner _owner = new();
     private readonly BvEncoder _encoder;
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213", Justification = "The native runner drains checks and invokes DisposeOwned before releasing its context.")]
     private readonly Symbol _rlimitSymbol;
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213", Justification = "The native runner drains checks and invokes DisposeOwned before releasing its context.")]
     private readonly Symbol _ctrlCSymbol;
     private readonly Dictionary<Assumption, (BoolExpr Selector, string Name)> _assumptions = [];
     private readonly Dictionary<VerificationQuery, (BoolExpr Selector, string Name)> _goals = [];

@@ -13,7 +13,7 @@ internal static class AdvisoryRequiresDiagnostics
     internal static AnalyzerSemanticOutcome Analyze(IMethodSymbol method, SyntaxNode declaration, AnalyzerSession session,
         Action<Diagnostic> reportDiagnostic, CancellationToken cancellationToken,
         (AdvisoryLoweredBody? Body, string? Gap)? lowered = null,
-        ImmutableArray<IOperation> /* SPINT001: all values valid - default falls back to SemanticModel.GetOperation */ operationBlocks = default)
+        ImmutableArray<IOperation> operationBlocks = default)
     {
         declaration = RepositoryParameterGuard.NotNull(declaration, nameof(declaration));
         method = RepositoryParameterGuard.NotNull(method, nameof(method));

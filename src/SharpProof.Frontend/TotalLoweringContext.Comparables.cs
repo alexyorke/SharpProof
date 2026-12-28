@@ -20,7 +20,7 @@ internal sealed partial class TotalLoweringContext
         }
     }
 
-    internal bool IsManagedValueReceiverCapture(CaptureId capture /* SPINT001: all values valid - every Roslyn capture token is valid */)
+    internal bool IsManagedValueReceiverCapture(CaptureId capture)
     { return _managedValueReceiverCaptures != null && _managedValueReceiverCaptures.Contains(capture); }
 
     internal bool NeedsManagedValueLocation(IOperation operation)

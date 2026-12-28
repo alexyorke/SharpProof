@@ -69,7 +69,6 @@ public sealed class SingleOperandConcatenationIdentityTests
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());
     }
 
-#pragma warning disable CS0618 // string.Copy is the documented way to obtain a distinct string instance.
     private static string DistinctEmptyString()
     {
         var copy = string.Copy("");
@@ -77,7 +76,6 @@ public sealed class SingleOperandConcatenationIdentityTests
         Assert.That(ReferenceEquals(copy, ""), Is.False);
         return copy;
     }
-#pragma warning restore CS0618
 
     private static async Task<(bool Runtime, WorkerClaimResult Claim)> ObserveAndVerifyAsync(string body, string? value, string other)
     {

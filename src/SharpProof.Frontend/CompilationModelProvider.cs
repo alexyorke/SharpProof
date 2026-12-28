@@ -66,10 +66,7 @@ internal static class CompilationModelProvider
                     ContainingNamespace: { Name: "Threading", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } }
                 }))
         { return model; }
-#pragma warning disable RS0030, RSEXPERIMENTAL001 // Audited compiler-host boundary; the option only turns an analysis off.
-        return UnannotatedModels.GetValue(model, static annotated =>
-            annotated.Compilation.GetSemanticModel(annotated.SyntaxTree, SemanticModelOptions.DisableNullableAnalysis));
-#pragma warning restore RS0030, RSEXPERIMENTAL001
+        return UnannotatedModels.GetValue(model, RoslynVersionCompatibility.GetModelWithoutNullableAnalysis);
     }
 
     /// <summary>
@@ -123,9 +120,7 @@ internal static class CompilationModelProvider
             return known;
         }
 
-#pragma warning disable RS0030 // Audited compiler-host boundary; all consumers route through this method.
         var created = owner.GetSemanticModel(tree, ignoreAccessibility: false);
-#pragma warning restore RS0030
         return Publish(models, tree, created);
     }
 

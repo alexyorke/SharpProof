@@ -1,5 +1,4 @@
 using System.Collections.Immutable;
-using System.Diagnostics.CodeAnalysis;
 using SharpProof.Ir;
 
 namespace SharpProof.Testing;
@@ -17,10 +16,6 @@ internal enum GeneratedIrCategory
 {
     Arithmetic,
     Boolean,
-    [SuppressMessage(
-        "Naming",
-        "CA1720:Identifier contains type name",
-        Justification = "String is the corresponding IR vocabulary category.")]
     String,
     StringLength,
     NullCast,
@@ -43,10 +38,6 @@ internal static class DifferentialIntegerCorpus
     ];
 }
 
-[SuppressMessage(
-    "Security",
-    "CA5394:Do not use insecure randomness",
-    Justification = "The seeded generator intentionally produces deterministic test cases.")]
 internal sealed class WellSortedIrGenerator(IrFactory factory, int seed)
 {
     private static readonly ImmutableArray<IrBinaryOperator> IntegerOperators = [

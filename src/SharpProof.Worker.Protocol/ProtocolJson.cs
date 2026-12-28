@@ -8,7 +8,7 @@ namespace SharpProof.Worker.Protocol;
 internal static partial class WorkerProtocolJson
 {
     internal static ImmutableArray<T> EmptyIfDefault<T>(
-        ImmutableArray<T> values /* SPINT001: all values valid - default is the wire null sentinel */)
+        ImmutableArray<T> values)
     {
         return values.IsDefault ? [] : values;
     }
@@ -240,14 +240,14 @@ internal static partial class WorkerProtocolJson
             Manifest = response.Manifest is null ? null! : response.Manifest with
             {
                 Callables = CopyArrayOwners(response.Manifest.Callables,
-                    static (WorkerCallableManifestEntry /* SPINT001: all values valid - malformed null entries retain their wire shape */ entry) =>
+                    static (WorkerCallableManifestEntry entry) =>
                         entry is null ? null! : entry with { })
             },
             CallableResults = CopyArrayOwners(response.CallableResults,
-                static (WorkerCallableResult /* SPINT001: all values valid - malformed null entries retain their wire shape */ result) =>
+                static (WorkerCallableResult result) =>
                     result is null ? null! : result with { }),
             ClaimResults = CopyArrayOwners(response.ClaimResults,
-                static (WorkerClaimResult /* SPINT001: all values valid - malformed null entries retain their wire shape */ result) =>
+                static (WorkerClaimResult result) =>
                     result is null ? null! : result with
                     {
                         EffectWitness = result.EffectWitness is null ? null : result.EffectWitness with { }
@@ -1004,7 +1004,7 @@ internal static partial class WorkerProtocolJson
             WorkerProtocolMetadata.HasOnlyKnownFlags(capabilities);
     }
 
-    internal static bool AreDistinctNonblank(ImmutableArray<string> values /* SPINT001: all values valid - default preserves wire null for validation */)
+    internal static bool AreDistinctNonblank(ImmutableArray<string> values)
     {
         return CompleteUnique(values, static value => !string.IsNullOrWhiteSpace(value), static value => value);
     }
@@ -1016,7 +1016,7 @@ internal static partial class WorkerProtocolJson
             character is not '\u2028' and not '\u2029');
     }
 
-    internal static bool AreDefinedUnique<T>(ImmutableArray<T> values /* SPINT001: all values valid - default preserves wire null for validation */, T unspecified, bool nonEmpty)
+    internal static bool AreDefinedUnique<T>(ImmutableArray<T> values, T unspecified, bool nonEmpty)
             where T : struct, Enum
     {
         if (values.IsDefault || nonEmpty && values.Length == 0)
@@ -1037,14 +1037,14 @@ internal static partial class WorkerProtocolJson
         return true;
     }
 
-    internal static bool AreValidModel(ImmutableArray<WorkerModelValue> values /* SPINT001: all values valid - default preserves wire null for validation */)
+    internal static bool AreValidModel(ImmutableArray<WorkerModelValue> values)
     {
         return CompleteUnique(values, static value => !string.IsNullOrWhiteSpace(value.Variable) &&
                 !string.IsNullOrWhiteSpace(value.Kind) && !string.IsNullOrWhiteSpace(value.Value),
                 static value => value.Variable);
     }
 
-    internal static bool AreValidAssumptions(ImmutableArray<WorkerAssumptionEvidence> values /* SPINT001: all values valid - default preserves wire null for validation */)
+    internal static bool AreValidAssumptions(ImmutableArray<WorkerAssumptionEvidence> values)
     {
         return CompleteUnique(values,
                 WorkerProtocolMetadata.IsAssumptionValid,
@@ -1175,7 +1175,7 @@ internal static partial class WorkerProtocolJson
     }
 
     internal static bool SameAssumptionDeclarations(
-            ImmutableArray<WorkerAssumptionEvidence> actual /* SPINT001: all values valid - default preserves wire null for validation */,
+            ImmutableArray<WorkerAssumptionEvidence> actual,
             IEnumerable<(string Id, WorkerAssumptionKind Kind)> expected)
     {
         expected = RepositoryParameterGuard.NotNull(expected, nameof(expected));

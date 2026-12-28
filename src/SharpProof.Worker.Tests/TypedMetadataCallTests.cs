@@ -448,7 +448,7 @@ internal sealed class MetadataTestSubject : IDisposable
         { _runtime.Unload(); throw; }
     }
 
-    internal object? Invoke(/* SPINT001: all values valid - Null inputs are part of the differential matrix. */ object? input)
+    internal object? Invoke(object? input)
     {
         var value = Convert.ChangeType(input, Method.GetParameters().Single().ParameterType, CultureInfo.InvariantCulture);
         try
@@ -463,7 +463,7 @@ internal sealed class MetadataTestSubject : IDisposable
             new ClaimManifestBuilder(Compilation).Build(), WorkerBudgets.DefaultMaximumExpressionDepth, TestContext.CurrentContext.CancellationToken);
     }
 
-    internal object? InvokeRoot(/* SPINT001: all values valid - Null inputs are part of the differential matrix. */ object? input)
+    internal object? InvokeRoot(object? input)
     {
         var value = Convert.ChangeType(input, RootMethod.GetParameters().Single().ParameterType, CultureInfo.InvariantCulture);
         try

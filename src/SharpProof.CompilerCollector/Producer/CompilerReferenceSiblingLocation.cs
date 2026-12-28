@@ -1,6 +1,5 @@
 namespace SharpProof.CompilerCollector;
 
-#pragma warning disable RS1035 // Build-only compiler evidence resolves final reference paths.
 
 // Resolves ordinary location evidence only when it describes a safe sibling module.
 internal sealed record CompilerReferenceSiblingLocation(string Name, string? Directory, string CandidatePath)

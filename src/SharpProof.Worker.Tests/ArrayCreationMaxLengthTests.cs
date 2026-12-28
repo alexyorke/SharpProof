@@ -66,7 +66,7 @@ internal sealed class ArrayCreationMaxLengthTests
         Assert.Throws<OutOfMemoryException>(new Action(() => AllocateBytes(length)));
     }
 
-    private static void AllocateBytes(int length /* SPINT001: all values valid - this CLR oracle intentionally exposes allocation faults */)
+    private static void AllocateBytes(int length)
     {
         _ = new byte[length];
     }

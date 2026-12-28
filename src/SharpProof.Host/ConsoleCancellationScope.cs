@@ -12,11 +12,9 @@ internal sealed class ConsoleCancellationScope : IDisposable
     private bool _disposed;
     private int _activeCancellations;
 
-#pragma warning disable SPINT005 // The executable entry point owns console cancellation; no caller token exists yet.
     public ConsoleCancellationScope() : this(handleTermination: false, CancellationToken.None)
     {
     }
-#pragma warning restore SPINT005
 
     internal ConsoleCancellationScope(bool handleTermination, CancellationToken cancellationToken)
     {

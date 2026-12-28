@@ -943,7 +943,7 @@ public sealed class CompilerManifestArtifactTests
     private static CompilerManifestArtifact CreateArtifact(
         CSharpParseOptions? parse = null,
         string source = "internal sealed class Subject {}\n// line two\n// line three\n",
-        ImmutableArray<string> /* SPINT001: all values valid - default denotes absent optional inputs and is handled downstream */ specificationPacks = default)
+        ImmutableArray<string> specificationPacks = default)
     {
 
         System.ArgumentNullException.ThrowIfNull(source);
@@ -960,7 +960,7 @@ public sealed class CompilerManifestArtifactTests
         string source,
         bool includeContractReference,
         WorkerFeatureSet features,
-        ImmutableArray<string> /* SPINT001: all values valid - default denotes absent optional inputs and is handled downstream */ specificationPacks = default)
+        ImmutableArray<string> specificationPacks = default)
     {
 
         System.ArgumentNullException.ThrowIfNull(parse);

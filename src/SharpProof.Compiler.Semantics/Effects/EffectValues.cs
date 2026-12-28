@@ -40,7 +40,7 @@ internal readonly record struct EffectCapabilitySet
         return (Kinds & ~other.Kinds) == 0;
     }
 
-    public EffectCapabilitySet Union(EffectCapabilitySet other /* SPINT001: all values valid - Empty, Unknown, and every constructed capability set are valid */)
+    public EffectCapabilitySet Union(EffectCapabilitySet other)
     {
         return new(Kinds | other.Kinds);
     }

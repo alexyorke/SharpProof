@@ -66,7 +66,7 @@ internal abstract class IrLocation
 
 internal sealed class IrMemberLocation : IrLocation
 {
-    internal override TResult Accept<TState, TResult>(IIrLocationVisitor<TState, TResult> visitor, TState /* SPINT001: all values valid - visitor state passes through unchanged */ state)
+    internal override TResult Accept<TState, TResult>(IIrLocationVisitor<TState, TResult> visitor, TState state)
     {
         visitor = RepositoryParameterGuard.NotNull(visitor, nameof(visitor));
         return visitor.Visit(this, state);
@@ -95,7 +95,7 @@ internal sealed class IrMemberLocation : IrLocation
 
 internal sealed class IrSequenceLocation : IrLocation
 {
-    internal override TResult Accept<TState, TResult>(IIrLocationVisitor<TState, TResult> visitor, TState /* SPINT001: all values valid - visitor state passes through unchanged */ state)
+    internal override TResult Accept<TState, TResult>(IIrLocationVisitor<TState, TResult> visitor, TState state)
     {
         visitor = RepositoryParameterGuard.NotNull(visitor, nameof(visitor));
         return visitor.Visit(this, state);
@@ -407,7 +407,7 @@ internal sealed partial class IrThrowInstruction : IrInstruction, IIrTerminator
 {
     IrInstruction IIrTerminator.Instruction => this;
 
-    void IIrTerminator.Accept<TState>(IIrTerminatorVisitor<TState> visitor, TState /* SPINT001: all values valid - visitor state passes through unchanged */ state)
+    void IIrTerminator.Accept<TState>(IIrTerminatorVisitor<TState> visitor, TState state)
     {
         visitor = RepositoryParameterGuard.NotNull(visitor, nameof(visitor));
         visitor.Visit(this, state);
@@ -431,7 +431,7 @@ internal sealed partial class IrExceptionalExitInstruction : IrInstruction, IIrT
 {
     IrInstruction IIrTerminator.Instruction => this;
 
-    void IIrTerminator.Accept<TState>(IIrTerminatorVisitor<TState> visitor, TState /* SPINT001: all values valid - visitor state passes through unchanged */ state)
+    void IIrTerminator.Accept<TState>(IIrTerminatorVisitor<TState> visitor, TState state)
     {
         visitor = RepositoryParameterGuard.NotNull(visitor, nameof(visitor));
         visitor.Visit(this, state);
@@ -449,7 +449,7 @@ internal sealed partial class IrBranchInstruction : IrInstruction, IIrTerminator
 {
     IrInstruction IIrTerminator.Instruction => this;
 
-    void IIrTerminator.Accept<TState>(IIrTerminatorVisitor<TState> visitor, TState /* SPINT001: all values valid - visitor state passes through unchanged */ state)
+    void IIrTerminator.Accept<TState>(IIrTerminatorVisitor<TState> visitor, TState state)
     {
         visitor = RepositoryParameterGuard.NotNull(visitor, nameof(visitor));
         visitor.Visit(this, state);
@@ -483,7 +483,7 @@ internal sealed partial class IrGotoInstruction : IrInstruction, IIrTerminator
 {
     IrInstruction IIrTerminator.Instruction => this;
 
-    void IIrTerminator.Accept<TState>(IIrTerminatorVisitor<TState> visitor, TState /* SPINT001: all values valid - visitor state passes through unchanged */ state)
+    void IIrTerminator.Accept<TState>(IIrTerminatorVisitor<TState> visitor, TState state)
     {
         visitor = RepositoryParameterGuard.NotNull(visitor, nameof(visitor));
         visitor.Visit(this, state);
@@ -508,7 +508,7 @@ internal sealed partial class IrReturnInstruction : IrInstruction, IIrTerminator
 {
     IrInstruction IIrTerminator.Instruction => this;
 
-    void IIrTerminator.Accept<TState>(IIrTerminatorVisitor<TState> visitor, TState /* SPINT001: all values valid - visitor state passes through unchanged */ state)
+    void IIrTerminator.Accept<TState>(IIrTerminatorVisitor<TState> visitor, TState state)
     {
         visitor = RepositoryParameterGuard.NotNull(visitor, nameof(visitor));
         visitor.Visit(this, state);

@@ -168,12 +168,12 @@ public sealed class GenericTestedTypeAllocationAuditTests
         return new(name, expected, actual, trueResults, allocated, allocated / (double)MeasurementCount);
     }
 
-    private static ImmutableArray<IlInstruction> ReadIl(ReadOnlySpan<byte> bytes /* SPINT001: all values valid - an empty IL span yields an empty instruction vector */)
+    private static ImmutableArray<IlInstruction> ReadIl(ReadOnlySpan<byte> bytes)
     {
         var opcodes = typeof(OpCodes).GetFields(BindingFlags.Public | BindingFlags.Static)
             .Where(field => field.FieldType == typeof(OpCode))
             .Select(field => (OpCode)field.GetValue(null)!)
-            .ToImmutableDictionary(opcode /* SPINT001: all values valid - all opcode values, including default nop, can be inspected */ => unchecked((ushort)opcode.Value));
+            .ToImmutableDictionary(opcode => unchecked((ushort)opcode.Value));
         var instructions = ImmutableArray.CreateBuilder<IlInstruction>();
         for (var position = 0; position < bytes.Length;)
         {

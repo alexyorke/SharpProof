@@ -8,7 +8,7 @@ internal static class ImmutableDictionaryCapture
     internal static ImmutableDictionary<TKey, TValue> AddUnique<TKey, TValue>(
         this ImmutableDictionary<TKey, TValue> map,
         TKey key,
-        TValue value /* SPINT001: all values valid - maps support null values when TValue permits them */)
+        TValue value)
         where TKey : notnull
     {
         map = map ?? throw new ArgumentNullException(nameof(map));
@@ -22,7 +22,7 @@ internal static class ImmutableDictionaryCapture
     internal static void AddUnique<TKey, TValue>(
         this ImmutableDictionary<TKey, TValue>.Builder map,
         TKey key,
-        TValue value /* SPINT001: all values valid - builders support null values when TValue permits them */)
+        TValue value)
         where TKey : notnull
     {
         map = map ?? throw new ArgumentNullException(nameof(map));

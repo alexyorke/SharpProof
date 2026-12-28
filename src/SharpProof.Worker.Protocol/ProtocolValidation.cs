@@ -240,27 +240,27 @@ internal static class WorkerProtocolMetadata
     }
 
     internal static readonly ImmutableArray<WorkerProtocolRule<WorkerVerifyRequest>> RequestRules = [
-        new("protocol.unsupported", static value /* SPINT001: all values valid - Validator.Rules rejects null before any predicate runs */ => value.ProtocolVersion == WorkerProtocolVersions.Current),
-        new("project.compiler_manifest", static value /* SPINT001: all values valid - Validator.Rules rejects null before any predicate runs */ =>
+        new("protocol.unsupported", static value => value.ProtocolVersion == WorkerProtocolVersions.Current),
+        new("project.compiler_manifest", static value =>
             (value.CompilerManifest != null
             && !string.IsNullOrWhiteSpace(value.CompilerManifest.Path)
             && WorkerProtocolJson.IsSha256(value.CompilerManifest.Sha256))),
-        new("cache.null", static value /* SPINT001: all values valid - Validator.Rules rejects null before any predicate runs */ => value.Cache != null),
-        new("cache.maximum_bytes", static value /* SPINT001: all values valid - Validator.Rules rejects null before any predicate runs */ =>
+        new("cache.null", static value => value.Cache != null),
+        new("cache.maximum_bytes", static value =>
             (!(value.Cache != null)
             || (value.Cache.MaximumBytes is >= 1 and <= WorkerCacheOptions.DefaultMaximumBytes))),
-        new("policy.verify", static value /* SPINT001: all values valid - Validator.Rules rejects null before any predicate runs */ => WorkerProtocolJson.IsDefined(value.VerifyPolicy, WorkerVerifyPolicy.Unspecified)),
-        new("policy.assumption", static value /* SPINT001: all values valid - Validator.Rules rejects null before any predicate runs */ => WorkerProtocolJson.IsDefined(value.AssumptionPolicy, WorkerAssumptionPolicy.Unspecified)),
+        new("policy.verify", static value => WorkerProtocolJson.IsDefined(value.VerifyPolicy, WorkerVerifyPolicy.Unspecified)),
+        new("policy.assumption", static value => WorkerProtocolJson.IsDefined(value.AssumptionPolicy, WorkerAssumptionPolicy.Unspecified)),
     ];
     internal static readonly ImmutableArray<WorkerProtocolRule<WorkerBudgets>> BudgetsRules = [
-        new("rlimit", static value /* SPINT001: all values valid - Validator.Rules rejects null before any predicate runs */ => value.QueryRlimit > 0),
-        new("method_rlimit", static value /* SPINT001: all values valid - Validator.Rules rejects null before any predicate runs */ => value.MethodRlimit > 0),
-        new("rlimit_order", static value /* SPINT001: all values valid - Validator.Rules rejects null before any predicate runs */ => value.QueryRlimit <= value.MethodRlimit),
-        new("method_wall", static value /* SPINT001: all values valid - Validator.Rules rejects null before any predicate runs */ => value.MethodWallTimeMilliseconds > 0),
-        new("project_wall", static value /* SPINT001: all values valid - Validator.Rules rejects null before any predicate runs */ => value.ProjectWallTimeMilliseconds > 0),
-        new("parallelism", static value /* SPINT001: all values valid - Validator.Rules rejects null before any predicate runs */ => value.MaxParallelism is >= 1 and <= WorkerBudgets.MaximumParallelism),
-        new("expression_depth", static value /* SPINT001: all values valid - Validator.Rules rejects null before any predicate runs */ => value.MaximumExpressionDepth is >= 1 and <= WorkerBudgets.MaximumAllowedExpressionDepth),
-        new("wall_order", static value /* SPINT001: all values valid - Validator.Rules rejects null before any predicate runs */ => value.MethodWallTimeMilliseconds <= value.ProjectWallTimeMilliseconds),
+        new("rlimit", static value => value.QueryRlimit > 0),
+        new("method_rlimit", static value => value.MethodRlimit > 0),
+        new("rlimit_order", static value => value.QueryRlimit <= value.MethodRlimit),
+        new("method_wall", static value => value.MethodWallTimeMilliseconds > 0),
+        new("project_wall", static value => value.ProjectWallTimeMilliseconds > 0),
+        new("parallelism", static value => value.MaxParallelism is >= 1 and <= WorkerBudgets.MaximumParallelism),
+        new("expression_depth", static value => value.MaximumExpressionDepth is >= 1 and <= WorkerBudgets.MaximumAllowedExpressionDepth),
+        new("wall_order", static value => value.MethodWallTimeMilliseconds <= value.ProjectWallTimeMilliseconds),
     ];
     internal static bool IsSourceLocationValid(WorkerSourceLocation value)
     {
@@ -272,13 +272,13 @@ internal static class WorkerProtocolMetadata
             && value.Column > 0);
     }
     internal static readonly ImmutableArray<WorkerProtocolRule<WorkerCallableManifestEntry>> ManifestCallableRules = [
-        new("selected_features", static value /* SPINT001: all values valid - Validator.Rules rejects null before any predicate runs */ =>
+        new("selected_features", static value =>
             WorkerProtocolJson.AreDefinedUnique(value.SelectedFeatures, WorkerSelectedFeature.Unspecified, true)),
-        new("selection_reasons", static value /* SPINT001: all values valid - Validator.Rules rejects null before any predicate runs */ =>
+        new("selection_reasons", static value =>
             WorkerProtocolJson.AreDefinedUnique(value.SelectionReasons, WorkerSelectionReason.Unspecified, true)),
-        new("callable_claim_ids", static value /* SPINT001: all values valid - Validator.Rules rejects null before any predicate runs */ => WorkerProtocolJson.AreDistinctNonblank(value.ClaimIds)),
-        new("callable_assumptions", static value /* SPINT001: all values valid - Validator.Rules rejects null before any predicate runs */ => WorkerProtocolJson.AreValidAssumptions(value.Assumptions)),
-        new("callable_assumption_usage", static value /* SPINT001: all values valid - Validator.Rules rejects null before any predicate runs */ => (WorkerProtocolJson.EmptyIfDefault(value.Assumptions)).All(static item => item != null && !item.Used)),
+        new("callable_claim_ids", static value => WorkerProtocolJson.AreDistinctNonblank(value.ClaimIds)),
+        new("callable_assumptions", static value => WorkerProtocolJson.AreValidAssumptions(value.Assumptions)),
+        new("callable_assumption_usage", static value => (WorkerProtocolJson.EmptyIfDefault(value.Assumptions)).All(static item => item != null && !item.Used)),
     ];
     internal static bool ResourceConstraintsEqual(WorkerResourceConstraint? left, WorkerResourceConstraint? right)
     {
@@ -314,12 +314,12 @@ internal static class WorkerProtocolMetadata
             !string.IsNullOrWhiteSpace(metadata.Attribute) && metadata.Attribute.Length <= 256;
     }
     internal static readonly ImmutableArray<WorkerProtocolRule<WorkerClaimManifestEntry>> ManifestClaimRules = [
-        new("claim_resource_constraint", static value /* SPINT001: all values valid - Validator.Rules rejects null before any predicate runs */ => HasValidResourceConstraint(value.EffectContractKind, value.ResourceUpperBound)),
-        new("claim_call_precondition", static value /* SPINT001: all values valid - Validator.Rules rejects null before any predicate runs */ => HasValidCallPrecondition(value.Kind, value.CallPrecondition)),
-        new("claim_ordinal", static value /* SPINT001: all values valid - Validator.Rules rejects null before any predicate runs */ => value.Ordinal >= 0),
-        new("claim_kind", static value /* SPINT001: all values valid - Validator.Rules rejects null before any predicate runs */ => WorkerProtocolJson.IsDefined(value.Kind, WorkerClaimKind.Unspecified)),
-        new("claim_evidence", static value /* SPINT001: all values valid - Validator.Rules rejects null before any predicate runs */ => WorkerProtocolJson.IsDefined(value.Evidence, WorkerClaimEvidence.Unspecified)),
-        new("claim_shape", static value /* SPINT001: all values valid - Validator.Rules rejects null before any predicate runs */ => WorkerProtocolMetadata.MatchesClaimShape(value.Kind, value.Evidence, value.EffectContractKind)),
+        new("claim_resource_constraint", static value => HasValidResourceConstraint(value.EffectContractKind, value.ResourceUpperBound)),
+        new("claim_call_precondition", static value => HasValidCallPrecondition(value.Kind, value.CallPrecondition)),
+        new("claim_ordinal", static value => value.Ordinal >= 0),
+        new("claim_kind", static value => WorkerProtocolJson.IsDefined(value.Kind, WorkerClaimKind.Unspecified)),
+        new("claim_evidence", static value => WorkerProtocolJson.IsDefined(value.Evidence, WorkerClaimEvidence.Unspecified)),
+        new("claim_shape", static value => WorkerProtocolMetadata.MatchesClaimShape(value.Kind, value.Evidence, value.EffectContractKind)),
     ];
     internal static bool IsAssumptionValid(WorkerAssumptionEvidence value)
     {
@@ -328,21 +328,21 @@ internal static class WorkerProtocolMetadata
             && WorkerProtocolMetadata.MatchesAssumptionKind(value.Kind));
     }
     internal static readonly ImmutableArray<WorkerProtocolRule<WorkerCallableResult>> CallableResultRules = [
-        new("response.callable_coverage", static value /* SPINT001: all values valid - Validator.Rules rejects null before any predicate runs */ => WorkerProtocolJson.IsDefined(value.Coverage, WorkerCallableCoverage.Unspecified)),
-        new("response.callable_reason", static value /* SPINT001: all values valid - Validator.Rules rejects null before any predicate runs */ => WorkerProtocolMetadata.MatchesCallableCoverage(value.Coverage, value.Reason)),
-        new("response.callable_assumptions", static value /* SPINT001: all values valid - Validator.Rules rejects null before any predicate runs */ => WorkerProtocolJson.AreValidAssumptions(value.Assumptions)),
-        new("response.callable_assumption_usage", static value /* SPINT001: all values valid - Validator.Rules rejects null before any predicate runs */ => (WorkerProtocolJson.EmptyIfDefault(value.Assumptions)).All(static item => item != null && !item.Used)),
+        new("response.callable_coverage", static value => WorkerProtocolJson.IsDefined(value.Coverage, WorkerCallableCoverage.Unspecified)),
+        new("response.callable_reason", static value => WorkerProtocolMetadata.MatchesCallableCoverage(value.Coverage, value.Reason)),
+        new("response.callable_assumptions", static value => WorkerProtocolJson.AreValidAssumptions(value.Assumptions)),
+        new("response.callable_assumption_usage", static value => (WorkerProtocolJson.EmptyIfDefault(value.Assumptions)).All(static item => item != null && !item.Used)),
     ];
     internal static readonly ImmutableArray<WorkerProtocolRule<WorkerClaimResult>> ClaimResultRules = [
-        new("response.claim_outcome", static value /* SPINT001: all values valid - Validator.Rules rejects null before any predicate runs */ => WorkerProtocolJson.IsDefined(value.Outcome, WorkerClaimOutcome.Unspecified)),
-        new("response.claim_reason", static value /* SPINT001: all values valid - Validator.Rules rejects null before any predicate runs */ => WorkerProtocolMetadata.MatchesClaimOutcome(value.Outcome, value.Reason)),
-        new("response.proof_core", static value /* SPINT001: all values valid - Validator.Rules rejects null before any predicate runs */ => WorkerProtocolJson.AreDistinctNonblank(value.ProofCore)),
-        new("response.model", static value /* SPINT001: all values valid - Validator.Rules rejects null before any predicate runs */ => WorkerProtocolJson.AreValidModel(value.Model)),
-        new("response.assumptions", static value /* SPINT001: all values valid - Validator.Rules rejects null before any predicate runs */ => WorkerProtocolJson.AreValidAssumptions(value.Assumptions)),
-        new("response.vacuity_evidence", static value /* SPINT001: all values valid - Validator.Rules rejects null before any predicate runs */ =>
+        new("response.claim_outcome", static value => WorkerProtocolJson.IsDefined(value.Outcome, WorkerClaimOutcome.Unspecified)),
+        new("response.claim_reason", static value => WorkerProtocolMetadata.MatchesClaimOutcome(value.Outcome, value.Reason)),
+        new("response.proof_core", static value => WorkerProtocolJson.AreDistinctNonblank(value.ProofCore)),
+        new("response.model", static value => WorkerProtocolJson.AreValidModel(value.Model)),
+        new("response.assumptions", static value => WorkerProtocolJson.AreValidAssumptions(value.Assumptions)),
+        new("response.vacuity_evidence", static value =>
             (!(value.Vacuity != WorkerVacuityKind.None)
             || (!value.ProofCore.IsDefaultOrEmpty))),
-        new("response.claim_payload", static value /* SPINT001: all values valid - Validator.Rules rejects null before any predicate runs */ =>
+        new("response.claim_payload", static value =>
             WorkerProtocolMetadata.MatchesClaimPayload(value.Outcome, !value.ProofCore.IsDefaultOrEmpty, !value.Model.IsDefaultOrEmpty)),
     ];
     internal static bool IsEffectWitnessValid(WorkerEffectViolationWitness value)
@@ -370,14 +370,14 @@ internal static class WorkerProtocolMetadata
             && WorkerProtocolJson.IsSha256(value.ApiSpecContentSha256));
     }
     internal static readonly ImmutableArray<WorkerProtocolRule<WorkerVerificationSummary>> SummaryRules = [
-        new("summary.cache", static value /* SPINT001: all values valid - Validator.Rules rejects null before any predicate runs */ => WorkerProtocolMetadata.MatchesCacheState(value.CacheStatus, value.CacheHit)),
-        new("summary.versions", static value /* SPINT001: all values valid - Validator.Rules rejects null before any predicate runs */ =>
+        new("summary.cache", static value => WorkerProtocolMetadata.MatchesCacheState(value.CacheStatus, value.CacheHit)),
+        new("summary.versions", static value =>
             (value.Versions != null
             && WorkerProtocolMetadata.IsVersionsValid(value.Versions))),
-        new("summary.elapsed", static value /* SPINT001: all values valid - Validator.Rules rejects null before any predicate runs */ => value.ElapsedMilliseconds >= 0),
-        new("summary.costs", static value /* SPINT001: all values valid - Validator.Rules rejects null before any predicate runs */ => IsCostReportValid(value.Costs)),
+        new("summary.elapsed", static value => value.ElapsedMilliseconds >= 0),
+        new("summary.costs", static value => IsCostReportValid(value.Costs)),
     ];
-    internal static bool IsCostReportValid(WorkerCostReport? /* SPINT001: all values valid - absent costs are valid */ value)
+    internal static bool IsCostReportValid(WorkerCostReport? value)
     {
         if (value == null)
         {

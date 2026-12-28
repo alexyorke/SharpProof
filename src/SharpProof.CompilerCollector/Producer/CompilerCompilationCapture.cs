@@ -7,7 +7,6 @@ using SharpProof.CompilerSupport;
 // This capture runs only in the build-time compiler collector.
 namespace SharpProof.CompilerCollector;
 
-#pragma warning disable RS1035 // Build-only compiler evidence must hash final reference images.
 
 internal interface ICompilerAdditionalTextSnapshot
 {

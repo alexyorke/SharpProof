@@ -5,7 +5,6 @@ namespace SharpProof.Worker.Test;
 
 public sealed class FrameworkValueReplayTests
 {
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2201", Justification = "Inject a failed framework observation without exhausting the test process memory.")]
     [TestCase("null")]
     [TestCase("initialization")]
     [TestCase("allocation")]

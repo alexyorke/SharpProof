@@ -141,7 +141,6 @@ internal sealed class NativeTaskCarrierOwnershipGapTests
     {
         ArgumentNullException.ThrowIfNull(additionalDeclarations);
         const string source = """
-            #pragma warning disable CS0436
             using System.Threading.Tasks;
             namespace Subjects {
                 public static class Owner {

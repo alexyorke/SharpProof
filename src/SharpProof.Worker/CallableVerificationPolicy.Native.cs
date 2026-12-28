@@ -3,10 +3,10 @@ namespace SharpProof.Worker;
 internal static partial class CallableVerificationPolicy
 {
     internal static async Task<CallableVerificationResult> VerifyNativeTargetAsync(
-        /* SPINT001: all values valid - Null represents an unavailable backend for native verification. */ ISmtBackend backend, CompilerCallablePreparation target, WorkerBudgets budgets,
+        ISmtBackend backend, CompilerCallablePreparation target, WorkerBudgets budgets,
         Func<long>? readConsumedResourceCount, int methodWallTimeMilliseconds,
         CancellationTokenSource projectBoundary, CancellationToken callerCancellation,
-        Action<long>? /* SPINT001: all values valid - null skips cost measurement */ reportConsumedResources = null)
+        Action<long>? reportConsumedResources = null)
     {
         ArgumentNullGuard.NotNull(target, nameof(target));
         ArgumentNullGuard.NotNull(budgets, nameof(budgets));

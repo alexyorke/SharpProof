@@ -1,14 +1,9 @@
 using System.Collections.Immutable;
-using System.Diagnostics.CodeAnalysis;
 using Microsoft.Build.Framework;
 using SharpProof.Host;
 
 namespace SharpProof.BuildTasks;
 
-[SuppressMessage(
-    "Maintainability",
-    "CA1515:Consider making public types internal",
-    Justification = "Public MSBuild tasks require a public base type.")]
 public abstract class CancelableBuildTask : Microsoft.Build.Utilities.Task,
     ICancelableTask
 {

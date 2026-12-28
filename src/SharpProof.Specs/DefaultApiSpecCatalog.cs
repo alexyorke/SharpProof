@@ -760,10 +760,6 @@ internal sealed partial class ApiSpecTable
         ];
     }
 
-    [System.Diagnostics.CodeAnalysis.SuppressMessage(
-        "Globalization",
-        "CA1308:Normalize strings to uppercase",
-        Justification = "Specification witness identifiers are lowercase by convention.")]
     private static ApiSpecDeclaration ImmutablePairGetterDeclaration(string property,
         ImmutableArray<ApiSpecAssemblyIdentity> assemblies, SpecEvidence documented, SpecEvidence observed)
     {
@@ -838,10 +834,6 @@ internal sealed partial class ApiSpecTable
 
     // DateTime.DayOfYear becomes bcl.date-time.day-of-year and
     // DateTime.op_GreaterThan becomes bcl.date-time.op-greater-than.
-    [System.Diagnostics.CodeAnalysis.SuppressMessage(
-        "Globalization",
-        "CA1308:Normalize strings to uppercase",
-        Justification = "Specification witness identifiers are lowercase by convention.")]
     internal static string CalendarWitness(string type, string member)
     {
         type = RepositoryParameterGuard.NotNull(type, nameof(type));

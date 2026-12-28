@@ -130,7 +130,7 @@ public sealed class NativeTypeParameterTests
         finally { context.Unload(); }
     }
 
-    private static long MeasureAllocation<TValue>(System.Reflection.MethodInfo generic, TValue argument /* SPINT001: all values valid - runtime type probes intentionally accept all values, including null */)
+    private static long MeasureAllocation<TValue>(System.Reflection.MethodInfo generic, TValue argument)
     {
         System.ArgumentNullException.ThrowIfNull(generic);
         var target = generic.MakeGenericMethod(typeof(TValue)).CreateDelegate<Func<TValue, bool>>();

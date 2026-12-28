@@ -647,7 +647,7 @@ internal sealed class IrFactory
         }
     }
 
-    public IrMemberId GetOrCreateMember(IrIdentityId identity /* SPINT001: all values valid - GetOrCreateMemberSnapshot validates the identity scope under the factory gate */, IrTypeId declaringType, string name /* SPINT001: all values valid - GetOrCreateMemberSnapshot validates names after parameter types to preserve guard ordering */, IrTypeId returnType, bool isStatic,
+    public IrMemberId GetOrCreateMember(IrIdentityId identity, IrTypeId declaringType, string name, IrTypeId returnType, bool isStatic,
         params IrTypeId[] parameterTypes)
     {
         RepositoryParameterGuard.ThrowIfInvalid(declaringType.IsDefault, nameof(declaringType));
@@ -707,7 +707,7 @@ internal sealed class IrFactory
         return CreateOperation(new IrOperationLabel(description), sourceSpan);
     }
 
-    internal OperationId CreateOperation(IrOperationLabel /* SPINT001: all values valid - the default label describes nothing */ label, IrSourceSpan? sourceSpan = null)
+    internal OperationId CreateOperation(IrOperationLabel label, IrSourceSpan? sourceSpan = null)
     {
         using (EnterGate())
         {
@@ -1404,7 +1404,7 @@ internal sealed class IrFactory
                 GetOperationInfoCore(operation, nameof(operation));
             }
             var childIds = ImmutableArray.Create(receiver?.Id.Value ?? -1).AddRange(
-                immutableArguments.Select(static (IrTerm /* SPINT001: all values valid - call-shape validation rejects null arguments before interning */ argument) => argument.Id.Value));
+                immutableArguments.Select(static (IrTerm argument) => argument.Id.Value));
 
             return Intern(new StructuralKey(
                     IrTermKind.Opaque, memberInfo.ReturnType.Value, member.Value,
@@ -1611,7 +1611,7 @@ internal sealed class IrFactory
                 left.ValueHashCode == right.ValueHashCode;
         }
 
-        public int GetHashCode(ExternalIdentityBucketKey key /* SPINT001: all values valid - all key fields, including null defaults, support identity hashing */)
+        public int GetHashCode(ExternalIdentityBucketKey key)
         {
             unchecked
             {
@@ -1624,7 +1624,7 @@ internal sealed class IrFactory
 
     private readonly struct StructuralKey(
         IrTermKind kind, int type, int first = 0, int second = 0, int third = 0,
-        long number = 0, ImmutableArray<int> /* SPINT001: all values valid - default is normalized to an empty child list */ children = default)
+        long number = 0, ImmutableArray<int> children = default)
     {
         internal (IrTermKind Kind, int Type, int First, int Second, int Third, long Number) Prefix { get; } =
             (kind, type, first, second, third, number);

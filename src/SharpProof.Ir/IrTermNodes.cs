@@ -39,7 +39,7 @@ internal abstract class IrTerm
 
 internal sealed class IrBooleanTerm : IrTerm
 {
-    internal override TResult Accept<TState, TResult>(IIrTermVisitor<TState, TResult> visitor, TState /* SPINT001: all values valid - visitor state passes through unchanged */ state)
+    internal override TResult Accept<TState, TResult>(IIrTermVisitor<TState, TResult> visitor, TState state)
     {
         visitor = RepositoryParameterGuard.NotNull(visitor, nameof(visitor));
         return visitor.Visit(this, state);
@@ -58,7 +58,7 @@ internal sealed class IrBooleanTerm : IrTerm
 
 internal sealed class IrIntegerTerm : IrTerm
 {
-    internal override TResult Accept<TState, TResult>(IIrTermVisitor<TState, TResult> visitor, TState /* SPINT001: all values valid - visitor state passes through unchanged */ state)
+    internal override TResult Accept<TState, TResult>(IIrTermVisitor<TState, TResult> visitor, TState state)
     {
         visitor = RepositoryParameterGuard.NotNull(visitor, nameof(visitor));
         return visitor.Visit(this, state);
@@ -86,7 +86,7 @@ internal sealed class IrIntegerTerm : IrTerm
 
 internal sealed class IrStringTerm : IrTerm
 {
-    internal override TResult Accept<TState, TResult>(IIrTermVisitor<TState, TResult> visitor, TState /* SPINT001: all values valid - visitor state passes through unchanged */ state)
+    internal override TResult Accept<TState, TResult>(IIrTermVisitor<TState, TResult> visitor, TState state)
     {
         visitor = RepositoryParameterGuard.NotNull(visitor, nameof(visitor));
         return visitor.Visit(this, state);
@@ -106,7 +106,7 @@ internal sealed class IrStringTerm : IrTerm
 
 internal sealed class IrNullTerm : IrTerm
 {
-    internal override TResult Accept<TState, TResult>(IIrTermVisitor<TState, TResult> visitor, TState /* SPINT001: all values valid - visitor state passes through unchanged */ state)
+    internal override TResult Accept<TState, TResult>(IIrTermVisitor<TState, TResult> visitor, TState state)
     {
         visitor = RepositoryParameterGuard.NotNull(visitor, nameof(visitor));
         return visitor.Visit(this, state);
@@ -122,7 +122,7 @@ internal sealed class IrNullTerm : IrTerm
 
 internal sealed class IrEmptyArrayTerm : IrTerm
 {
-    internal override TResult Accept<TState, TResult>(IIrTermVisitor<TState, TResult> visitor, TState /* SPINT001: all values valid - visitor state passes through unchanged */ state)
+    internal override TResult Accept<TState, TResult>(IIrTermVisitor<TState, TResult> visitor, TState state)
     {
         visitor = RepositoryParameterGuard.NotNull(visitor, nameof(visitor));
         return visitor.Visit(this, state);
@@ -138,7 +138,7 @@ internal sealed class IrEmptyArrayTerm : IrTerm
 
 internal sealed class IrVariableTerm : IrTerm
 {
-    internal override TResult Accept<TState, TResult>(IIrTermVisitor<TState, TResult> visitor, TState /* SPINT001: all values valid - visitor state passes through unchanged */ state)
+    internal override TResult Accept<TState, TResult>(IIrTermVisitor<TState, TResult> visitor, TState state)
     {
         visitor = RepositoryParameterGuard.NotNull(visitor, nameof(visitor));
         return visitor.Visit(this, state);
@@ -158,7 +158,7 @@ internal sealed class IrVariableTerm : IrTerm
 
 internal sealed class IrOpaqueTerm : IrTerm
 {
-    internal override TResult Accept<TState, TResult>(IIrTermVisitor<TState, TResult> visitor, TState /* SPINT001: all values valid - visitor state passes through unchanged */ state)
+    internal override TResult Accept<TState, TResult>(IIrTermVisitor<TState, TResult> visitor, TState state)
     {
         visitor = RepositoryParameterGuard.NotNull(visitor, nameof(visitor));
         return visitor.Visit(this, state);
@@ -172,7 +172,7 @@ internal sealed class IrOpaqueTerm : IrTerm
         IrTerm? receiver,
         ImmutableArray<IrTerm> arguments,
         IrOpaquePurity purity,
-        OperationId operation /* SPINT001: all values valid - default marks an opaque term with no source operation */
+        OperationId operation
     ) : base(id, type, IrTermKind.Opaque)
     {
         RepositoryParameterGuard.ThrowIfInvalid(id.IsDefault, nameof(id));
@@ -239,7 +239,7 @@ internal sealed class IrUnaryTerm : IrTerm
         return _operatorInfo.Evaluate(state);
     }
 
-    internal override TResult Accept<TState, TResult>(IIrTermVisitor<TState, TResult> visitor, TState /* SPINT001: all values valid - visitor state passes through unchanged */ state)
+    internal override TResult Accept<TState, TResult>(IIrTermVisitor<TState, TResult> visitor, TState state)
     {
         visitor = RepositoryParameterGuard.NotNull(visitor, nameof(visitor));
         return visitor.Visit(this, state);
@@ -383,7 +383,7 @@ internal sealed class IrBinaryTerm : IrTerm
         return _operatorInfo.Evaluate(state);
     }
 
-    internal override TResult Accept<TState, TResult>(IIrTermVisitor<TState, TResult> visitor, TState /* SPINT001: all values valid - visitor state passes through unchanged */ state)
+    internal override TResult Accept<TState, TResult>(IIrTermVisitor<TState, TResult> visitor, TState state)
     {
         visitor = RepositoryParameterGuard.NotNull(visitor, nameof(visitor));
         return visitor.Visit(this, state);
@@ -416,7 +416,7 @@ internal sealed class IrBinaryTerm : IrTerm
 
 internal sealed class IrConditionalTerm : IrTerm
 {
-    internal override TResult Accept<TState, TResult>(IIrTermVisitor<TState, TResult> visitor, TState /* SPINT001: all values valid - visitor state passes through unchanged */ state)
+    internal override TResult Accept<TState, TResult>(IIrTermVisitor<TState, TResult> visitor, TState state)
     {
         visitor = RepositoryParameterGuard.NotNull(visitor, nameof(visitor));
         return visitor.Visit(this, state);
@@ -449,7 +449,7 @@ internal sealed class IrConditionalTerm : IrTerm
 
 internal sealed class IrCastTerm : IrTerm
 {
-    internal override TResult Accept<TState, TResult>(IIrTermVisitor<TState, TResult> visitor, TState /* SPINT001: all values valid - visitor state passes through unchanged */ state)
+    internal override TResult Accept<TState, TResult>(IIrTermVisitor<TState, TResult> visitor, TState state)
     {
         visitor = RepositoryParameterGuard.NotNull(visitor, nameof(visitor));
         return visitor.Visit(this, state);
@@ -469,7 +469,7 @@ internal sealed class IrCastTerm : IrTerm
 
 internal sealed class IrLengthTerm : IrTerm
 {
-    internal override TResult Accept<TState, TResult>(IIrTermVisitor<TState, TResult> visitor, TState /* SPINT001: all values valid - visitor state passes through unchanged */ state)
+    internal override TResult Accept<TState, TResult>(IIrTermVisitor<TState, TResult> visitor, TState state)
     {
         visitor = RepositoryParameterGuard.NotNull(visitor, nameof(visitor));
         return visitor.Visit(this, state);
@@ -493,7 +493,7 @@ internal sealed class IrLengthTerm : IrTerm
 // records one; for any other object the answer is not known.
 internal sealed class IrTypeTestTerm : IrTerm
 {
-    internal override TResult Accept<TState, TResult>(IIrTermVisitor<TState, TResult> visitor, TState /* SPINT001: all values valid - visitor state passes through unchanged */ state)
+    internal override TResult Accept<TState, TResult>(IIrTermVisitor<TState, TResult> visitor, TState state)
     {
         visitor = RepositoryParameterGuard.NotNull(visitor, nameof(visitor));
         return visitor.Visit(this, state);
@@ -517,7 +517,7 @@ internal sealed class IrTypeTestTerm : IrTerm
 
 internal sealed class IrSequenceAccessTerm : IrTerm
 {
-    internal override TResult Accept<TState, TResult>(IIrTermVisitor<TState, TResult> visitor, TState /* SPINT001: all values valid - visitor state passes through unchanged */ state)
+    internal override TResult Accept<TState, TResult>(IIrTermVisitor<TState, TResult> visitor, TState state)
     {
         visitor = RepositoryParameterGuard.NotNull(visitor, nameof(visitor));
         return visitor.Visit(this, state);

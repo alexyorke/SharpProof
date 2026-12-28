@@ -602,6 +602,5 @@ internal sealed partial class PassiveLoopCutter
         if ((_work -= amount) < 0)
         { throw new ConstructionLimitException(); }
     }
-    [SuppressMessage("Design", "CA1032", Justification = "Private bounded construction control flow.")]
     private sealed class ConstructionLimitException : Exception;
 }

@@ -16,18 +16,18 @@ internal static partial class WorkerProtocolJson
         manifest.Claims = [
             .. (EmptyIfDefault(manifest.Claims))
                 .OrderBy(
-                    static (WorkerClaimManifestEntry /* SPINT001: all values valid - null manifest entries are validated after sorting */ value) => value?.CallableId,
+                    static (WorkerClaimManifestEntry value) => value?.CallableId,
                     StringComparer.Ordinal)
-                .ThenBy(static (WorkerClaimManifestEntry /* SPINT001: all values valid - null manifest entries are validated after sorting */ value) =>
+                .ThenBy(static (WorkerClaimManifestEntry value) =>
                     value?.Ordinal ?? int.MinValue)
                 .ThenBy(
-                    static (WorkerClaimManifestEntry /* SPINT001: all values valid - null manifest entries are validated after sorting */ value) => value?.ClaimId,
+                    static (WorkerClaimManifestEntry value) => value?.ClaimId,
                     StringComparer.Ordinal)
         ];
         var claimsById = CreateClaimIndex(manifest);
         manifest.Callables = SortOrdinal(
             manifest.Callables,
-            static (WorkerCallableManifestEntry /* SPINT001: all values valid - null manifest entries are validated after sorting */ value) => value?.CallableId);
+            static (WorkerCallableManifestEntry value) => value?.CallableId);
         foreach (var callable in manifest.Callables.Where(
                      static value => value != null))
         {

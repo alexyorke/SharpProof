@@ -30,7 +30,7 @@ internal sealed class SequenceCardinalityDomain : CanonicalAbstractDomain<Sequen
         get;
     }
 
-    protected override bool IsCanonical(SequenceCardinalityValue value /* SPINT001: all values valid - every constructed cardinality, including default Bottom, is valid */)
+    protected override bool IsCanonical(SequenceCardinalityValue value)
     {
         // The value constructor is internal and every public factory creates
         // the canonical kind/length pair.

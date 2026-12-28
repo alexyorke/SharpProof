@@ -18,7 +18,7 @@ internal readonly record struct SourceEffectSummary(SourceMayEffect MayEffects, 
 {
     internal static SourceEffectSummary Empty => new(SourceMayEffect.None, SourceMayEffect.None, 0, false, false, true);
     internal static SourceEffectSummary Unknown => new(SourceMayEffect.None, SourceMayEffect.All, 0, true, true, true);
-    internal SourceEffectSummary Join(SourceEffectSummary other /* SPINT001: all values valid - every bitset and completion combination is valid may-effect evidence */)
+    internal SourceEffectSummary Join(SourceEffectSummary other)
     {
         return new(MayEffects | other.MayEffects, UnknownEffects | other.UnknownEffects, ExceptionKinds | other.ExceptionKinds,
             UnknownExceptions || other.UnknownExceptions, MayDiverge || other.MayDiverge,

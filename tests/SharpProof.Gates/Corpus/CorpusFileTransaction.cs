@@ -230,7 +230,7 @@ internal static class CorpusFileTransaction
 
     private static async Task WriteDurablyAsync(
         string path,
-        ReadOnlyMemory<byte> /* SPINT001: all values valid - empty content creates an empty durable file */ content,
+        ReadOnlyMemory<byte> content,
         CancellationToken cancellationToken)
     {
         System.ArgumentNullException.ThrowIfNull(path);
@@ -333,7 +333,7 @@ internal static class CorpusFileTransaction
 
     private sealed record TransactionEntry(
         string DestinationPath,
-        string /* SPINT001: all values valid - raw journal paths are validated before mutation */ StagedPath,
+        string StagedPath,
         string BackupPath,
         [property: System.Text.Json.Serialization.JsonRequired] bool DestinationExisted)
     {

@@ -24,7 +24,6 @@ internal sealed class IntegralConvertInitializationReplayTests
         Assert.That(result!.Boolean, Is.False);
     }
 
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2201", Justification = "Inject a failed observation without exhausting process memory.")]
     [TestCase(false)]
     [TestCase(true)]
     public void FailedInitializationNeverCertifiesNormalReplay(bool allocation)

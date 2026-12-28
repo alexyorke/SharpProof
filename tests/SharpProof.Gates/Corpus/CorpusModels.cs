@@ -116,9 +116,9 @@ internal sealed record ProvenToUnknownAllowance(
 
 internal sealed record OpenSourceCorpusDocument(
     int SchemaVersion,
-    ImmutableArray<OpenSourceCorpusSource> /* SPINT001: all values valid - raw corpus collections are validated by preflight */ Sources,
-    ImmutableArray<OpenSourceCorpusFile> /* SPINT001: all values valid - raw corpus collections are validated by preflight */ Files,
-    ImmutableArray<OpenSourceCorpusMethod> /* SPINT001: all values valid - raw corpus collections are validated by preflight */ Methods);
+    ImmutableArray<OpenSourceCorpusSource> Sources,
+    ImmutableArray<OpenSourceCorpusFile> Files,
+    ImmutableArray<OpenSourceCorpusMethod> Methods);
 
 internal sealed record OpenSourceCorpusSource(
     string Id,
@@ -137,9 +137,9 @@ internal sealed record OpenSourceCorpusSource(
 
     // Further upstream notices that travel with the license, such as an
     // Apache NOTICE file or a vendored component's own license.
-    public ImmutableArray<OpenSourceCorpusNoticeFile> /* SPINT001: all values valid - raw corpus collections are validated by preflight */ NoticeFiles { get; init; } = [];
+    public ImmutableArray<OpenSourceCorpusNoticeFile> NoticeFiles { get; init; } = [];
 
-    public OpenSourceCorpusCompilationOptions /* SPINT001: all values valid - raw corpus options are validated by preflight */ Compilation { get; init; } =
+    public OpenSourceCorpusCompilationOptions Compilation { get; init; } =
         OpenSourceCorpusCompilationOptions.Default;
 }
 
@@ -154,8 +154,8 @@ internal sealed record OpenSourceCorpusNoticeFile(string File, string Sha256)
 internal sealed record OpenSourceCorpusCompilationOptions(
     bool Nullable,
     bool CheckOverflow,
-    ImmutableArray<string> /* SPINT001: all values valid - raw corpus collections are validated by preflight */ GlobalUsings,
-    ImmutableArray<string> /* SPINT001: all values valid - raw corpus collections are validated by preflight */ PreprocessorSymbols)
+    ImmutableArray<string> GlobalUsings,
+    ImmutableArray<string> PreprocessorSymbols)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool AllowUnsafe { get; init; }
@@ -174,9 +174,9 @@ internal sealed record OpenSourceCorpusSourceConfig(
     string Commit,
     string LicenseSpdx,
     OpenSourceCorpusUpstreamFile License,
-    ImmutableArray<OpenSourceCorpusUpstreamFile> /* SPINT001: all values valid - raw config collections are validated on load */ Notices,
-    ImmutableArray<string> /* SPINT001: all values valid - raw config collections are validated on load */ Roots,
-    ImmutableArray<string> /* SPINT001: all values valid - raw config collections are validated on load */ Excludes,
+    ImmutableArray<OpenSourceCorpusUpstreamFile> Notices,
+    ImmutableArray<string> Roots,
+    ImmutableArray<string> Excludes,
     int MethodQuota,
     OpenSourceCorpusCompilationOptions Compilation)
 {
@@ -200,7 +200,7 @@ internal sealed record OpenSourceCorpusUpstreamFile(string Path, string Sha256)
 
 internal sealed record OpenSourceCorpusSourcesDocument(
     int SchemaVersion,
-    ImmutableArray<OpenSourceCorpusSourceConfig> /* SPINT001: all values valid - raw config collections are validated on load */ Sources);
+    ImmutableArray<OpenSourceCorpusSourceConfig> Sources);
 
 // Per-source coverage reported by the corpus gate.
 internal sealed record CorpusSourceCoverage(
@@ -218,7 +218,7 @@ internal sealed record OpenSourceCorpusFile(
     string SourceId,
     string Path,
     string ContentSha256,
-    string /* SPINT001: all values valid - raw corpus content is checked during preflight */ Content)
+    string Content)
 {
     public string SourceId { get; init; } = SourceId ?? throw new System.ArgumentNullException(nameof(SourceId));
     public string Path { get; init; } = Path ?? throw new System.ArgumentNullException(nameof(Path));
