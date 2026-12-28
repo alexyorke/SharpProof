@@ -509,6 +509,8 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
     {
         owner = RepositoryParameterGuard.NotNull(owner, nameof(owner));
         spend = RepositoryParameterGuard.NotNull(spend, nameof(spend));
+        // Its cost depends on whether an earlier scan is still paid for.
+        _unrepeatable++;
         if (!_capturedStorage.TryGetValue(owner, out var captures))
         {
             captures = AnonymousFunctionCreation.OwnerCapturedStorage(owner, _compilation, spend, cancellationToken);
@@ -580,9 +582,10 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
         if (!Spend())
-        { return false; }
+        { _unrepeatable++; return false; }
         if (_active.Count >= 256)
         {
+            _unrepeatable++;
             SawActiveRecursion = true;
             return false;
         }
@@ -590,8 +593,14 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         { Root ??= method; }
         if (!_active.Add(method))
         {
+            _unrepeatable++;
             SawActiveRecursion = true;
             return false;
+        }
+        if (_recording > 0)
+        {
+            _asked.Add(method);
+            _deepest = Math.Max(_deepest, _active.Count);
         }
         return true;
     }
@@ -610,7 +619,12 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
     internal bool IsActive(IMethodSymbol method)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
-        return _active.Contains(method) || _active.Contains(method.OriginalDefinition);
+        var active = _active.Contains(method) || _active.Contains(method.OriginalDefinition);
+        if (active)
+        { _unrepeatable++; }
+        else if (_recording > 0)
+        { _asked.Add(method); }
+        return active;
     }
 
     internal void Leave(IMethodSymbol method)
@@ -622,6 +636,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
     internal TotalIlBody? PrepareIl(IMethodSymbol method)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
+        _unrepeatable++;
         if (resolveIl == null || !Spend(method.Parameters.Length + 1) || _activeIl.Contains(IlKey(method)))
         { return null; }
         return resolveIl(method, cancellationToken);
@@ -630,6 +645,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
     internal bool EnterIl(IMethodSymbol method)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
+        _unrepeatable++;
         if (!Spend() || _active.Count + _activeIl.Count >= 256)
         { return false; }
         var key = IlKey(method);
@@ -1043,6 +1059,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                 { iterator = true; break; }
             }
             _iterators[method.OriginalDefinition] = iterator;
+            _unrepeatable++;
         }
         if (opaqueAsync && method.ReturnType.TypeKind == TypeKind.Interface && !iterator ||
             contractOnly && !unknownInitializer && !unexpanded && !IsActive(method) && !iterator &&
@@ -1490,6 +1507,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             }
         }
         _typeInitialization[type] = eligible;
+        _unrepeatable++;
         return eligible;
     }
 

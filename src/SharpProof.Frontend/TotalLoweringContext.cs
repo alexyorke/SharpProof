@@ -148,6 +148,7 @@ internal sealed partial class TotalLoweringContext
         _document = ArgumentNullGuard.NotNull(document, nameof(document));
         _allowGenericContainer = allowGenericContainer;
         _types = new RoslynTypeMapper(factory, callerTypes);
+        FirstVariable = factory.Mark().Variables;
         var sourceParameters = target.Parameters;
         var count = sourceParameters.Length - leadingParameters;
         if (count <= 0)

@@ -1264,7 +1264,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         // An isolated call that takes writable arguments is expanded before
         // anything is emitted for it: if that fails, the call is bound again as
         // an unknown call, which needs another frame.
-        (RoslynTotalProgramLowerer Lowerer, FrontendProgramLoweringResult Result)? trial = null;
+        (RoslynTotalProgramLowerer Lowerer, FrontendProgramLoweringResult Result, IrInstructionMap Copy)? trial = null;
         if (!expansionFailed && graph != null && (writeBack == null || _calls.UnknownInitializerCalls) &&
             _expressions.AllowOpaqueCalls && !(externalFilterSearch && awaited) && !detachedSuspends)
         {
@@ -1577,7 +1577,7 @@ internal sealed partial class RoslynTotalProgramLowerer
                 {
                     RepositoryParameterGuard.ThrowIfInvalid(operation.IsDefault, nameof(operation));
                     unwind = RepositoryParameterGuard.NotNull(unwind, nameof(unwind));
-                    ImportExplicitThrowTypes(composed);
+                    ImportExplicitThrowTypes(composed, IrInstructionMap.Identity);
                     return ContinueSourceException(callerRegion, callerFilter, kind, operation, unwind);
                 }));
             foreach (var binding in callee.Variables)
@@ -1612,7 +1612,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         // retry may forget them. A mutating struct call still has no fallback.
         var fallback = _expressions.AllowOpaqueCalls && references == null && writeBack == null && !protectedInputs;
         var mark = _calls.Mark();
-        var (expanded, lowering) = trial ?? Expand(callee, graph!, externalFilterSearch, callAncestry);
+        var (expanded, lowering, copy) = trial ?? Expand(callee, graph!, externalFilterSearch, callAncestry);
         if (!lowering.IsExact || fallback && !HasRoomFor(lowering.Program))
         {
             if (fallback)
@@ -1648,7 +1648,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             _constructionLimitExceeded = true;
             throw new RegionIncompleteException();
         }
-        ImportExplicitThrowTypes(expanded);
+        ImportExplicitThrowTypes(expanded, copy);
         var continuation = _builder.CreateCallContinuedBlock();
         var blocks = new IrBlockId[program.Blocks.Length];
         for (var index = 0; index < program.Blocks.Length; index++)
@@ -1676,30 +1676,30 @@ internal sealed partial class RoslynTotalProgramLowerer
                     case IrHavocInstruction { Origin: IrHavocOrigin.Approximation }:
                     case IrCallInstruction { Receiver: null, Target: null }:
                     case IrExceptionalExitInstruction:
-                        _builder.CloneValidatedInstruction(destination, instruction);
+                        _builder.CloneValidatedInstruction(destination, instruction, copy: copy);
                         break;
                     case IrAssignInstruction assign:
-                        var copied = _builder.CloneValidatedAssign(destination, assign.Operation, assign.Target, assign.Value);
+                        var copied = _builder.CloneValidatedAssign(destination, copy.Site(assign.Operation), copy.Variable(assign.Target), copy.Term(assign.Value));
                         if (hasCallPreconditions && lowering.CallPreconditions.TryGetValue(assign, out var obligation))
                         { AddCallPrecondition(copied, obligation); }
                         break;
                     case IrBranchInstruction branch:
-                        _builder.CloneValidatedInstruction(destination, branch, blocks[branch.WhenTrue.Value], blocks[branch.WhenFalse.Value]);
+                        _builder.CloneValidatedInstruction(destination, branch, blocks[branch.WhenTrue.Value], blocks[branch.WhenFalse.Value], copy);
                         break;
                     case IrGotoInstruction go:
-                        _builder.CloneValidatedInstruction(destination, go, blocks[go.Target.Value]);
+                        _builder.CloneValidatedInstruction(destination, go, blocks[go.Target.Value], copy: copy);
                         break;
                     case IrThrowInstruction thrown:
                         var exceptionTarget = program.GetBlock(thrown.Target).Terminator is IrExceptionalExitInstruction
                             ? callerFilter != null ? callerFilter.Rejected : callerRegion == null ? _ordinaryExceptionalExit
-                                : RegionExceptionTarget(callerRegion, Token(thrown.ExceptionKind, thrown.Operation))
+                                : RegionExceptionTarget(callerRegion, Token(thrown.ExceptionKind, copy.Site(thrown.Operation)))
                             : blocks[thrown.Target.Value];
-                        _builder.CloneValidatedInstruction(destination, thrown, exceptionTarget);
+                        _builder.CloneValidatedInstruction(destination, thrown, exceptionTarget, copy: copy);
                         break;
                     case IrReturnInstruction normal:
                         if (returned is { } resultTarget && normal.Value != null)
-                        { _builder.Assign(destination, normal.Operation, resultTarget, normal.Value); }
-                        _builder.Goto(destination, normal.Operation, continuation);
+                        { _builder.Assign(destination, copy.Site(normal.Operation), resultTarget, copy.Term(normal.Value)); }
+                        _builder.Goto(destination, copy.Site(normal.Operation), continuation);
                         break;
                     default:
                         throw new RegionIncompleteException();
@@ -2305,7 +2305,17 @@ internal sealed partial class RoslynTotalProgramLowerer
         { _calls.Leave(_context.Target); }
     }
 
-    private void ImportExplicitThrowTypes(RoslynTotalProgramLowerer callee)
+    // Whether nothing but the program and its exception types has to be
+    // carried into the caller from this callee.
+    internal bool CanBeCopied(FrontendProgramLoweringResult result, TotalLoweringContext frame)
+    {
+        result = RepositoryParameterGuard.NotNull(result, nameof(result));
+        frame = RepositoryParameterGuard.NotNull(frame, nameof(frame));
+        return _frame == null && _sharedCapturedCells is not { Count: > 0 } && _callPreconditions is not { Count: > 0 } &&
+            result.CallPreconditions.IsEmpty && !frame.Variables.Any(binding => frame.HasForgottenCell(binding.Symbol));
+    }
+
+    private void ImportExplicitThrowTypes(RoslynTotalProgramLowerer callee, IrInstructionMap copy)
     {
         if (callee._explicitThrowTypes == null || callee._explicitThrowTypes.Count == 0)
         { return; }
@@ -2315,7 +2325,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             // Source frames use declaration symbols. An unresolved generic
             // throw type cannot exclude a caller's constructed catch type.
             if (CompilerIdentityBridge.IsClosedReferenceType(entry.Value.Type, _cancellationToken))
-            { (_explicitThrowTypes ??= [])[entry.Key] = entry.Value; }
+            { (_explicitThrowTypes ??= [])[copy.Site(entry.Key)] = entry.Value; }
         }
     }
 
