@@ -1015,6 +1015,39 @@ class ToolingTests(unittest.TestCase):
         for part in parts:
             self.assertGreater(part["seconds"], 30)
 
+    def test_package_shards_split_one_partition_listing_and_require_unique_ownership(self):
+        self.copy("eng/scripts/SharpProof.PackagePartitions.ps1")
+        self.write("eng/scripts/listings.ps1", '''
+            $ErrorActionPreference = 'Stop'
+            . "$PSScriptRoot/SharpProof.PackagePartitions.ps1"
+            $category = 'TestCategory!=Performance&TestCategory!=Coverage&TestCategory!=Corpus'
+            $shards = @(
+                @{ Name = 'core'; Filter = "($category)&(FullyQualifiedName~SharpProof.A|FullyQualifiedName~SharpProof.B)" }
+                @{ Name = 'worker'; Filter = "($category)&(FullyQualifiedName~SharpProof.Worker.M)" }
+                @{ Name = 'empty'; Filter = "($category)&(FullyQualifiedName~SharpProof.Other)" }
+            )
+            $names = @('SharpProof.B.T(0)', 'SharpProof.Worker.M(2)', 'SharpProof.a.T', 'SharpProof.B.T(0)')
+            Get-SharpProofPackageShardListings -Names $names -Shards $shards -CategoryFilter $category |
+                ConvertTo-Json -Compress
+            foreach ($name in 'SharpProof.Unknown.T', 'SharpProof.A.T(SharpProof.Worker.M)') {
+                try {
+                    Get-SharpProofPackageShardListings -Names $name -Shards $shards -CategoryFilter $category
+                }
+                catch {
+                    if ($_.Exception.Message -notlike "*$name*") { throw }
+                    continue
+                }
+                throw "Expected a missing or ambiguous assignment for $name"
+            }
+        ''')
+        result = self.pwsh("listings.ps1")
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual({
+            "core": ["SharpProof.B.T(0)", "SharpProof.a.T", "SharpProof.B.T(0)"],
+            "worker": ["SharpProof.Worker.M(2)"],
+            "empty": [],
+        }, json.loads(result.stdout))
+
     def test_package_discovery_splits_safe_parameterized_methods_and_prefers_case_weights(self):
         self.copy("eng/scripts/SharpProof.PackagePartitions.ps1")
         self.write("discovery.xml", '''
