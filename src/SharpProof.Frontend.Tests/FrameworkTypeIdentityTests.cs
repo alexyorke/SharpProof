@@ -11,6 +11,18 @@ namespace SharpProof.Frontend.Test;
 [TestFixture]
 public sealed class FrameworkTypeIdentityTests
 {
+    [TestCase("[AsyncMethodBuilder(null)]")]
+    [TestCase("[AsyncMethodBuilder(typeof(PoolingAsyncValueTaskMethodBuilder)), AsyncMethodBuilder(typeof(AsyncValueTaskMethodBuilder))]")]
+    public void ADefectiveBuilderAttributeDoesNotAdmitAnAsyncRoot(string attributes)
+    {
+        System.ArgumentNullException.ThrowIfNull(attributes);
+        var compilation = Compile("Builder", "using System.Runtime.CompilerServices; using System.Threading.Tasks; " +
+            "public static class C { " + attributes + " public static async ValueTask M() { } }",
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var method = compilation.GetTypeByMetadataName("C")!.GetMembers("M").OfType<IMethodSymbol>().Single();
+        Assert.That(TotalLoweringContext.IsAdmittedAsync(method, allowRootBuilders: true), Is.False);
+    }
+
     [Test]
     public void ASourceTypeWithAFrameworkNameIsNotAFrameworkValue()
     {

@@ -37,6 +37,12 @@ public sealed class AsyncLoweringTests
         {
             [System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(System.Runtime.CompilerServices.PoolingAsyncValueTaskMethodBuilder))]
             public static async System.Threading.Tasks.ValueTask Run() { }
+            [System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(System.Runtime.CompilerServices.PoolingAsyncValueTaskMethodBuilder<>))]
+            public static async System.Threading.Tasks.ValueTask<int> Read(int x) => await Inner.Next(x);
+            [System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(System.Runtime.CompilerServices.AsyncValueTaskMethodBuilder))]
+            public static async System.Threading.Tasks.ValueTask Override() { }
+            [System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(System.Runtime.CompilerServices.AsyncTaskMethodBuilder))]
+            public static async System.Threading.Tasks.Task OverrideTask() { }
         }
         """;
 
@@ -339,7 +345,8 @@ public sealed class AsyncLoweringTests
 
     [TestCase("Counter", "Fire")]
     [TestCase("GenericCounter`1", "Bump")]
-    [TestCase("Pooled", "Run")]
+    [TestCase("Pooled", "Override")]
+    [TestCase("Pooled", "OverrideTask")]
     public void AsyncMembersWithAnotherReceiverOrBuilderAreNotAdmitted(string type, string name)
     {
         System.ArgumentNullException.ThrowIfNull(type);
@@ -348,6 +355,24 @@ public sealed class AsyncLoweringTests
         var method = subject.Compilation.GetTypeByMetadataName(type)!.GetMembers(name).OfType<IMethodSymbol>().Single();
         Assert.That(TotalLoweringContext.IsAdmittedAsync(method), Is.False);
         Assert.That(new TotalLoweringContext(new IrFactory(), method) { AdmitsAsync = true }.HasScalarSignature, Is.False);
+    }
+
+    [TestCase("Run")]
+    [TestCase("Read")]
+    public void APoolingBuilderIsAdmittedOnlyAtItsOwnRoot(string name)
+    {
+        System.ArgumentNullException.ThrowIfNull(name);
+        using var subject = TypedProgramSubject.Create("async System.Threading.Tasks.Task Target() { await Pooled.Run(); }", Helpers, admitsAsync: true);
+        var method = subject.Compilation.GetTypeByMetadataName("Pooled")!.GetMembers(name).OfType<IMethodSymbol>().Single();
+        Assert.That(TotalLoweringContext.IsAdmittedAsync(method), Is.False);
+        var context = new TotalLoweringContext(subject.Factory, method) { AdmitsAsync = true };
+        var declaration = method.DeclaringSyntaxReferences.Single().GetSyntax();
+        var model = subject.Compilation.GetSemanticModel(declaration.SyntaxTree);
+        var graph = SourceBodyGraphs.CreateGraph(declaration, method, model, default)!;
+        var lowering = RoslynProgramLowering.LowerCandidate(graph, context, static _ => true, null, TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        Assert.That(OpaqueMembers(subject, lowering), Does.Contain("async-task"));
+        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
     }
 
     private static ImmutableHashSet<IrBlockId> Reachable(IrProgram program)

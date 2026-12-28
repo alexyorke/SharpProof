@@ -193,6 +193,8 @@ case "${OSS_CORPUS_MODE}" in
         esac
       done < "${dump}"
     done
+    # cp keeps each source file's mode, and the audit reads these as another user.
+    chmod -R a+rX /audit-out
     log "dumped $(find /audit-out/projects -name '*.txt' | wc -l) projects, $(find /audit-out/files -type f | wc -l) source files, $(find /audit-out/refs -type f | wc -l) references"
     ;;
   *)
