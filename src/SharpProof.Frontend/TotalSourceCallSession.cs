@@ -36,6 +36,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
     private readonly HashSet<INamedTypeSymbol> _allocatingInitialization = new(SymbolEqualityComparer.Default);
     private readonly LoweringWorkBudget _budget = new(cancellationToken);
 
+    internal bool HasUncheckedStaticInitializer { get; private set; }
     internal bool SourceInitializationEffectsComplete { get; private set; } = true;
     // A callee's type initialization the body reaches constructs fresh
     // values: an effect only claims that count allocation see.
@@ -1078,6 +1079,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             mayInitialize && !coversInitializer && !beforeFieldInitInstance && !beforeFieldInitStatic)
         { return false; }
         var initializes = unknownInitializer || coversInitializer && mayInitialize;
+        HasUncheckedStaticInitializer |= beforeFieldInitStatic;
         if (initializes || beforeFieldInitStatic)
         { SourceInitializationEffectsComplete = false; }
         if (!Spend(method.Parameters.Length * 3 + 1))

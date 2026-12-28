@@ -367,7 +367,7 @@ public sealed class CallPreconditionClaimTests
         using SharpProof.Attributes;
         public static class T {
             private static readonly int Seed = System.Environment.ProcessorCount;
-            public static int M(int n) { Contract.Requires(n > 0); return n; }
+            public static int M(int n) { Contract.Requires(n > 0); return n + Seed; }
         }
         public static class C { public static int Caller() { return T.M(0); } }
         """, TestName = "InitializedCalleeType")]
@@ -376,6 +376,22 @@ public sealed class CallPreconditionClaimTests
         System.ArgumentNullException.ThrowIfNull(source);
         var response = await Verify(source);
         Assert.That(CallClaims(response, "C.Caller"), Is.Empty);
+    }
+
+    [Test]
+    public async Task StaticHelperThatDoesNotReadItsInitializerStillChecksItsPrecondition()
+    {
+        var response = await Verify("""
+            using SharpProof.Attributes;
+            public static class T {
+                private static readonly int Seed = System.Environment.ProcessorCount;
+                public static int M(int n) { Contract.Requires(n > 0); return n; }
+            }
+            public static class C { public static int Caller() { return T.M(0); } }
+            """);
+        var claim = SingleCallClaim(response, "C.Caller").Result;
+        Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
+        Assert.That(claim.Reason, Is.EqualTo(WorkerClaimReason.CounterexampleNotReplayable));
     }
 
     // A callee in the caller's own type runs under the initializer the caller

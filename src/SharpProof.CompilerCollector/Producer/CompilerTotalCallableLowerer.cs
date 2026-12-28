@@ -262,7 +262,9 @@ internal static class CompilerTotalCallableLowerer
             ValidEffectClaimIds = [.. target.EffectClaims.Where(claim => claim.HasValidConstraint &&
                         !(target.Method.IsAsync && !IsAsyncEffectClaim(claim.Entry.EffectContractKind)))
                     .Select(claim => claim.Evidence.ClaimId).OrderBy(id => id, StringComparer.Ordinal)],
-            ExceptionConstraints = ExceptionConstraints(compilation, target, cancellationToken),
+            // The callee's body skips static state, but its type can still
+            // initialize independently. Its faults are absent from this graph.
+            ExceptionConstraints = lowering.HasUncheckedStaticInitializer ? [] : ExceptionConstraints(compilation, target, cancellationToken),
             CallPreconditions = isBodyAbstraction ? [] : CreateCallPreconditions(lowering)
         };
     }

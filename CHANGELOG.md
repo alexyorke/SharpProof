@@ -110,9 +110,9 @@ listing changes against an earlier one. Development history is in the Git log.
 
 ### Source calls
 
-- The verifier now inlines a static method of a type that declares only static
+- The verifier now expands a static method of a type that declares only static
   field initializers when the method reaches no static state of that type. Its
-  preconditions and postconditions are checked; effect claims stay `Unknown`.
+  preconditions and postconditions are checked. Effect claims stay `Unknown`.
 - A body that did not lower with its source callees expanded, most often
   because the expansions used up the lowering work budget, is now lowered once
   more with them run as unknown calls, after their preconditions are checked.
