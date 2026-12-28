@@ -172,7 +172,7 @@ public sealed class ResourceBoundOrderTests
     {
         var inputs = Enumerable.Range(0, count).Select(Input).ToArray();
         var upper = BalancedMaximum(inputs);
-        var limit = BalancedMaximum(inputs.Reverse().ToArray());
+        var limit = BalancedMaximum(Enumerable.Reverse(inputs).ToArray());
 
         Assert.That(upper.NodeCount, Is.LessThanOrEqualTo(ResourceExpression.MaximumNodes));
         Assert.That(limit.NodeCount, Is.LessThanOrEqualTo(ResourceExpression.MaximumNodes));

@@ -59,7 +59,7 @@ internal sealed class EvidenceSet
             throw new InvalidDataException("The compiler manifest does not match the request digest.");
         }
 
-        var artifact = CompilerManifestArtifactJson.Deserialize(new UTF8Encoding(false, true).GetString(bytes.AsSpan()), cancellationToken);
+        var artifact = CompilerManifestArtifactJson.Deserialize(ToolDefaults.StrictUtf8NoBom.GetString(bytes.AsSpan()), cancellationToken);
         if (artifact.MaximumExpressionDepth != request.Budgets.MaximumExpressionDepth &&
             !(response.RunStatus == WorkerRunStatus.Failed && response.FailureReason == WorkerRunFailureReason.CompilerManifestMismatch &&
                 response.ClaimResults.All(static result =>
@@ -126,7 +126,7 @@ internal sealed class EvidenceSet
         }
 
         cancellationToken.ThrowIfCancellationRequested();
-        return new UTF8Encoding(false, true).GetString(bytes.AsSpan());
+        return ToolDefaults.StrictUtf8NoBom.GetString(bytes.AsSpan());
     }
 
     private static void ValidateDescriptions(WorkerVerifyResponse response, CompilerManifestArtifact artifact, CancellationToken cancellationToken)

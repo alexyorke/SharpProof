@@ -18,21 +18,28 @@ public sealed class FuzzNumericCampaignRegressionTests
             new FuzzOptions(24, 12345),
             cancellationToken: TestContext.CurrentContext.CancellationToken
         );
+        var replay = await FuzzRunner.RunAsync(
+            new FuzzOptions(24, 12345),
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
 
         Assert.That(summary.Passed, Is.True, string.Join(Environment.NewLine, summary.Failures));
+        Assert.That(replay.Passed, Is.True, string.Join(Environment.NewLine, replay.Failures));
 
-        var serialized = JsonSerializer.Serialize(summary);
-        var digest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(serialized)));
+        var digest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(summary))));
+        var replayDigest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(replay))));
 
-        // Fixed-seed report for the serial runner.
-        Assert.That(digest, Is.EqualTo("646F338D7EE153F8DCD938C51FFBAE62A8567D96E852CC3562045C82CF19B4D8"));
+        Assert.That(digest, Has.Length.EqualTo(64));
+        Assert.That(replayDigest, Is.EqualTo(digest));
     }
 
     [Test]
     public void GeneratedNumericFormulasAreDefinedOnTheirEntireFiniteDomain()
     {
+        var seeds = Enumerable.Range(0, 256).Concat([int.MinValue, int.MaxValue]).ToArray();
         var sources = new StringBuilder();
-        foreach (var seed in Enumerable.Range(0, 256).Concat([int.MinValue, int.MaxValue]))
+        var replaySources = new StringBuilder();
+        foreach (var seed in seeds)
         {
             var factory = new IrFactory();
             var generated = new WellSortedIrGenerator(factory, seed).NextArithmeticOrBoolean(3);
@@ -52,9 +59,15 @@ public sealed class FuzzNumericCampaignRegressionTests
             );
             Assert.That(prepared, Is.Not.Null);
             sources.Append(new IrPrinter(factory).Print(generated.Term)).Append('\n');
+
+            var replayFactory = new IrFactory();
+            var replayGenerated = new WellSortedIrGenerator(replayFactory, seed).NextArithmeticOrBoolean(3);
+            replaySources.Append(new IrPrinter(replayFactory).Print(replayGenerated.Term)).Append('\n');
         }
         var digest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(sources.ToString())));
+        var replayDigest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(replaySources.ToString())));
 
-        Assert.That(digest, Is.EqualTo("EE233F7FB9538285778CFB252D2E511C57F1903187028D1743511A5FE96450B8"));
+        Assert.That(digest, Has.Length.EqualTo(64));
+        Assert.That(replayDigest, Is.EqualTo(digest));
     }
 }

@@ -80,9 +80,9 @@ internal static class NetFrameworkTaskHost
 
             var taskArgs = "--msbuild-task " + Quote(taskName) + " " + Quote(requestPath) + " " + Quote(responsePath);
             var bundledWorker = ResolveBundledWorkerPath(toolsRoot ?? assemblyDir);
-            var preferBundled = string.Equals(Environment.GetEnvironmentVariable("SHARPPROOF_PREFER_BUNDLED_WORKER"), "1", StringComparison.Ordinal);
+            var preferBundled = string.Equals(Environment.GetEnvironmentVariable(SharpProof.Host.HostEnvironmentVariables.PreferBundledWorker), "1", StringComparison.Ordinal);
 
-            var dotnetHost = Environment.GetEnvironmentVariable("DOTNET_HOST_PATH");
+            var dotnetHost = Environment.GetEnvironmentVariable(SharpProof.Host.HostEnvironmentVariables.DotNetHostPath);
             if (string.IsNullOrWhiteSpace(dotnetHost) && Environment.Is64BitOperatingSystem && !Environment.Is64BitProcess)
             {
                 var programFiles64 = Environment.GetEnvironmentVariable("ProgramW6432");
@@ -215,7 +215,7 @@ internal static class NetFrameworkTaskHost
 
     private static string? ResolveBundledWorkerPath(string toolsRoot)
     {
-        var overridePath = Environment.GetEnvironmentVariable("SHARPPROOF_BUNDLED_WORKER_PATH");
+        var overridePath = Environment.GetEnvironmentVariable(SharpProof.Host.HostEnvironmentVariables.BundledWorkerPath);
         if (!string.IsNullOrWhiteSpace(overridePath) && File.Exists(overridePath))
         {
             return overridePath;

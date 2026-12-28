@@ -9,7 +9,7 @@ namespace SharpProof.CompilerArtifact;
 // callers must bind every input to the owned callable and verify its proof.
 internal static class ResourceExpressionCodec
 {
-    internal const int MaximumPayloadBytes = 1024 * 1024;
+    internal const int MaximumPayloadBytes = CompilerArtifactLimits.MaximumPayloadBytes;
     internal static ResourceExpression DecodeForCallable(byte[] payload, string callableId,
         CompilerTotalEntryPreparation preparation, CancellationToken cancellation)
     {

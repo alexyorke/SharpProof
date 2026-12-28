@@ -7,7 +7,7 @@ namespace SharpProof.CompilerArtifact;
 // Transports storage facts, never computed byte bounds or runtime assertions.
 internal static class ResourceAllocationShapeCodec
 {
-    internal const int MaximumPayloadBytes = 1024 * 1024;
+    internal const int MaximumPayloadBytes = CompilerArtifactLimits.MaximumPayloadBytes;
 
     internal static byte[] Encode(ResourceAllocationShape shape, CancellationToken cancellation)
     {

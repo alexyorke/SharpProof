@@ -234,6 +234,7 @@ internal sealed class ExceptionStackTraceRuntimeTests
     }
 
     [Test]
+    [Platform("Linux")]
     public void DimensionFaultAllocationsFitMessageInstanceAndObservedTraceComponents()
     {
         Assert.That(Environment.Version, Is.EqualTo(new Version(8, 0, 34)));
@@ -377,6 +378,7 @@ internal sealed class ExceptionStackTraceRuntimeTests
     }
 
     [Test]
+    [Platform("Linux")]
     public void WarmOomConstructorsFitTheIndependentInstanceAndNativeMessageComponents()
     {
         Assert.That(Environment.Version, Is.EqualTo(new Version(8, 0, 34)));

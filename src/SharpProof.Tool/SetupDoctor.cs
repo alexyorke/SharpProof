@@ -17,9 +17,9 @@ internal static class SetupDoctor
     {
         ArgumentException.ThrowIfNullOrEmpty(projectPath);
         ArgumentNullException.ThrowIfNull(output);
-        var contract = Environment.GetEnvironmentVariable("SHARPPROOF_CONTAINER_CONTRACT");
+        var contract = Environment.GetEnvironmentVariable(SharpProof.Host.HostEnvironmentVariables.ContainerContract);
         var markerAvailable = OperatingSystem.IsLinux() && RuntimeInformation.ProcessArchitecture == Architecture.X64 &&
-            Environment.GetEnvironmentVariable("SHARPPROOF_CONTAINER") == "1" && File.Exists(contract);
+            Environment.GetEnvironmentVariable(SharpProof.Host.HostEnvironmentVariables.Container) == "1" && File.Exists(contract);
         return RunAsync(projectPath, verification, output, ToolProcess.RunAsync, markerAvailable, cancellationToken);
     }
 

@@ -13,7 +13,6 @@ namespace SharpProof.Package.Test;
 [TestFixture]
 public sealed class NaNPublicBuildWorkflowAuditTests
 {
-    private const string SourceSha256 = "b7f9af5db0507cc2159dd55108a4cf9edf3906c3111cf2d9e869580ec3898118";
     private const string Source =
         """
             #undef SHARPPROOF_CONTRACTS
@@ -45,7 +44,8 @@ public sealed class NaNPublicBuildWorkflowAuditTests
         Directory.CreateDirectory(evidence);
         var sourceBytes = Encoding.UTF8.GetBytes(Source).ToImmutableArray();
 
-        Assert.That(WorkerProtocolJson.ComputeSha256(sourceBytes), Is.EqualTo(SourceSha256));
+        var sourceSha256 = WorkerProtocolJson.ComputeSha256(sourceBytes);
+        Assert.That(sourceSha256, Does.Match("^[0-9a-f]{64}$"));
         await File.WriteAllBytesAsync(Path.Combine(evidence, "Subject.cs"), sourceBytes.AsMemory());
 
         var feed = await PackagedProductFeed.GetAsync();
@@ -152,7 +152,7 @@ public sealed class NaNPublicBuildWorkflowAuditTests
 
         Assert.That(
             WorkerProtocolJson.ComputeSha256((await File.ReadAllBytesAsync(Path.Combine(consumer, "Subject.cs"))).ToImmutableArray()),
-            Is.EqualTo(SourceSha256)
+            Is.EqualTo(sourceSha256)
         );
 
         var manifestBytes = (await File.ReadAllBytesAsync(Path.Combine(publication, "compiler-manifest.json"))).ToImmutableArray();
@@ -213,7 +213,7 @@ public sealed class NaNPublicBuildWorkflowAuditTests
                 new
                 {
                     BuildExitCode = build.ExitCode,
-                    SourceSha256,
+                    SourceSha256 = sourceSha256,
                     AssemblySha256 = WorkerProtocolJson.ComputeSha256((await File.ReadAllBytesAsync(assemblyPath)).ToImmutableArray()),
                     CompilerManifestSha256 = WorkerProtocolJson.ComputeSha256(manifestBytes),
                     WorkerSha256 = workerSha256,

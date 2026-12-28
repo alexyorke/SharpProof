@@ -264,6 +264,7 @@ internal sealed record CompilerTotalClauseArtifact
 internal static class CompilerArtifactLimits
 {
     internal const int MaximumInstructions = 4096;
+    internal const int MaximumPayloadBytes = 1024 * 1024;
 }
 
 internal sealed record CompilerSpecificationPackConfiguration

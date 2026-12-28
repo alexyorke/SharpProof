@@ -173,7 +173,7 @@ internal static class BaselineRatchet
             Directory.CreateDirectory(directory);
         }
 
-        await File.WriteAllTextAsync(fullPath, Serialize(baseline) + Environment.NewLine, new UTF8Encoding(false), cancellationToken).ConfigureAwait(false);
+        await File.WriteAllTextAsync(fullPath, Serialize(baseline) + Environment.NewLine, ToolDefaults.Utf8NoBom, cancellationToken).ConfigureAwait(false);
     }
 
     internal static async Task<VerificationBaseline> ReadAsync(string path, CancellationToken cancellationToken)

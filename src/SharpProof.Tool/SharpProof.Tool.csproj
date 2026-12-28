@@ -3,8 +3,6 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net8.0</TargetFramework>
-    <ImplicitUsings>enable</ImplicitUsings>
-    <Nullable>enable</Nullable>
     <NeutralLanguage>en</NeutralLanguage>
     <EmbeddedResourceUseDependentUponConvention>false</EmbeddedResourceUseDependentUponConvention>
     <RollForward>Major</RollForward>
@@ -26,6 +24,7 @@
 
   <ItemGroup>
     <Compile Include="..\Shared\InputValidation.cs" Link="Reporting\InputValidation.cs" />
+    <Compile Include="..\SharpProof.Host\HostEnvironmentVariables.cs" Link="HostEnvironmentVariables.cs" />
   </ItemGroup>
 
   <ItemGroup>

@@ -274,12 +274,12 @@ internal static class NUnitExporter
         Directory.CreateDirectory(temporary);
         try
         {
-            await File.WriteAllTextAsync(Path.Combine(temporary, "Regression.cs"), source, new UTF8Encoding(false), cancellationToken).ConfigureAwait(false);
-            await File.WriteAllTextAsync(Path.Combine(temporary, "SharpProof.Regression.csproj"), testProject.ToString() + "\n", new UTF8Encoding(false), cancellationToken).ConfigureAwait(false);
+            await File.WriteAllTextAsync(Path.Combine(temporary, "Regression.cs"), source, ToolDefaults.Utf8NoBom, cancellationToken).ConfigureAwait(false);
+            await File.WriteAllTextAsync(Path.Combine(temporary, "SharpProof.Regression.csproj"), testProject.ToString() + "\n", ToolDefaults.Utf8NoBom, cancellationToken).ConfigureAwait(false);
             if (workspace != null)
             {
                 await File.WriteAllTextAsync(Path.Combine(temporary, "README.md"), WorkspaceReadme(workspace, outputDirectory),
-                    new UTF8Encoding(false), cancellationToken).ConfigureAwait(false);
+                    ToolDefaults.Utf8NoBom, cancellationToken).ConfigureAwait(false);
             }
 
             Directory.Move(temporary, outputDirectory);
@@ -615,7 +615,7 @@ internal static class NUnitExporter
         var offset = normalized.IndexOf(marker, StringComparison.Ordinal);
         if (offset >= 0)
         {
-            var packages = Environment.GetEnvironmentVariable("NUGET_PACKAGES") ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".nuget", "packages");
+            var packages = Environment.GetEnvironmentVariable(SharpProof.Host.HostEnvironmentVariables.NuGetPackages) ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".nuget", "packages");
             var mapped = Path.Combine(packages, normalized[(offset + marker.Length)..]);
             if (File.Exists(mapped))
             {

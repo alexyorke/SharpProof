@@ -10,7 +10,7 @@ namespace SharpProof.CompilerArtifact;
 internal static partial class CompilerForkJoinProjectionCodec
 {
     internal const int Version = 13;
-    internal const int MaximumPayloadBytes = 1024 * 1024;
+    internal const int MaximumPayloadBytes = CompilerArtifactLimits.MaximumPayloadBytes;
 
     internal static byte[] Encode(CompilerForkJoinProjection projection, CompilerTotalEntryPreparation root, CancellationToken cancellation)
     {

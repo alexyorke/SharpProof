@@ -10,7 +10,7 @@ namespace SharpProof.CompilerArtifact;
 // Decode establishes shape/budgets only; the native checker derives costs.
 internal static class ResourceProgramCodec
 {
-    internal const int MaximumPayloadBytes = 1024 * 1024;
+    internal const int MaximumPayloadBytes = CompilerArtifactLimits.MaximumPayloadBytes;
     internal const string CostModel = "loop-entries-and-primitive-array-elements-v3";
 
     internal static byte[] Encode(ResourceProgram program, CancellationToken cancellation)

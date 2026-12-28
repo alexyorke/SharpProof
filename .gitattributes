@@ -1,1 +1,21 @@
 * text=auto eol=lf
+
+*.snk binary
+*.dll binary
+*.exe binary
+*.so binary
+*.dylib binary
+*.winmd binary
+*.zip binary
+*.br binary
+*.gz binary
+*.xz binary
+*.tar binary
+*.whl binary
+*.nupkg binary
+*.snupkg binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.ico binary
+*.pdf binary

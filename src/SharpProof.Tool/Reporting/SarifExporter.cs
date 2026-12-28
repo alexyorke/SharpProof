@@ -107,7 +107,7 @@ internal static class SarifExporter
         }
 
         var json = Serialize(response, baseDirectory, filter);
-        await File.WriteAllTextAsync(fullPath, json + Environment.NewLine, new UTF8Encoding(false), cancellationToken).ConfigureAwait(false);
+        await File.WriteAllTextAsync(fullPath, json + Environment.NewLine, ToolDefaults.Utf8NoBom, cancellationToken).ConfigureAwait(false);
     }
 
     private static object BuildResult(

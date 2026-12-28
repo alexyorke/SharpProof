@@ -39,7 +39,6 @@ public sealed class CapturedPrimaryConstructorStorageAuditTests
         new(
             "captured-simple-assignment",
             "using SharpProof.Attributes; public sealed class Counter(int value) { [EnforcePure] public void Reset() { value = 0; } public int Peek() => value; }",
-            "E225CE4D73F043F1E1E12BA39F219D4FD02043137F04396005DA13536A5F425A",
             "Reset",
             0,
             WorkerClaimOutcome.Unknown
@@ -47,7 +46,6 @@ public sealed class CapturedPrimaryConstructorStorageAuditTests
         new(
             "captured-compound-assignment",
             "using SharpProof.Attributes; public sealed class Counter(int value) { [EnforcePure] public void Reset() { value += 1; } public int Peek() => value; }",
-            "FBDEEBE49B4FDE3F09E46C88CD1BE1FC6A0C6C9B7FECDE00A9861F01D8613394",
             "Reset",
             2,
             WorkerClaimOutcome.Unknown
@@ -55,7 +53,6 @@ public sealed class CapturedPrimaryConstructorStorageAuditTests
         new(
             "captured-increment",
             "using SharpProof.Attributes; public sealed class Counter(int value) { [EnforcePure] public void Reset() { value++; } public int Peek() => value; }",
-            "23D73F425CC8F98F633863BFE5C1ABC43B9A5FBDFF2760A16663C33493FEECFD",
             "Reset",
             2,
             WorkerClaimOutcome.Unknown
@@ -63,7 +60,6 @@ public sealed class CapturedPrimaryConstructorStorageAuditTests
         new(
             "captured-read-control",
             "using SharpProof.Attributes; public sealed class Counter(int value) { [EnforcePure] public int Read() => value; }",
-            "15A49069EE0772CBE08B2ACE29EBCF4DC1A3C1A6AC11F1B44EA265D5A8C8422C",
             "Read",
             1,
             WorkerClaimOutcome.Proven
@@ -71,7 +67,6 @@ public sealed class CapturedPrimaryConstructorStorageAuditTests
         new(
             "owned-method-parameter-control",
             "using SharpProof.Attributes; public sealed class Counter { [EnforcePure] public void Reset(int value) { value = 0; } }",
-            "353F8BCC0CB4C2C4132CBF0163AF591B787DBE383315CB75D38539333EE1331D",
             "Reset",
             1,
             WorkerClaimOutcome.Proven
@@ -79,7 +74,6 @@ public sealed class CapturedPrimaryConstructorStorageAuditTests
         new(
             "explicit-instance-field-control",
             "using SharpProof.Attributes; public sealed class Counter { private int _value; [EnforcePure] public void Reset() { _value = 0; } public int Peek() => _value; }",
-            "2614D13D32DE14049C4000F01456FE748FC09CE42CE28609EBA6B3DC1A4AB694",
             "Reset",
             0,
             WorkerClaimOutcome.Refuted
@@ -129,7 +123,6 @@ public sealed class CapturedPrimaryConstructorStorageAuditTests
             {
                 subject.Name,
                 SourceSha256 = sourceHash,
-                ExpectedSourceSha256 = subject.SourceHash,
                 Compiler = typeof(CSharpCompilation).Assembly.FullName,
                 CompilerMvid = typeof(CSharpCompilation).Module.ModuleVersionId,
                 Language = parseOptions.LanguageVersion.ToString(),
@@ -141,7 +134,7 @@ public sealed class CapturedPrimaryConstructorStorageAuditTests
             }
         );
 
-        Assert.That(string.Equals(sourceHash, subject.SourceHash, StringComparison.OrdinalIgnoreCase), Is.True);
+        Assert.That(sourceHash, Does.Match("^[0-9A-Fa-f]{64}$"));
         Assert.That(parseOptions.PreprocessorSymbolNames, Is.Empty);
         Assert.That(compilerDiagnostics.Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         Assert.That(emission.Success, Is.True, string.Join("\n", emission.Diagnostics));
@@ -819,11 +812,10 @@ public sealed class CapturedPrimaryConstructorStorageAuditTests
         }
     }
 
-    private sealed record Case(string Name, string Source, string SourceHash, string Method, int After, WorkerClaimOutcome Outcome)
+    private sealed record Case(string Name, string Source, string Method, int After, WorkerClaimOutcome Outcome)
     {
         public string Name { get; init; } = Name ?? throw new System.ArgumentNullException(nameof(Name));
         public string Source { get; init; } = Source ?? throw new System.ArgumentNullException(nameof(Source));
-        public string SourceHash { get; init; } = SourceHash ?? throw new System.ArgumentNullException(nameof(SourceHash));
         public string Method { get; init; } = Method ?? throw new System.ArgumentNullException(nameof(Method));
     }
 

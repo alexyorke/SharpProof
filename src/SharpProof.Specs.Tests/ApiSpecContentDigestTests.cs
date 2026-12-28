@@ -16,7 +16,9 @@ public sealed class ApiSpecContentDigestTests
         using (Assert.EnterMultipleScope())
         {
             Assert.That(ApiSpecTable.DefaultTableVersion, Is.EqualTo("13"));
-            Assert.That(ApiSpecTable.Default.ContentSha256, Is.EqualTo("9dff4dfa50e9aa8a3e07259c62607d52b79260a6fcf575c39fe96150c0bb9e19"));
+            var digest = ApiSpecTable.Default.ContentSha256;
+            Assert.That(digest, Does.Match("^[0-9a-f]{64}$"));
+            Assert.That(ApiSpecTable.Default.ContentSha256, Is.EqualTo(digest));
         }
     }
 

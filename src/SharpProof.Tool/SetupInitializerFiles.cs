@@ -89,7 +89,7 @@ internal sealed class SetupInitializerFiles
                 }
                 var stream = CreateStage(temporary, change.Key);
                 await using var streamLifetime = stream.ConfigureAwait(false);
-                var writer = new StreamWriter(stream, new UTF8Encoding(false), 4096, leaveOpen: true);
+                var writer = new StreamWriter(stream, ToolDefaults.Utf8NoBom, 4096, leaveOpen: true);
                 await using var writerLifetime = writer.ConfigureAwait(false);
                 await writer.WriteAsync(change.Value.AsMemory(), cancellationToken).ConfigureAwait(false);
                 await writer.FlushAsync(cancellationToken).ConfigureAwait(false);
