@@ -128,12 +128,13 @@ internal sealed partial class RoslynTotalProgramLowerer
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         var method = invocation.TargetMethod;
         var sequenceRead = IsReadOnlySequenceCall(method);
+        var readerCall = IsSequenceReaderCall(method);
         var jsonReader = IsJsonReaderCall(method);
         if (!_expressions.AllowOpaqueCalls || _calls == null || !method.DeclaringSyntaxReferences.IsEmpty || method is not
             {
                 MethodKind: MethodKind.Ordinary, ReturnsByRef: false, ReturnsByRefReadonly: false
             } ||
-            method.ReturnType.IsRefLikeType || !jsonReader && !sequenceRead && !IsBinaryPrimitiveRead(method) && !IsUtf8NumberParser(method) &&
+            method.ReturnType.IsRefLikeType || !readerCall && !jsonReader && !sequenceRead && !IsBinaryPrimitiveRead(method) && !IsUtf8NumberParser(method) &&
             !IsSpanNumberParser(method) && !IsDateOnlyParser(method) && !IsDateTimeParser(method) &&
             !IsDateTimeOffsetParser(method) && !IsEnumSpanParser(method) &&
             method.Parameters.Any(static parameter =>
@@ -153,7 +154,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         var immutable = CSharpOperationSemantics.IsBoundImmutableType(method.ContainingType,
             "System.Collections.Immutable.ImmutableInterlocked", _context.Compilation);
         var frameworkRef = method.IsStatic && !invocation.IsVirtual &&
-            (jsonReader || immutable || CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Threading.Interlocked", _context.Compilation) ||
+            (readerCall || jsonReader || immutable || CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Threading.Interlocked", _context.Compilation) ||
                 CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Threading.Volatile", _context.Compilation) ||
                 method.Name is "VolatileRead" or "VolatileWrite" &&
                 CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Threading.Thread", _context.Compilation) ||
@@ -188,6 +189,8 @@ internal sealed partial class RoslynTotalProgramLowerer
             CSharpOperationSemantics.IsBoundFrameworkType(reader.Type, "System.Text.Json.Utf8JsonReader", _context.Compilation) &&
             (method.Name == "Deserialize" &&
                 CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Text.Json.JsonSerializer", _context.Compilation) ||
+                method.Name == "Parse" &&
+                CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Text.Json.Nodes.JsonNode", _context.Compilation) ||
                 method.Name is "ParseValue" or "TryParseValue" &&
                 (CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Text.Json.JsonDocument", _context.Compilation) ||
                     CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Text.Json.JsonElement", _context.Compilation)));
@@ -309,6 +312,25 @@ internal sealed partial class RoslynTotalProgramLowerer
             SpecialType.System_Int32 or SpecialType.System_UInt32 or
             SpecialType.System_Int64 or SpecialType.System_UInt64 or
             SpecialType.System_Single or SpecialType.System_Double or SpecialType.System_Decimal;
+    }
+
+    // The endian readers take the writable cursor and one signed output.
+    // Both may change before either exit, including inside a handler.
+    private bool IsSequenceReaderCall(IMethodSymbol method)
+    {
+        return method is
+        {
+            Name: "TryReadBigEndian" or "TryReadLittleEndian", IsStatic: true, Arity: 0,
+            ReturnType.SpecialType: SpecialType.System_Boolean, Parameters.Length: 2
+        } && method.Parameters[0] is { RefKind: RefKind.Ref, Type: INamedTypeSymbol { Arity: 1 } reader } &&
+            reader.TypeArguments[0].SpecialType == SpecialType.System_Byte &&
+            CSharpOperationSemantics.IsBoundFrameworkType(reader, "System.Buffers.SequenceReader`1", _context.Compilation) &&
+            CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Buffers.SequenceReaderExtensions", _context.Compilation) &&
+            method.Parameters[1] is
+            {
+                RefKind: RefKind.Out,
+                Type.SpecialType: SpecialType.System_Int16 or SpecialType.System_Int32 or SpecialType.System_Int64
+            };
     }
 
     private bool IsReadOnlySequenceCall(IMethodSymbol method)
