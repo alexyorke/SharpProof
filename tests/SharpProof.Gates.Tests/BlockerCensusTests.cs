@@ -167,6 +167,9 @@ public sealed class BlockerCensusTests
     [TestCase("public static void M(ref System.Guid g) { g = default; }", "(lowers exactly)")]
     [TestCase("public static System.Threading.Tasks.Task M() => System.Threading.Tasks.Task.Delay(1, default);", "(lowers exactly)")]
     [TestCase("public static T M<T>() => default!;", "(lowers exactly)")]
+    [TestCase("public static double? M(double? x) { x += 1.0; return x; }", "(lowers exactly)")]
+    [TestCase("public static double? M(double? x, double y) { x *= y; x -= y; return x; }", "(lowers exactly)")]
+    [TestCase("public static float? M(float? x, float? y) { float? result = x; result %= y; return result; }", "(lowers exactly)")]
     [TestCase("public static T? M<T>(object value) where T : struct => (T?)value;", "(lowers exactly)")]
     [TestCase("public static T? M<T>(object value) where T : struct => value as T?;", "(lowers exactly)")]
     [TestCase("public static uint? M<T>(T input) => input as uint?;", "(lowers exactly)")]
@@ -978,11 +981,9 @@ public sealed class BlockerCensusTests
         Assert.That(labels, Is.EqualTo(new[] { "ContractBinding: UnsupportedTarget: " + expected }));
     }
 
-    // Lifted compound assignments and increments on decimal and floating-point
-    // nullables still abstain.
+    // Lifted decimal operators can throw.
     [TestCase("public static decimal? M(decimal? x) { x++; return x; }")]
     [TestCase("public static decimal? M(decimal? x) { x += 1m; return x; }")]
-    [TestCase("public static double? M(double? x) { x += 1.0; return x; }")]
     public void FloatingFaultsStillAbstain(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
