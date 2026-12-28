@@ -133,7 +133,7 @@ internal sealed partial class RoslynTotalProgramLowerer
                 MethodKind: MethodKind.Ordinary, ReturnsByRef: false, ReturnsByRefReadonly: false
             } ||
             method.ReturnType.IsRefLikeType || !sequenceRead && !IsBinaryPrimitiveRead(method) && !IsUtf8NumberParser(method) &&
-            !IsSpanNumberParser(method) && !IsDateOnlyParser(method) && !IsDateTimeParser(method) &&
+            !IsSpanNumberParser(method) && !IsDateOnlyParser(method) && !IsDateTimeParser(method) && !IsEnumSpanParser(method) &&
             method.Parameters.Any(static parameter =>
                 parameter.Type.IsRefLikeType || parameter.Type is ITypeParameterSymbol { AllowsRefLikeType: true }) ||
             invocation.Instance is { } receiver && receiver.Type is not { IsReferenceType: true } &&
@@ -221,6 +221,27 @@ internal sealed partial class RoslynTotalProgramLowerer
             CSharpOperationSemantics.IsBoundFrameworkType(styles.Type, "System.Globalization.DateTimeStyles", _context.Compilation) &&
             method.Parameters[4] is { RefKind: RefKind.Out } result &&
             SymbolEqualityComparer.Default.Equals(result.Type, method.ContainingType);
+    }
+
+    // Enum.TryParse reads its span by value. A concrete enum or a type
+    // parameter constrained to enum values cannot retain the input span.
+    private bool IsEnumSpanParser(IMethodSymbol method)
+    {
+        if (method is not
+            {
+                Name: "TryParse", IsStatic: true, Arity: 1, ReturnType.SpecialType: SpecialType.System_Boolean,
+                ContainingType.SpecialType: SpecialType.System_Enum, Parameters.Length: 2 or 3
+            } || method.Parameters[0] is not { RefKind: RefKind.None, Type: INamedTypeSymbol { Arity: 1 } span } ||
+            span.TypeArguments[0].SpecialType != SpecialType.System_Char ||
+            !CSharpOperationSemantics.IsBoundFrameworkType(span, "System.ReadOnlySpan`1", _context.Compilation))
+        { return false; }
+        var type = method.TypeArguments[0];
+        var output = method.Parameters[method.Parameters.Length - 1];
+        return (type.TypeKind == TypeKind.Enum ||
+                type is ITypeParameterSymbol { HasValueTypeConstraint: true } parameter &&
+                parameter.ConstraintTypes.Any(static constraint => constraint.SpecialType == SpecialType.System_Enum)) &&
+            (method.Parameters.Length == 2 || method.Parameters[1] is { RefKind: RefKind.None, Type.SpecialType: SpecialType.System_Boolean }) &&
+            output.RefKind == RefKind.Out && SymbolEqualityComparer.Default.Equals(output.Type, type);
     }
 
     // The primitive's TryParse accepts a character span by value, optional
