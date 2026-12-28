@@ -13,7 +13,7 @@ public sealed class PropertyMutationLoweringTests
         "public int Plain { get { calls++; return v; } set { calls += 10; v = value; } } " +
         "public byte Small { get { return sm; } set { sm = value; } } " +
         "public bool Flag { get { return flag; } set { flag = value; } } " +
-        "public int? Count { get { calls++; return v == 0 ? null : v; } set { calls += value.HasValue ? 10 : 1; v = value ?? 0; } } " +
+        "public int? Count { get { calls++; return v == 0 ? null : v; } set { if (value.HasValue) { calls += 10; v = value.Value; } else { calls++; v = 0; } } } " +
         "public int Calls => calls; " +
         "public int Bump() { Plain += 2; Plain++; return Plain; } " +
         "public int Down() { Plain -= 1; --Plain; return Plain; } } " +
@@ -21,9 +21,9 @@ public sealed class PropertyMutationLoweringTests
         "public static class H { public static Acc Pick(Acc a, Acc b, int i) { return i == 0 ? a : b; } }";
 
     // The compiled result is the truth.
-    [TestCase("var a = new Acc(); var r = a.Count++; return (r ?? -1) * 100 + a.Calls;")]
-    [TestCase("var a = new Acc(); a.Plain = 5; var r = a.Count++; return (r ?? -1) * 100 + a.Calls;")]
-    [TestCase("var a = new Acc(); a.Plain = 5; var r = --a.Count; return (r ?? -1) * 100 + a.Calls;")]
+    [TestCase("var a = new Acc(); var r = a.Count++; return (r ?? -1) * 10000 + a.Calls * 100 + a.Plain;")]
+    [TestCase("var a = new Acc(); a.Plain = 5; var r = a.Count++; return (r ?? -1) * 10000 + a.Calls * 100 + a.Plain;")]
+    [TestCase("var a = new Acc(); a.Plain = 5; var r = --a.Count; return (r ?? -1) * 10000 + a.Calls * 100 + a.Plain;")]
     [TestCase("var a = new Acc(); a.Plain += 5; return a.Plain;")]
     [TestCase("var a = new Acc(); a.Plain = 7; a.Plain -= 3; return a.Plain;")]
     [TestCase("var a = new Acc(); a.Plain = 7; a.Plain *= 3; return a.Plain;")]
@@ -72,7 +72,7 @@ public sealed class PropertyMutationLoweringTests
         var lowering = subject.LowerSourceCalls();
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
         var execution = subject.Execute(lowering, []);
-        Assert.That(execution.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
+        Assert.That(execution.Status, Is.EqualTo(IrProgramExecutionStatus.Returned), execution.Unsupported?.Detail);
         Assert.That(execution.ConsumedApproximation, Is.False);
         Assert.That(execution.ReturnValue!.IntegerNumericValue, Is.EqualTo(new BigInteger(System.Convert.ToInt32(expected, System.Globalization.CultureInfo.InvariantCulture))));
     }
