@@ -1507,6 +1507,26 @@ public sealed class TypedSourceCallLoweringTests
         }
     }
 
+    [Test]
+    public void NumericParserStopsWhenTheOutFieldReceiverReachesTheDepthLimit()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "bool Target(Box box) => byte.TryParse(result: out box.Value, s: \"1\");",
+            "public class Box { public byte Value; }");
+        var invocation = subject.Graph.Blocks.Select(block => block.BranchValue)
+            .OfType<Microsoft.CodeAnalysis.Operations.IInvocationOperation>().Single();
+        var builder = new IrProgramBuilder(subject.Factory);
+        var entry = builder.CreateBlock();
+        var exceptional = builder.CreateBlock();
+        var site = subject.Factory.CreateOperation();
+        builder.ExceptionalExit(exceptional, site);
+        var lowerer = new RoslynTotalExpressionLowerer(subject.Context, builder, exceptional) { AllowOpaqueCalls = true };
+        var result = lowerer.LowerDispatchedReferenceCall(invocation, [(1, null)], entry, depth: 255);
+        Assert.That(result?.Classification.Abstention, Is.EqualTo(FrontendAbstention.ExpressionDepthLimit));
+        builder.Return(result!.Value.Continuation, site);
+        Assert.That(builder.Build().Blocks.SelectMany(block => block.Instructions).OfType<IrCallInstruction>(), Is.Empty);
+    }
+
     [TestCase("byte[] data = null; byte.TryParse(\"1\", out data[0]);")]
     [TestCase("var data = new byte[1]; byte.TryParse(\"1\", out data[2]);")]
     [TestCase("var data = new byte[1]; byte.TryParse(result: out data[2], s: (1 / x).ToString());")]
