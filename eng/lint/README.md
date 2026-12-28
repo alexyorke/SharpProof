@@ -26,9 +26,9 @@ pwsh -File eng/scripts/Invoke-SharpProof.ps1 lint
 ```
 
 All lint tools (`node`, `markdownlint`, `cspell`, `actionlint`, `zizmor`,
-`lychee`, and `Microsoft.DotNet.ApiCompat.Tool`) plus `syft` and `grype` are installed
+`lychee`, and `Microsoft.DotNet.ApiCompat.Tool`) are installed
 directly into the single unified `toolchain` image (`eng/container/Dockerfile`), so
-no separate lint image build or cache layer is required. Image digests and source
+no separate lint image build or cache layer is required. Image digests and release
 archive / ApiCompat checksums are pinned in `eng/container/Dockerfile`; npm package
 versions and lockfile are pinned in this directory and tracked in the image tree
 tag and fingerprint. The `npm` CLI is used only in the discarded `lint-tools` build

@@ -44,8 +44,9 @@ internal static partial class AnonymousFunctionCreation
         };
         var remaining = MaximumWork;
         // A constructor initializer is a region the body's graph does not hold.
-        if (!IsAdmittedOwner(owner) || owner.Parameters.Any(static parameter => parameter.RefKind != RefKind.None) ||
-            body == null || !compilation.ContainsSyntaxTree(body.SyntaxTree) ||
+        // A by-reference parameter refers to storage that exists before the
+        // call, so it never aliases this invocation's closure frame.
+        if (!IsAdmittedOwner(owner) || body == null || !compilation.ContainsSyntaxTree(body.SyntaxTree) ||
             declaration is ConstructorDeclarationSyntax { Initializer: not null } ||
             declaration is BaseMethodDeclarationSyntax { Modifiers: var modifiers } && modifiers.Any(SyntaxKind.UnsafeKeyword) ||
             body.DescendantNodesAndSelf(node => node == body || node is not AnonymousFunctionExpressionSyntax).Any(node => --remaining < 0 ||

@@ -570,6 +570,65 @@ function New-SelfApplicationBuildArgument(
     return , $arguments.ToImmutable()
 }
 
+# One MSBuild invocation lets every project share the MSBuild nodes and one
+# compiler server, so Roslyn and the analyzer load once rather than per project.
+function Invoke-SelfApplicationAnalysis(
+    [Collections.Generic.IReadOnlyList[string]]$SourceProjects) {
+    $testPattern = '\.(Integration)?Tests\.csproj$'
+    $libraries = [string[]]@($SourceProjects | Where-Object { $_ -notmatch $testPattern })
+    # Start the largest test projects first so stragglers (such as
+    # Worker.Tests) do not run alone at the end.
+    $tests = [string[]]@($SourceProjects | Where-Object { $_ -match $testPattern } |
+            Sort-Object -Descending -Property {
+                $sources = Get-ChildItem -LiteralPath (Split-Path -Parent $_) -Filter '*.cs' -Recurse -File
+                [long]($sources | Measure-Object -Property Length -Sum).Sum
+            })
+    $items = foreach ($group in @(
+            @{ Name = 'Library'; Projects = $libraries },
+            @{ Name = 'Test'; Projects = $tests })) {
+        foreach ($project in $group.Projects) {
+            '    <{0} Include="{1}" />' -f $group.Name, [Security.SecurityElement]::Escape($project)
+        }
+    }
+    $id = [Guid]::NewGuid().ToString('N')
+    $traversal = Join-Path $repositoryRoot ".sharpproof-self-apply-$id.proj"
+    # The analyzer is loaded from a copy, so that rebuilding its own projects
+    # cannot rewrite a file another compilation is loading.
+    $analyzer = Join-Path ([IO.Path]::GetTempPath()) "sharpproof-self-analyzer-$id"
+    try {
+        Copy-Item -Recurse -Destination $analyzer -LiteralPath (Join-Path $repositoryRoot `
+                "artifacts/bin/SharpProof.Analyzer/$Configuration/netstandard2.0")
+        # Libraries build in reference order, so none reads a DLL that is being
+        # rewritten. Tests are leaves and only read what the first step built.
+        Set-Content -LiteralPath $traversal -Encoding utf8NoBOM -Value @(
+            '<Project>'
+            '  <ItemGroup>'
+            $items
+            '  </ItemGroup>'
+            '  <Target Name="Build">'
+            '    <MSBuild Projects="@(Library)" BuildInParallel="true" />'
+            '    <MSBuild Projects="@(Test)" BuildInParallel="true" Properties="BuildProjectReferences=false" />'
+            '  </Target>'
+            '</Project>')
+        Write-Host "Self-applying SharpProof to $($libraries.Length) library and $($tests.Length) test project(s)."
+        $arguments = New-SelfApplicationBuildArgument -Project $traversal -AdditionalArguments @(
+            '-p:SharpProofVerify=false',
+            "-p:_SharpProofSelfAnalyzerDirectory=$analyzer")
+        $timeout = Resolve-SharpProofSolutionTestTimeoutSeconds `
+            -RepositoryRoot $repositoryRoot -TimeoutSeconds 0 -WasSpecified $false
+        Invoke-SharpProofRequiredDotnet `
+            -Arguments ([string[]]@($arguments | Where-Object { $_ -cne '--no-dependencies' })) `
+            -TimeoutSeconds $timeout
+    }
+    finally {
+        foreach ($path in @($traversal, $analyzer)) {
+            if (Test-Path -LiteralPath $path) {
+                Remove-Item -LiteralPath $path -Recurse -Force
+            }
+        }
+    }
+}
+
 function Get-PerfOwnedDirectory([string]$RelativePath) {
     $artifactsRoot = [IO.Path]::GetFullPath((Join-Path $repositoryRoot 'artifacts'))
     $path = [IO.Path]::GetFullPath((Join-Path $repositoryRoot $RelativePath))
@@ -748,79 +807,7 @@ SharpProof canonical container commands
         if ($SelfApplicationPhase -ne 'Samples') {
             $sourceProjects = Get-SelfApplicationSourceProject
             Invoke-SelfApplicationBootstrapBuild -SourceProjects $sourceProjects
-            # Non-test projects (including analyzers and shared libraries) are
-            # referenced by downstream projects, so analyze them serially first
-            # to avoid overwriting a DLL while another compilation loads it.
-            # Test projects are leaves and can be analyzed concurrently.
-            $libraryProjects = [Collections.Immutable.ImmutableArray]::CreateBuilder[string]()
-            $leafTestProjects = [Collections.Immutable.ImmutableArray]::CreateBuilder[string]()
-            foreach ($project in $sourceProjects) {
-                if ($project -match '\.(Integration)?Tests\.csproj$') {
-                    $leafTestProjects.Add($project)
-                }
-                else {
-                    $libraryProjects.Add($project)
-                }
-            }
-            $librarySnapshot = $libraryProjects.ToImmutable()
-            $ordinal = 0
-            foreach ($project in $librarySnapshot) {
-                $ordinal++
-                Write-Host ("Self-applying SharpProof ({0}/{1}): {2}" -f
-                    $ordinal, $librarySnapshot.Length,
-                    [IO.Path]::GetRelativePath($repositoryRoot, $project))
-                $arguments = New-SelfApplicationBuildArgument -Project $project
-                Invoke-SharpProofRequiredDotnet ([string[]]@($arguments))
-            }
-            $leafSnapshot = $leafTestProjects.ToImmutable()
-            if ($leafSnapshot.Length -gt 0) {
-                $selfApplyParallelism = Get-SharpProofBuildParallelism -RepositoryRoot $repositoryRoot
-                $selfApplyTimeout = Resolve-SharpProofSolutionTestTimeoutSeconds `
-                    -RepositoryRoot $repositoryRoot -TimeoutSeconds 0 -WasSpecified $false
-                $selfApplyTasks = [Collections.Immutable.ImmutableArray]::CreateBuilder[object]()
-                # Start the largest leaf test projects first so stragglers
-                # (such as Worker.Tests) do not run alone at the end of the wave.
-                $orderedLeafProjects = @($leafSnapshot | ForEach-Object {
-                        $projectDirectory = Split-Path -Parent $_
-                        $sourceBytes = 0L
-                        foreach ($sourceFile in @(Get-ChildItem -LiteralPath $projectDirectory -Filter '*.cs' -Recurse -File -ErrorAction SilentlyContinue)) {
-                            $sourceBytes += $sourceFile.Length
-                        }
-                        [pscustomobject]@{
-                            Path     = $_
-                            Relative = [IO.Path]::GetRelativePath($repositoryRoot, $_).Replace('\', '/')
-                            Bytes    = $sourceBytes
-                        }
-                    } | Sort-Object @{ Expression = 'Bytes'; Descending = $true }, Relative -CaseSensitive)
-                foreach ($entry in $orderedLeafProjects) {
-                    $arguments = New-SelfApplicationBuildArgument -Project $entry.Path -AdditionalArguments @(
-                        '-p:SharpProofVerify=false',
-                        '-p:UseSharedCompilation=false',
-                        '/nodeReuse:false')
-                    $selfApplyTasks.Add(([ordered]@{
-                                Name      = $entry.Relative
-                                Arguments = $arguments
-                                Slots     = 1
-                            }).AsReadOnly())
-                }
-                Write-Host "Self-applying SharpProof across $($leafSnapshot.Length) test project(s) with parallelism $selfApplyParallelism."
-                $prepareSelfApply = {
-                    param([object]$task)
-                    return ([ordered]@{
-                            Arguments = $task.Arguments
-                        }).AsReadOnly()
-                }
-                $selfApplyRun = Invoke-SharpProofParallelDotnetTests `
-                    -Tests ($selfApplyTasks.ToImmutable()) `
-                    -RepositoryRoot $repositoryRoot `
-                    -Parallelism $selfApplyParallelism `
-                    -TimeoutSeconds $selfApplyTimeout `
-                    -Prepare $prepareSelfApply `
-                    -Label 'Self-application build'
-                if ($selfApplyRun.Failures.Length -ne 0) {
-                    throw "Self-application builds failed:`n$($selfApplyRun.Failures -join "`n")"
-                }
-            }
+            Invoke-SelfApplicationAnalysis -SourceProjects $sourceProjects
         }
         if ($SelfApplicationPhase -ne 'Sources') {
             # Package-backed samples exercise the same analyzer payload through

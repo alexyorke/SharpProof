@@ -513,7 +513,7 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("var p = (x, x++); return p.Item1;", true)]
     [TestCase("var p = (A: x, B: (x, x++)); return p.A;", true)]
     [TestCase("var p = (x, __refvalue(__makeref(x), int)); return x;", false)]
-    [TestCase("var p = (1, 2, 3, 4, 5, 6, 7, x); return x;", false)]
+    [TestCase("var p = (1, 2, 3, 4, 5, 6, 7, x); return x;", true)]
     [TestCase("var p = (x, x); p.Item1 = 7; return x;", false)]
     [TestCase("(x, _) = (1, 2); return x;", true)]
     public void TupleLiteralsRequireSupportedElementsAndValueUses(string body, bool exact)
@@ -1287,7 +1287,15 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("int m = 0; System.Threading.Interlocked.Increment(ref m); if (m > 0) return 2;", true)]
     [TestCase("try { System.Threading.Interlocked.Increment(ref n); } catch { }", true)]
     [TestCase("System.Threading.Interlocked.Increment(ref other.n);", false)]
-    [TestCase("System.Threading.Interlocked.Increment(ref shared);", false)]
+    [TestCase("System.Threading.Interlocked.Increment(ref shared);", true)]
+    [TestCase("try { System.Threading.Interlocked.Exchange(ref shared, n); } catch { }", true)]
+    [TestCase("System.Threading.Interlocked.CompareExchange(ref cached, other, null);", true)]
+    [TestCase("System.Threading.Volatile.Write(ref shared, 1);", true)]
+    [TestCase("System.Threading.Interlocked.Increment(ref Plain.count);", true)]
+    [TestCase("System.Threading.Interlocked.Increment(ref Initialized.count);", false)]
+    [TestCase("System.Threading.Interlocked.Increment(ref perThread);", false)]
+    [TestCase("System.Threading.Volatile.Write(ref flag, 1);", false)]
+    [TestCase("System.Threading.Interlocked.Increment(ref Holder.count);", false)]
     [TestCase("System.Threading.Interlocked.Increment(ref values[0]);", false)]
     [TestCase("System.Threading.Interlocked.Exchange(ref n, n);", true)]
     [TestCase("System.Threading.Volatile.Write(ref v, 1);", false)]
@@ -1296,7 +1304,10 @@ public sealed class TypedSourceCallLoweringTests
     {
         ArgumentNullException.ThrowIfNull(statement);
         using var subject = TypedProgramSubject.Create("int Target() => 0;", "public class B { public int n; public volatile int v; public object o; " +
-            "public static int shared; public int[] values = new int[1]; public int Run(B other) { " + statement + " return 1; } }");
+            "public static int shared; public static B cached; public static volatile int flag; [System.ThreadStatic] static int perThread; " +
+            "public int[] values = new int[1]; public int Run(B other) { " + statement + " return 1; } } " +
+            "public class Plain { public static int count; } public class Initialized { public static int count; static Initialized() { System.Console.WriteLine(); } } " +
+            "public class Holder { public static int count = System.Environment.TickCount; }");
         var lowered = LowerMember(subject);
         Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
         if (admitted)
@@ -1307,6 +1318,12 @@ public sealed class TypedSourceCallLoweringTests
         }
     }
 
+    [TestCase("bool Target(System.ReadOnlySpan<byte> input, out int value) => System.Buffers.Binary.BinaryPrimitives.TryReadInt32BigEndian(input, out value);", true)]
+    [TestCase("bool Target(System.ReadOnlySpan<byte> input, ref int value) => System.Buffers.Binary.BinaryPrimitives.TryReadInt32LittleEndian(input, out value);", true)]
+    [TestCase("int Target(System.ReadOnlySpan<byte> input) { int value = 0; try { System.Buffers.Binary.BinaryPrimitives.TryReadInt32BigEndian(input, out value); } catch { return value; } return value; }", true)]
+    [TestCase("bool Target(System.ReadOnlySpan<byte> input) { try { return System.Buffers.Binary.BinaryPrimitives.TryReadInt32BigEndian(input, out _); } catch { return false; } }", true)]
+    [TestCase("bool Target(System.ReadOnlySpan<byte> input, out long value) => System.Buffers.Binary.BinaryPrimitives.TryReadInt64BigEndian(input, out value);", false)]
+    [TestCase("bool Target(System.ReadOnlySpan<byte> input, int[] values) { try { return System.Buffers.Binary.BinaryPrimitives.TryReadInt32BigEndian(input, out values[0]); } catch { return false; } }", false)]
     [TestCase("bool Target(System.Collections.Generic.Dictionary<string, int> d, string k, out int v) { return d.TryGetValue(k, out v); }", true)]
     [TestCase("bool Target(System.Collections.Generic.Dictionary<string, int> d, string k, ref int v) { return d.TryGetValue(k, out v); }", true)]
     [TestCase("int Target(System.Collections.Generic.Dictionary<string, int> d, string k) { int v; lock (d) { d.TryGetValue(k, out v); } return v; }", true)]
@@ -1340,6 +1357,38 @@ public sealed class TypedSourceCallLoweringTests
             Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
             Assert.That(IrOpaqueCallSite.IsInductiveRootCall(subject.Factory, call.Operation), Is.False);
         }
+    }
+
+    [Test]
+    public void ReadingTheLongLengthFormForwardsBothOutputs()
+    {
+        using var subject = TypedProgramSubject.Create("""
+            bool Target(System.ReadOnlySpan<byte> input, out int length, out int bytesRead)
+            {
+                length = 0;
+                bytesRead = 0;
+                if (input.Length < 1) return false;
+                var firstByte = input[0];
+                switch (firstByte >> 6)
+                {
+                    case 0:
+                        bytesRead = 1;
+                        length = firstByte & 0x3F;
+                        return true;
+                    case 1 when input.Length > 1:
+                        bytesRead = 2;
+                        length = ((firstByte & 0x3F) << 8) | input[1];
+                        return true;
+                    case 2:
+                        bytesRead = 5;
+                        return System.Buffers.Binary.BinaryPrimitives.TryReadInt32BigEndian(input, out length);
+                    default:
+                        return false;
+                }
+            }
+            """);
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
     }
 
     [TestCase("System.DateTime Target(int y) => new System.DateTime(y, 1, 1);", true)]
@@ -1412,6 +1461,20 @@ public sealed class TypedSourceCallLoweringTests
             Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
             Assert.That(instructions.OfType<IrAllocationInstruction>(), Is.Empty);
         }
+    }
+
+    // An `init` accessor of a class assigns its readonly fields as a constructor does.
+    [TestCase("class", "init { n = value; }", true)]
+    [TestCase("class", "init => s = value > 0 ? \"a\" : null;", true)]
+    [TestCase("struct", "init { n = value; }", false)]
+    public void AnInitAccessorMayStoreItsReadOnlyFields(string kind, string accessor, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(kind);
+        ArgumentNullException.ThrowIfNull(accessor);
+        using var subject = TypedProgramSubject.Create("int Target() => 0;", "public " + kind +
+            " B { public readonly int n; public readonly string? s; public readonly double d; public int Value { " + accessor + " } }");
+        var lowered = LowerMember(subject, "set_Value");
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
     }
 
     [TestCase("get { Change(ref n); return n; }", "get_Value", true)]

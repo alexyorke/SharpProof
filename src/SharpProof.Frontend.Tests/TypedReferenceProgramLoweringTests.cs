@@ -84,6 +84,34 @@ public sealed class TypedReferenceProgramLoweringTests
         }
     }
 
+    [TestCase(null)]
+    [TestCase(0)]
+    [TestCase(3)]
+    public void LongLengthPreservesTheSignedWidthAndNullFault(int? size)
+    {
+        using var subject = TypedProgramSubject.Create("long Target(int[] a) => a.LongLength;");
+        var lowering = subject.LowerSourceCalls();
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var entry = subject.Context.Parameters.Single().Entry;
+        var type = subject.Factory.GetVariableInfo(entry).Type;
+        var array = size is { } count ? new int[count] : null;
+        var value = array == null ? subject.Factory.CreateNullValue(type)
+            : subject.Factory.CreateSequenceValue(type, array.Select(n => subject.Factory.CreateIntegerValue(n)));
+        var replay = new IrProgramInterpreter(subject.Factory).Execute(lowering.Program,
+            ImmutableDictionary<IrVarId, IrValue>.Empty.Add(entry, value));
+        var expected = subject.Invoke([array!]);
+        if (expected is NullReferenceException)
+        {
+            Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Exception));
+            Assert.That(replay.Exception!.Kind, Is.EqualTo(IrExceptionKind.NullReference));
+            return;
+        }
+        Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
+        Assert.That(replay.ReturnValue!.IntegerWidth, Is.EqualTo(64));
+        Assert.That(replay.ReturnValue.IntegerSigned, Is.True);
+        Assert.That(replay.ReturnValue.Integer, Is.EqualTo(expected));
+    }
+
     [Test]
     public void ExistingTotalReplayDistinguishesNullLengthAndSequenceIdentity()
     {
