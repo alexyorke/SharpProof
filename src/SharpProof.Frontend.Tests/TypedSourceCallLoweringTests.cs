@@ -1365,6 +1365,24 @@ public sealed class TypedSourceCallLoweringTests
         }
     }
 
+    [TestCase("int Target(ref System.Buffers.SequenceReader<byte> reader, out uint value) { System.Buffers.SequenceReaderExtensions.TryReadBigEndian(ref reader, out int v); value = (uint)v; return 4; }", true)]
+    [TestCase("int Target(ref System.Buffers.SequenceReader<byte> reader, out short value) { System.Buffers.SequenceReaderExtensions.TryReadBigEndian(ref reader, out value); return 2; }", true)]
+    [TestCase("bool Target(ref System.Buffers.SequenceReader<byte> reader, out long value) => System.Buffers.SequenceReaderExtensions.TryReadLittleEndian(ref reader, out value);", true)]
+    [TestCase("bool Target(System.Buffers.SequenceReader<byte> reader) { try { return System.Buffers.SequenceReaderExtensions.TryReadLittleEndian(ref reader, out int _); } catch { return false; } }", true)]
+    [TestCase("bool Target(ref System.Buffers.SequenceReader<byte> reader, int[] values) => System.Buffers.SequenceReaderExtensions.TryReadBigEndian(ref reader, out values[0]);", false)]
+    public void EndianReadersUpdateTheCursorAndTheOutput(string member, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+        if (admitted)
+        {
+            var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
+            Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+        }
+    }
+
     [TestCase("byte[] Target(System.Buffers.ReadOnlySequence<byte> source) => System.Buffers.BuffersExtensions.ToArray(in source);")]
     [TestCase("byte[] Target(System.Buffers.ReadOnlySequence<byte> source) => System.Buffers.BuffersExtensions.ToArray(source.Slice(1));")]
     [TestCase("int Target(System.Buffers.ReadOnlySequence<byte> source, byte[] destination) { System.Buffers.BuffersExtensions.CopyTo(in source, destination); return 1; }")]
