@@ -363,7 +363,8 @@ public sealed class AsyncLoweringTests
     {
         System.ArgumentNullException.ThrowIfNull(name);
         var call = name == "Run" ? "Pooled.Run()" : "Pooled.Read(1)";
-        using var subject = TypedProgramSubject.Create("async System.Threading.Tasks.Task Target() { await " + call + "; }", Helpers, admitsAsync: true);
+        using var subject = TypedProgramSubject.Create("async System.Threading.Tasks.Task Target() { await " + call + "; }", Helpers,
+            admitsAsync: true, admitsUnknownCalls: true);
         var method = subject.Compilation.GetTypeByMetadataName("Pooled")!.GetMembers(name).OfType<IMethodSymbol>().Single();
         Assert.That(TotalLoweringContext.IsAdmittedAsync(method), Is.False);
         var context = new TotalLoweringContext(subject.Factory, method) { AdmitsAsync = true };
