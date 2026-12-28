@@ -12,6 +12,21 @@ namespace SharpProof.Frontend.Test;
 
 public sealed class ListStateDomainBoundaryTests
 {
+    [TestCase("int Target(System.Collections.Generic.List<int> data) => data[^1]++;", true)]
+    [TestCase("int Target(System.Collections.Generic.List<int> data) => --data[^1];", true)]
+    [TestCase("int Target(System.Collections.Generic.List<int> data) => checked(++data[^1]);", true)]
+    [TestCase("int Target(System.Collections.Generic.List<int> data) => data[^2]++;", false)]
+    [TestCase("int Target(System.Collections.Generic.List<int> data, int n) => data[^n]++;", false)]
+    [TestCase("int Target(System.Collections.Generic.IList<int> data) => data[^1]++;", false)]
+    [TestCase("long Target(System.Collections.Generic.List<long> data) => data[^1]++;", false)]
+    [TestCase("int Target(System.Collections.Generic.List<int> data) => ((System.Collections.Generic.List<int>)((dynamic)data).GetList())[^1]++;", false)]
+    public void LastItemIncrementRequiresAConcreteIntList(string member, bool exact)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.EqualTo(exact));
+    }
+
     [TestCase("var alias = data;", true)]
     [TestCase("var alias = data; alias = data = new System.Collections.Generic.List<int>();", true)]
     [TestCase("System.Collections.Generic.IList<int> alias = data;", true)]
