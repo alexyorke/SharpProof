@@ -304,6 +304,8 @@ An iterator, a method whose own body contains `yield`, runs none of that body wh
 
 ### Async methods
 
+An ordinary async root returning `ValueTask` or `ValueTask<T>` may select the matching framework `PoolingAsyncValueTaskMethodBuilder` on the method. Reusing a state machine box still permits allocation, and the same effect and fault checks apply to the body. Calls to these methods remain outside the inlining rules because the caller can observe and consume the pooled result.
+
 For an ordinary async root returning `Task<dynamic>` or `ValueTask<dynamic>`, the body result has object storage. A reference or null keeps its identity, and a boxed value has the usual allocation effect. A dynamic local can carry the result of a statically bound generic metadata call such as `Deserialize<dynamic>`. The call retains its unknown result and effects. Dynamic dispatch, operators, runtime conversions and an await that yields a dynamic value remain unsupported.
 
 On early .NET Standard targets, the signed `System.Threading.Tasks` reference assembly supplies `Task` and `Task<T>` separately from the assembly that supplies `object`. The verifier uses the normal task rules for these types and checks the framework assembly identity as well as the type's namespace, kind and arity.
