@@ -130,6 +130,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         var sequenceRead = IsReadOnlySequenceCall(method);
         var readerCall = IsSequenceReaderCall(method);
         var jsonReader = IsJsonReaderCall(method);
+        var memoryWrite = IsMemoryWrite(method);
         if (!_expressions.AllowOpaqueCalls || _calls == null || !method.DeclaringSyntaxReferences.IsEmpty || method is not
             {
                 MethodKind: MethodKind.Ordinary, ReturnsByRef: false, ReturnsByRefReadonly: false
@@ -137,7 +138,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             method.ReturnType.IsRefLikeType || !readerCall && !jsonReader && !sequenceRead && !IsBinaryPrimitiveRead(method) && !IsUtf8NumberParser(method) &&
             !IsUtf8Formatter(method) && !IsHexDecoder(method) &&
             !IsSpanNumberParser(method) && !IsDateOnlyParser(method) && !IsDateTimeParser(method) &&
-            !IsDateTimeOffsetParser(method) && !IsEnumSpanParser(method) &&
+            !IsDateTimeOffsetParser(method) && !IsEnumSpanParser(method) && !memoryWrite &&
             method.Parameters.Any(static parameter =>
                 parameter.Type.IsRefLikeType || parameter.Type is ITypeParameterSymbol { AllowsRefLikeType: true }) ||
             invocation.Instance is { } receiver && receiver.Type is not { IsReferenceType: true } &&
@@ -156,7 +157,8 @@ internal sealed partial class RoslynTotalProgramLowerer
         var immutable = CSharpOperationSemantics.IsBoundImmutableType(method.ContainingType,
             "System.Collections.Immutable.ImmutableInterlocked", _context.Compilation);
         var frameworkRef = method.IsStatic && !invocation.IsVirtual &&
-            (readerCall || jsonReader || immutable || CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Threading.Interlocked", _context.Compilation) ||
+            (readerCall || jsonReader || memoryWrite || immutable ||
+                CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Threading.Interlocked", _context.Compilation) ||
                 CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Threading.Volatile", _context.Compilation) ||
                 method.Name is "VolatileRead" or "VolatileWrite" &&
                 CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Threading.Thread", _context.Compilation) ||
@@ -361,6 +363,23 @@ internal sealed partial class RoslynTotalProgramLowerer
             CSharpOperationSemantics.IsBoundFrameworkType(bytes, "System.Span`1", _context.Compilation) &&
             method.Parameters[2] is { RefKind: RefKind.Out, Type.SpecialType: SpecialType.System_Int32 } &&
             method.Parameters[3] is { RefKind: RefKind.Out, Type.SpecialType: SpecialType.System_Int32 };
+    }
+
+    // The input is an unmanaged value, passed by reference. The write can
+    // affect the bytes behind the span, but no reference escapes in a result.
+    private bool IsMemoryWrite(IMethodSymbol method)
+    {
+        return method is
+        {
+            IsStatic: true, Arity: 1, Parameters.Length: 2
+        } && method is ({ Name: "Write", ReturnsVoid: true } or { Name: "TryWrite", ReturnType.SpecialType: SpecialType.System_Boolean }) &&
+            CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Runtime.InteropServices.MemoryMarshal", _context.Compilation) &&
+            method.Parameters[0] is { RefKind: RefKind.None, Type: INamedTypeSymbol { Arity: 1 } span } &&
+            span.TypeArguments[0].SpecialType == SpecialType.System_Byte &&
+            CSharpOperationSemantics.IsBoundFrameworkType(span, "System.Span`1", _context.Compilation) &&
+            method.Parameters[1] is { RefKind: RefKind.In or RefKind.Ref, Type: { IsUnmanagedType: true, IsRefLikeType: false } value } &&
+            value is not ITypeParameterSymbol { AllowsRefLikeType: true } &&
+            SymbolEqualityComparer.Default.Equals(value, method.TypeArguments[0]);
     }
 
     private bool IsReadOnlySequenceCall(IMethodSymbol method)
@@ -1599,7 +1618,13 @@ internal sealed partial class RoslynTotalProgramLowerer
                 parameter.Type is IArrayTypeSymbol { IsSZArray: true, ElementType.SpecialType: SpecialType.System_Object } &&
                 argument is { ArgumentKind: ArgumentKind.Explicit, Value: IArrayCreationOperation { Initializer: { } initializer } } &&
                 initializer.ElementValues.All(static element => element is not IConversionOperation || element.ConstantValue is { HasValue: true, Value: null });
-            var value = (callee.SourceCallPreconditions.IsEmpty && (graph == null && !parameter.IsParams || explicitStringArray || explicitObjectArray)
+            // A composite disposable takes the fresh array as one argument.
+            // Lower the calls producing its entries before the constructor runs.
+            var explicitDisposableArray = method.MethodKind == MethodKind.Constructor && !parameter.IsParams &&
+                parameter.Type is IArrayTypeSymbol { IsSZArray: true, ElementType.SpecialType: SpecialType.System_IDisposable } &&
+                argument is { ArgumentKind: ArgumentKind.Explicit, Value: IArrayCreationOperation };
+            var value = (callee.SourceCallPreconditions.IsEmpty &&
+                (graph == null && !parameter.IsParams || explicitStringArray || explicitObjectArray || explicitDisposableArray)
                 ? _expressions.TryLowerReferenceArrayArgument(argument, block, depth + 1)
                 : null) ?? _expressions.LowerReceiverValue(argument.Value, block, depth + 1);
             block = value.Continuation;

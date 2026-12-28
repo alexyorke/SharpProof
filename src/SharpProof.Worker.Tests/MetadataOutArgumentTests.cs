@@ -30,6 +30,7 @@ public sealed class MetadataOutArgumentTests
     [TestCase("public static int M(string s, int seed) { Contract.Ensures(Contract.Result<int>() == seed); var keep = seed; int v = 0; try { int.TryParse(s, out v); } catch (System.Exception) { return keep; } return keep; }")]
     [TestCase("public static int M(System.Text.Json.JsonElement e, int seed) { Contract.Ensures(Contract.Result<int>() == seed); int value = 0; try { e.TryGetInt32(out value); } catch { return seed; } return seed; }")]
     [TestCase("public static int M(System.Text.Json.JsonElement e, string key) { Contract.Ensures(Contract.Result<int>() >= 0); try { return e.TryGetProperty(key, out var child) ? 1 : 0; } catch { return 0; } }")]
+    [TestCase("public static int M(System.Span<byte> destination, int seed) { Contract.Ensures(Contract.Result<int>() == seed); int value = 1; try { System.Runtime.InteropServices.MemoryMarshal.Write(destination, in value); } catch { return seed; } return seed; }")]
     public async Task OutArgumentsAreModeled(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
@@ -65,6 +66,8 @@ public sealed class MetadataOutArgumentTests
     [TestCase("public static int M(System.Text.Json.JsonElement e) { Contract.Ensures(Contract.Result<int>() == 0); int value = 0; try { e.TryGetInt32(out value); } catch { } return value; }")]
     [TestCase("[DoesNotThrow] public static bool M(System.Text.Json.JsonElement e, string key, out System.Text.Json.JsonElement value) => e.TryGetProperty(key, out value);")]
     [TestCase("public static int M(string s) { Contract.Ensures(Contract.Result<int>() == 1); int.TryParse(s, out S.F); return 1; }")]
+    [TestCase("[DoesNotThrow] public static bool M(System.Span<byte> destination, int value) => System.Runtime.InteropServices.MemoryMarshal.TryWrite(destination, in value);")]
+    [TestCase("public static int M(System.Span<byte> destination) { Contract.Ensures(Contract.Result<int>() == 0); int value = 0; System.Runtime.InteropServices.MemoryMarshal.Write(destination, in value); return value; }")]
     public async Task UnknownOrUnadmittedOutArgumentsAreNotProven(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
