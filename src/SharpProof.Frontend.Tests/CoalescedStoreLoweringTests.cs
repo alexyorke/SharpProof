@@ -25,7 +25,10 @@ public sealed class CoalescedStoreLoweringTests
     [TestCase("K Target(K[] a, int i, K x) => a[i] ??= ((a = null) == null ? x : null);")]
     [TestCase("K Target(K[] a, int i, K x) => a[i] ??= ((i = -1) == -1 ? x : null);")]
     [TestCase("Base Target(Base[] a, int i, Base x) => a[i] ??= x; public class Base { }")]
-    public void ClassArrayCoalescingKeepsTheCapturedStore(string member)
+    [TestCase("I Target(I[] a, int i) => a[i] ??= new Entry(); public interface I { } public sealed class Entry : I { }")]
+    [TestCase("I Target(I[] a, int i, I x) => a[i++] ??= x; public interface I { }")]
+    [TestCase("I Target(I[] a, int i, I x) => a[i] ??= ((i = -1) == -1 ? x : null); public interface I { }")]
+    public void ReferenceArrayCoalescingKeepsTheCapturedStore(string member)
     {
         using var subject = TypedProgramSubject.Create(member, Types);
         var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
@@ -40,6 +43,7 @@ public sealed class CoalescedStoreLoweringTests
     [TestCase("string Target(string[,] a, int i, string x) => a[i, 0] ??= x;")]
     [TestCase("object Target(object[] a, int i, object x) => a[i] ??= x;")]
     [TestCase("K Target(K[,] a, int i, K x) => a[i, 0] ??= x;")]
+    [TestCase("I Target(I[,] a, int i, I x) => a[i, 0] ??= x; public interface I { }")]
     public void ArrayCoalescingRequiresASupportedLocation(string member)
     {
         using var subject = TypedProgramSubject.Create(member, Types);
