@@ -20,6 +20,8 @@ internal sealed class ArrayCreationMaxLengthTests
     [TestCase("public static int[,,,] Target() => new int[65536, 65536, 65536, 65536];")]
     [TestCase("public static decimal[,,] Target() => new decimal[1000, 1000, 150];")]
     [TestCase("public static byte[,,] Target() => new byte[0, 1, int.MaxValue];")]
+    [TestCase("public static double?[,] Target() => new double?[15000, 10000];")]
+    [TestCase("public static decimal?[,] Target() => new decimal?[10000, 10000];")]
     public async Task LengthBeyondTheRuntimeMaximumMayThrow(string declaration)
     {
         System.ArgumentNullException.ThrowIfNull(declaration);
@@ -48,6 +50,9 @@ internal sealed class ArrayCreationMaxLengthTests
     [TestCase("public static int[,,] Target(int n) { Contract.Requires(n == -1); return new int[2, n, n = 3]; }", WorkerClaimOutcome.Refuted)]
     [TestCase("public static int[,,] Target(int n) { Contract.Requires(n == -1); return new int[2, 3, n]; }", WorkerClaimOutcome.Refuted)]
     [TestCase("public static void Target(int n) { Contract.Requires(n == 0); try { _ = new int[n - 1, 2, 1 / n]; } catch (System.DivideByZeroException) { } }", WorkerClaimOutcome.Proven)]
+    [TestCase("public static double?[,] Target() => new double?[100, 100];", WorkerClaimOutcome.Proven)]
+    [TestCase("public static int?[,] Target(int n) { Contract.Requires(n == -1); return new int?[n, 2]; }", WorkerClaimOutcome.Refuted)]
+    [TestCase("public static double?[,,] Target() => new double?[4, 5, 6];", WorkerClaimOutcome.Proven)]
     public async Task BoundedLengthsKeepTheirOutcome(string declaration, WorkerClaimOutcome expected)
     {
         System.ArgumentNullException.ThrowIfNull(declaration);

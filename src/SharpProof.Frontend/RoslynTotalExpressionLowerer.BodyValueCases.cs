@@ -61,7 +61,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
 
     // All dimensions are evaluated before the allocation can fault. A later
     // expression can change the storage read by an earlier one.
-    private TotalBodyValue LowerRectangularArrayCreation(IArrayCreationOperation creation, IrBlockId block, int depth)
+    private TotalBodyValue LowerRectangularArrayCreation(IArrayCreationOperation creation, IrBlockId block, int depth, int bytesPerElement)
     {
         creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
@@ -82,10 +82,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
         block = ApplyRule(creation, new TotalScalarRule(dimensions[0], [new(IrExceptionKind.Overflow, negative)],
             FrontendSubsetClassification.Exact), block).Continuation;
         // Widen before multiplying. A rectangular allocation can exceed the
-        // runtime's size limit even when both dimensions fit individually.
+        // runtime's size limit even when all dimensions fit individually.
         var wide = _factory.GetOrCreateIntegerType(64, true);
-        // Decimal takes sixteen bytes. The other admitted elements take at most eight.
-        var bytesPerElement = creation.Type is IArrayTypeSymbol { ElementType.SpecialType: SpecialType.System_Decimal } ? 16 : 8;
         var limit = _factory.Integer(wide, SmallestMaximumArrayLength / bytesPerElement);
         var count = _factory.Cast(wide, dimensions[0]);
         for (var i = 1; i < dimensions.Length; i++)
