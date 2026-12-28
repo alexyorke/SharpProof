@@ -120,6 +120,19 @@ public sealed class RefStructArrayMiscLoweringTests
     }
 
     [Test]
+    public void LastStringArrayAppendChecksTheLocationBeforeTheValue()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "void Target(int n, int zero) { string[] items = n < 0 ? null : new string[n]; items[^1] += (1 / zero).ToString(); }",
+            admitsUnknownCalls: true);
+        var lowering = Lower(subject);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        Assert.That(ExecuteWithHavoc(subject, lowering, [-1, 0], false).Exception!.Kind, Is.EqualTo(IrExceptionKind.NullReference));
+        Assert.That(ExecuteWithHavoc(subject, lowering, [0, 0], false).Exception!.Kind, Is.EqualTo(IrExceptionKind.IndexOutOfRange));
+        Assert.That(ExecuteWithHavoc(subject, lowering, [1, 0], false).Exception!.Kind, Is.EqualTo(IrExceptionKind.DivideByZero));
+    }
+
+    [Test]
     public void ImplicitArrayIndexFromEndThrowsNullAndBoundsFaults()
     {
         using var subject = TypedProgramSubject.Create(

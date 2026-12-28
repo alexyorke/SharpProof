@@ -817,6 +817,17 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             CSharpOperationSemantics.IsModeledElementAccess(compounded) &&
             (compounded.Type?.IsValueType == true || compounded.Type?.SpecialType == SpecialType.System_String))
         { return ElementAccess(compounded, operation, block, depth); }
+        if (depth < 256 && AllowOpaqueCalls && RootBody?.Invoke() != false && InConstructionInitializer?.Invoke() != true &&
+            operation is ICompoundAssignmentOperation { Target: IArrayElementReferenceOperation last } append &&
+            CSharpOperationSemantics.IsStringAppend(append) && last.ArrayReference.Type is IArrayTypeSymbol
+            {
+                IsSZArray: true, ElementType.SpecialType: SpecialType.System_String
+            } && last.Indices.Length == 1 && last.Indices[0] is IUnaryOperation
+            {
+                OperatorKind: UnaryOperatorKind.Hat, OperatorMethod: null,
+                Operand.ConstantValue: { HasValue: true, Value: 1 }
+            } lastIndex && CSharpOperationSemantics.IsBoundFrameworkType(lastIndex.Type, "System.Index", _context.Compilation ?? last.SemanticModel?.Compilation))
+        { return ElementAccess(last, append, block, depth, lastElement: true); }
         // A captured `this` is the modeled receiver; without one, as a value
         // it stays closed.
         if (operation is IFlowCaptureReferenceOperation thisReference && _context.IsThisCapture(thisReference.Id))
@@ -2212,7 +2223,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     }
 
     private TotalBodyValue ElementAccess(IArrayElementReferenceOperation access, IOperation? mutation, IrBlockId block, int depth,
-        bool addressOnly = false)
+        bool addressOnly = false, bool lastElement = false)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         var array = LowerBodyValue(access.ArrayReference, block, depth + 1);
@@ -2227,6 +2238,13 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         var indices = ImmutableArray.CreateBuilder<IrTerm>();
         foreach (var index in access.Indices)
         {
+            // The pinned array's length is immutable. ElementGuard checks the
+            // receiver before evaluating this index and the upper bound.
+            if (lastElement)
+            {
+                indices.Add(_factory.Binary(IrBinaryOperator.Subtract, _factory.Length(array.Value), _factory.Integer(1)));
+                continue;
+            }
             var lowered = LowerBodyValue(index, block, depth + 1);
             if (!lowered.Classification.IsExact)
             { return Approximate(mutation ?? access, lowered.Continuation, lowered.Classification.Abstention); }
