@@ -17,12 +17,19 @@ public sealed class UnmodeledFieldStoreTests
             public static int? Shared;
         }
         public sealed class Box<T> { public T Value; }
+        public struct Vector { public float X; public int Count; }
+        public struct Ray { public Vector Origin; }
+        public sealed class Body { public Vector Position; public Ray Aim; }
 
         """;
 
     [TestCase("Holder h", "h.N = 5; return true;")]
     [TestCase("Holder h, int x", "return (h.P = x).HasValue;")]
     [TestCase("Holder h, System.Guid g", "h.G = g; var x = 1; return x == 1;")]
+    [TestCase("float f", "var v = new Vector(); v.X = f; return true;")]
+    [TestCase("float f", "Vector v; v.X = f; v.Count = 2; var x = 1; return x == 1;")]
+    [TestCase("Ray r", "r.Origin.X = 1f; return true;")]
+    [TestCase("Body b, int n", "var x = n; b.Position.X = 1f; return x == n;")]
     public async Task TheRestOfTheBodyIsStillProven(string parameters, string body)
     {
         System.ArgumentNullException.ThrowIfNull(parameters);
@@ -38,6 +45,11 @@ public sealed class UnmodeledFieldStoreTests
     [TestCase("int x", "Holder.Shared = x; return Holder.Shared.HasValue;")]
     [TestCase("Holder h", "h.G = default(System.Guid); return h.G == default(System.Guid);")]
     [TestCase("Holder h, bool b", "h.N = b ? 1 : 2; return h.N.HasValue;")]
+    [TestCase("Vector v", "var had = v.Count; v.Count = 1; return v.Count == had;")]
+    [TestCase("Vector v", "v.Count = 1; return v.Count == 1;")]
+    [TestCase("Ray r", "var had = r.Origin.Count; r.Origin.Count = 1; return r.Origin.Count == had;")]
+    [TestCase("Body b", "var had = b.Position.Count; b.Position.Count = 1; return b.Position.Count == had;")]
+    [TestCase("Body b", "b.Aim.Origin.Count = 1; return b.Aim.Origin.Count == 1;")]
     public async Task ALaterReadIsUnknown(string parameters, string body)
     {
         System.ArgumentNullException.ThrowIfNull(parameters);
@@ -84,6 +96,9 @@ public sealed class UnmodeledFieldStoreTests
     [TestCase("[EnforcePure]", "Holder h", "h.G = System.Guid.Empty;")]
     [TestCase("[DoesNotThrow]", "Holder h", "h.N = 5;")]
     [TestCase("[DoesNotThrow]", "int x", "new Holder().N = 1 / x;")]
+    [TestCase("[EnforcePure]", "Body b", "b.Position.X = 1f;")]
+    [TestCase("[DoesNotThrow]", "Body b", "b.Position.X = 1f;")]
+    [TestCase("[DoesNotThrow]", "int n", "var v = new Vector(); v.Count = 1 / n;")]
     public async Task ItsEffectsRemain(string attribute, string parameters, string body)
     {
         System.ArgumentNullException.ThrowIfNull(attribute);
@@ -95,6 +110,28 @@ public sealed class UnmodeledFieldStoreTests
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.Errors, Is.Empty);
         Assert.That(response.ClaimResults.Single().Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven));
+    }
+
+    // A store into a local struct changes nothing a caller can see.
+    [Test]
+    public async Task AStoreIntoALocalStructIsPure()
+    {
+        using var project = new ShadowTestProject("using SharpProof.Attributes; " + Types +
+            "public static class Subject { [EnforcePure] public static void Target(Vector v) { v.X = 1f; } }");
+        using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
+        var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+        Assert.That(response.Errors, Is.Empty);
+        var result = response.ClaimResults.Single();
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
+    // The object that holds the struct faults before the right-hand side runs.
+    [Test]
+    public async Task ANullHolderFaultsBeforeTheValue()
+    {
+        var claim = await VerifyAsync("Body b", "var n = 0; try { b.Position.Count = n = 1; } " +
+            "catch (System.NullReferenceException) { return n == 0; } return true;");
+        Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());
     }
 
     private static Task<WorkerClaimResult> VerifyAsync(string parameters, string body)

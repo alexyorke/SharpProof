@@ -18,7 +18,8 @@ internal static class SourceBodyGraphs
     }
 
     // Taking the address of a field on this or on the declaring type does not
-    // read the field. An arbitrary receiver, index or call could run code or
+    // read the field. A struct admits only its static fields. A generic
+    // type's definition names its own field, so it needs no construction. An arbitrary receiver, index or call could run code or
     // fault while computing the address, so it needs a separate lowering.
     internal static bool IsReadOnlyFieldAddress(IMethodSymbol method, SyntaxNode declaration, SemanticModel model,
         CancellationToken cancellationToken)
@@ -29,9 +30,10 @@ internal static class SourceBodyGraphs
         if (method is not
             {
                 ReturnsByRefReadonly: true, MethodKind: MethodKind.Ordinary or MethodKind.PropertyGet,
-                ContainingType: { TypeKind: TypeKind.Class, IsGenericType: false }, Parameters.IsEmpty: true,
-                Arity: 0, IsAbstract: false, IsExtern: false
+                Parameters.IsEmpty: true, Arity: 0, IsAbstract: false, IsExtern: false
             } ||
+            method.ContainingType.TypeKind != TypeKind.Class &&
+                !(method.IsStatic && method.ContainingType.TypeKind == TypeKind.Struct) ||
             method.ReturnType.IsRefLikeType || !CSharpOperationSemantics.IsValueDomain(method.ReturnType) ||
             CSharpOperationSemantics.HasSynchronizedEntry(method))
         { return false; }
