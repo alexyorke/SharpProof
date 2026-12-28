@@ -57,6 +57,12 @@ jobs:
         if: ${{ !cancelled() }}
         with:
           persist-credentials: false
+          # Keep the shared queue short. Only test runners need a full tree.
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /ci.sh
+            /.github/workflows/ci.yml
+            /eng/ci/admit.py
       - name: Check the matrix against local CI
         id: matrix
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
