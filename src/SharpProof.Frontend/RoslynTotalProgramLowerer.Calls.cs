@@ -1724,8 +1724,15 @@ internal sealed partial class RoslynTotalProgramLowerer
             var explicitDisposableArray = method.MethodKind == MethodKind.Constructor && !parameter.IsParams &&
                 parameter.Type is IArrayTypeSymbol { IsSZArray: true, ElementType.SpecialType: SpecialType.System_IDisposable } &&
                 argument is { ArgumentKind: ArgumentKind.Explicit, Value: IArrayCreationOperation };
+            // Result and options constructors can receive boxed scalar elements.
+            // Keep the boxing and store in the existing elementwise lowering.
+            var boxedScalarArray = method.MethodKind == MethodKind.Constructor && !parameter.IsParams &&
+                parameter.Type is IArrayTypeSymbol { IsSZArray: true, ElementType.SpecialType: SpecialType.System_Object } &&
+                argument is { ArgumentKind: ArgumentKind.Explicit, Value: IArrayCreationOperation { Initializer: { } values } } &&
+                !values.ElementValues.IsEmpty && values.ElementValues.All(static value =>
+                    value is IConversionOperation { IsImplicit: true } boxing && CSharpOperationSemantics.IsScalarBoxing(boxing));
             var value = (callee.SourceCallPreconditions.IsEmpty &&
-                (graph == null && !parameter.IsParams || explicitStringArray || explicitObjectArray || explicitDisposableArray)
+                (graph == null && !parameter.IsParams || explicitStringArray || explicitObjectArray || explicitDisposableArray || boxedScalarArray)
                 ? _expressions.TryLowerReferenceArrayArgument(argument, block, depth + 1)
                 : null) ?? _expressions.LowerReceiverValue(argument.Value, block, depth + 1);
             block = value.Continuation;
