@@ -366,8 +366,14 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     {
         element = RepositoryParameterGuard.NotNull(element, nameof(element));
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        var array = PinStoreReceiver(element.ArrayReference, block);
-        return array.Classification.IsExact ? PinStoreReceiver(element.Indices[0], array.Continuation) : array;
+        var location = PinStoreReceiver(element.ArrayReference, block);
+        foreach (var index in element.Indices)
+        {
+            if (!location.Classification.IsExact)
+            { return location; }
+            location = PinStoreReceiver(index, location.Continuation);
+        }
+        return location;
     }
 
     internal TotalBodyValue LowerBodyValue(IOperation operation, IrBlockId block, int depth = 0)
