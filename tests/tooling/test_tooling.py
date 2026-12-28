@@ -2260,6 +2260,54 @@ class ToolingTests(unittest.TestCase):
         self.assertNotEqual(0, res.returncode)
         self.assertIn("does not match its pinned checksum", res.stdout + res.stderr)
 
+    def test_ci_reuses_only_the_complete_successful_coverage_merge(self):
+        self.powershell_fixture()
+        for script in ("Invoke-SharpProofContainer", "Invoke-SharpProofCoverage", "Resolve-SharpProofContainedPath"):
+            self.copy(f"eng/scripts/{script}.ps1")
+        root = self.repo / "artifacts/coverage"
+        output = self.root / "outputs"
+        lanes = json.loads(subprocess.check_output(["bash", "ci.sh", "--list"], cwd=self.repo))
+        artifacts = [{"name": "coverage-lines-" + lane, "expired": False}
+                     for lane in lanes if lane != "self-apply"]
+
+        def handoff(command, result="", attempt="1", success=True):
+            output.write_text("")
+            proc = subprocess.run(
+                [sys.executable, str(REPOSITORY / "eng/ci/coverage.py"), command],
+                cwd=self.repo, input=json.dumps({"artifacts": artifacts}), capture_output=True, text=True,
+                env=dict(self.env, GITHUB_OUTPUT=str(output), MERGED_COVERAGE=result, GITHUB_RUN_ATTEMPT=attempt))
+            self.assertEqual(success, proc.returncode == 0, proc.stdout + proc.stderr)
+            return output.read_text().strip()
+
+        artifacts[0]["expired"] = True
+        self.assertEqual("ready=false", handoff("ready"))
+        artifacts[0]["expired"] = False
+        self.assertEqual("ready=true", handoff("ready"))
+        for i, artifact in enumerate(artifacts):
+            self.write(f"artifacts/coverage/{artifact['name']}/part/lines.tsv", f"src/Demo/File.cs:1\t{int(i == 0)}\n")
+        merge = self.pwsh("Invoke-SharpProofContainer.ps1", "-Command", "coverage-merge", "-MinimumLinePercent", "100")
+        self.assertEqual(0, merge.returncode, merge.stdout + merge.stderr)
+        expected = (root / "summary.md").read_bytes()
+        result = handoff("record").removeprefix("coverage=")
+        (root / "summary.md").unlink()
+        (root / "uncovered-lines.txt").unlink()
+        self.assertEqual("", handoff("verify"))
+        self.assertEqual("", handoff("verify", result, attempt="2"))
+        self.assertFalse((root / "summary.md").exists())
+        self.assertEqual("reused=true", handoff("verify", result))
+        self.assertEqual(expected, (root / "summary.md").read_bytes())
+        self.assertEqual(b"", (root / "uncovered-lines.txt").read_bytes())
+
+        shard = root / artifacts[0]["name"] / "part/lines.tsv"
+        shard.write_text("src/Demo/File.cs:1\t0\n")
+        self.assertEqual("", handoff("verify", result))
+        (root / "uncovered-lines.txt").write_text("src/Demo/File.cs:1\n")
+        handoff("record", success=False)
+        shard.write_text("")
+        handoff("verify", result, success=False)
+        shard.unlink()
+        handoff("verify", result, success=False)
+
     def test_coverage_merge_succeeds_in_fresh_pwsh_strict_mode(self):
         self.powershell_fixture()
         self.copy("eng/scripts/Invoke-SharpProofContainer.ps1")
