@@ -167,7 +167,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
     // Every read of a field of such a struct is unknown, so the store only
     // has to make what holds the struct unknown: a variable of this frame, or
     // a field of an object. An array element, a by-reference parameter, a
-    // static field and a struct's own `this` are not admitted.
+    // static field, a struct's own `this` and a tuple element are not admitted.
     private TotalBodyValue? UnmodeledStructFieldStore(IOperation operation, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
@@ -204,10 +204,15 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var right = LowerBodyValue(assignment.Value, block, depth + 1);
         if (!right.Classification.IsExact)
         { return right; }
-        var changed = local ? storage : _context.Temporary(_context.Type(held!.Type));
+        // Only a temporary may be forgotten: a parameter's storage is then
+        // assigned from it.
+        var changed = _context.Temporary(local ? _factory.GetVariableInfo(storage).Type : _context.Type(held!.Type));
         _builder!.Havoc(right.Continuation, _context.Site(operation), IrHavocKind.Variables, IrHavocOrigin.Approximation, changed);
         if (local)
-        { _builder.Write(right.Continuation, _context.Site(operation), IrWriteRegion.Local); }
+        {
+            var assigned = _builder.Assign(right.Continuation, _context.Site(operation), storage, _factory.Variable(changed));
+            _builder.Write(right.Continuation, assigned.Operation, IrWriteRegion.Local);
+        }
         else
         {
             var region = held!.Instance is IParameterReferenceOperation ? IrWriteRegion.Parameter : IrWriteRegion.Field;
@@ -222,7 +227,11 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return reference is
         {
             Instance: not null,
-            Field: { IsStatic: false, IsReadOnly: false, IsVolatile: false, IsFixedSizeBuffer: false, RefKind: RefKind.None }
+            Field:
+            {
+                IsStatic: false, IsReadOnly: false, IsVolatile: false, IsFixedSizeBuffer: false, RefKind: RefKind.None,
+                ContainingType.IsTupleType: false
+            }
         } && CSharpOperationSemantics.IsUnmodeledStruct(reference.Field.ContainingType);
     }
 
