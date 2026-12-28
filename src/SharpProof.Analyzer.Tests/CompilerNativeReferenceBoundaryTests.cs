@@ -15,8 +15,11 @@ public sealed class CompilerNativeReferenceBoundaryTests
     public async Task ActualNativeDependencyCannotBackAnEmittedManagedReference()
     {
         var packageRoot = Environment.GetEnvironmentVariable("NUGET_PACKAGES");
-        Assert.That(packageRoot, Is.Not.Null.And.Not.Empty);
-        var nativePath = Path.Combine(packageRoot!, "microsoft.z3", "4.12.2",
+        if (string.IsNullOrWhiteSpace(packageRoot))
+        {
+            packageRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".nuget", "packages");
+        }
+        var nativePath = Path.Combine(packageRoot, "microsoft.z3", "4.12.2",
             "runtimes", "win-x64", "native", "libz3.dll");
         Assert.That(File.Exists(nativePath), Is.True, "The pinned package's actual native PE asset must exist.");
         var limits = CompilerCompilationCapture.ReferenceCaptureLimits.Default;
