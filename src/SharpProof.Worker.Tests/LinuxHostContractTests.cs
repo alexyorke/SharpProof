@@ -11,7 +11,6 @@ namespace SharpProof.Worker.Test;
 
 [TestFixture]
 [Platform("Linux")]
-[NonParallelizable]
 public sealed class LinuxHostContractTests
 {
     [TestCase(Architecture.X64, "linux-x64", "linux-x64")]

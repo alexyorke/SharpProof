@@ -13,7 +13,6 @@ using NUnit.Framework;
 namespace SharpProof.Frontend.Test;
 
 [TestFixture]
-[NonParallelizable]
 public sealed class ExplicitLayoutFieldAdmissionTests
 {
     private static readonly ImmutableArray<byte> Int32FieldSignature = [0x06, 0x08];

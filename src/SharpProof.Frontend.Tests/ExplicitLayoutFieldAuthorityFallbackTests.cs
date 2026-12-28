@@ -13,7 +13,6 @@ using NUnit.Framework;
 namespace SharpProof.Frontend.Test;
 
 [TestFixture]
-[NonParallelizable]
 public sealed class ExplicitLayoutFieldAuthorityFallbackTests
 {
     private const string OrdinarySource = """

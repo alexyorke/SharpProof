@@ -19,7 +19,6 @@ namespace SharpProof.Worker.Test.LongFuzz;
 [Explicit("Long-running fuzz campaign; select with TestCategory=LongFuzz.")]
 [Category(LongFuzzSession.Category)]
 [Order(2)]
-[NonParallelizable]
 public sealed class TypedWidthLongFuzzTests
 {
     private const string Harness = "typed-width";

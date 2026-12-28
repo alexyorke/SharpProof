@@ -17,7 +17,6 @@ namespace SharpProof.Worker.Test.LongFuzz;
 [TestFixture]
 [Explicit("Precondition/postcondition soundness pilot; run with TestCategory=PreconditionPilot.")]
 [Category("PreconditionPilot")]
-[NonParallelizable]
 public sealed class PreconditionPostconditionPilotTests
 {
     private static readonly int[] s_values = [-4, -3, -2, -1, 0, 1, 2, 3, 4];

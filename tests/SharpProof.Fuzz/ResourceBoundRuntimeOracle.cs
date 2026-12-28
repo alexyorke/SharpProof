@@ -41,7 +41,7 @@ internal sealed record ResourceBoundFuzzSummary(int SchemaVersion, int Cases, in
     public ResourceBoundFuzzCoverage Coverage { get; init; } = Coverage ?? throw new System.ArgumentNullException(nameof(Coverage));
     public ImmutableArray<FuzzFailure> Failures { get; init; } = Failures.IsDefault ? throw new System.ArgumentException("Array must be initialized.", nameof(Failures)) : Failures;
     public bool Passed => SchemaVersion == CurrentSchema && Cases > 0 && Coverage.Cases == Cases && Coverage.HasValidCounts &&
-        MaximumParallelism is >= 1 and <= FuzzOptions.MaximumAllowedParallelism && CoverageSatisfied &&
+        MaximumParallelism == 1 && CoverageSatisfied &&
         Coverage.ViolatingCases == 0 && Failures.IsEmpty;
 }
 
@@ -118,24 +118,20 @@ internal static class ResourceBoundRuntimeOracle
         }
         """;
 
-    internal static async Task<ResourceBoundFuzzSummary> RunAsync(int cases, int seed, int maximumParallelism, CancellationToken cancellationToken)
+    internal static ResourceBoundFuzzSummary Run(int cases, int seed, CancellationToken cancellationToken)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(cases, 1);
-        var batches = await FuzzRunner.RunIndexedAsync<ResourceBoundBatch>((cases + BatchSize - 1) / BatchSize, maximumParallelism,
-            (index, token) =>
-            {
-                RepositoryParameterGuard.RequireInitialized(index < 0, nameof(index), "Value must be initialized.");
-                var offset = index * BatchSize;
-                var generated = Enumerable.Range(offset, Math.Min(BatchSize, cases - offset))
-                    .Select(ordinal => ResourceBoundProgramGenerator.Generate(seed, ordinal)).ToImmutableArray();
-                return ValueTask.FromResult(Check(generated, seed, static claim => claim, token));
-            }, cancellationToken).ConfigureAwait(false);
         var total = new ResourceBoundBatch();
-        foreach (var batch in batches)
-        { total.Add(batch); }
+        for (var offset = 0; offset < cases; offset += BatchSize)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var generated = Enumerable.Range(offset, Math.Min(BatchSize, cases - offset))
+                .Select(ordinal => ResourceBoundProgramGenerator.Generate(seed, ordinal)).ToImmutableArray();
+            total.Add(Check(generated, seed, static claim => claim, cancellationToken));
+        }
         var coverage = new ResourceBoundFuzzCoverage(cases, total.Proven, cases - total.Proven, total.Violating, total.Tight, total.NativeBounds,
             total.Executions, total.Exceptional, total.Skipped, total.ShapeMask, total.ProvenShapeMask);
-        return new(ResourceBoundFuzzSummary.CurrentSchema, cases, seed, maximumParallelism, coverage,
+        return new(ResourceBoundFuzzSummary.CurrentSchema, cases, seed, 1, coverage,
             cases < FuzzOptions.DefaultCases || coverage.HasExpandedCategories, total.Failures.ToImmutable());
     }
 

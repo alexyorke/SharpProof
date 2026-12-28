@@ -34,7 +34,6 @@ public sealed class LocalizationTests
     }
 
     [Test]
-    [NonParallelizable]
     public void AnalyzerDiagnosticCatalogLocalizesUnderNonEnglishUiCulture()
     {
         var previous = CultureInfo.CurrentUICulture;

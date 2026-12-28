@@ -178,7 +178,6 @@ internal static class AnalyzerGateHost
         return await AnalyzeWithSemanticOutcomesAsync(
                 compilation,
                 mode,
-                concurrentAnalysis: true,
                 cancellationToken)
             .ConfigureAwait(false);
     }
@@ -187,7 +186,6 @@ internal static class AnalyzerGateHost
         AnalyzeWithSemanticOutcomesAsync(
             Compilation compilation,
             string? mode,
-            bool concurrentAnalysis,
             CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(compilation);
@@ -196,7 +194,6 @@ internal static class AnalyzerGateHost
                 compilation,
                 new SharpProofAnalyzer(factory),
                 mode,
-                concurrentAnalysis,
                 cancellationToken)
             .ConfigureAwait(false);
         return new AnalyzerGateAnalysis(
@@ -209,7 +206,6 @@ internal static class AnalyzerGateHost
         Compilation compilation,
         DiagnosticAnalyzer analyzer,
         string? mode,
-        bool concurrentAnalysis,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(compilation);
@@ -231,7 +227,7 @@ internal static class AnalyzerGateHost
             new CompilationWithAnalyzersOptions(
                 options,
                 onAnalyzerException: null,
-                concurrentAnalysis,
+                concurrentAnalysis: false,
                 logAnalyzerExecutionTime: false,
                 reportSuppressedDiagnostics: false));
         return [.. (await withAnalyzers

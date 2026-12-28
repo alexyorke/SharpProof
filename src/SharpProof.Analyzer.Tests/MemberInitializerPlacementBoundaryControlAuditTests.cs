@@ -10,7 +10,6 @@ using SharpProof.Analyzer;
 namespace SharpProof.Analyzer.Test;
 
 [TestFixture]
-[NonParallelizable]
 public sealed class MemberInitializerPlacementBoundaryControlAuditTests
 {
     private const string GeneratedPropertySource = "using System.CodeDom.Compiler;\nusing SharpProof.Attributes;\npublic sealed class Subject {\n    [GeneratedCode(\"audit\", \"1\")]\n    public int Value { get; } = Contract.Result<int>();\n}";

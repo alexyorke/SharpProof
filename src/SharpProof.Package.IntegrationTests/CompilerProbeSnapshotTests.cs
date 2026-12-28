@@ -10,7 +10,6 @@ using SharpProof.Testing;
 namespace SharpProof.Package.Test;
 
 [TestFixture]
-[Parallelizable(ParallelScope.All)]
 public sealed class CompilerProbeSnapshotTests
 {
     [Test]

@@ -14,7 +14,6 @@ namespace SharpProof.Worker.Test;
 // Compositional LongFuzz seed 1077: a nonconstant array initializer precedes
 // a finally write on both the normal return and the index-throwing path.
 [TestFixture]
-[NonParallelizable]
 internal sealed class ArrayInitializerFinallyPurityTests
 {
     private const string DynamicArray = "new[] { y, -2, 3, 5 }[y & 7]";

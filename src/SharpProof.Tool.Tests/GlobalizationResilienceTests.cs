@@ -9,7 +9,6 @@ using SharpProof.Tool;
 namespace SharpProof.Tool.Test;
 
 [TestFixture]
-[NonParallelizable]
 public sealed class GlobalizationResilienceTests
 {
     private static readonly ImmutableArray<string> TestedCultures =

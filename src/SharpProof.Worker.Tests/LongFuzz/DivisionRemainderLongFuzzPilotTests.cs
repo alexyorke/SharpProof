@@ -17,7 +17,6 @@ namespace SharpProof.Worker.Test.LongFuzz;
 [TestFixture]
 [Explicit("Div/rem edge pilot; select with TestCategory=LongFuzzDivRemPilot.")]
 [Category("LongFuzzDivRemPilot")]
-[NonParallelizable]
 public sealed class DivisionRemainderLongFuzzPilotTests
 {
     private const string Baseline = "ee8a035936d06a5ff628046b9bc2dd255c7135af";

@@ -118,21 +118,6 @@ public sealed class WholeSourceOracleUniverseTests
         Assert.That(rows.Single(static row => row.MethodId == "B03").RuntimeOracle, Is.EqualTo("Confirmed"));
     }
 
-    [TestCase("1", 4, 1)]
-    [TestCase("2", 4, 2)]
-    [TestCase("8", 4, 4)]
-    [TestCase("", 4, 4)]
-    [TestCase("0", 2, 2)]
-    [TestCase("invalid", 3, 3)]
-    [TestCase("", 16, 4)]
-    public void ProcessSolverParallelismRespectsContainerSlotBudget(string configured, int processors, int expected)
-    {
-        ArgumentNullException.ThrowIfNull(configured);
-        Assert.That(
-            CorpusExecutionDefaults.ResolveProcessSolverParallelism(configured, processors),
-            Is.EqualTo(expected));
-    }
-
     [Test]
     public void ManifestByteLimitExceptionPredicateRecognizesOnlySizeLimitErrors()
     {
@@ -149,6 +134,7 @@ public sealed class WholeSourceOracleUniverseTests
         var budgets = CorpusExecutionDefaults.ResolveDefaultWorkerBudgets();
         using (Assert.EnterMultipleScope())
         {
+            Assert.That(budgets.MaxParallelism, Is.EqualTo(1));
             Assert.That(budgets.MethodWallTimeMilliseconds, Is.EqualTo(CorpusExecutionDefaults.DefaultMethodWallTimeMilliseconds));
             Assert.That(budgets.QueryRlimit, Is.EqualTo(WorkerBudgets.DefaultQueryRlimit));
             Assert.That(budgets.MethodRlimit, Is.EqualTo(WorkerBudgets.DefaultMethodRlimit));

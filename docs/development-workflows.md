@@ -13,7 +13,9 @@ To run one fixture, use the standard test filter.
 dotnet test src/SharpProof.Frontend.Tests --filter FullyQualifiedName~ContractApiPolicyBoundaryTests
 ```
 
-For the whole solution, use `dotnet test SharpProof.slnx`. Some suites need additional inputs.
+For the whole solution, use `dotnet test SharpProof.slnx`. NUnit runs tests sequentially within each project. To run one project at a time as well, use `dotnet test SharpProof.slnx -m:1`.
+
+Some suites need additional inputs.
 
 - Install the .NET 8 runtime for test projects targeting `net8.0`.
 - The solver and worker suites require a compatible native Z3 library and host configuration. The API inventory tests use the .NET 9.0.18 reference pack.

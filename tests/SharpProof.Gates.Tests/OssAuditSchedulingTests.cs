@@ -13,14 +13,9 @@ using SharpProof.Worker;
 
 namespace SharpProof.Gates.Test;
 
-// The audit schedules every project of every repository as its own unit of work, longest first, and
-// joins the parts in the order of the repositories and of each one's dumps. What a run reports must
-// not depend on how many workers it had or on which project finished first.
 [TestFixture]
-[NonParallelizable]
 public sealed class OssAuditSchedulingTests
 {
-    private const string ParallelismVariable = "SHARPPROOF_OSS_AUDIT_PARALLELISM";
 
     private const string InputRootVariable = "SHARPPROOF_OSS_AUDIT_INPUT_ROOT";
 
@@ -47,7 +42,7 @@ public sealed class OssAuditSchedulingTests
     ];
 
     [Test]
-    public async Task TheReportDoesNotDependOnTheNumberOfWorkers()
+    public async Task RepeatedRunsPreserveProjectOrderAndResults()
     {
         using var directory = new TempDirectory("oss-audit-scheduling-");
         var root = Path.Combine(directory.FullName, "root");
@@ -56,22 +51,22 @@ public sealed class OssAuditSchedulingTests
         WriteExtraction(inputs, "alpha", ("One", "net10.0"), ("One", "net8.0"), ("Two", "net10.0"), ("Skipped.Tests", "net10.0"), ("Three", "net10.0"));
         WriteExtraction(inputs, "beta", ("Core", "net10.0"), ("Core", "net9.0"), ("Plugin", "net10.0"));
 
-        var serial = await RunAsync(root, inputs, workers: 1);
-        var parallel = await RunAsync(root, inputs, workers: 8);
+        var first = await RunAsync(root, inputs);
+        var second = await RunAsync(root, inputs);
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(serial.Exit, Is.Zero, serial.Log);
-            Assert.That(parallel.Exit, Is.Zero, parallel.Log);
-            Assert.That(parallel.Methods, Is.EqualTo(serial.Methods), "methods.jsonl");
-            Assert.That(parallel.Others, Is.EqualTo(serial.Others), "non-methods.jsonl");
-            Assert.That(parallel.Summary, Is.EqualTo(serial.Summary), "summary.json");
+            Assert.That(first.Exit, Is.Zero, first.Log);
+            Assert.That(second.Exit, Is.Zero, second.Log);
+            Assert.That(second.Methods, Is.EqualTo(first.Methods), "methods.jsonl");
+            Assert.That(second.Others, Is.EqualTo(first.Others), "non-methods.jsonl");
+            Assert.That(second.Summary, Is.EqualTo(first.Summary), "summary.json");
         }
 
         // Every project is in the report, repositories in order and each one's projects in the order of their dumps.
-        var projects = serial.Methods.Select(static line => (string)JsonNode.Parse(line)!["Project"]!).Distinct().ToArray();
+        var projects = first.Methods.Select(static line => (string)JsonNode.Parse(line)!["Project"]!).Distinct().ToArray();
         Assert.That(projects, Is.EqualTo(ProjectsInOrder));
-        Assert.That(JsonNode.Parse(serial.Summary)!["Repositories"]!.AsArray().Select(static repository => (int)repository!["SkippedNonProduct"]!).ToArray(),
+        Assert.That(JsonNode.Parse(first.Summary)!["Repositories"]!.AsArray().Select(static repository => (int)repository!["SkippedNonProduct"]!).ToArray(),
             Is.EqualTo(SkippedPerRepository));
     }
 
@@ -84,7 +79,7 @@ public sealed class OssAuditSchedulingTests
         WriteManifest(root, "alpha", "beta");
         WriteExtraction(inputs, "alpha", ("One", "net10.0"), ("One", "net8.0"), ("Two", "net10.0"), ("Skipped.Tests", "net10.0"), ("Three", "net10.0"));
         WriteExtraction(inputs, "beta", ("Core", "net10.0"), ("Core", "net9.0"), ("Plugin", "net10.0"));
-        var full = await RunAsync(root, inputs, workers: 4);
+        var full = await RunAsync(root, inputs);
         var report = Path.Combine(root, "artifacts", "oss-audit-report");
         var baseline = Path.Combine(directory.FullName, "oss-audit-baseline");
         _ = Directory.CreateDirectory(baseline);
@@ -93,7 +88,7 @@ public sealed class OssAuditSchedulingTests
             File.Copy(Path.Combine(report, file), Path.Combine(baseline, file));
         }
 
-        var quick = await RunAsync(root, inputs, workers: 4, oneFramework: true);
+        var quick = await RunAsync(root, inputs, oneFramework: true);
 
         var projects = quick.Methods.Select(static line => (string)JsonNode.Parse(line)!["Project"]!).Distinct().ToArray();
         using (Assert.EnterMultipleScope())
@@ -132,7 +127,7 @@ public sealed class OssAuditSchedulingTests
         await File.WriteAllTextAsync(Path.Combine(inputs, "alpha", "projects", "01-Two-net10.0.txt"), "no key and no list\n",
             TestContext.CurrentContext.CancellationToken);
 
-        Func<Task> run = async () => _ = await RunAsync(root, inputs, workers: 4);
+        Func<Task> run = async () => _ = await RunAsync(root, inputs);
         _ = Assert.ThrowsAsync<InvalidDataException>(run);
     }
 
@@ -155,7 +150,7 @@ public sealed class OssAuditSchedulingTests
             $"PROJECT=/work/src/alpha/Gsharp/Gsharp.csproj\nTFM=net10.0\nASSEMBLY=Gsharp\nCOMPILE={gsharpInput}\n", token);
         await File.AppendAllTextAsync(Path.Combine(projects, "01-Mixed-net10.0.txt"), $"COMPILE={mixedInput}\n", token);
 
-        var run = await RunAsync(root, inputs, workers: 4);
+        var run = await RunAsync(root, inputs);
         var report = JsonNode.Parse(run.Summary)!;
         var auditedProjects = run.Methods.Select(static line => (string)JsonNode.Parse(line)!["Project"]!).Distinct().ToArray();
         using (Assert.EnterMultipleScope())
@@ -168,15 +163,13 @@ public sealed class OssAuditSchedulingTests
         }
     }
 
-    private static async Task<AuditRun> RunAsync(string root, string inputs, int workers, bool oneFramework = false)
+    private static async Task<AuditRun> RunAsync(string root, string inputs, bool oneFramework = false)
     {
         var previousFramework = Environment.GetEnvironmentVariable(OneFrameworkVariable);
-        var previousWorkers = Environment.GetEnvironmentVariable(ParallelismVariable);
         var previousInputs = Environment.GetEnvironmentVariable(InputRootVariable);
         using var output = new StringWriter();
         try
         {
-            Environment.SetEnvironmentVariable(ParallelismVariable, workers.ToString(CultureInfo.InvariantCulture));
             Environment.SetEnvironmentVariable(InputRootVariable, inputs);
             Environment.SetEnvironmentVariable(OneFrameworkVariable, oneFramework ? "1" : null);
             // Projects finish on several threads and each logs a line. The gate passes
@@ -190,7 +183,6 @@ public sealed class OssAuditSchedulingTests
         }
         finally
         {
-            Environment.SetEnvironmentVariable(ParallelismVariable, previousWorkers);
             Environment.SetEnvironmentVariable(InputRootVariable, previousInputs);
             Environment.SetEnvironmentVariable(OneFrameworkVariable, previousFramework);
         }

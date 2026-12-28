@@ -31,7 +31,7 @@ public sealed class OrdinaryObservationComparisonWorkflowTests
 
     [TestCase(false)]
     [TestCase(true)]
-    public async Task ActualVersionObservationsKeepTheConcurrentComparisonAndOrder(bool changeVersions)
+    public async Task ActualVersionObservationsKeepTheFreshComparisonAndOrder(bool changeVersions)
     {
         var expectedAlpha = await ObserveVersionAsync("AlphaTarget", allocate: false);
         var expectedZulu = await ObserveVersionAsync("ZuluTarget", allocate: false);
@@ -40,12 +40,12 @@ public sealed class OrdinaryObservationComparisonWorkflowTests
         var expected = ImmutableArray.Create(expectedZulu, expectedAlpha).ToImmutableDictionary(
             static observation => observation.CaseId, StringComparer.Ordinal);
 
-        var failures = CorpusObservationComparison.CompareConcurrent(expected, [actualZulu, actualAlpha]);
+        var failures = CorpusObservationComparison.CompareFresh(expected, [actualZulu, actualAlpha]);
 
         Assert.That(failures, Is.EqualTo(changeVersions
             ? ImmutableArray.Create(
-                $"Concurrent replay changed {expectedAlpha.CaseId}.",
-                $"Concurrent replay changed {expectedZulu.CaseId}.")
+                $"Fresh replay changed {expectedAlpha.CaseId}.",
+                $"Fresh replay changed {expectedZulu.CaseId}.")
             : ImmutableArray<string>.Empty));
     }
 

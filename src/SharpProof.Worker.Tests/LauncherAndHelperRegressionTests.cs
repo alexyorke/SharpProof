@@ -13,7 +13,6 @@ namespace SharpProof.Worker.Test;
 public sealed class LauncherAndHelperRegressionTests
 {
     [Test]
-    [NonParallelizable]
     public async Task ConsoleScopeDisposalDoesNotWaitForRegisteredCancellationCallbacks()
     {
         using var scope = new ConsoleCancellationScope(handleTermination: true, TestContext.CurrentContext.CancellationToken);
@@ -82,7 +81,6 @@ public sealed class LauncherAndHelperRegressionTests
     }
 
     [Test]
-    [NonParallelizable]
     public void CapturedConsoleHandlerIsHarmlessAfterScopeDisposal()
     {
         using var scope = new ConsoleCancellationScope(handleTermination: true, TestContext.CurrentContext.CancellationToken);

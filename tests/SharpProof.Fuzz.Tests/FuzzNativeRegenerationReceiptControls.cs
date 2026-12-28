@@ -14,7 +14,7 @@ public sealed class FuzzNativeRegenerationReceiptControls
     [Test]
     public async Task ExistingDeterministicCampaignAndSourceRowsRecordActualRegenerationEvidence()
     {
-        var summary = await FuzzRunner.RunAsync(new FuzzOptions(24, 12345, 4), cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var summary = await FuzzRunner.RunAsync(new FuzzOptions(24, 12345), cancellationToken: TestContext.CurrentContext.CancellationToken);
         Assert.That(summary.Passed, Is.True, string.Join(Environment.NewLine, summary.Failures));
         const string healthyFinite = "public static bool Target(long value) => value >= 0;";
         const string opaqueFinite = "public static bool Target(long value) => IsPositive(value + 1); " +

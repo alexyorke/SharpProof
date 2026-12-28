@@ -5,7 +5,6 @@ namespace SharpProof.Worker.Test.LongFuzz;
 // Each body is refuted correctly, but the runtime oracle used to report no
 // violation, so the campaign recorded it as RefutedNotObserved.
 [TestFixture]
-[NonParallelizable]
 public sealed class LongFuzzObservationRegressionTests
 {
     // Seen as: a framework exception's default message takes the resource lock,

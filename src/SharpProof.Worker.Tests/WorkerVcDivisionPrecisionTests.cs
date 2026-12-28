@@ -9,7 +9,6 @@ using SharpProof.Worker.Protocol;
 namespace SharpProof.Worker.Test;
 
 [TestFixture]
-[NonParallelizable]
 public sealed class WorkerVcDivisionPrecisionTests
 {
     private static readonly JsonSerializerOptions EvidenceOptions = new() { WriteIndented = true };

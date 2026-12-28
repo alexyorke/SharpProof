@@ -6,7 +6,6 @@ using NUnit.Framework;
 namespace SharpProof.Analyzer.Test;
 
 [TestFixture]
-[NonParallelizable]
 public sealed class RuntimeRequiresOracleTests
 {
     [Test]

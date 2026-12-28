@@ -13,7 +13,6 @@ internal sealed partial class NativeSpecifiedCallTests
 
     [TestCase(false)]
     [TestCase(true)]
-    [NonParallelizable]
     public void IntegralToInt64OverflowCanInvokeUserCultureCode(bool throwFromCulture)
     {
         var saved = System.Globalization.CultureInfo.CurrentUICulture;

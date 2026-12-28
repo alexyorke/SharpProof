@@ -257,7 +257,6 @@ public sealed class OpenSourceCorpusImporterTests
     }
 
     [Test]
-    [NonParallelizable]
     [Platform("Linux")]
     public async Task PrepareRejectsCommitMissingFromApprovedOrigin()
     {

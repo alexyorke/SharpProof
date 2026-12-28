@@ -266,7 +266,6 @@ public sealed class ExporterRegressionTests
     }
 
     [Test]
-    [NonParallelizable]
     public void RecordedNugetReferencesCanMapIntoTheCurrentPackageCache()
     {
         var root = Path.Combine(Path.GetTempPath(), "sharpproof-export-nuget-" + Guid.NewGuid().ToString("N"));

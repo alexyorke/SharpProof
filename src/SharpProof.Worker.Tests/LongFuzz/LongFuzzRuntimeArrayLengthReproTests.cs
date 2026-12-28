@@ -9,7 +9,6 @@ using NUnit.Framework;
 namespace SharpProof.Worker.Test.LongFuzz;
 
 [TestFixture]
-[NonParallelizable]
 public sealed class LongFuzzRuntimeArrayLengthReproTests
 {
     private const string OriginalHit = """

@@ -6,7 +6,6 @@ using SharpProof.Gates.Corpus;
 namespace SharpProof.Gates.Test;
 
 [TestFixture]
-[NonParallelizable]
 public sealed class CompiledGateEntryPointInputTests
 {
     [TestCase("unknown")]

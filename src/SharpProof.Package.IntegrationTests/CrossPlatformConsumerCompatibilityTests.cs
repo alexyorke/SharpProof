@@ -6,7 +6,6 @@ using NUnit.Framework;
 namespace SharpProof.Package.Test;
 
 [TestFixture]
-[Parallelizable(ParallelScope.Children)]
 public sealed class CrossPlatformConsumerCompatibilityTests
 {
     private static readonly TempDirectory s_packageCache = TempDirectory.CreateOwned(

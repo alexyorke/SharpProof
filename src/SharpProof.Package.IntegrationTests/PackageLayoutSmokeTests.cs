@@ -18,7 +18,6 @@ using SharpProof.Worker;
 namespace SharpProof.Package.Test;
 
 [TestFixture]
-[Parallelizable(ParallelScope.Children)]
 public sealed partial class PackageLayoutSmokeTests
 {
     private static readonly string s_sharedCompilationServerId =

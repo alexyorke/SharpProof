@@ -8,7 +8,6 @@ using SharpProof.Worker.Protocol;
 namespace SharpProof.DeveloperExperience.Tests;
 
 [TestFixture]
-[NonParallelizable]
 internal sealed class CommandPresentationFormattingTests
 {
     [TestCase(null, CommandOutputFormat.Text)]

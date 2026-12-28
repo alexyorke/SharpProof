@@ -12,7 +12,6 @@ using SharpProof.Analyzer;
 namespace SharpProof.Analyzer.Test;
 
 [TestFixture]
-[NonParallelizable]
 public sealed class EventInitializerIntrinsicOwnershipAuditTests
 {
     private const string SourcePath = "event-initializer-ownership.cs";

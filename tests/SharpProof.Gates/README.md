@@ -24,7 +24,7 @@ The open-source floor counts original declarations only, not transformations. Ea
 
 Portable analyzer diagnostics are canonicalized by ID, effective severity, source location, and invariant-culture message. Native corpus verification builds the closed compiler artifact and runs the same worker claim pipeline used by builds, in process with the required native resolver.
 
-The gate keeps semantic outcomes separate from diagnostic output. Silence is not proof. It also checks synthetic replay and concurrent variant observations. See [CorpusGate.cs](Corpus/CorpusGate.cs), [OpenSourceCorpusRunner.cs](Corpus/OpenSourceCorpusRunner.cs), and [NativeCorpusVerifier.cs](Corpus/NativeCorpusVerifier.cs).
+The gate keeps semantic outcomes separate from diagnostic output. Silence is not proof. It also checks synthetic replay and fresh variant observations. See [CorpusGate.cs](Corpus/CorpusGate.cs), [OpenSourceCorpusRunner.cs](Corpus/OpenSourceCorpusRunner.cs), and [NativeCorpusVerifier.cs](Corpus/NativeCorpusVerifier.cs).
 
 ## Developer effect-oracle modes
 

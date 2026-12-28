@@ -19,7 +19,6 @@ using SharpProof.Worker.Protocol;
 namespace SharpProof.Worker.Test;
 
 [TestFixture]
-[NonParallelizable]
 public sealed class GenericTestedTypePatternControlAuditTests
 {
     private const int WarmupCount = 10_000;

@@ -6,7 +6,6 @@ namespace SharpProof.Gates.Test;
 // Contracts on real code: every reviewed companion contract in
 // oss-contracts.json gets exactly its expected verdict.
 [TestFixture]
-[NonParallelizable]
 internal sealed class OssContractGateTests
 {
     [Test]

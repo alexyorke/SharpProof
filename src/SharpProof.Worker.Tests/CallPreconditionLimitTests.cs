@@ -13,7 +13,6 @@ namespace SharpProof.Worker.Test;
 // time does not fail require-proven. Either way the call counts as unchecked.
 // Not parallel: the timing test measures wall-clock budgets.
 [TestFixture]
-[NonParallelizable]
 public sealed class CallPreconditionLimitTests
 {
     // Each group has one declared claim and two callers selected only for

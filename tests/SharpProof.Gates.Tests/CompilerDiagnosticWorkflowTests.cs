@@ -92,7 +92,7 @@ public sealed class CompilerDiagnosticWorkflowTests
         var compilation = AnalyzerGateHost.CreateCompilation(
             "public static class C { public static int Value() => 1; }");
         var diagnostics = await AnalyzerGateHost.AnalyzeAsync(
-            compilation, new SharpProofAnalyzer(), mode: null, concurrentAnalysis: false, cancellationToken: TestContext.CurrentContext.CancellationToken);
+            compilation, new SharpProofAnalyzer(), mode: null, cancellationToken: TestContext.CurrentContext.CancellationToken);
         Assert.That(diagnostics, Is.Empty);
     }
 }

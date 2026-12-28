@@ -12,7 +12,6 @@ namespace SharpProof.Worker.Test;
 // A postcondition on an override that nothing can override again describes
 // that body alone and is verified; on an overridable member it stays Unknown.
 [TestFixture]
-[NonParallelizable]
 internal sealed class SealedOverridePostconditionTests
 {
     private const string Base = "public abstract class B { public abstract int F(int x); } ";

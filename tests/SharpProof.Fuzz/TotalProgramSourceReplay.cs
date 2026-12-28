@@ -30,7 +30,6 @@ internal sealed record TotalProgramSourceResult(int Cases, int Agreements, int N
 internal sealed class TotalProgramSourceReplay
 {
     private readonly int seed;
-    private readonly int maximumParallelism;
     private readonly ImmutableArray<FuzzFailure>.Builder failures = ImmutableArray.CreateBuilder<FuzzFailure>();
     private int totalCases;
     private int agreements;
@@ -38,12 +37,10 @@ internal sealed class TotalProgramSourceReplay
     private int nativeRefutations;
     private int exceptionalExits;
 
-    internal TotalProgramSourceReplay(int seed, int maximumParallelism = FuzzOptions.DefaultMaximumParallelism)
+    internal TotalProgramSourceReplay(int seed)
     {
-        ArgumentOutOfRangeException.ThrowIfLessThan(maximumParallelism, 1);
         ContainerNativeLibrary.InstallZ3ResolverRequired(typeof(Microsoft.Z3.Context).Assembly);
         this.seed = seed;
-        this.maximumParallelism = maximumParallelism;
     }
 
     private sealed record PreparedCase(
@@ -173,7 +170,7 @@ internal sealed class TotalProgramSourceReplay
             }
 
             var prepared = preparedBuilder.MoveToImmutable();
-            var verified = await FuzzRunner.RunIndexedAsync(prepared.Length, maximumParallelism, async (index, token) =>
+            var verified = await FuzzRunner.RunIndexedAsync(prepared.Length, async (index, token) =>
             {
                 var item = prepared[index];
                 if (item.EarlyFailure != null)

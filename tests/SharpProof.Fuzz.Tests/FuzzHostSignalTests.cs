@@ -8,7 +8,6 @@ using NUnit.Framework;
 namespace SharpProof.Fuzz.Test;
 
 [TestFixture]
-[NonParallelizable]
 [Platform("Linux")]
 public sealed class FuzzHostSignalTests : IDisposable
 {
@@ -187,7 +186,7 @@ public sealed class FuzzHostSignalTests : IDisposable
         Console.CancelKeyPress += handler;
         try
         {
-            var options = new FuzzOptions(int.Parse(args[0], CultureInfo.InvariantCulture), 12345, 1);
+            var options = new FuzzOptions(int.Parse(args[0], CultureInfo.InvariantCulture), 12345);
             Task<FuzzSummary> run = FuzzRunner.RunAsync(options, cancellation.Token);
             File.WriteAllText(args[1] + ".tmp", "ready");
             File.Move(args[1] + ".tmp", args[1]);

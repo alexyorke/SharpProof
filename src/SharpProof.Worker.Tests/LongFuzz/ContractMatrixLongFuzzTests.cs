@@ -18,7 +18,6 @@ namespace SharpProof.Worker.Test.LongFuzz;
 [Explicit("Long-running fuzz campaign; select with TestCategory=LongFuzz.")]
 [Category(LongFuzzSession.Category)]
 [Order(4)]
-[NonParallelizable]
 public sealed class ContractMatrixLongFuzzTests
 {
     private const string Harness = "contract-matrix";

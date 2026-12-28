@@ -13,7 +13,6 @@ namespace SharpProof.Worker.Test;
 // message lookup is assumed to have no effects. The assumption is declared on
 // every effect-claimed callable and marked used only when a proof needs it.
 [TestFixture]
-[NonParallelizable]
 internal sealed class ExceptionMessageTrustTests
 {
     private const string Guarded =

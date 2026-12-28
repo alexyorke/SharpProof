@@ -14,7 +14,6 @@ using SharpProof.Worker.Protocol;
 namespace SharpProof.Worker.Test;
 
 [TestFixture]
-[NonParallelizable]
 public sealed class CompilerDriverAdditionalFileContractTests
 {
     private const string AdditionalText = "ordinary compiler additional input\n";

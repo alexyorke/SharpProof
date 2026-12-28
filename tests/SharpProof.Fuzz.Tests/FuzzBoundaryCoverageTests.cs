@@ -12,18 +12,15 @@ public sealed class FuzzBoundaryCoverageTests
     {
         Assert.That(FuzzOptions.Parse([]), Is.EqualTo(new FuzzOptions(
             FuzzOptions.DefaultCases,
-            FuzzOptions.DefaultSeed,
-            FuzzOptions.DefaultMaximumParallelism)));
+            FuzzOptions.DefaultSeed)));
         Assert.That(FuzzOptions.Parse([
             "--cases", FuzzOptions.MaximumCases.ToString(CultureInfo.InvariantCulture),
-            "--seed", int.MinValue.ToString(CultureInfo.InvariantCulture),
-            "--max-parallelism", "1"]), Is.EqualTo(new FuzzOptions(
-            FuzzOptions.MaximumCases, int.MinValue, 1)));
+            "--seed", int.MinValue.ToString(CultureInfo.InvariantCulture)]), Is.EqualTo(new FuzzOptions(
+            FuzzOptions.MaximumCases, int.MinValue)));
     }
 
     [TestCase("--cases")]
     [TestCase("--seed")]
-    [TestCase("--max-parallelism")]
     public void OptionsRejectMissingValues(string option)
     {
         System.ArgumentNullException.ThrowIfNull(option);
@@ -35,8 +32,6 @@ public sealed class FuzzBoundaryCoverageTests
     [TestCase("--cases", "abc")]
     [TestCase("--cases", "-1")]
     [TestCase("--seed", "2147483648")]
-    [TestCase("--max-parallelism", "0")]
-    [TestCase("--max-parallelism", "abc")]
     public void OptionsRejectInvalidNumbers(string option, string value)
     {
         System.ArgumentNullException.ThrowIfNull(option);

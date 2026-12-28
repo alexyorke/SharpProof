@@ -79,7 +79,7 @@ public sealed class FuzzRunnerTests
     [Test]
     public async Task FixedSeedIsDeterministicAndSound()
     {
-        var options = new FuzzOptions(Cases: 24, Seed: 12345, MaximumParallelism: 4);
+        var options = new FuzzOptions(Cases: 24, Seed: 12345);
 
         var first = await FuzzRunner.RunAsync(options, cancellationToken: TestContext.CurrentContext.CancellationToken);
         var second = await FuzzRunner.RunAsync(options, cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -146,31 +146,31 @@ public sealed class FuzzRunnerTests
     }
 
     [Test]
-    public async Task ParallelismDoesNotChangeDeterministicOutcomes()
+    public async Task RepeatingASeedPreservesOutcomes()
     {
-        var serial = await FuzzRunner.RunAsync(
-            new FuzzOptions(Cases: 16, Seed: -9876, MaximumParallelism: 1), cancellationToken: TestContext.CurrentContext.CancellationToken);
-        var parallel = await FuzzRunner.RunAsync(
-            new FuzzOptions(Cases: 16, Seed: -9876, MaximumParallelism: 4), cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var first = await FuzzRunner.RunAsync(
+            new FuzzOptions(Cases: 16, Seed: -9876), cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var second = await FuzzRunner.RunAsync(
+            new FuzzOptions(Cases: 16, Seed: -9876), cancellationToken: TestContext.CurrentContext.CancellationToken);
 
         Assert.That(
-            serial.Passed,
+            first.Passed,
             Is.True,
-            string.Join(Environment.NewLine, serial.Failures.Select(
+            string.Join(Environment.NewLine, first.Failures.Select(
                 static failure => failure.ToString())));
-        Assert.That(parallel.Passed, Is.True);
-        Assert.That(parallel.Agreements, Is.EqualTo(serial.Agreements));
-        Assert.That(parallel.Abstentions, Is.EqualTo(serial.Abstentions));
+        Assert.That(second.Passed, Is.True);
+        Assert.That(second.Agreements, Is.EqualTo(first.Agreements));
+        Assert.That(second.Abstentions, Is.EqualTo(first.Abstentions));
         Assert.That(
-            parallel.FrontendAgreements,
-            Is.EqualTo(serial.FrontendAgreements));
-        Assert.That(parallel.SmtAgreements, Is.EqualTo(serial.SmtAgreements));
+            second.FrontendAgreements,
+            Is.EqualTo(first.FrontendAgreements));
+        Assert.That(second.SmtAgreements, Is.EqualTo(first.SmtAgreements));
         Assert.That(
-            parallel.PartialSmtAgreements,
-            Is.EqualTo(serial.PartialSmtAgreements));
-        Assert.That(parallel.Failures, Is.EqualTo(serial.Failures));
-        Assert.That(parallel.TotalProgramCoverage, Is.EqualTo(serial.TotalProgramCoverage));
-        Assert.That(parallel.MetadataProgramCoverage, Is.EqualTo(serial.MetadataProgramCoverage));
+            second.PartialSmtAgreements,
+            Is.EqualTo(first.PartialSmtAgreements));
+        Assert.That(second.Failures, Is.EqualTo(first.Failures));
+        Assert.That(second.TotalProgramCoverage, Is.EqualTo(first.TotalProgramCoverage));
+        Assert.That(second.MetadataProgramCoverage, Is.EqualTo(first.MetadataProgramCoverage));
     }
 
     [Test]
@@ -302,7 +302,7 @@ public sealed class FuzzRunnerTests
     {
         var cancellation = new CancellationToken(canceled: true);
         Func<Task> run = () => FuzzRunner.RunAsync(
-            new FuzzOptions(Cases: 10, Seed: 1, MaximumParallelism: 1),
+            new FuzzOptions(Cases: 10, Seed: 1),
             cancellation);
         Assert.ThrowsAsync<OperationCanceledException>(run);
     }
@@ -701,7 +701,6 @@ public sealed class FuzzRunnerTests
 
     [TestCase("--cases", "0")]
     [TestCase("--cases", "1000001")]
-    [TestCase("--max-parallelism", "5")]
     [TestCase("--unknown", "1")]
     public void InvalidOptionsFailClosed(string option, string value)
     {
@@ -711,18 +710,12 @@ public sealed class FuzzRunnerTests
         Assert.Throws<FuzzUsageException>(parse);
     }
 
-    [TestCase(0, 1)]
-    [TestCase(1000001, 1)]
-    [TestCase(1, 0)]
-    [TestCase(1, 5)]
-    public void DirectRunnerRejectsInvalidOptions(
-        int cases,
-        int maximumParallelism)
+    [TestCase(0)]
+    [TestCase(1000001)]
+    public void DirectRunnerRejectsInvalidOptions(int cases)
     {
-        Func<Task> run = () => FuzzRunner.RunAsync(new FuzzOptions(
-            cases,
-            Seed: 1,
-            maximumParallelism), cancellationToken: TestContext.CurrentContext.CancellationToken);
+        Func<Task> run = () => FuzzRunner.RunAsync(new FuzzOptions(cases, Seed: 1),
+            cancellationToken: TestContext.CurrentContext.CancellationToken);
 
         Assert.ThrowsAsync<ArgumentOutOfRangeException>(run);
     }

@@ -27,7 +27,6 @@ public sealed class ToolLocalizationTests
     }
 
     [Test]
-    [NonParallelizable]
     public async Task ToolHelpLocalizesUnderNonEnglishUiCulture()
     {
         var previous = CultureInfo.CurrentUICulture;

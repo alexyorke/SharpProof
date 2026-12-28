@@ -13,7 +13,6 @@ namespace SharpProof.Worker.Test;
 // purity check, by induction on recursion depth. Every other check, and a
 // recursive helper that is not the verified method, still sees an unknown call.
 [TestFixture]
-[NonParallelizable]
 internal sealed class RecursivePurityInductionTests
 {
     [TestCase("[EnforcePure] public static int Target(int n) => n <= 1 ? 1 : n * Target(n - 1);")]

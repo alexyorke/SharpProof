@@ -6,7 +6,6 @@ using SharpProof.Fuzz;
 
 namespace SharpProof.Fuzz.Test;
 
-[NonParallelizable]
 public sealed class FuzzConsoleCancellationTests
 {
     [Test]
@@ -36,8 +35,7 @@ public sealed class FuzzConsoleCancellationTests
         {
             var entryPoint = typeof(FuzzRunner).Assembly.EntryPoint;
             Assert.That(entryPoint, Is.Not.Null);
-            ImmutableArray<string> arguments = ["--cases", "1000", "--seed", "12345",
-                "--max-parallelism", "1"];
+            ImmutableArray<string> arguments = ["--cases", "1000", "--seed", "12345"];
             var result = await Task.Run(() => entryPoint!.Invoke(null, [arguments.ToArray()]));
             var exitCode = result switch
             {

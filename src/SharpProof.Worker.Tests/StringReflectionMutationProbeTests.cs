@@ -11,7 +11,6 @@ namespace SharpProof.Worker.Test;
 [TestFixture]
 // A length write leaves the object inconsistent for the collector, so this fixture must not share the process with
 // other fixtures that could collect while the write is in place.
-[NonParallelizable]
 public sealed class StringReflectionMutationProbeTests
 {
     [Test]

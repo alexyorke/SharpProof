@@ -11,7 +11,6 @@ using SharpProof.Worker.Protocol;
 namespace SharpProof.Package.Test;
 
 [TestFixture]
-[NonParallelizable]
 public sealed class NaNPublicBuildWorkflowAuditTests
 {
     private const string SourceSha256 = "b7f9af5db0507cc2159dd55108a4cf9edf3906c3111cf2d9e869580ec3898118";

@@ -21,7 +21,6 @@ using Program = SharpProof.Worker.Launcher.Program;
 namespace SharpProof.Worker.Test;
 
 [TestFixture]
-[NonParallelizable]
 public sealed class ExplicitLayoutFieldAliasAuditTests
 {
     private const string SubjectTemplate = """

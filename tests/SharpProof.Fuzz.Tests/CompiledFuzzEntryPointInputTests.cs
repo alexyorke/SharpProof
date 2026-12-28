@@ -6,7 +6,6 @@ using SharpProof.Fuzz;
 namespace SharpProof.Fuzz.Test;
 
 [TestFixture]
-[NonParallelizable]
 public sealed class CompiledFuzzEntryPointInputTests
 {
     [TestCase("--help")]
@@ -17,12 +16,11 @@ public sealed class CompiledFuzzEntryPointInputTests
         var result = InvokeCompiledEntryPoint([option]);
         Assert.That(result.Exit, Is.Zero);
         Assert.That(result.Output, Is.Empty);
-        Assert.That(result.Error, Is.EqualTo("Usage: SharpProof.Fuzz [--cases N] [--seed N] [--max-parallelism 1..4] [--oracle resource-bounds]" + Environment.NewLine));
+        Assert.That(result.Error, Is.EqualTo("Usage: SharpProof.Fuzz [--cases N] [--seed N] [--oracle resource-bounds]" + Environment.NewLine));
     }
 
     [TestCase("--cases")]
     [TestCase("--seed")]
-    [TestCase("--max-parallelism")]
     public void ActualCompiledEntryPointRejectsMissingValues(string option)
     {
         System.ArgumentNullException.ThrowIfNull(option);
@@ -43,11 +41,6 @@ public sealed class CompiledFuzzEntryPointInputTests
     [TestCase("--cases", "0", "--cases requires a positive integer.")]
     [TestCase("--cases", "-1", "--cases requires a positive integer.")]
     [TestCase("--cases", "1000001", "--cases cannot exceed the limit of 1000000.")]
-    [TestCase("--max-parallelism", "not-an-integer", "--max-parallelism requires a positive integer.")]
-    [TestCase("--max-parallelism", "2147483648", "--max-parallelism requires a positive integer.")]
-    [TestCase("--max-parallelism", "0", "--max-parallelism requires a positive integer.")]
-    [TestCase("--max-parallelism", "-1", "--max-parallelism requires a positive integer.")]
-    [TestCase("--max-parallelism", "5", "--max-parallelism cannot exceed the limit of 4.")]
     [TestCase("--seed", "not-an-integer", "--seed requires a 32-bit integer.")]
     [TestCase("--seed", "2147483648", "--seed requires a 32-bit integer.")]
     public void ActualCompiledEntryPointRejectsMalformedValues(string option, string value, string message)
@@ -85,7 +78,7 @@ public sealed class CompiledFuzzEntryPointInputTests
         Assert.That(result.Exit, Is.EqualTo(2));
         Assert.That(result.Output, Is.Empty);
         Assert.That(result.Error, Is.EqualTo(message + Environment.NewLine +
-            "Usage: SharpProof.Fuzz [--cases N] [--seed N] [--max-parallelism 1..4] [--oracle resource-bounds]" + Environment.NewLine));
+            "Usage: SharpProof.Fuzz [--cases N] [--seed N] [--oracle resource-bounds]" + Environment.NewLine));
     }
 
     private static (int Exit, string Output, string Error) InvokeCompiledEntryPoint(ImmutableArray<string> arguments)

@@ -28,7 +28,6 @@
   <Target Name="EmbedNetStandardContractAttributes" BeforeTargets="AssignTargetPaths" DependsOnTargets="ResolveProjectReferences">
     <MSBuild Projects="..\..\src\SharpProof.Attributes\SharpProof.Attributes.csproj"
              Targets="GetTargetPath"
-             BuildInParallel="$(BuildInParallel)"
              Properties="Configuration=$(Configuration);Platform=$(Platform);TargetFramework=netstandard2.0">
       <Output TaskParameter="TargetOutputs"
               ItemName="_SharpProofNetStandardAttributesPath" />

@@ -29,7 +29,6 @@ public sealed class CodeFixLocalizationTests
     }
 
     [Test]
-    [NonParallelizable]
     public async Task CodeActionTitleLocalizesWhileEquivalenceKeyRemainsCultureInvariant()
     {
         const string source = """

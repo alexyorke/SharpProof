@@ -791,7 +791,6 @@ public sealed class BuildTaskTests
 
     [Test]
     [Platform("Linux")]
-    [NonParallelizable]
     public async System.Threading.Tasks.Task ActiveVerifierProcessDeadlineStopsItsReadyChildAndPreservesPublication()
     {
         using var directory = new TempDirectory("sharpproof-active-process-deadline-");
@@ -991,7 +990,6 @@ public sealed class BuildTaskTests
     [TestCase(42, false)]
     [TestCase(124, false)]
     [Platform("Linux")]
-    [NonParallelizable]
     public void StructuredErrorsSuppressOnlySemanticVerifierExitDiagnostics(
         int exitCode,
         bool suppressExitDiagnostic)
@@ -1038,7 +1036,6 @@ public sealed class BuildTaskTests
 
     [Test]
     [Platform("Linux")]
-    [NonParallelizable]
     public void VerifierTaskCapturesDotNetOutputAndErrors()
     {
         var outputEngine = new RecordingBuildEngine();
@@ -1071,7 +1068,6 @@ public sealed class BuildTaskTests
 
     [Test]
     [Platform("Linux")]
-    [NonParallelizable]
     public void VerifierTaskAppliesValidAndRejectsRelativeNativeCacheDirectory()
     {
         using var cacheDir = new TempDirectory("SharpProof.RunVerifier.NativeCache.");
@@ -1107,7 +1103,6 @@ public sealed class BuildTaskTests
 
     [Test]
     [Platform("Linux")]
-    [NonParallelizable]
     public void VerifierTaskRejectsOverflowingTimeoutBeforeLaunch()
     {
         using var directory = new TempDirectory("sharpproof-launcher-overflow-");
@@ -1134,7 +1129,6 @@ public sealed class BuildTaskTests
 
     [Test]
     [Platform("Linux")]
-    [NonParallelizable]
     public void VerifierTaskDoesNotWaitForOutputHoldingDescendants()
     {
         using var directory = new TempDirectory("sharpproof-launcher-descendant-");
@@ -1599,7 +1593,6 @@ public sealed class BuildTaskTests
 
     [Test]
     [Platform("Linux")]
-    [NonParallelizable]
     public void OutputDrainPastThePublicationDeadlinePreservesThePreviousPublication()
     {
         using var directory = new TempDirectory("sharpproof-publication-drain-deadline-");

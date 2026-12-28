@@ -16,7 +16,6 @@ using SharpProof.Worker.Protocol;
 namespace SharpProof.Worker.Test;
 
 [TestFixture]
-[NonParallelizable]
 public sealed class GenericTestedTypeFacetControlAuditTests
 {
     private const string ExpectedSourceHash = "71220A093C7634E3C88382F9E1CB4A6DDD5533E2AF9B1D93F06F7D5DE0827B73";

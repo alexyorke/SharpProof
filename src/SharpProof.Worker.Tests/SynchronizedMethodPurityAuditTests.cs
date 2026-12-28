@@ -15,7 +15,6 @@ using Program = SharpProof.Worker.Launcher.Program;
 namespace SharpProof.Worker.Test;
 
 [TestFixture]
-[NonParallelizable]
 public sealed class SynchronizedMethodPurityAuditTests
 {
     private static readonly ImmutableArray<int> s_inputValues = [-7, 0, 42];

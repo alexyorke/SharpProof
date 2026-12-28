@@ -17,7 +17,6 @@ using Program = SharpProof.Worker.Launcher.Program;
 namespace SharpProof.Worker.Test;
 
 [TestFixture]
-[NonParallelizable]
 public sealed class GoldenWorkerTests
 {
     public static IEnumerable<string> Cases()

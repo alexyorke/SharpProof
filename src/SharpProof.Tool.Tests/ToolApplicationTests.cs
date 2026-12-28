@@ -12,7 +12,6 @@ namespace SharpProof.Tool.Test;
 public sealed class ToolApplicationTests
 {
     [Test]
-    [NonParallelizable]
     public async Task ConsoleScopeDisposalDoesNotWaitForRegisteredCancellationCallbacks()
     {
         using var scope = new ConsoleCancellationScope();
@@ -131,7 +130,6 @@ public sealed class ToolApplicationTests
     }
 
     [Test]
-    [NonParallelizable]
     public void ConsoleInterruptHandlerCancelsOwnedTokenAndPreventsAbruptTermination()
     {
         using var scope = new ConsoleCancellationScope();

@@ -16,7 +16,6 @@ namespace SharpProof.Worker.Test.LongFuzz;
 [TestFixture]
 [Explicit("Call-precondition soundness pilot; select TestCategory=CallPreconditionPilot.")]
 [Category("CallPreconditionPilot")]
-[NonParallelizable]
 public sealed class CallPreconditionPilotTests
 {
     private static readonly int[] s_values = [-4, -3, -2, -1, 0, 1, 2, 3, 4];

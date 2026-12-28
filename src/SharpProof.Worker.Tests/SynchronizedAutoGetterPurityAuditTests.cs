@@ -18,7 +18,6 @@ using Program = SharpProof.Worker.Launcher.Program;
 namespace SharpProof.Worker.Test;
 
 [TestFixture]
-[NonParallelizable]
 public sealed class SynchronizedAutoGetterPurityAuditTests
 {
     private const string SubjectTemplate = """

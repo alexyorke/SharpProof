@@ -13,7 +13,6 @@ namespace SharpProof.Worker.Test;
 // parameters to a core base constructor allocates a Derived and runs that
 // base constructor; any other source exception stays an unknown call.
 [TestFixture]
-[NonParallelizable]
 internal sealed class ForwardingExceptionConstructorTests
 {
     private const string Forwarding =

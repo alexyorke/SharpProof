@@ -6,7 +6,6 @@ using SharpProof.Fuzz;
 
 namespace SharpProof.Fuzz.Test;
 
-[NonParallelizable]
 public sealed class FuzzCliTests
 {
     [Test]
@@ -25,7 +24,6 @@ public sealed class FuzzCliTests
     }
 
     [Test]
-    [NonParallelizable]
     public async Task CliPrintsHelpAndCanBeCalledAgain()
     {
         var originalError = Console.Error;
@@ -67,7 +65,7 @@ public sealed class FuzzCliTests
         using var error = new StringWriter(CultureInfo.InvariantCulture);
 
         var exitCode = await RunEntryPointAsync(
-            ["--cases", "1", "--seed", "12345", "--max-parallelism", "1"], output, error);
+            ["--cases", "1", "--seed", "12345"], output, error);
         using var summary = JsonDocument.Parse(output.ToString());
 
         Assert.That(exitCode, Is.Zero, error.ToString());

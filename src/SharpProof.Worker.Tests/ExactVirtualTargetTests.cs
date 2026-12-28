@@ -15,7 +15,6 @@ namespace SharpProof.Worker.Test;
 // sealed override, a member of a sealed type, or a sealed receiver type) runs
 // that body; any other dispatched call stays unknown.
 [TestFixture]
-[NonParallelizable]
 internal sealed class ExactVirtualTargetTests
 {
     private const string Types =

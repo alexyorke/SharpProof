@@ -16,7 +16,6 @@ namespace SharpProof.Worker.Test.LongFuzz;
 [TestFixture]
 [Explicit("Bounded generic attribute-binding pilot; select TestCategory=LongFuzzGenericsPilot.")]
 [Category("LongFuzzGenericsPilot")]
-[NonParallelizable]
 public sealed class GenericAttributeBindingLongFuzzPilotTests
 {
     private sealed record Shape(string Name, string Parameters, string Constraint, bool HasMarker, Type[] Instantiations);

@@ -84,20 +84,15 @@ internal static class AuditComparison
         ArgumentNullException.ThrowIfNull(baseline);
         ArgumentNullException.ThrowIfNull(current);
         ArgumentNullException.ThrowIfNull(repositories);
-        // Parsing the lines is nearly all of the time, so the two reports are read side by side
-        // and then joined by key.
-        Dictionary<(string, string, string, int, string, string?), Tally>? baselineTallies = null;
-        Dictionary<(string, string, string, int, string, string?), Tally>? currentTallies = null;
-        Parallel.Invoke(
-            () => baselineTallies = Read(baseline, repositories, projects),
-            () => currentTallies = Read(current, repositories, projects));
-        var entries = new Dictionary<(string, string, string, int, string, string?), Counts>(baselineTallies!.Count);
+        var baselineTallies = Read(baseline, repositories, projects);
+        var currentTallies = Read(current, repositories, projects);
+        var entries = new Dictionary<(string, string, string, int, string, string?), Counts>(baselineTallies.Count);
         foreach (var (key, tally) in baselineTallies)
         {
             entries.Add(key, new Counts { Baseline = tally.Count, BaselineExact = tally.Exact });
         }
 
-        foreach (var (key, tally) in currentTallies!)
+        foreach (var (key, tally) in currentTallies)
         {
             if (!entries.TryGetValue(key, out var counts))
             {

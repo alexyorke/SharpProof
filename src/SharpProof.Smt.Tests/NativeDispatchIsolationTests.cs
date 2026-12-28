@@ -6,7 +6,6 @@ using Microsoft.CodeAnalysis.CSharp;
 namespace SharpProof.Smt.Test;
 
 [TestFixture]
-[NonParallelizable]
 [Platform("Linux")]
 public sealed class NativeDispatchIsolationTests : IDisposable
 {

@@ -7,7 +7,6 @@ using SharpProof.Gates.Corpus;
 namespace SharpProof.Gates.Test;
 
 [TestFixture]
-[NonParallelizable]
 [Platform("Linux")]
 [SupportedOSPlatform("linux")]
 public sealed class OrdinaryCanceledProcessCleanupTests

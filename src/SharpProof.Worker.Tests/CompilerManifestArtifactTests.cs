@@ -15,7 +15,6 @@ using SharpProof.Worker.Protocol;
 namespace SharpProof.Worker.Test;
 
 [TestFixture]
-[Parallelizable(ParallelScope.Children)]
 public sealed class CompilerManifestArtifactTests
 {
     private const string SourceMarker =
@@ -145,33 +144,6 @@ public sealed class CompilerManifestArtifactTests
             Assert.That(decoded.Compilation.SpecificationPackCatalogVersion, Is.EqualTo(decoded.SpecificationPackCatalogVersion));
             Assert.That(decoded.Compilation.SpecificationPackCatalogSha256, Is.EqualTo(decoded.SpecificationPackCatalogSha256));
             Assert.That(prepared.Single().Compilation, Is.SameAs(decoded.Compilation));
-        }
-    }
-
-    [Test]
-    public void CompilerManifestCasesUseBoundedParallelism()
-    {
-        var fixtureAttribute = typeof(CompilerManifestArtifactTests)
-            .GetCustomAttributesData()
-            .Single(static attribute =>
-                attribute.AttributeType == typeof(ParallelizableAttribute));
-        var workerAttribute = typeof(CompilerManifestArtifactTests).Assembly
-            .GetCustomAttributesData()
-            .Single(static attribute =>
-                attribute.AttributeType == typeof(LevelOfParallelismAttribute));
-
-        using (Assert.EnterMultipleScope())
-        {
-            Assert.That(
-                Convert.ToInt32(
-                    fixtureAttribute.ConstructorArguments.Single().Value,
-                    CultureInfo.InvariantCulture),
-                Is.EqualTo((int)ParallelScope.Children));
-            Assert.That(
-                Convert.ToInt32(
-                    workerAttribute.ConstructorArguments.Single().Value,
-                    CultureInfo.InvariantCulture),
-                Is.EqualTo(4));
         }
     }
 

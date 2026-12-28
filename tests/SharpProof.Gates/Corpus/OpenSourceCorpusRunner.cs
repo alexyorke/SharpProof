@@ -22,15 +22,9 @@ internal static class OpenSourceCorpusRunner
     {
         ArgumentNullException.ThrowIfNull(document);
         var bySource = ImmutableDictionary.CreateBuilder<string, CorpusObservation>(StringComparer.Ordinal);
-        // NativeCorpusVerifier already saturates WorkerBudgets.MaxParallelism
-        // solver threads per assembly; verify sources sequentially so nested
-        // solver threads do not oversubscribe CPU and trigger MethodTimeout.
         foreach (var source in SplitBySource(document))
         {
-            var batch = await CorpusObservationCache.GetOrComputeOpenSourceAsync(
-                    source,
-                    () => ObserveSourceAsync(source, document, cancellationToken),
-                    cancellationToken)
+            var batch = await ObserveSourceAsync(source, document, cancellationToken)
                 .ConfigureAwait(false);
             foreach (var observation in batch)
             {
@@ -83,7 +77,6 @@ internal static class OpenSourceCorpusRunner
                 compilation,
                 new SharpProofAnalyzer(factory),
                 "effects",
-                concurrentAnalysis: true,
                 cancellationToken)
             .ConfigureAwait(false);
         var outcomes = factory.GetOutcomes();

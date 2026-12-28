@@ -1020,7 +1020,7 @@ public sealed class CorpusGateTests
                 Is.EqualTo(
                     result.TotalUnknownCount / (double)result.CaseCount));
             Assert.That(result.CacheReplayCount, Is.GreaterThan(0));
-            Assert.That(result.ConcurrentReplayCount, Is.GreaterThan(0));
+            Assert.That(result.FreshReplayCount, Is.GreaterThan(0));
         }
     }
 
@@ -1090,11 +1090,12 @@ public sealed class CorpusGateTests
             SeedId = "seed"
         };
         var cases = ImmutableArray.Create(baseline, renamed, temporary, trivia);
-        var observations = (await Task.WhenAll(cases.Select(item =>
-            CorpusGate.ObserveCaseAsync(item, TestContext.CurrentContext.CancellationToken)))).ToImmutableArray();
-        var failures = CorpusGate.ValidateMetamorphicConsistency(
-            [.. cases],
-            [.. observations]);
+        var observations = ImmutableArray.CreateBuilder<CorpusObservation>(cases.Length);
+        foreach (var item in cases)
+        {
+            observations.Add(await CorpusGate.ObserveCaseAsync(item, TestContext.CurrentContext.CancellationToken));
+        }
+        var failures = CorpusGate.ValidateMetamorphicConsistency(cases, observations.MoveToImmutable());
 
         Assert.That(
             failures,

@@ -261,7 +261,6 @@ internal sealed class LauncherArgumentTests
     }
 
     [Test]
-    [NonParallelizable]
     [Platform("Linux")]
     public async Task MalformedManifestLeavesRequestAndResultSentinels()
     {
@@ -730,7 +729,6 @@ internal sealed class LauncherArgumentTests
     }
 
     [Test]
-    [NonParallelizable]
     public void BoundResultTimeoutDiagnosticsPreservePerCallableReasons()
     {
         var methodTimeout = RunTimeoutClassificationCase(
@@ -1193,7 +1191,6 @@ internal sealed class LauncherArgumentTests
         WorkerVacuityKind.NoModeledNormalReturn,
         "review", "none")]
     [TestCase(WorkerVacuityKind.None, "pass", "none")]
-    [NonParallelizable]
     public void ProvenVacuityIsVisibleInConsoleAndSarif(
         WorkerVacuityKind vacuity,
         string expectedSarifKind,

@@ -4,8 +4,6 @@ using SharpProof.Ir;
 
 namespace SharpProof.Fuzz.Test;
 
-// The campaign itself runs only in nightly. These keep it honest between runs:
-// its generator stays deterministic, and a bound below the real cost still fails.
 [TestFixture]
 public sealed class ResourceBoundRuntimeOracleTests
 {
@@ -29,9 +27,9 @@ public sealed class ResourceBoundRuntimeOracleTests
     }
 
     [Test]
-    public async Task ASmallRunProvesEveryControlShapeAndExecutesIt()
+    public void ASmallRunProvesEveryControlShapeAndExecutesIt()
     {
-        var summary = await ResourceBoundRuntimeOracle.RunAsync(40, 12345, 4, TestContext.CurrentContext.CancellationToken);
+        var summary = ResourceBoundRuntimeOracle.Run(40, 12345, TestContext.CurrentContext.CancellationToken);
         Assert.That(summary.Failures, Is.Empty, () => summary.Failures[0].Detail);
         Assert.That(summary.Passed, Is.True);
         var coverage = summary.Coverage;

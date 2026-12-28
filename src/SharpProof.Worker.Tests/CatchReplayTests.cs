@@ -13,7 +13,6 @@ namespace SharpProof.Worker.Test;
 // while replay takes the path this runtime takes. A candidate that needs the
 // other path is Unknown, and the run does not fail.
 [TestFixture]
-[NonParallelizable]
 internal sealed class CatchReplayTests
 {
     private const string Throw = "throw new System.ArgumentNullException(\"a\"); ";

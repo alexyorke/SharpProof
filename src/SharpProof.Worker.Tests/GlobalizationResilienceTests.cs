@@ -13,7 +13,6 @@ using SharpProof.Worker.Protocol;
 namespace SharpProof.Worker.Test;
 
 [TestFixture]
-[NonParallelizable]
 public sealed class GlobalizationResilienceTests
 {
     private const string UnicodeDirectorySuffix = "Jörg 山田/my project";

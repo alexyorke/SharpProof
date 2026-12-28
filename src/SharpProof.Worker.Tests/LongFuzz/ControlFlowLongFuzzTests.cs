@@ -22,7 +22,6 @@ namespace SharpProof.Worker.Test.LongFuzz;
 [Explicit("Long-running fuzz campaign; select with TestCategory=LongFuzz.")]
 [Category(LongFuzzSession.Category)]
 [Order(1)]
-[NonParallelizable]
 public sealed class ControlFlowLongFuzzTests
 {
     private const string Harness = "control-flow";

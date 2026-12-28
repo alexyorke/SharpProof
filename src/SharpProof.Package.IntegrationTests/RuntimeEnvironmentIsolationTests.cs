@@ -31,7 +31,6 @@ namespace SharpProof.Package.Test
     using SharpProof.Host;
 
     [TestFixture]
-    [NonParallelizable]
     public sealed class RuntimeEnvironmentIsolationTests
     {
         [TestCase("dotnet", false, true)]

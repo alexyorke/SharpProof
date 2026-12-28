@@ -28,7 +28,6 @@ namespace SharpProof.Worker.Test.LongFuzz;
 [Explicit("Long-running fuzz campaign; select with TestCategory=LongFuzz.")]
 [Category(LongFuzzSession.Category)]
 [Order(0)]
-[NonParallelizable]
 public sealed class AnalyzerPipelineLongFuzzTests
 {
     private const string Harness = "analyzer-pipeline";

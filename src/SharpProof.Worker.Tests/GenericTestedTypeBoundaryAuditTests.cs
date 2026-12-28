@@ -16,7 +16,6 @@ using SharpProof.Worker.Protocol;
 namespace SharpProof.Worker.Test;
 
 [TestFixture]
-[NonParallelizable]
 public sealed class GenericTestedTypeBoundaryAuditTests
 {
     private const int WarmupCount = 10_000;

@@ -13,7 +13,6 @@ public sealed class WorkerProgramTests
 {
 
     [Test]
-    [NonParallelizable]
     public async Task InvalidProjectedRequestStopsBeforeWritingRequest()
     {
         using var temporaryDirectory = new TempDirectory(

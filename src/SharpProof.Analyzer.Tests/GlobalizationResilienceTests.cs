@@ -12,7 +12,6 @@ using SharpProof.Worker.Protocol;
 namespace SharpProof.Analyzer.Test;
 
 [TestFixture]
-[NonParallelizable]
 public sealed class GlobalizationResilienceTests
 {
     private const string UnicodeFilePath = "Jörg 山田/my project/Program.cs";

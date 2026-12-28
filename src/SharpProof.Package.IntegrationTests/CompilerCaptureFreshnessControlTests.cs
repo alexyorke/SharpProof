@@ -8,7 +8,6 @@ using SharpProof.Worker.Protocol;
 namespace SharpProof.Package.Test;
 
 [TestFixture]
-[NonParallelizable]
 public sealed class CompilerCaptureFreshnessControlTests
 {
     private const string PureSource = "using SharpProof.Attributes; public static class Subject { public static int State; [EnforcePure] public static int Target() => 0; }";

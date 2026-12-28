@@ -25,14 +25,12 @@ public sealed class FuzzInputValidationTests
         Assert.That(exception!.ParamName, Is.EqualTo("options"));
     }
 
-    [TestCase(0, 1)]
-    [TestCase(1_000_001, 1)]
-    [TestCase(1, 0)]
-    [TestCase(1, 5)]
-    public void RunnerRejectsOutOfRangeOptions(int cases, int parallelism)
+    [TestCase(0)]
+    [TestCase(1_000_001)]
+    public void RunnerRejectsOutOfRangeOptions(int cases)
     {
         var exception = ThrowsAsync<ArgumentOutOfRangeException>(
-            async () => await FuzzRunner.RunAsync(new(cases, 12345, parallelism), cancellationToken: TestContext.CurrentContext.CancellationToken));
+            async () => await FuzzRunner.RunAsync(new(cases, 12345), cancellationToken: TestContext.CurrentContext.CancellationToken));
         Assert.That(exception!.ParamName, Is.EqualTo("options"));
     }
 
